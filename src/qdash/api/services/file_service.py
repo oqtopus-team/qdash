@@ -40,9 +40,9 @@ from qdash.api.schemas.file import (
     SaveFileResponse,
     ValidateFileResponse,
 )
+from qdash.backends.qubex.paths import resolve_qubex_config_dir
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
-    resolve_config_base_path,
     resolve_served_calib_data_path,
 )
 from qdash.common.utils.commit_message import format_machine_commit_message
@@ -110,7 +110,7 @@ class FileService:
             Workspace-relative paths left out of pushes (generated files CI rebuilds).
 
         """
-        self._base_path = config_base_path or resolve_config_base_path()
+        self._base_path = config_base_path or resolve_qubex_config_dir()
         self._label = label
         self._repo_url_env = repo_url_env
         self._after_save = after_save

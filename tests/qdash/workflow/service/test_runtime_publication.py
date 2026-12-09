@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     merge_task_result_calib_data_before_push,
@@ -38,6 +39,9 @@ def test_sync_backend_params_filters_configured_push_files_to_touched_files(monk
     """Only configured params files touched by this calibration should be batch-pushed."""
 
     class FakeUpdater:
+        def target_files(self, params):
+            return set()
+
         def update(self, qid, params):
             assert qid == "0"
             assert params == {"t1": {"value": 12.0}}
@@ -65,6 +69,9 @@ def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
     """A step that touches no params must not empty the allowlist for later steps."""
 
     class FakeUpdater:
+        def target_files(self, params):
+            return set()
+
         def update(self, qid, params):
             return {"capture_delay.yaml"} if params else set()
 
@@ -92,6 +99,9 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
     """Task-time params updates should still be batch-pushed on finish."""
 
     class FakeUpdater:
+        def target_files(self, params):
+            return resolve_param_yaml_file_names(params)
+
         def update(self, qid, params):
             assert qid == "0"
             assert params == {"t1": {"value": 12.0}}
@@ -106,7 +116,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -141,6 +151,9 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
     )
 
     class FakeUpdater:
+        def target_files(self, params):
+            return resolve_param_yaml_file_names(params)
+
         def update(self, qid, params):
             assert set(params) == {"fh_frequency", "control_frequency_fh"}
             return set()
@@ -155,7 +168,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

@@ -1225,7 +1225,7 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.common import execution_resources
+    from qdash.backends.qubex import paths as qubex_paths
     from qdash.repository.execution_lock import MongoExecutionLockRepository
 
     wiring = tmp_path / "chip-1" / "config" / "wiring.yaml"
@@ -1235,7 +1235,7 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
         "  - mux: 0\n    ctrl: [C0-1]\n    read_out: R0-1\n"
         "  - mux: 1\n    ctrl: [C1-1]\n    read_out: R1-1\n"
     )
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
+    monkeypatch.setattr(qubex_paths, "resolve_qubex_config_dir", lambda: tmp_path)
     repo = MongoExecutionLockRepository()
     assert repo.try_lock(test_project.project_id, "running", "chip-1", ("mux:0",), False)
     before = list(ExecutionHistoryDocument.find_all().run())

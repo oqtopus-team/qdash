@@ -60,7 +60,7 @@ def test_uses_config_path_from_environment(monkeypatch, tmp_path: Path) -> None:
 
 def test_falls_back_to_container_qubex_config_path(monkeypatch) -> None:
     monkeypatch.delenv("CONFIG_PATH", raising=False)
-    monkeypatch.setattr("qdash.common.config.path_resolver.QUBEX_CONFIG_BASE", Path("/tmp"))
+    monkeypatch.setattr("qdash.backends.qubex.paths.QUBEX_CONFIG_BASE", Path("/tmp"))
 
     service = FileService()
 
@@ -73,7 +73,7 @@ def test_falls_back_to_repo_local_config_path_when_container_path_is_missing(
     monkeypatch.delenv("CONFIG_PATH", raising=False)
     monkeypatch.chdir(Path(__file__).parents[4])
     monkeypatch.setattr(
-        "qdash.common.config.path_resolver.QUBEX_CONFIG_BASE", Path("/missing/qubex-config")
+        "qdash.backends.qubex.paths.QUBEX_CONFIG_BASE", Path("/missing/qubex-config")
     )
 
     service = FileService()

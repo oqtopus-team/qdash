@@ -57,7 +57,7 @@ def test_agent_candidate_apply_uses_audited_snapshot_and_verifies(
     monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -211,7 +211,7 @@ def test_agent_candidate_apply_restores_yaml_when_verification_fails(
         }
     )
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {"parameter_file_map": {"drive_amplitude": "drive_amplitude.yaml"}}
         },
@@ -297,7 +297,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
         }
     )
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {"parameter_file_map": {"drive_amplitude": "drive_amplitude.yaml"}}
         },

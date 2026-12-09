@@ -4,6 +4,7 @@ from typing import Any, ClassVar
 
 from typing_extensions import override
 
+from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.backends.fake.faults import raise_validation_fault
@@ -27,6 +28,12 @@ class FakeBackend(BaseBackend):
     def default_wiring_config_path(cls, chip_id: str) -> Path:
         """The simulator reads the same Qubex-compatible ``wiring.yaml`` as hardware."""
         return get_qubex_paths().wiring_yaml(chip_id)
+
+    @override
+    @classmethod
+    def resource_wiring_path(cls, chip_id: str) -> Path:
+        """The same Qubex-compatible ``wiring.yaml`` the Qubex backend locks against."""
+        return qubex_wiring_path(chip_id)
 
     @override
     @classmethod

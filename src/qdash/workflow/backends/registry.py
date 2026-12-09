@@ -30,6 +30,8 @@ from qdash.common.config.backend import get_default_backend, load_backend_config
 from qdash.workflow.backends.base import BaseBackend
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from qdash.common.mux_mapping import MuxMapping
 
 BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
@@ -275,6 +277,16 @@ def backend_class(name: str | None = None) -> type[BaseBackend]:
     if isinstance(target, type) and issubclass(target, BaseBackend):
         return target
     return BaseBackend
+
+
+def resource_wiring_path(chip_id: str) -> "Path | None":
+    """The chip's ``wiring.yaml`` that execution locks read, for the default backend.
+
+    The API reserves a run's hardware scope from the deployment's default backend
+    before the run picks its own backend, so the workflow resolves the same file to
+    check that its claim fits the reservation.
+    """
+    return backend_class().resource_wiring_path(chip_id.strip())
 
 
 def build_backend(

@@ -96,6 +96,17 @@ class BaseBackend(ABC):
         return None
 
     @classmethod
+    def resource_wiring_path(cls, chip_id: str) -> "Path | None":
+        """The chip's ``wiring.yaml`` that execution locks read, or ``None`` if there is none.
+
+        Without one, a run with MUX targets claims the whole chip. The API's
+        ``BackendCapabilities.wiring_path`` must resolve the same file for the
+        deployment's default backend, because the API reserves the scope a run
+        later claims.
+        """
+        return None
+
+    @classmethod
     def config_repository_layout(cls) -> ConfigRepositoryLayout | None:
         """Files this backend syncs with the GitHub configuration repository.
 

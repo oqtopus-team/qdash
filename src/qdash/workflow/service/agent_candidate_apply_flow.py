@@ -22,7 +22,7 @@ from uuid import UUID
 from prefect import flow, get_run_logger
 
 from qdash.common.config.backend import get_default_backend
-from qdash.common.config.params_updater import ParamsApplyRecord, resolve_param_yaml_file_names
+from qdash.common.config.params_updater import ParamsApplyRecord
 from qdash.repository.agent_candidate_apply import (
     AgentCandidateCommitRecord,
     MongoAgentCandidateApplyRepository,
@@ -285,7 +285,7 @@ def _write_backend_files(
         The sorted target files and the sorted files the write changed.
     """
     parameters = {commit.parameter_name: after_snapshot}
-    target_files = resolve_param_yaml_file_names(parameters)
+    target_files = updater.target_files(parameters)
     if not target_files:
         raise ValueError(
             f"Parameter '{commit.parameter_name}' has no configured params YAML mapping"

@@ -9,7 +9,8 @@ import pytest
 from filelock import FileLock
 from ruamel.yaml import YAML
 
-from qdash.common.config.params_updater import ParamsApplyRecord, YamlParamsUpdater
+from qdash.backends.qubex.params_updater import YamlParamsUpdater
+from qdash.common.config.params_updater import ParamsApplyRecord
 
 ORIGINAL = "# preserve me\ndata:\n  Q04: 4.0 # measured\n  Q05: null\n"
 
@@ -17,7 +18,7 @@ ORIGINAL = "# preserve me\ndata:\n  Q04: 4.0 # measured\n  Q05: null\n"
 @pytest.fixture(autouse=True)
 def _mapping(monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

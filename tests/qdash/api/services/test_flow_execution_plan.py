@@ -654,7 +654,7 @@ def test_round_model_of_a_topology_without_muxes_reads_no_wiring(
     def no_config() -> Any:
         raise AssertionError("a topology without MUXes must not read wiring.yaml")
 
-    monkeypatch.setattr(manual_round_checks, "resolve_config_base_path", no_config)
+    monkeypatch.setattr(manual_round_checks, "resolve_qubex_config_dir", no_config)
     model = manual_round_checks.load_chip_round_model("project", "chip-1", None)
     assert model.wiring == [] and model.mux_mapping is mapping and model.mapping_error is None
 
@@ -669,7 +669,7 @@ def test_round_model_keeps_an_unusable_topology_as_an_error(
         raise MuxMappingError("Topology 'gone' not found")
 
     monkeypatch.setattr(manual_round_checks, "resolve_chip_mux_mapping", broken)
-    monkeypatch.setattr(manual_round_checks, "resolve_config_base_path", lambda: tmp_path)
+    monkeypatch.setattr(manual_round_checks, "resolve_qubex_config_dir", lambda: tmp_path)
     model = manual_round_checks.load_chip_round_model("project", "chip-1", None)
     assert model.mux_mapping is None
     assert model.mapping_error is not None and "Topology 'gone' not found" in model.mapping_error

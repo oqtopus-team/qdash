@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from qdash.common import execution_resources
 from qdash.common.execution_resources import (
     ExecutionResourceScope,
     resolve_execution_resource_scope,
@@ -14,10 +13,9 @@ from qdash.common.execution_resources import (
 
 
 @pytest.fixture
-def wiring_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def wiring_file(tmp_path: Path) -> Path:
     path = tmp_path / "chip-1" / "config" / "wiring.yaml"
     path.parent.mkdir(parents=True)
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
     return path
 
 
@@ -31,15 +29,19 @@ def test_resolves_qubit_and_coupling_targets_to_muxes(wiring_file: Path) -> None
             }
         )
     )
-    qubit = resolve_execution_resource_scope("chip-1", {"qid": "Q07"})
-    coupling = resolve_execution_resource_scope("chip-1", {"qid": "3-12"})
+    qubit = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "Q07"}
+    )
+    coupling = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "3-12"}
+    )
 
     assert {r for r in qubit.resources if r.startswith("mux:")} == {"mux:1"}
     assert {r for r in coupling.resources if r.startswith("mux:")} == {"mux:0", "mux:3"}
     assert qubit.exclusive is False
 
 
-def test_resolves_shared_wiring_channels(monkeypatch, tmp_path: Path) -> None:
+def test_resolves_shared_wiring_channels(tmp_path: Path) -> None:
     wiring = tmp_path / "chip-1" / "config"
     wiring.mkdir(parents=True)
     (wiring / "wiring.yaml").write_text(
@@ -48,10 +50,14 @@ def test_resolves_shared_wiring_channels(monkeypatch, tmp_path: Path) -> None:
         "  - mux: 1\n    ctrl: [BOX-1]\n    read_out: SHARED-1\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
+    wiring_file = wiring / "wiring.yaml"
 
-    first = resolve_execution_resource_scope("chip-1", {"mux_ids": [0]})
-    second = resolve_execution_resource_scope("chip-1", {"mux_ids": [1]})
+    first = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [0]}
+    )
+    second = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [1]}
+    )
 
     assert "channel:SHARED-1" in first.resources
     assert scopes_conflict(first, second)
@@ -67,10 +73,16 @@ def test_different_resources_and_chips_do_not_conflict() -> None:
 
 
 def test_unknown_targets_claim_the_whole_chip() -> None:
-    scope = resolve_execution_resource_scope("chip-1", {})
+    scope = resolve_execution_resource_scope("chip-1", wiring_path=None, parameters={})
 
     assert scope.exclusive is True
     assert scopes_conflict(scope, ExecutionResourceScope("chip-1", ("mux:9",)))
+
+
+def test_backend_without_wiring_claims_the_whole_chip_for_mux_targets() -> None:
+    scope = resolve_execution_resource_scope("chip-1", {"mux_ids": [0]}, wiring_path=None)
+
+    assert scope.exclusive is True
 
 
 @pytest.mark.parametrize("grouped", [False, True])
@@ -90,7 +102,9 @@ def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -
     for entry in entries:
         mux_id = entry["mux"]
         assert isinstance(mux_id, int)
-        scopes[mux_id] = resolve_execution_resource_scope("chip-1", {"mux_ids": [mux_id]})
+        scopes[mux_id] = resolve_execution_resource_scope(
+            "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [mux_id]}
+        )
     assert all(not scope.exclusive for scope in scopes.values())
     for left, left_scope in scopes.items():
         for right, right_scope in scopes.items():
@@ -129,7 +143,12 @@ def test_colon_modules_preserve_parallelism_and_shared_conflicts(
     assert sorted(len(group) for group in groups) == [1, 2]
     assert not any("0-1" in group and "8-9" in group for group in groups)
 
-    scopes = [resolve_execution_resource_scope("chip-1", {"mux_ids": [i]}) for i in range(3)]
+    scopes = [
+        resolve_execution_resource_scope(
+            "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [i]}
+        )
+        for i in range(3)
+    ]
     assert all(not scope.exclusive for scope in scopes)
     assert not scopes_conflict(scopes[0], scopes[1])
     assert scopes_conflict(scopes[0], scopes[2])
@@ -148,8 +167,12 @@ def test_shared_box_b_module_is_locked_across_one_qubit_groups(wiring_file: Path
     schedule = scheduler.generate(qids=["0", "16"])
     assert [stage.qids for stage in schedule.stages] == [["0"], ["16"]]
     assert scopes_conflict(
-        resolve_execution_resource_scope("chip-1", {"qid": "0"}),
-        resolve_execution_resource_scope("chip-1", {"qid": "16"}),
+        resolve_execution_resource_scope(
+            "chip-1", wiring_path=wiring_file, parameters={"qid": "0"}
+        ),
+        resolve_execution_resource_scope(
+            "chip-1", wiring_path=wiring_file, parameters={"qid": "16"}
+        ),
     )
 
 
@@ -169,7 +192,9 @@ def test_shared_box_b_module_is_locked_across_one_qubit_groups(wiring_file: Path
 def test_unresolved_wiring_claims_whole_chip(wiring_file: Path, contents: str | None) -> None:
     if contents is not None:
         wiring_file.write_text(contents)
-    scope = resolve_execution_resource_scope("chip-1", {"mux_ids": [0, 4]})
+    scope = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [0, 4]}
+    )
     assert scope.exclusive is True
     assert scopes_conflict(scope, ExecutionResourceScope("chip-1", ("mux:9",)))
 
@@ -203,8 +228,12 @@ def test_explicit_mapping_locks_the_owning_mux(wiring_file: Path) -> None:
     _write_two_mux_wiring(wiring_file)
     mapping = _explicit_mapping()
 
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "17"}, mux_mapping=mapping)
-    coupling = resolve_execution_resource_scope("chip-1", {"qid": "0-1"}, mux_mapping=mapping)
+    scope = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "17"}, mux_mapping=mapping
+    )
+    coupling = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "0-1"}, mux_mapping=mapping
+    )
 
     assert {r for r in scope.resources if r.startswith("mux:")} == {"mux:9"}
     assert "channel:R9-0" in scope.resources
@@ -217,9 +246,11 @@ def test_explicit_mapping_is_conservative_for_unknown_targets(wiring_file: Path)
     mapping = _explicit_mapping()
 
     # qid 8 is in no MUX; MUX 0 is wired but not in the topology.
-    assert resolve_execution_resource_scope("chip-1", {"qid": "8"}, mux_mapping=mapping).exclusive
     assert resolve_execution_resource_scope(
-        "chip-1", {"mux_ids": [0]}, mux_mapping=mapping
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "8"}, mux_mapping=mapping
+    ).exclusive
+    assert resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"mux_ids": [0]}, mux_mapping=mapping
     ).exclusive
 
 
@@ -229,7 +260,9 @@ def test_slot_without_control_port_claims_the_chip(wiring_file: Path) -> None:
     _write_two_mux_wiring(wiring_file)
     mapping = MuxMapping.from_groups({3: ["4", "1", "6"]})
 
-    assert resolve_execution_resource_scope("chip-1", {"qid": "4"}, mux_mapping=mapping).exclusive
+    assert resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "4"}, mux_mapping=mapping
+    ).exclusive
 
 
 def test_standalone_targets_reserve_the_whole_chip(wiring_file: Path) -> None:
@@ -241,10 +274,18 @@ def test_standalone_targets_reserve_the_whole_chip(wiring_file: Path) -> None:
         {9: ["0", "17", "5", "2"], 3: ["4", "1"]}, known_qids=["0", "1", "2", "4", "5", "8", "17"]
     )
 
-    standalone = resolve_execution_resource_scope("chip-1", {"qid": "8"}, mux_mapping=mapping)
-    mixed = resolve_execution_resource_scope("chip-1", {"qids": ["17", "8"]}, mux_mapping=mapping)
-    coupling = resolve_execution_resource_scope("chip-1", {"qid": "8-17"}, mux_mapping=mapping)
-    muxed = resolve_execution_resource_scope("chip-1", {"qids": ["17", "4"]}, mux_mapping=mapping)
+    standalone = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "8"}, mux_mapping=mapping
+    )
+    mixed = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qids": ["17", "8"]}, mux_mapping=mapping
+    )
+    coupling = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qid": "8-17"}, mux_mapping=mapping
+    )
+    muxed = resolve_execution_resource_scope(
+        "chip-1", wiring_path=wiring_file, parameters={"qids": ["17", "4"]}, mux_mapping=mapping
+    )
 
     assert standalone.exclusive and mixed.exclusive and coupling.exclusive
     # A standalone run conflicts with any MUX work on the chip, and vice versa.

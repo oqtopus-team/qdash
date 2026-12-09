@@ -26,8 +26,8 @@ class Unit(StrEnum):
     GHz = "GHz"
     s = "s"
     ms = "ms"
-    # QDash writes microseconds with Greek mu (U+03BC). Qubex params files use "us" or
-    # the micro sign (U+00B5) instead; see ``convert_param_value_for_yaml``.
+    # QDash writes microseconds with Greek mu (U+03BC). A backend that reads another
+    # spelling converts the label when it writes its own files.
     us = "μs"
     ns = "ns"
     au = "a.u."

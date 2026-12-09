@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
+from qdash.backends.qubex.mux_mapping import check_qubex_mux_mapping
+from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.common.mux_mapping import (
     MuxMapping,
-    check_qubex_mux_mapping,
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_note import CalibrationNoteModel
@@ -60,6 +61,12 @@ class QubexBackend(BaseBackend):
     def default_wiring_config_path(cls, chip_id: str) -> Path:
         """The chip's ``wiring.yaml`` in the Qubex configuration directory."""
         return get_qubex_paths().wiring_yaml(chip_id)
+
+    @override
+    @classmethod
+    def resource_wiring_path(cls, chip_id: str) -> Path:
+        """The chip's ``wiring.yaml`` in the resolved Qubex configuration tree."""
+        return qubex_wiring_path(chip_id)
 
     @override
     @classmethod

@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution import (
     EXECUTION_IN_PROGRESS_DETAIL,
@@ -145,7 +146,12 @@ class TestExecutionCoordinatorEnsureAvailable:
             )
 
         resolve_mapping.assert_called_once_with("proj-1", "chip-1")
-        resolve_scope.assert_called_once_with("chip-1", {"qid": "0"}, mux_mapping=mapping)
+        resolve_scope.assert_called_once_with(
+            "chip-1",
+            {"qid": "0"},
+            wiring_path=get_backend_capabilities().wiring_path("chip-1"),
+            mux_mapping=mapping,
+        )
         lock.has_conflict.assert_called_once_with("proj-1", scope)
 
     def test_a_workflow_checks_the_whole_chip(self):
@@ -684,7 +690,12 @@ class TestExecutionCoordinatorDispatchRun:
 
         # The project is needed to resolve the chip topology's MUX mapping.
         resolve_mapping.assert_called_once_with("proj-1", "chip-1")
-        resolve_scope.assert_called_once_with("chip-1", {"qid": "Q00"}, mux_mapping=mapping)
+        resolve_scope.assert_called_once_with(
+            "chip-1",
+            {"qid": "Q00"},
+            wiring_path=get_backend_capabilities().wiring_path("chip-1"),
+            mux_mapping=mapping,
+        )
         lock.try_lock.assert_called_once_with(
             project_id="proj-1",
             execution_id="20240101-001",

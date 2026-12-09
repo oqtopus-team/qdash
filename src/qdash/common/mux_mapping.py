@@ -243,7 +243,7 @@ class MuxMapping:
             return tuple(str(base + offset) for offset in range(LEGACY_QUBITS_PER_MUX))
         members = self.groups.get(mux_id)
         if members is None:
-            raise MuxMappingError(f"MUX {mux_id} is not defined in {self._label()}")
+            raise MuxMappingError(f"MUX {mux_id} is not defined in {self.label()}")
         return members
 
     def slots_of(self, mux_id: int) -> dict[int, str]:
@@ -284,7 +284,7 @@ class MuxMapping:
         if unknown:
             defined = ", ".join(str(mux_id) for mux_id in self.mux_ids) or "none"
             raise MuxMappingError(
-                f"MUX IDs {unknown} are not defined in {self._label()}"
+                f"MUX IDs {unknown} are not defined in {self.label()}"
                 + ("" if self.unbounded else f" (defined: {defined})")
             )
         return [number for mux_id in selected if (number := _mux_id_number(mux_id)) is not None]
@@ -303,7 +303,7 @@ class MuxMapping:
         standalone: set[str] = set()
         for qid in qids:
             if not self.is_known(qid):
-                raise MuxMappingError(f"Qubit {qid} is not defined in {self._label()}")
+                raise MuxMappingError(f"Qubit {qid} is not defined in {self.label()}")
             mux_id = self.find_mux(qid)
             if mux_id is None:
                 standalone.add(str(_qid_number(qid)))
@@ -334,8 +334,8 @@ class MuxMapping:
 
     def _not_in_mux_message(self, qid: str | int) -> str:
         if self.is_known(qid):
-            return f"Qubit {qid} is standalone (not multiplexed) in {self._label()}"
-        return f"Qubit {qid} is not defined in {self._label()}"
+            return f"Qubit {qid} is standalone (not multiplexed) in {self.label()}"
+        return f"Qubit {qid} is not defined in {self.label()}"
 
     # ----------------------------------------------------------------- wiring
 
@@ -367,7 +367,8 @@ class MuxMapping:
         if errors:
             raise MuxMappingError("; ".join(errors))
 
-    def _label(self) -> str:
+    def label(self) -> str:
+        """Name of the mapping's source for messages: its topology, or the MUX mapping."""
         return (
             f"topology {self.topology_id}"
             if self.topology_id is not None and self.topology_id != ""
@@ -449,59 +450,3 @@ def resolve_topology_mux_mapping(topology_id: str | None) -> MuxMapping:
     except (ValidationError, ValueError, TypeError) as exc:
         raise MuxMappingError(f"Topology {topology_id!r} is invalid: {exc}") from exc
     return MuxMapping.from_topology(topology)
-
-
-# ---------------------------------------------------------------------- Qubex
-
-QUBEX_MUX_SIZE = LEGACY_QUBITS_PER_MUX
-"""Qubits per MUX that Qubex assumes (``qubex.constants.MUX_SIZE``)."""
-
-
-def qubex_mux_mapping_errors(mapping: MuxMapping) -> list[str]:
-    """Ways ``mapping`` disagrees with the MUX layout Qubex derives on its own.
-
-    Qubex does not read QDash topologies. It places qubit index ``i`` in MUX
-    ``i // 4`` on control slot ``i % 4`` (``LatticeGraph.get_mux_of_qubit``,
-    ``get_indices_in_mux``), and binds each ``wiring.yaml`` ``ctrl`` port to
-    that qubit. A mapping is compatible only when no known qubit is standalone
-    and every MUX ``N`` lists a prefix of ``[4N, 4N+1, 4N+2, 4N+3]`` in that
-    order, so that QDash's MUX and slot for each qubit are the ones Qubex
-    drives. Qubex has no notion of a non-multiplexed qubit, so a standalone
-    qubit is never treated as if it were in MUX ``i // 4``.
-    """
-    if mapping.unbounded or mapping.source == "legacy_topology":
-        # The legacy conventions are Qubex's own layout by construction.
-        return []
-    errors: list[str] = []
-    standalone = mapping.standalone_qids
-    if standalone:
-        errors.append(
-            f"qubits [{', '.join(standalone)}] are standalone (in no MUX), which Qubex cannot drive"
-        )
-    for mux_id in mapping.mux_ids:
-        members = mapping.qids_of(mux_id)
-        expected = tuple(str(QUBEX_MUX_SIZE * mux_id + slot) for slot in range(QUBEX_MUX_SIZE))
-        if len(members) > QUBEX_MUX_SIZE or members != expected[: len(members)]:
-            errors.append(
-                f"MUX {mux_id} lists qubits [{', '.join(members)}] but Qubex drives "
-                f"[{', '.join(expected[: len(members)])}] in that slot order"
-            )
-    return errors
-
-
-def check_qubex_mux_mapping(mapping: MuxMapping) -> None:
-    """Raise ``MuxMappingError`` when Qubex would drive different MUXes or slots.
-
-    Call this before a Qubex ``Experiment`` is built or connected. Other
-    backends accept any valid mapping and must not call it.
-    """
-    errors = qubex_mux_mapping_errors(mapping)
-    if errors:
-        raise MuxMappingError(
-            f"The MUX layout of {mapping._label()} is not supported by the Qubex backend: "
-            + "; ".join(errors)
-            + ". Qubex assigns qubit i to MUX i // 4 on slot i % 4, so each MUX N must list "
-            "qubits 4N, 4N+1, 4N+2, 4N+3 in this order (trailing qubits may be omitted) and "
-            "every qubit must belong to a MUX. Edit muxes in the topology template, or run "
-            "the chip on a non-Qubex backend."
-        )

@@ -45,7 +45,19 @@ def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> No
     assert caps.display_name == "my_backend"
     assert not caps.config_tree
     assert caps.config_tree_base() is None
+    assert caps.wiring_path("chip-1") is None
     assert not caps.parameter_yaml_sync
     assert not caps.session_readout_duration
     assert caps.source_dependencies == ()
     assert caps.validate_mux_mapping(_REORDERED) == []
+
+
+@pytest.mark.parametrize("backend", ["qubex", "fake"])
+def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
+    from qdash.backends.qubex.paths import resolve_qubex_config_dir
+    from qdash.workflow.backends.registry import backend_class
+
+    caps = get_backend_capabilities(backend)
+
+    assert caps.wiring_path("chip-1") == backend_class(backend).resource_wiring_path("chip-1")
+    assert caps.wiring_path("chip-1") == resolve_qubex_config_dir() / "chip-1/config/wiring.yaml"

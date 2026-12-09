@@ -14,14 +14,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from qdash.backends.qubex.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
-from qdash.common.mux_mapping import (
-    MuxMapping,
-    MuxMappingError,
-    check_qubex_mux_mapping,
-    qubex_mux_mapping_errors,
-)
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.qubex import QubexBackend

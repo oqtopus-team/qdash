@@ -12,6 +12,7 @@ BaseBackend
     - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
       the backend cannot drive before anything is reserved
     - default_wiring_config_path(): The chip's wiring.yaml for the schedulers
+    - resource_wiring_path(): The chip's wiring.yaml for execution locks
     - config_repository_layout() / supports_config_sync() / synced_config_layout():
       Files synced with the GitHub config repo, and whether sync runs
     - default_configuration_mode() / task_configuration_mode(): Control layouts

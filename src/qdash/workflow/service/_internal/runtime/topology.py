@@ -15,6 +15,7 @@ from qdash.common.execution_resources import (
 )
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
+from qdash.workflow.backends.registry import resource_wiring_path
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -80,7 +81,12 @@ class RuntimeTopology:
             mapping = self.mux_mapping
         except MuxMappingError:
             return ExecutionResourceScope(self._chip_id.strip(), exclusive=True)
-        return resolve_execution_resource_scope(self._chip_id, parameters, mux_mapping=mapping)
+        return resolve_execution_resource_scope(
+            self._chip_id,
+            parameters,
+            wiring_path=resource_wiring_path(self._chip_id),
+            mux_mapping=mapping,
+        )
 
     def reject_unknown_targets(self, task_name: str, targets: list[str], backend_name: str) -> None:
         """Refuse qubit or coupling targets that a bounded chip topology does not define.

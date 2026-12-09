@@ -314,7 +314,7 @@ class OneQubitScheduler:
             )
             if unwired:
                 raise MuxMappingError(
-                    f"MUXes {unwired} of {self.mux_mapping._label()} have no row in the "
+                    f"MUXes {unwired} of {self.mux_mapping.label()} have no row in the "
                     f"wiring of chip {self.chip_id}; add them to wiring.yaml or leave them "
                     "out of the targets"
                 )
