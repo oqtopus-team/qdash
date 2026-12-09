@@ -273,6 +273,7 @@ const nimbusConfig = defineNimbusConfig({
               { label: "Overview", link: "/developer-guide/workflow/" },
               { label: "Quickstart", link: "/developer-guide/workflow/quickstart/" },
               { label: "Engine Architecture", link: "/developer-guide/workflow/engine-architecture/" },
+              { label: "Plugin Authoring", link: "/developer-guide/workflow/plugin-authoring/" },
               { label: "Services", link: "/developer-guide/workflow/services/" },
               { label: "Task Calls", link: "/developer-guide/workflow/task-calls/" },
               { label: "Pipeline Specs", link: "/developer-guide/workflow/calibration-pipeline/" },

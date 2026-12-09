@@ -1,0 +1,352 @@
+---
+title: "Plugin Authoring"
+description: "How to write, package, register, and test an out-of-tree backend and calibration task plugin against qdash-plugin-sdk."
+---
+
+A plugin is a separately installed Python package that adds a backend, calibration tasks, or
+both to QDash without changing the QDash source. It is written against `qdash-plugin-sdk`,
+registers its tasks through a `qdash.calibtasks` entry point, and is enabled in
+`config/app/backend.yaml`. To add a task to the built-in package instead, see
+[Add a calibration task](/developer-guide/workflow/engine-architecture/#add-a-calibration-task);
+to drop a single task file into a deployment, see
+[custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
+
+`experimental/qdash-qibocal/` is the reference plugin. It adds the `qibocal` backend, which runs
+[Qibocal](https://github.com/qiboteam/qibocal) protocols on a Qibolab emulator, and four tasks.
+The examples on this page follow its layout.
+
+## How QDash loads a plugin
+
+Two QDash processes read a plugin, and only the workflow worker imports it.
+
+```mermaid
+flowchart LR
+    P["Plugin package: my_lab.backend, my_lab.tasks"]
+    Y["config/app/backend.yaml: adapter, task_modules, options, tasks"]
+    W["Workflow worker"]
+    A["API task catalog"]
+    P -->|"adapter imported by create_backend"| W
+    P -->|"qdash.calibtasks entry point imported by the task loader"| W
+    P -->|"source parsed, not imported"| A
+    Y --> W
+    Y --> A
+```
+
+- The worker creates the backend from its `adapter` and imports the task modules the first time
+  a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
+- The API lists the plugin's tasks by parsing their source with the static task catalog, so the
+  API process needs the plugin package on its import path but none of its dependencies.
+- `backend.yaml` decides which backends exist and which of their tasks the API catalog enables.
+
+The loader order, the override rules, and the catalog's failure handling are in
+[Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
+
+## Depend on the plugin SDK
+
+`qdash-plugin-sdk` (`sdks/plugin-python/`) installs the `qdash.plugin_sdk` package: `BaseBackend`,
+`BaseTask`, the parameter specs, the result types, and `Unit`. It depends only on Pydantic and
+`typing-extensions`. It does not pull in Prefect, PyMongo, Qubex, NumPy, or the Plotly version
+the QDash server pins, so a plugin can use its own versions of those libraries and run its unit
+tests without a QDash server. QDash's own backends and tasks import the same classes, so a
+plugin task registers in the worker's task registry.
+
+```toml title="pyproject.toml"
+[project]
+dependencies = ["qdash-plugin-sdk"]
+
+[project.entry-points."qdash.calibtasks"]
+my_backend = "my_lab.tasks"
+```
+
+Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.workflow`, or
+any other server module; they are not part of the contract and pull in the server's
+dependencies. NumPy is needed only when the plugin evaluates a sweep run parameter with
+`RunParameterModel.get_value()`.
+
+Install the plugin and the SDK into the workflow worker's environment, and the plugin into the
+API's import path. From a QDash checkout:
+
+```bash
+uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin
+```
+
+## Implement the backend
+
+Subclass `BaseBackend`, set `name` to the backend name, and implement the five abstract members:
+
+| Member | Contract |
+| --- | --- |
+| `connect()` | Open the session to the hardware or simulator; calling it twice keeps one session |
+| `disconnect()` | Release the session without opening one |
+| `is_connected` | Property; whether a live session exists |
+| `version()` | Version string of the software stack behind the backend |
+| `get_instance()` | The session object tasks drive; connect on demand |
+
+```python
+from collections.abc import Mapping
+from typing import Any
+
+from qdash.plugin_sdk import BaseBackend
+
+
+class MyBackend(BaseBackend):
+    name = "my_backend"
+
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        self.options = dict(config.get("backend_options") or {})
+        self._session: object | None = None
+
+    def connect(self) -> None:
+        # my_lab.hardware stands for the lab's own hardware library.
+        from my_lab.hardware import open_session
+
+        self._session = self._session or open_session(self.options)
+
+    def disconnect(self) -> None:
+        self._session = None
+
+    @property
+    def is_connected(self) -> bool:
+        return self._session is not None
+
+    def version(self) -> str:
+        return "my_backend 1.0"
+
+    def get_instance(self) -> object:
+        self.connect()
+        return self._session
+```
+
+QDash calls the backend with the session config, a mapping with the keys of
+`BackendSessionConfig`. Read backend settings only from `config.get("backend_options")`: QDash
+fills it with the backend's `options` from `backend.yaml`, overridden key by key by the run's
+own `backend_options`, and omits the key when both are empty. Validate the options in the
+constructor and reject unknown keys, as `QibocalOptions.from_mapping` in
+`qdash_qibocal/backend.py` does, so a typo fails before any hardware work.
+
+Import the hardware library inside `connect()`, not at module level. The task modules import the
+backend module, so a module-level import would make loading the tasks, and every unit test,
+require the hardware library. `qdash_qibocal/backend.py` imports Qibocal only when it opens a
+session.
+
+During an execution, `self.get_qubit_calibration_data(qid)` and
+`self.get_coupling_calibration_data(qid)` return the stored calibration of the execution's chip,
+keyed by parameter name, with each value a mapping holding at least `value` and `unit`. QDash
+binds the database reader with `bind_calibration_data_provider()` before the execution starts;
+outside an execution both methods return an empty mapping. The optional hooks, such as
+`prepare_for_execution`, `create_params_updater`, and the MUX and wiring class hooks, are listed
+in [Add a backend](/developer-guide/workflow/engine-architecture/#add-a-backend); their defaults
+suit a database-only backend.
+
+## Declare parameters
+
+Keep one `ParameterDef` per calibration parameter the plugin reads or writes, in a module of its
+own. Store each value in its canonical unit; see [Units](/developer-guide/conventions/units/).
+Reuse the names and units of the Qubex parameters when the quantity is the same, so results
+from either backend land on the same metrics.
+
+```python title="my_lab/params.py"
+from qdash.plugin_sdk import ParameterDef, Unit
+
+qubit_frequency = ParameterDef(
+    name="qubit_frequency", unit=Unit.GHz, description="Qubit bare frequency"
+)
+t1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
+```
+
+The API task catalog reads these declarations from source without running them, so keep them
+literal:
+
+- module-level `name = ParameterDef(...)` calls with literal arguments and `unit=Unit.<MEMBER>`;
+- class-level `name = "..."`, `task_type = "..."`, `inputs(...)`, `outputs(...)`, and
+  `TaskDocumentation(...)` calls;
+- `run_spec` as a literal dict of `RunParameterSpec(...)` calls.
+
+A value computed at import time is invisible to the catalog. The modifiers `optional()`,
+`or_default(...)`, `role(...)`, and `publish(...)` on a `ParameterDef` derive task-specific
+input and output declarations; [Parameter Resolution](/developer-guide/workflow/parameter-resolution/)
+explains how the engine resolves them.
+
+## Implement a task
+
+Subclass `BaseTask` and set `name`, `task_type`, and `backend`. `backend` defaults to `"qubex"`,
+so a plugin task that omits it registers under the wrong backend. A shared base class for the
+plugin's tasks keeps `name = ""`, which `BaseTask` skips at registration.
+
+```python title="my_lab/tasks/check_t1.py"
+from typing import ClassVar
+
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterSpec,
+    RunResult,
+    TaskDocumentation,
+    Unit,
+    batch_run_stub,
+    convert_unit,
+    inputs,
+    outputs,
+    parse_unit,
+)
+from my_lab import params
+from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
+
+
+class CheckT1(BaseTask):
+    name = "CheckT1"
+    backend = "my_backend"
+    task_type = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description="Measure the energy relaxation time T1."
+    )
+    input_spec = inputs(params.qubit_frequency)
+    output_spec = outputs(params.t1)
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
+    }
+
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        if not self.input_parameters_from_snapshot:
+            stored = backend.get_qubit_calibration_data(qid).get("qubit_frequency")
+            if stored is None:
+                raise ValueError(f"qubit_frequency is not stored for qid={qid}")
+            declared = self.input_spec["qubit_frequency"].unit
+            self.input_parameters["qubit_frequency"].value = convert_unit(
+                float(stored["value"]), parse_unit(stored["unit"]), declared
+            )
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        session = backend.get_instance()
+        shots = self.run_parameters["shots"].value
+        return RunResult(raw_result=measure_t1(session, qid, shots=shots))
+
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        t1_us = fit_t1(run_result.raw_result)
+        if t1_us is None:
+            return PostProcessResult(output_parameters={}, validation_error="T1 fit failed")
+        self.output_parameters["t1"].value = t1_us
+        return PostProcessResult(output_parameters=self.attach_execution_id(execution_id))
+
+    @batch_run_stub
+    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+        raise NotImplementedError
+```
+
+`open_session`, `measure_t1`, and `fit_t1` stand for the plugin's own hardware and analysis
+code; they are not part of `qdash.plugin_sdk`.
+
+`TaskExecutor` calls the task's methods in this order for each qid:
+
+| Method | Responsibility |
+| --- | --- |
+| `preprocess(backend, qid)` | Resolve `input_spec` from the stored calibration and return `PreProcessResult`. Skip the lookup when `input_parameters_from_snapshot` is true: the executor applies a re-execution snapshot before `preprocess` and does not restore it afterward |
+| `resolve_run_parameters(backend, qid)` | Optional. Derive run parameters from the final inputs, after the executor applies input overrides and validates the inputs |
+| `prepare_run(backend, qid)` | Optional. Apply the validated inputs to the hardware or simulator just before it runs |
+| `run(backend, qid)` | Drive the hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` when the task fits a curve |
+| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
+
+`PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
+data, then marks the task failed. `warnings` record borderline quality and leave the task
+completed. `figures` accepts any object, but QDash saves only Plotly figures.
+
+A stored value can be in another unit than the declaration, such as `5000` `MHz` for a `GHz`
+input, so convert it with `parse_unit` and `convert_unit(value, from_unit, to_unit)`, which
+handle frequency and time units. `resolve_inputs` in `qdash_qibocal/tasks/base.py` is a complete resolver that also follows
+`parameter_aliases` and `fallback_parameter_names` and honors each input's `resolution`.
+
+Decorate `batch_run` with `batch_run_stub` until the task supports batch execution;
+`BaseTask.supports_batch_run()` then reports false. The `documentation` fields are described in
+[Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
+
+## Register the plugin
+
+The `qdash.calibtasks` entry point in `pyproject.toml` names the backend and a module whose
+import registers the tasks, such as a `tasks` package whose `__init__.py` imports every task
+module. An entry point that names an attribute, such as `my_lab.tasks:register`, is rejected.
+Entry points of other backends are not loaded.
+
+Enable the backend for both the API and the worker in `config/app/backend.yaml`:
+
+```yaml title="config/app/backend.yaml"
+default_backend: qubex
+backends:
+  my_backend:
+    description: "Lab backend"
+    adapter: "my_lab.backend:MyBackend"
+    task_modules:
+      - my_lab.tasks   # optional when the entry point is installed
+    options:
+      shots_cap: 1024
+    tasks:
+      One Qubit:
+        - CheckT1
+```
+
+| Key | Meaning |
+| --- | --- |
+| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it |
+| `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
+| `task_modules` | Dotted module paths imported to register tasks, before the entry points; use it where the package metadata is not installed |
+| `options` | Deployment-level defaults passed to the backend as `backend_options` |
+| `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+
+## Test the plugin
+
+Unit test the backend and tasks with the plugin SDK alone. Construct the backend with a session
+config mapping, replace its session with an in-memory double, and bind a
+`CalibrationDataProvider` that holds the stored calibration the test needs. Any object with
+`get_qubit_calibration_data(qid)` and `get_coupling_calibration_data(qid)` satisfies the
+protocol, so the test needs no MongoDB or Prefect.
+
+```python title="tests/test_check_t1.py"
+from my_lab.backend import MyBackend
+from my_lab.tasks.check_t1 import CheckT1
+
+
+class StoredCalibration:
+    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
+        self.data = data
+
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+
+def test_check_t1_reads_the_stored_qubit_frequency() -> None:
+    backend = MyBackend({"backend_options": {"shots_cap": 1024}})
+    backend.bind_calibration_data_provider(
+        StoredCalibration({"0": {"qubit_frequency": {"value": 5.0, "unit": "GHz"}}})
+    )
+    task = CheckT1()
+    task.preprocess(backend, "0")
+    assert task.input_parameters["qubit_frequency"].value == 5.0
+```
+
+Then call `run` and `postprocess` against the double and assert the output values, their units,
+and the `validation_error` of a failed fit. The `qdash-qibocal` suite does this with the
+`CalibrationStore` and `make_backend` fixtures in `tests/conftest.py` and the emulator double in
+`tests/fake_emulator.py`.
+
+Two tests guard the boundaries that keep the plugin loadable:
+
+- An import test checks that the plugin imports only `qdash.plugin_sdk` from QDash and that
+  importing the task package does not import the hardware library. See
+  `tests/test_backend.py` in `qdash-qibocal`.
+- A catalog test parses the task package with `discover_tasks` from
+  `qdash.api.lib.task_catalog` and checks the task names, units, and defaults the API will list,
+  in a fresh interpreter that must not import the plugin. See `tests/test_catalog.py`. This test
+  needs the QDash server package in the test environment, unlike the unit tests.
+
+The [plugin's own commands](https://github.com/oqtopus-team/qdash/tree/develop/experimental/qdash-qibocal#develop)
+show how to run these suites from the QDash development environment. The SDK's contract and
+isolation tests are in `sdks/plugin-python/tests/` and run with `task test-plugin-sdk`.
