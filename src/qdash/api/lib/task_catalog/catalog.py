@@ -1,7 +1,8 @@
-"""Build the generated ``task_catalog.json`` from task sources.
+"""Build the task catalog from task sources.
 
-The catalog is a JSON object ``{"version": 1, "backends": {<backend>: [<task>, ...]}}``
-where each task is a ``TaskInfo`` dump without the runtime-only ``category`` and
+``scripts/generate_task_catalog.py`` writes the catalog of the built-in sources to
+``builtin_task_catalog.json`` (see ``manifest``). The catalog is a JSON object
+``{"version": 1, "backends": {<backend>: [<task>, ...]}}`` where each task is a ``TaskInfo`` dump without the runtime-only ``category`` and
 ``enabled`` fields, sorted by name. ``render_task_catalog`` serializes it with
 sorted keys, so the same sources always produce the same bytes.
 """
@@ -9,9 +10,10 @@ sorted keys, so the same sources always produce the same bytes.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Final, TypedDict
+from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
+from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalog
 from qdash.common.config.backend import get_tasks
 
 if TYPE_CHECKING:
@@ -20,21 +22,12 @@ if TYPE_CHECKING:
 
     from qdash.api.schemas.task_file import TaskInfo
 
-TASK_CATALOG_FILENAME: Final = "task_catalog.json"
-TASK_CATALOG_VERSION: Final = 1
 # Fields set from runtime configuration when tasks are listed, never published.
 RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled"})
 # The fake backend runs the qubex implementation of every configured task it
 # does not define itself.
 INHERITING_BACKEND: Final = "fake"
 INHERITED_BACKEND: Final = "qubex"
-
-
-class TaskCatalog(TypedDict):
-    """Schema of ``task_catalog.json``."""
-
-    version: int
-    backends: dict[str, list[dict[str, object]]]
 
 
 class TaskCatalogError(RuntimeError):
@@ -87,7 +80,7 @@ def build_task_catalog(base_path: Path) -> TaskCatalog:
 
 
 def render_task_catalog(catalog: TaskCatalog) -> str:
-    """Serialize a catalog deterministically, as written to ``task_catalog.json``."""
+    """Serialize a catalog deterministically, as written to the manifest."""
     return json.dumps(catalog, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
 
 

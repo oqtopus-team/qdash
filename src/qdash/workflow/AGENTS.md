@@ -9,12 +9,13 @@ the engine.
 
 ## Calibration tasks
 
-- The API reads task metadata from source: `src/qdash/api/lib/task_catalog/` parses
-  `calibtasks/` with `ast` without importing it. Keep task names, `TaskDocumentation`, and
+- The API serves task metadata from a generated manifest:
+  `scripts/generate_task_catalog.py` parses `calibtasks/` with `ast`, without importing it,
+  through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
   parameter specs as literal declarations or recognized helper calls. Moving them behind an
   unrecognized factory silently drops them from the catalog.
 - Run `task generate-task-catalog` after editing declarations and review
-  `calibtasks/task_catalog.json`.
+  `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
   `qdash.datamodel.parameter_spec` and the `ParameterDef` registry in
   `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.

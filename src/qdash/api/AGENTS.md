@@ -25,7 +25,10 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   contract. Pass Pydantic models, dataclasses, or `TypedDict` values between layers instead of
   untyped dicts.
 - `lib/task_catalog/` parses calibration task source with `ast` and never imports it. Keep its
-  parsing rules and the declarations under `src/qdash/workflow/calibtasks/` in step.
+  parsing rules and the declarations under `src/qdash/workflow/calibtasks/` in step. The API
+  serves built-in tasks from the generated `lib/task_catalog/builtin_task_catalog.json` and
+  never reads `calibtasks/` at runtime; it parses sources only from a custom
+  `CALIB_TASKS_PATH`. Regenerate the manifest with `task generate-task-catalog`.
 - Store and return physical quantities in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx); convert only at boundaries.
 

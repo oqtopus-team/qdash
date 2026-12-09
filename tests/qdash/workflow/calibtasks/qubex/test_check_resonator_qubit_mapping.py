@@ -2,7 +2,6 @@
 
 import json
 from contextlib import nullcontext
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
@@ -13,6 +12,7 @@ from typing_extensions import override
 
 import qdash.workflow.calibtasks.qubex as qubex_tasks
 from qdash.analysis.spectroscopy import QubitFrequencyWindowResult, ResonatorCandidate
+from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.common.config.backend import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
@@ -762,9 +762,8 @@ def test_task_is_registered_in_catalog_and_backend() -> None:
     assert is_mux_task("CheckResonatorQubitMapping", "qubex")
     assert "CheckResonatorQubitMapping" in get_tasks("qubex")
 
-    catalog_path = Path(qubex_tasks.__file__).parent.parent / "task_catalog.json"
-    catalog = json.loads(catalog_path.read_text())
-    assert "CheckResonatorQubitMapping" in json.dumps(catalog)
+    catalog = load_builtin_task_catalog()
+    assert "CheckResonatorQubitMapping" in {task["name"] for task in catalog["backends"]["qubex"]}
 
 
 # ------------------------------------------------------------------ review fixes

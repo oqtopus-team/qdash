@@ -55,8 +55,10 @@ The images include the default QDash configuration. Operators supply the rest:
 - **qubex configuration.** Place the qubex-config checkout at `./qubex-config`, or set
   `CONFIG_PATH`. The `api` and `user-flow-worker` services mount it.
 - **Custom calibration tasks.** Uncomment the `./calibtasks` mount in `api` and
-  `user-flow-worker`. The directory replaces the built-in tasks,
-  so start from a copy of `src/qdash/workflow/calibtasks` of the same release.
+  `user-flow-worker`, and the `CALIB_TASKS_PATH` setting in `api`. The directory replaces the
+  built-in tasks, so start from a copy of `src/qdash/workflow/calibtasks` of the same release.
+  Without `CALIB_TASKS_PATH`, the API lists the built-in tasks from its packaged catalog even
+  when the worker runs custom ones.
 - **Configuration overrides.** Mount single files over `/app/config/...`, as the commented
   example in `api` shows. Mount agent settings over `/app/config/agent` in `agent-runtime`.
 - **QuEL hardware credentials.** Uncomment the `quelware-client` mount in

@@ -39,50 +39,29 @@ def test_uses_legacy_caltasks_path_from_environment(monkeypatch, tmp_path: Path)
     assert service._base_path == calibtasks_dir.resolve()
 
 
-def test_falls_back_to_container_calibtasks_path(monkeypatch, tmp_path: Path) -> None:
+def test_container_calibtasks_directory_does_not_select_the_sources(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Without CALIB_TASKS_PATH, the built-in manifest serves even if the sources exist."""
     monkeypatch.delenv("CALIB_TASKS_PATH", raising=False)
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
     calibtasks_dir = tmp_path / "calibtasks"
     calibtasks_dir.mkdir()
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        calibtasks_dir,
-    )
+    monkeypatch.setattr("qdash.common.config.paths.CALIBTASKS_DIR", calibtasks_dir)
 
     service = TaskFileService()
 
-    assert service._base_path == calibtasks_dir
+    assert service._base_path is None
+    assert [backend.name for backend in service.list_backends().backends] == ["fake", "qubex"]
 
 
 def test_ignores_nonexistent_caltasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CALIB_TASKS_PATH", str(tmp_path / "missing"))
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
-    calibtasks_dir = tmp_path / "calibtasks"
-    calibtasks_dir.mkdir()
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        calibtasks_dir,
-    )
 
     service = TaskFileService()
 
-    assert service._base_path == calibtasks_dir
-
-
-def test_falls_back_to_repo_local_calibtasks_path_when_container_path_is_missing(
-    monkeypatch,
-) -> None:
-    monkeypatch.delenv("CALIB_TASKS_PATH", raising=False)
-    monkeypatch.delenv("CALTASKS_PATH", raising=False)
-    monkeypatch.chdir(Path(__file__).parents[4])
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        Path("/missing/calibtasks"),
-    )
-
-    service = TaskFileService()
-
-    assert service._base_path == (Path.cwd() / "src/qdash/workflow/calibtasks").resolve()
+    assert service._base_path is None
 
 
 def test_explicit_calibtasks_base_path_takes_precedence(monkeypatch, tmp_path: Path) -> None:
@@ -737,15 +716,15 @@ def test_list_task_info_refuses_backend_replaced_after_validation(
     calibtasks: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service = TaskFileService(calibtasks)
-    resolve = service._resolve_backend_path
+    resolve = service._resolve_source_backend_path
 
-    def resolve_then_swap(backend: str) -> Path:
-        checked = resolve(backend)
+    def resolve_then_swap(base_path: Path, backend: str) -> Path:
+        checked = resolve(base_path, backend)
         checked.rename(calibtasks / "original")
         checked.symlink_to(calibtasks.parent / "outside", target_is_directory=True)
         return checked
 
-    monkeypatch.setattr(service, "_resolve_backend_path", resolve_then_swap)
+    monkeypatch.setattr(service, "_resolve_source_backend_path", resolve_then_swap)
 
     assert service.list_task_info("fake").tasks == []
 

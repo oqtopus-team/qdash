@@ -51,7 +51,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY config /app/config
-# The Agent searches /app/source/qdash when it investigates a failure. A real copy,
+# The Agent searches /app/source/qdash when it investigates a failure; the task catalog
+# reads custom tasks mounted under it only when CALIB_TASKS_PATH names them, and serves
+# the built-in tasks from qdash/api/lib/task_catalog/builtin_task_catalog.json. A real copy,
 # not a symlink: Docker resolves a mount target through a symlink, so compose.yaml's
 # read-only mount there would land on /app/qdash instead.
 COPY src/qdash /app/source/qdash
