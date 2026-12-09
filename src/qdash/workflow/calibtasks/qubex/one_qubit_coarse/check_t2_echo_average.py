@@ -1,9 +1,6 @@
-from typing import Any, ClassVar
+from typing import ClassVar
 
 import numpy as np
-import numpy.typing as npt
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
@@ -28,6 +25,10 @@ from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
+)
+from qdash.workflow.calibtasks.qubex.one_qubit_coarse._repeated_coherence import (
+    make_fluctuation_figure,
+    mean_and_std,
 )
 
 
@@ -165,8 +166,7 @@ class CheckT2EchoAverage(QubexTask):
         results = result["results"]
         label = result["label"]
 
-        t2_mean = float(np.mean(t2_values))
-        t2_std = float(np.std(t2_values, ddof=1)) if len(t2_values) > 1 else 0.0
+        t2_mean, t2_std = mean_and_std(t2_values)
 
         self.output_parameters["t2_echo_average"].value = t2_mean
         self.output_parameters["t2_echo_average"].error = t2_std
@@ -174,112 +174,14 @@ class CheckT2EchoAverage(QubexTask):
 
         output_parameters = self.attach_execution_id(execution_id)
 
-        fluctuation_fig = self._make_fluctuation_figure(t2_values, t2_err_values, r2_values, qid)
+        fluctuation_fig = make_fluctuation_figure(
+            t2_values,
+            t2_err_values,
+            r2_values,
+            qid,
+            quantity="T2 Echo",
+            r2_threshold=self.r2_threshold,
+        )
         figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
 
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
-
-    def _make_fluctuation_figure(
-        self,
-        t2_values: npt.NDArray[np.floating[Any]],
-        t2_err_values: npt.NDArray[np.floating[Any]],
-        r2_values: npt.NDArray[np.floating[Any]],
-        qid: str,
-    ) -> go.Figure:
-        """Create a 4-panel fluctuation analysis figure."""
-        fig = make_subplots(
-            rows=2,
-            cols=2,
-            subplot_titles=(
-                "T2 Echo Time Series",
-                "Relative Fluctuation (%)",
-                "T2 Echo Histogram",
-                "R² per Run",
-            ),
-        )
-
-        runs = np.arange(1, len(t2_values) + 1)
-        t2_mean = float(np.mean(t2_values))
-
-        # Panel 1: T2 time series with error bars, mean line
-        fig.add_trace(
-            go.Scatter(
-                x=runs,
-                y=t2_values,
-                error_y={"type": "data", "array": t2_err_values, "visible": True},
-                mode="markers+lines",
-                name="T2 Echo",
-                marker={"size": 6},
-            ),
-            row=1,
-            col=1,
-        )
-        fig.add_hline(
-            y=t2_mean,
-            line_dash="dash",
-            line_color="red",
-            annotation_text=f"Mean: {t2_mean:.1f} μs",
-            row=1,
-            col=1,
-        )
-
-        # Panel 2: Relative fluctuation from mean (%)
-        rel_fluct = (t2_values - t2_mean) / t2_mean * 100
-        fig.add_trace(
-            go.Scatter(
-                x=runs,
-                y=rel_fluct,
-                mode="markers+lines",
-                name="Fluctuation",
-                marker={"size": 6, "color": "green"},
-            ),
-            row=1,
-            col=2,
-        )
-        fig.add_hline(y=0, line_dash="dash", line_color="gray", row=1, col=2)
-
-        # Panel 3: T2 histogram
-        fig.add_trace(
-            go.Histogram(
-                x=t2_values,
-                name="T2 Echo Distribution",
-                marker_color="steelblue",
-            ),
-            row=2,
-            col=1,
-        )
-
-        # Panel 4: R² per run with threshold line
-        fig.add_trace(
-            go.Scatter(
-                x=runs,
-                y=r2_values,
-                mode="markers+lines",
-                name="R²",
-                marker={"size": 6, "color": "purple"},
-            ),
-            row=2,
-            col=2,
-        )
-        fig.add_hline(
-            y=self.r2_threshold,
-            line_dash="dash",
-            line_color="red",
-            annotation_text=f"Threshold: {self.r2_threshold}",
-            row=2,
-            col=2,
-        )
-
-        t2_std = float(np.std(t2_values, ddof=1)) if len(t2_values) > 1 else 0.0
-        t2_cv = (t2_std / t2_mean * 100) if t2_mean > 0 else 0.0
-        fig.update_layout(
-            title_text=(
-                f"T2 Echo Fluctuation - {qid} "
-                f"(Mean: {t2_mean:.1f}, Std: {t2_std:.1f}, CV: {t2_cv:.1f}%)"
-            ),
-            showlegend=False,
-            width=600,
-            height=500,
-        )
-
-        return fig
