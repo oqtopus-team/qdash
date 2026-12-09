@@ -56,9 +56,6 @@ vi.mock("@/hooks/url-state", () => ({
     setSelectedParameter: vi.fn(),
     setShowAsErrorRate: vi.fn(),
     setCustomThreshold: urlState.setCustomThreshold,
-    isInitialized: true,
-  }),
-  useRangeModeUrlState: () => ({
     startDate: "",
     endDate: "",
     setStartDate: vi.fn(),

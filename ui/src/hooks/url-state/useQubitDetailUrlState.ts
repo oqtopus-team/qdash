@@ -1,62 +1,49 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 
-import { parseAsString, useQueryState } from "nuqs";
-
-import { URL_DEFAULTS } from "./types";
+import { type QubitViewMode, useQubitDetailSearch } from "./qubitDetailSearch";
+import { useTimeRangeSearch } from "./timeRangeSearch";
 
 interface UseQubitDetailUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
   selectedTask: string;
-  qubitViewMode: string;
+  qubitViewMode: QubitViewMode;
+  startDate: string;
+  endDate: string;
   setSelectedChip: (chip: string) => void;
   setSelectedTask: (task: string) => void;
-  setQubitViewMode: (mode: string) => void;
-  isInitialized: boolean;
+  setQubitViewMode: (mode: QubitViewMode) => void;
+  setStartDate: (date: string) => void;
+  setEndDate: (date: string) => void;
+  setQuickRange: (days: number) => void;
 }
 
-/**
- * Chip, task and view of the qubit detail page, in the `chip`, `task` and `qview` URL params.
- * It stays on `nuqs` until its route moves to `validateSearch` together with
- * `useQubitTimeSeriesUrlState` and `useRangeModeUrlState`, which the page also reads.
- */
+/** Chip, task, view and time range of the qubit detail page, kept in the URL. */
 export function useQubitDetailUrlState(): UseQubitDetailUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
-  const [selectedTask, setSelectedTaskState] = useQueryState("task", parseAsString);
-  const [qubitViewMode, setQubitViewModeState] = useQueryState("qview", parseAsString);
-
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
+  const {
+    search: { chip, task, qview, start, end },
+    update,
+  } = useQubitDetailSearch();
+  const range = useTimeRangeSearch({ start, end }, update);
 
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      void setSelectedChipState(chip || null);
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setSelectedTask = useCallback(
-    (task: string) => {
-      void setSelectedTaskState(task === URL_DEFAULTS.TASK ? null : task);
-    },
-    [setSelectedTaskState],
-  );
-
-  const setQubitViewMode = useCallback(
-    (mode: string) => {
-      void setQubitViewModeState(mode === "dashboard" ? null : mode);
-    },
-    [setQubitViewModeState],
-  );
+  const setSelectedTask = useCallback((next: string) => update({ task: next }), [update]);
+  const setQubitViewMode = useCallback((next: QubitViewMode) => update({ qview: next }), [update]);
 
   return {
-    selectedChip: selectedChip ?? "",
-    selectedTask: selectedTask ?? URL_DEFAULTS.TASK,
-    qubitViewMode: qubitViewMode ?? "dashboard",
+    selectedChip: chip ?? "",
+    selectedTask: task,
+    qubitViewMode: qview,
+    startDate: range.startDate,
+    endDate: range.endDate,
     setSelectedChip,
     setSelectedTask,
     setQubitViewMode,
-    isInitialized,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
   };
 }

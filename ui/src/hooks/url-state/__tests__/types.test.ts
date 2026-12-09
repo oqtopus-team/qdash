@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vite-plus/test";
 
 import { URL_DEFAULTS } from "../types";
-import type { TimeRange, SelectionMode, MetricType } from "../types";
+import type { SelectionMode, MetricType } from "../types";
 
 describe("URL_DEFAULTS", () => {
   it("has expected default values", () => {
@@ -30,11 +30,6 @@ describe("URL_DEFAULTS", () => {
 });
 
 describe("type exports", () => {
-  it("TimeRange accepts valid values", () => {
-    const values: TimeRange[] = ["1d", "7d", "30d", "custom"];
-    expect(values).toHaveLength(4);
-  });
-
   it("SelectionMode accepts valid values", () => {
     const values: SelectionMode[] = ["latest", "best", "average"];
     expect(values).toHaveLength(3);

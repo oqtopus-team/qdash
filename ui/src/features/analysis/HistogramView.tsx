@@ -14,7 +14,7 @@ import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useHistogramUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useHistogramUrlState } from "@/hooks/url-state";
 import { naturalSortQIDs } from "@/lib/utils/qid";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";
@@ -86,10 +86,12 @@ export function HistogramView() {
     setSelectedParameter,
     setShowAsErrorRate,
     setCustomThreshold,
-    isInitialized,
+    startDate,
+    endDate,
+    setStartDate,
+    setEndDate,
+    setQuickRange,
   } = useHistogramUrlState();
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange } = useRangeModeUrlState();
 
   // Load metrics configuration from backend
   const {
@@ -703,7 +705,7 @@ export function HistogramView() {
     );
   }
 
-  if (!isInitialized || isConfigLoading) {
+  if (isConfigLoading) {
     return (
       <div className="flex justify-center items-center h-64">
         <QuantumLoader size="lg" />

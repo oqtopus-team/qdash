@@ -14,7 +14,7 @@ import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useCorrelationUrlState } from "@/hooks/url-state";
 import {
   isPercentageMetric,
   type MetricType,
@@ -75,10 +75,12 @@ export function CorrelationView() {
     setSelectionMode,
     setXParameter,
     setYParameter,
-    isInitialized,
+    startDate,
+    endDate,
+    setStartDate,
+    setEndDate,
+    setQuickRange,
   } = useCorrelationUrlState();
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange } = useRangeModeUrlState();
 
   // Load metrics configuration from backend
   const {
@@ -481,7 +483,7 @@ export function CorrelationView() {
     );
   }
 
-  if (!isInitialized || isConfigLoading) {
+  if (isConfigLoading) {
     return (
       <div className="flex justify-center items-center h-64">
         <QuantumLoader size="lg" />

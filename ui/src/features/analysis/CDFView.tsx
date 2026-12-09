@@ -16,7 +16,7 @@ import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useCDFUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useCDFUrlState } from "@/hooks/url-state";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 import {
@@ -70,10 +70,12 @@ export function CDFView() {
     setSelectionMode,
     setSelectedParameters,
     setShowAsErrorRate,
-    isInitialized,
+    startDate,
+    endDate,
+    setStartDate,
+    setEndDate,
+    setQuickRange,
   } = useCDFUrlState();
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange } = useRangeModeUrlState();
 
   // Load metrics configuration from backend
   const {
@@ -672,7 +674,7 @@ export function CDFView() {
     );
   }
 
-  if (!isInitialized || isConfigLoading) {
+  if (isConfigLoading) {
     return (
       <div className="flex justify-center items-center h-64">
         <QuantumLoader size="lg" />
