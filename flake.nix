@@ -132,7 +132,7 @@
             fi
 
             if [ ! -d ui/node_modules ]; then
-              echo "Run: cd ui && bun install --frozen-lockfile"
+              echo "Run: bun install --frozen-lockfile"
             fi
           '';
         };

@@ -31,6 +31,8 @@ services:
         volume:
           nocopy: true
       - /var/run/docker.sock:/var/run/docker.sock
+      # Bun's isolated store lives in the root node_modules; the UI links into it.
+      - /workspace/qdash/node_modules
       - /workspace/qdash/ui/node_modules
     environment:
       - PYTHONPATH=/workspace/qdash/src

@@ -12,7 +12,7 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 
 ## Architecture
 
-- Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun.
+- Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun. It is a member of the root Bun workspace: install from the repository root, and put dependency `overrides` in the root `package.json`.
 - Backend API: `src/qdash/api/` uses FastAPI with MongoDB/PostgreSQL-related services.
 - Pi extensions: `packages/pi-qdash/` and `packages/pi-qcaleval/` share a root Bun workspace with `agent-runtime/`, `clients/typescript/`, and `sdks/typescript/`; install dependencies from the repository root. They remain independently published npm packages.
 - Workflow engine: `src/qdash/workflow/` uses Prefect 3 and qubex.

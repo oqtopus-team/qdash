@@ -246,7 +246,8 @@ tasks:
       - .devcontainer/install-lychee.sh
       - uv sync --locked --all-groups --all-packages
       - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
-      - bun install --cwd ui --frozen-lockfile
+      # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
+      - bun install --frozen-lockfile
 
   upgrade-uv-lock:
     desc: Upgrade qubex and related qx packages in uv.lock
@@ -786,6 +787,7 @@ tasks:
       - bun run fmt:check
       - bun run knip
       # Bun <1.4 cannot read the current lockfile format, even when other UI commands succeed.
+      # The audit covers every package in the root bun.lock, not only the UI's.
       # The wrapper adds time-limited advisory exceptions and fails once any of them expires.
       - node --test ../.github/scripts/audit-exceptions.test.mjs
       - node ../.github/scripts/audit-exceptions.mjs -- bunx bun@1.4.0 audit

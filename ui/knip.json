@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "project": ["src/**/*.{ts,tsx,js,jsx,css}"],
   "ignore": ["src/client/**/*.ts", "src/schemas/**/*.ts"],
-  "ignoreBinaries": ["orval"],
   "vitest": {
     "entry": ["vitest.config.mts", "vitest.setup.ts", "src/**/*.test.{ts,tsx}"]
   },

@@ -9,19 +9,20 @@ sudo mkdir -p \
   "${HOME}/.cache/coverage" \
   /commandhistory \
   /workspace/qdash/.venv \
+  /workspace/qdash/node_modules \
   /workspace/qdash/ui/node_modules
 sudo chown -R "$(id -u):$(id -g)" \
   "${HOME}/.cache" \
   /commandhistory \
   /workspace/qdash/.venv \
+  /workspace/qdash/node_modules \
   /workspace/qdash/ui/node_modules
 
 cd /workspace/qdash
 
 uv sync --locked --all-groups --all-packages
 
-cd /workspace/qdash/ui
+# The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
 bun install --frozen-lockfile
 
-cd /workspace/qdash
 lefthook install

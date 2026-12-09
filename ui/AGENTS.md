@@ -7,8 +7,10 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
 [UI testing](../docs/src/content/docs/developer-guide/ui/testing.mdx), and
 [design policy](../docs/src/content/docs/developer-guide/ui/design-policy.mdx) before larger changes.
 
-- Use Bun here. Never edit `src/client/` or `src/schemas/`; run `task generate` from the
-  repository root after API contract changes.
+- Use Bun here. Install from the repository root (`bun install --frozen-lockfile`); the UI shares
+  the root `bun.lock`, and dependency `overrides` belong in the root `package.json`.
+- Never edit `src/client/` or `src/schemas/`; run `task generate` from the repository root
+  after API contract changes.
 - DaisyUI owns visuals, themes, and semantic colors; use the `daisyui` skill when writing
   markup. Use the Radix wrappers in `src/components/ui/` only for focus, keyboard,
   portal, dismissal, or positioning behavior.
