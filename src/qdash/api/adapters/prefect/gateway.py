@@ -1,10 +1,9 @@
-"""Thin wrapper around the Prefect client used for flow dispatch."""
+"""Prefect implementation of ``FlowDispatcher``: dispatch flow runs and manage deployments."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
@@ -16,6 +15,12 @@ from prefect.client.schemas.filters import (
     FlowRunFilter,
     FlowRunFilterState,
     FlowRunFilterStateType,
+)
+
+from qdash.api.services.orchestration import (
+    SchedulePauseError,
+    SystemDeployment,
+    SystemDeploymentUnavailable,
 )
 
 if TYPE_CHECKING:
@@ -36,47 +41,6 @@ HTTP_NOT_FOUND = 404
 SCHEDULED_RUN_PAGE_SIZE = 200
 # Bounds the paging so a Prefect server that keeps returning runs cannot loop forever.
 MAX_SCHEDULED_RUN_PAGES = 50
-
-
-class SchedulePauseError(RuntimeError):
-    """Raised when Prefect could not confirm that a deployment's schedules are stopped.
-
-    Covers both an active cron schedule that could not be paused and a scheduled run that
-    could not be deleted.
-    """
-
-    def __init__(self, deployment_id: str) -> None:
-        super().__init__(deployment_id)
-        self.deployment_id = deployment_id
-
-
-class SystemDeploymentUnavailable(LookupError):
-    """Raised when a system deployment has not been registered yet."""
-
-    def __init__(self, deployment_name: str) -> None:
-        super().__init__(deployment_name)
-        self.deployment_name = deployment_name
-
-
-@dataclass(frozen=True, slots=True)
-class SystemDeployment:
-    """A registered system deployment and the parameter schema recorded with it.
-
-    ``parameter_schema`` is the OpenAPI schema of the flow's parameters as registered, or
-    ``None`` when the deployment recorded none (one registered before schemas were recorded).
-    It describes the signature that was registered; it does not attest which code a worker
-    runs.
-    """
-
-    id: UUID
-    parameter_schema: dict[str, Any] | None
-
-    def declares(self, parameter: str) -> bool:
-        """Whether the recorded schema declares ``parameter``; False when none was recorded."""
-        if self.parameter_schema is None:
-            return False
-        properties = self.parameter_schema.get("properties")
-        return isinstance(properties, dict) and parameter in properties
 
 
 class PrefectGateway:

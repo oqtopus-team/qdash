@@ -38,10 +38,10 @@ from qdash.common.utils.datetime import (
 )
 from qdash.datamodel.task import ParameterModel
 from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
     from qdash.common.units import Unit
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
     from qdash.repository.task_result_history import TaskResultListRow
 
@@ -127,7 +127,6 @@ class TaskResultService:
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
         """
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
         from qdash.repository.task_result_history import TaskResultListRow
 
         query: dict[str, Any] = {"project_id": project_id}
@@ -215,6 +214,40 @@ class TaskResultService:
             end_at=row.end_at,
             elapsed_time=parse_elapsed_time(row.elapsed_time),
         )
+
+    @staticmethod
+    def find_task_result(project_id: str, task_id: str) -> TaskResultHistoryDocument | None:
+        """Return one task result of the project, or None when it does not exist."""
+
+        return TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": task_id}
+        ).run()
+
+    def set_excluded(
+        self,
+        project_id: str,
+        task_id: str,
+        *,
+        excluded: bool,
+        reason: str,
+        user_id: str,
+        username: str,
+    ) -> TaskResultHistoryDocument | None:
+        """Record whether a task result is excluded from metrics aggregations.
+
+        The reason is kept only while the result is excluded. Returns the updated result,
+        or None when the project has no such task result.
+        """
+        doc = self.find_task_result(project_id, task_id)
+        if doc is None:
+            return None
+        doc.excluded = excluded
+        doc.excluded_reason = reason if excluded else ""
+        doc.excluded_by_user_id = user_id
+        doc.excluded_by = username
+        doc.excluded_at = now()
+        doc.save()
+        return doc
 
     def get_latest_results(
         self,
@@ -356,7 +389,6 @@ class TaskResultService:
         ``find_latest_by_chip_and_qids``, so a busy day does not ship every repetition of
         the task to the API only to drop all but the newest.
         """
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         pipeline: list[dict[str, Any]] = [
             {

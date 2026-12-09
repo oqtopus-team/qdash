@@ -13,6 +13,7 @@ from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task import QuickRunTaskRequest
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
 from qdash.api.services.calibration_session_service import PipelineDispatch
+from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -56,6 +57,11 @@ def _ledger_is_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _stub(**attrs: Any) -> Any:
     return SimpleNamespace(**attrs)
+
+
+def _task_results() -> Any:
+    """A task result service whose lookup reads the (patched) task result document."""
+    return _stub(find_task_result=TaskResultService.find_task_result)
 
 
 def _sessions() -> Any:
@@ -430,7 +436,7 @@ async def test_re_execute_passes_snapshot_or_override_duration_to_session(
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
@@ -482,7 +488,7 @@ async def test_re_execute_restores_legacy_snapshot_duration(
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(_task_info()),
         sessions=_sessions(),
@@ -521,7 +527,7 @@ async def test_re_execute_rejects_conflicting_legacy_two_qubit_durations(
         await re_execute_task_result(
             task_id="task-1",
             ctx=_project_context(),
-            service=_stub(),
+            service=_task_results(),
             flow_service=_stub(execute_single_task_from_snapshot=execute),
             task_file_service=_task_file_service(_task_info()),
             sessions=_sessions(),
@@ -547,10 +553,6 @@ def _reexecution_doc(monkeypatch: pytest.MonkeyPatch, name: str = "CheckRabi") -
         "find_one",
         lambda *_args: SimpleNamespace(run=lambda: doc),
     )
-
-
-def _empty_namespace() -> SimpleNamespace:
-    return SimpleNamespace()
 
 
 @pytest.mark.parametrize(
@@ -590,7 +592,7 @@ def test_re_execute_rejects_overrides_the_task_cannot_apply_via_http(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute
     )
@@ -635,7 +637,7 @@ def test_re_execute_rejects_invalid_session_duration_via_http(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute
     )
@@ -673,7 +675,7 @@ async def test_re_execute_keeps_session_duration_out_of_undeclared_run_overrides
     await re_execute_task_result(
         task_id="task-1",
         ctx=_project_context(),
-        service=_stub(),
+        service=_task_results(),
         flow_service=_stub(execute_single_task_from_snapshot=execute),
         task_file_service=_task_file_service(task),
         sessions=_sessions(),
@@ -824,7 +826,7 @@ def test_re_execute_on_busy_hardware_records_nothing(
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_current_active_user] = lambda: _project_context().user
     app.dependency_overrides[get_project_context_editor] = _project_context
-    app.dependency_overrides[get_task_result_service] = _empty_namespace
+    app.dependency_overrides[get_task_result_service] = _task_results
     app.dependency_overrides[get_flow_service] = lambda: SimpleNamespace(
         execute_single_task_from_snapshot=execute, ensure_hardware_available=ensure
     )

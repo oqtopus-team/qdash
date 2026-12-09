@@ -15,6 +15,7 @@ from qdash.datamodel.step_record import (
 )
 
 if TYPE_CHECKING:
+    from qdash.api.services.orchestration import FlowRunController
     from qdash.dbmodel.execution_history import ExecutionHistoryDocument
     from qdash.repository.execution_history import MongoExecutionHistoryRepository
     from qdash.repository.execution_lock import MongoExecutionLockRepository
@@ -45,9 +46,11 @@ class PipelineProgressReader:
         self,
         history_repo: MongoExecutionHistoryRepository,
         lock_repo: MongoExecutionLockRepository,
+        flow_runs: FlowRunController | None = None,
     ) -> None:
         self._history_repo = history_repo
         self._lock_repo = lock_repo
+        self._flow_runs = flow_runs
 
     def progress(
         self, project_id: str, execution: ExecutionHistoryDocument
@@ -67,7 +70,7 @@ class PipelineProgressReader:
             return None
 
         siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
-        reconcile_with_prefect(siblings)
+        reconcile_with_prefect(siblings, self._flow_runs)
         by_index: dict[int, ExecutionHistoryDocument] = {}
         for doc in siblings:
             index = (doc.note or {}).get("step_index")

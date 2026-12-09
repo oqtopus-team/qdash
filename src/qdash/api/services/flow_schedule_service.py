@@ -11,20 +11,6 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from croniter import croniter
-from prefect.client.orchestration import get_client
-from prefect.client.schemas import StateType
-from prefect.client.schemas.actions import DeploymentUpdate
-from prefect.client.schemas.filters import (
-    DeploymentFilter,
-    DeploymentFilterId,
-    FlowRunFilter,
-    FlowRunFilterNextScheduledStartTime,
-    FlowRunFilterState,
-    FlowRunFilterStateType,
-)
-from prefect.client.schemas.schedules import CronSchedule
-from prefect.client.schemas.sorting import FlowRunSort
-from prefect.states import Scheduled
 
 from qdash.api.lib.errors import (
     AppError,
@@ -43,17 +29,22 @@ from qdash.api.schemas.flow import (
     UpdateScheduleRequest,
     UpdateScheduleResponse,
 )
+from qdash.api.services.orchestration import default_schedule_orchestrator
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from qdash.api.services.orchestration import (
+        DeploymentSchedule,
+        DeploymentSnapshot,
+        ScheduledRun,
+        ScheduleOrchestrator,
+        ScheduleSession,
+    )
     from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
 
 logger = logging.getLogger("uvicorn.app")
-
-# The most rows one Prefect filter request may ask for (PREFECT_API_DEFAULT_LIMIT).
-_PREFECT_PAGE_SIZE = 200
 
 
 def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowDocument) -> str | None:
@@ -62,35 +53,25 @@ def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowDocument) -> st
     return str(chip_id) if chip_id else None
 
 
-def _iter_cron_schedules(schedules: list[Any]) -> Iterator[Any]:
-    """Yield deployment schedules that carry a cron expression.
-
-    In Prefect 3, schedules is a list of DeploymentSchedule objects, each with
-    a .schedule attribute (CronSchedule/IntervalSchedule/etc.) and an .active
-    attribute. A deployment can hold multiple cron schedules.
-    """
-    for sched in schedules:
-        if hasattr(sched.schedule, "cron"):
-            yield sched
-
-
-def _cron_summaries(deployment: Any, flow: FlowDocument) -> Iterator[FlowScheduleSummary]:
+def _cron_summaries(
+    deployment: DeploymentSnapshot, flow: FlowDocument
+) -> Iterator[FlowScheduleSummary]:
     """Yield a summary for each cron schedule on the flow's deployment."""
-    for sched in _iter_cron_schedules(deployment.schedules or []):
+    for sched in deployment.cron_schedules():
         yield FlowScheduleSummary(
             schedule_id=str(sched.id),
             flow_name=flow.name,
             schedule_type="cron",
-            cron=sched.schedule.cron,
+            cron=sched.cron,
             next_run=None,
             active=sched.active,
             created_at=sched.created or deployment.created or datetime.now(UTC),
-            chip_id=_target_chip_id(getattr(sched, "parameters", None), flow),
+            chip_id=_target_chip_id(sched.parameters, flow),
         )
 
 
 def _one_time_summaries(
-    flow_runs: list[Any], now: datetime, flow: FlowDocument
+    flow_runs: list[ScheduledRun], now: datetime, flow: FlowDocument
 ) -> Iterator[FlowScheduleSummary]:
     """Yield a summary for each flow run still scheduled to start after ``now``."""
     for flow_run in flow_runs:
@@ -124,50 +105,6 @@ def _flows_by_deployment(flows: list[FlowDocument]) -> dict[uuid.UUID, list[Flow
     return grouped
 
 
-def _upcoming_runs_filter(now: datetime) -> FlowRunFilter:
-    """Flow runs still in the Scheduled state that start after ``now``."""
-    return FlowRunFilter(
-        state=FlowRunFilterState(type=FlowRunFilterStateType(any_=[StateType.SCHEDULED])),
-        next_scheduled_start_time=FlowRunFilterNextScheduledStartTime.model_validate(
-            {"after_": now}
-        ),
-    )
-
-
-async def _read_deployments_batched(client: Any, deployment_uuids: list[uuid.UUID]) -> list[Any]:
-    """Read the given deployments with one filtered request per page of IDs."""
-    deployments: list[Any] = []
-    for start in range(0, len(deployment_uuids), _PREFECT_PAGE_SIZE):
-        chunk = deployment_uuids[start : start + _PREFECT_PAGE_SIZE]
-        deployments.extend(
-            await client.read_deployments(
-                deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=chunk)),
-                limit=len(chunk),
-            )
-        )
-    return deployments
-
-
-async def _read_upcoming_runs_batched(
-    client: Any, deployment_uuids: list[uuid.UUID], now: datetime, wanted: int
-) -> list[Any]:
-    """The ``wanted`` soonest upcoming runs across the deployments, paged by Prefect's limit."""
-    runs: list[Any] = []
-    while len(runs) < wanted:
-        page_size = min(wanted - len(runs), _PREFECT_PAGE_SIZE)
-        page = await client.read_flow_runs(
-            deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=deployment_uuids)),
-            flow_run_filter=_upcoming_runs_filter(now),
-            sort=FlowRunSort.NEXT_SCHEDULED_START_TIME_ASC,
-            limit=page_size,
-            offset=len(runs),
-        )
-        runs.extend(page)
-        if len(page) < page_size:
-            break
-    return runs
-
-
 def _deployment_uuid(deployment_id: str) -> uuid.UUID:
     """The flow's deployment ID as a UUID; a stored ID that is not one asks for a re-save."""
     try:
@@ -178,10 +115,12 @@ def _deployment_uuid(deployment_id: str) -> uuid.UUID:
         ) from exc
 
 
-def _reject_duplicate_cron(schedules: list[Any], name: str, cron: str, timezone: str) -> None:
+def _reject_duplicate_cron(
+    schedules: list[DeploymentSchedule], name: str, cron: str, timezone: str
+) -> None:
     """Refuse with 409 a cron schedule the deployment already has in the same timezone."""
-    for schedule in _iter_cron_schedules(schedules):
-        if schedule.schedule.cron == cron and schedule.schedule.timezone == timezone:
+    for schedule in schedules:
+        if schedule.cron == cron and schedule.timezone == timezone:
             raise ConflictError(
                 f"A schedule with cron '{cron}' and timezone '{timezone}'"
                 f" already exists on flow '{name}'"
@@ -236,9 +175,11 @@ class FlowScheduleService:
     def __init__(
         self,
         flow_repository: MongoFlowRepository,
+        schedules: ScheduleOrchestrator | None = None,
     ) -> None:
-        """Initialize the service with a flow repository."""
+        """Wire the flow repository and the orchestrator holding the schedules."""
         self._flow_repo = flow_repository
+        self._schedules = schedules or default_schedule_orchestrator()
 
     async def schedule_flow(
         self,
@@ -287,8 +228,8 @@ class FlowScheduleService:
 
         # Verify deployment exists in Prefect
         try:
-            async with get_client() as prefect_client:
-                await prefect_client.read_deployment(flow.deployment_id)
+            async with self._schedules.session() as session:
+                await session.read_deployment(flow.deployment_id)
                 logger.info("Verified deployment %s exists in Prefect", flow.deployment_id)
         except Exception as e:
             logger.exception("Deployment %s not found in Prefect", flow.deployment_id)
@@ -368,11 +309,11 @@ class FlowScheduleService:
 
         # One filtered request each for the deployments and their upcoming runs, instead of
         # two requests per flow.
-        async with get_client() as client:
+        async with self._schedules.session() as session:
             try:
                 deployments = {
                     deployment.id: deployment
-                    for deployment in await _read_deployments_batched(client, deployment_uuids)
+                    for deployment in await session.read_deployments(deployment_uuids)
                 }
                 for deployment_uuid, deployment_flows in flows_by_deployment.items():
                     deployment = deployments.get(deployment_uuid)
@@ -388,10 +329,12 @@ class FlowScheduleService:
                 now = datetime.now(UTC)
                 # Cron summaries sort after every run, so the page needs at most the
                 # ``offset + limit`` soonest runs.
-                flow_runs = await _read_upcoming_runs_batched(
-                    client, deployment_uuids, now, offset + limit
+                flow_runs = await session.read_upcoming_runs(
+                    deployment_uuids, after=now, limit=offset + limit
                 )
                 for flow_run in flow_runs:
+                    if flow_run.deployment_id is None:
+                        continue
                     for flow in flows_by_deployment.get(flow_run.deployment_id, []):
                         all_schedules.extend(_one_time_summaries([flow_run], now, flow))
             except Exception as e:
@@ -447,24 +390,17 @@ class FlowScheduleService:
 
         schedules: list[FlowScheduleSummary] = []
 
-        async with get_client() as client:
-            # Get cron schedules (Prefect 3: deployment.schedules is a list)
+        async with self._schedules.session() as session:
             try:
-                deployment = await client.read_deployment(flow.deployment_id)
+                deployment = await session.read_deployment(flow.deployment_id)
                 schedules.extend(_cron_summaries(deployment, flow))
             except Exception as e:
                 logger.warning("Failed to read deployment schedule: %s", e)
 
             try:
                 now = datetime.now(UTC)
-                flow_runs = await client.read_flow_runs(
-                    deployment_filter=DeploymentFilter(
-                        id=DeploymentFilterId(any_=[uuid.UUID(flow.deployment_id)])
-                    ),
-                    flow_run_filter=_upcoming_runs_filter(now),
-                    sort=FlowRunSort.NEXT_SCHEDULED_START_TIME_ASC,
-                    limit=limit,
-                    offset=offset,
+                flow_runs = await session.read_upcoming_runs(
+                    [uuid.UUID(flow.deployment_id)], after=now, limit=limit, offset=offset
                 )
 
                 schedules.extend(_one_time_summaries(flow_runs, now, flow))
@@ -501,32 +437,30 @@ class FlowScheduleService:
             Success message.
 
         """
-        async with get_client() as client:
+        async with self._schedules.session() as session:
             try:
                 flow, deployment_uuid, schedule = await self._require_cron_schedule(
-                    client, schedule_id, project_id
+                    session, schedule_id, project_id
                 )
                 _refuse_activating_archived(flow, active=request.active)
 
                 if request.cron is not None and request.cron != "":
                     self._validate_cron(request.cron)
-                    cron_schedule = CronSchedule(cron=request.cron, timezone=request.timezone)
-                    await client.update_deployment_schedule(
+                    await session.update_schedule(
                         deployment_uuid,
                         schedule.id,
                         active=request.active,
-                        schedule=cron_schedule,
+                        cron=request.cron,
+                        timezone=request.timezone,
                     )
                 else:
-                    await client.update_deployment_schedule(
-                        deployment_uuid,
-                        schedule.id,
-                        active=request.active,
+                    await session.update_schedule(
+                        deployment_uuid, schedule.id, active=request.active
                     )
 
                 if request.active:
                     await self._pause_if_archived_meanwhile(
-                        client, project_id, flow.name, deployment_uuid, schedule.id
+                        session, project_id, flow.name, deployment_uuid, schedule.id
                     )
 
                 logger.info("Updated schedule: %s", schedule_id)
@@ -567,11 +501,11 @@ class FlowScheduleService:
             Response with schedule type information.
 
         """
-        async with get_client() as client:
-            resolved = await self._resolve_cron_schedule(client, schedule_id, project_id)
+        async with self._schedules.session() as session:
+            resolved = await self._resolve_cron_schedule(session, schedule_id, project_id)
             if resolved:
                 _flow, deployment_uuid, schedule = resolved
-                await client.delete_deployment_schedule(deployment_uuid, schedule.id)
+                await session.delete_schedule(deployment_uuid, schedule.id)
                 logger.info("Deleted cron schedule: %s", schedule_id)
                 return DeleteScheduleResponse(
                     message="Cron schedule deleted successfully",
@@ -582,12 +516,12 @@ class FlowScheduleService:
             # Try as flow_run_id (one-time schedule)
             try:
                 flow_run_id = uuid.UUID(schedule_id)
-                flow_run = await client.read_flow_run(flow_run_id)
+                flow_run = await session.read_flow_run(flow_run_id)
 
                 if flow_run.deployment_id:
                     await self._require_project_deployment(str(flow_run.deployment_id), project_id)
 
-                await client.delete_flow_run(flow_run_id)
+                await session.delete_flow_run(flow_run_id)
                 logger.info("Deleted one-time schedule: %s", schedule_id)
                 return DeleteScheduleResponse(
                     message="One-time schedule deleted successfully",
@@ -614,7 +548,7 @@ class FlowScheduleService:
 
     async def _pause_if_archived_meanwhile(
         self,
-        client: Any,
+        session: ScheduleSession,
         project_id: str,
         name: str,
         deployment_uuid: uuid.UUID,
@@ -629,7 +563,7 @@ class FlowScheduleService:
         if not await self._archived_meanwhile(project_id, name):
             return
         try:
-            await client.update_deployment_schedule(deployment_uuid, schedule_id, active=False)
+            await session.update_schedule(deployment_uuid, schedule_id, active=False)
         except Exception as exc:
             logger.exception("Failed to pause schedule %s of archived flow '%s'", schedule_id, name)
             raise ExternalDependencyError(
@@ -639,19 +573,18 @@ class FlowScheduleService:
             ) from exc
         raise _flow_archived_for_scheduling(name)
 
-    @staticmethod
     async def _remove_new_schedule(
-        name: str, deployment_id: str, response: ScheduleFlowResponse
+        self, name: str, deployment_id: str, response: ScheduleFlowResponse
     ) -> None:
         """Delete a schedule just created for a flow that was archived meanwhile."""
         try:
-            async with get_client() as client:
+            async with self._schedules.session() as session:
                 if response.schedule_type == "cron":
-                    await client.delete_deployment_schedule(
+                    await session.delete_schedule(
                         uuid.UUID(deployment_id), uuid.UUID(response.schedule_id)
                     )
                 else:
-                    await client.delete_flow_run(uuid.UUID(response.schedule_id))
+                    await session.delete_flow_run(uuid.UUID(response.schedule_id))
         except Exception as exc:
             logger.exception(
                 "Failed to remove schedule %s of archived flow '%s'", response.schedule_id, name
@@ -668,12 +601,12 @@ class FlowScheduleService:
 
     async def _require_cron_schedule(
         self,
-        client: Any,
+        session: ScheduleSession,
         schedule_id: str,
         project_id: str,
-    ) -> tuple[FlowDocument, uuid.UUID, Any]:
+    ) -> tuple[FlowDocument, uuid.UUID, DeploymentSchedule]:
         """Resolve a cron schedule like ``_resolve_cron_schedule``, or raise a 404."""
-        resolved = await self._resolve_cron_schedule(client, schedule_id, project_id)
+        resolved = await self._resolve_cron_schedule(session, schedule_id, project_id)
         if not resolved:
             raise NotFoundError("Schedule not found")
         return resolved
@@ -688,10 +621,10 @@ class FlowScheduleService:
 
     async def _resolve_cron_schedule(
         self,
-        client: Any,
+        session: ScheduleSession,
         schedule_id: str,
         project_id: str,
-    ) -> tuple[FlowDocument, uuid.UUID, Any] | None:
+    ) -> tuple[FlowDocument, uuid.UUID, DeploymentSchedule] | None:
         """Resolve a schedule UUID to its owning flow, deployment, and schedule.
 
         Prefect has no lookup by schedule id alone, so this scans the project's
@@ -711,7 +644,7 @@ class FlowScheduleService:
                 continue
             try:
                 deployment_uuid = uuid.UUID(flow.deployment_id)
-                schedules = await client.read_deployment_schedules(deployment_uuid)
+                schedules = await session.read_deployment_schedules(deployment_uuid)
             except Exception as e:
                 logger.debug("Failed to read schedules for flow '%s': %s", flow.name, e)
                 continue
@@ -735,17 +668,14 @@ class FlowScheduleService:
         deployment_uuid = _deployment_uuid(deployment_id)
 
         try:
-            async with get_client() as client:
-                existing = await client.read_deployment_schedules(deployment_uuid)
+            async with self._schedules.session() as session:
+                existing = await session.read_deployment_schedules(deployment_uuid)
                 _reject_duplicate_cron(existing, name, cron, request.timezone)
-                created = await client.create_deployment_schedules(
-                    deployment_uuid,
-                    [(CronSchedule(cron=cron, timezone=request.timezone), request.active)],
+                created_id = await session.create_cron_schedule(
+                    deployment_uuid, cron=cron, timezone=request.timezone, active=request.active
                 )
                 if parameters:
-                    await client.update_deployment(
-                        deployment_uuid, DeploymentUpdate(parameters=parameters)
-                    )
+                    await session.update_deployment_parameters(deployment_uuid, parameters)
         except AppError:
             raise
         except httpx.HTTPStatusError as e:
@@ -755,7 +685,7 @@ class FlowScheduleService:
                 code="schedule_create_failed", message="Failed to set cron schedule"
             ) from e
 
-        schedule_id = str(created[0].id) if created else deployment_id
+        schedule_id = str(created_id) if created_id is not None else deployment_id
         logger.info("Set cron schedule for flow '%s': %s (%s)", name, cron, schedule_id)
 
         next_run: datetime | None = None
@@ -788,11 +718,9 @@ class FlowScheduleService:
         deployment_uuid = _deployment_uuid(deployment_id)
 
         try:
-            async with get_client() as client:
-                flow_run = await client.create_flow_run_from_deployment(
-                    deployment_id=deployment_uuid,
-                    state=Scheduled(scheduled_time=scheduled_dt),
-                    parameters=parameters,
+            async with self._schedules.session() as session:
+                flow_run_id = await session.create_scheduled_run(
+                    deployment_uuid, scheduled_time=scheduled_dt, parameters=parameters
                 )
         except httpx.HTTPStatusError as e:
             raise _schedule_creation_error(e, "create one-time schedule") from e
@@ -803,7 +731,7 @@ class FlowScheduleService:
 
         logger.info("Created one-time schedule for flow '%s': %s", name, request.scheduled_time)
         return ScheduleFlowResponse(
-            schedule_id=str(flow_run.id),
+            schedule_id=str(flow_run_id),
             flow_name=name,
             schedule_type="one-time",
             cron=None,

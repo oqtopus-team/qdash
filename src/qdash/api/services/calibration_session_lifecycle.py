@@ -79,6 +79,7 @@ from fastapi import HTTPException
 from qdash.api.services.agent_execution_links import effective_session_status
 from qdash.api.services.agent_session_gate import in_flight_operations, load_agent_session
 from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.api.services.run_ledger import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
@@ -132,20 +133,12 @@ def read_prefect_flow_states(flow_run_ids: Sequence[str]) -> dict[str, str | Non
     IDs that are not Prefect flow run IDs are skipped; a flow run Prefect does not report (it
     was deleted, or never existed) is absent. Raises when Prefect cannot be read.
     """
-    uuids = [UUID(flow_run_id) for flow_run_id in flow_run_ids if _is_uuid(flow_run_id)]
-    if not uuids:
+    ids = [flow_run_id for flow_run_id in flow_run_ids if _is_uuid(flow_run_id)]
+    if not ids:
         return {}
-    from prefect.client.orchestration import get_client
-    from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-
-    with get_client(
-        sync_client=True, httpx_settings={"timeout": PREFECT_READ_TIMEOUT_SECONDS}
-    ) as client:
-        runs = client.read_flow_runs(
-            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=uuids)),
-            limit=len(uuids),
-        )
-    return {str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs}
+    return default_flow_run_controller().read_flow_run_states(
+        ids, timeout=PREFECT_READ_TIMEOUT_SECONDS
+    )
 
 
 def _is_uuid(value: str) -> bool:

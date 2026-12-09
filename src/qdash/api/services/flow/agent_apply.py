@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 from qdash.api.lib.errors import ExternalDependencyError
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.prefect_gateway import SystemDeployment
     from qdash.api.services.flow.types import AgentCandidateApplyFlowParameters
+    from qdash.api.services.orchestration import SystemDeployment
 
 AGENT_CANDIDATE_APPLY_DEPLOYMENT = "agent-candidate-apply/system-candidate-apply"
 

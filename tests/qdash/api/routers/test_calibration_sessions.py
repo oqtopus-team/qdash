@@ -11,7 +11,7 @@ from uuid import UUID
 import pytest
 
 from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
-from qdash.api.services.flow.prefect_gateway import SystemDeployment
+from qdash.api.services.orchestration import SystemDeployment
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT, APPROVED_PLAN_CONTRACT_KEY
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 CHIP = "64Qv3"
 OTHER_CHIP = "16Qv1"
-GATEWAY = "qdash.api.services.flow.prefect_gateway.PrefectGateway"
+GATEWAY = "qdash.api.adapters.prefect.gateway.PrefectGateway"
 
 
 def _user(username: str, token: str) -> UserDocument:
@@ -518,7 +518,7 @@ class TestPipelineRuns:
         assert create.await_count == 2
 
     def test_missing_deployment_is_a_refusal(self, test_client, lab):
-        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.orchestration import SystemDeploymentUnavailable
 
         session_id = _create_session(test_client)
         with patch(

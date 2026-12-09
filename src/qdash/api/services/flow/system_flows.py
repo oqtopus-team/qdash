@@ -30,7 +30,7 @@ from qdash.api.services.flow.dispatch import (
     with_calibration_run,
 )
 from qdash.api.services.flow.execution import FlowDispatchError
-from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
+from qdash.api.services.orchestration import SystemDeploymentUnavailable
 from qdash.config import get_settings
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT
 

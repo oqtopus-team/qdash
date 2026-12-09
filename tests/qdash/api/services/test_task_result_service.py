@@ -644,3 +644,48 @@ def test_get_historical_results_breaks_end_at_ties_by_task_id(init_db: Any) -> N
     )
 
     assert resp.result["0"].task_id == "tie-a"
+
+
+def test_find_task_result_is_scoped_to_the_project(init_db: Any) -> None:
+    _insert_task_result(task_id="task-1")
+
+    assert TaskResultService.find_task_result("proj-1", "task-1") is not None
+    assert TaskResultService.find_task_result("proj-other", "task-1") is None
+
+
+def test_set_excluded_records_who_excluded_it_and_clears_the_reason_on_restore(
+    init_db: Any,
+) -> None:
+    _insert_task_result(task_id="task-1")
+    service = _service(_TaskResultRepo([]))
+
+    excluded = service.set_excluded(
+        "proj-1", "task-1", excluded=True, reason="drifted", user_id="u-1", username="alice"
+    )
+    assert excluded is not None
+    stored = TaskResultService.find_task_result("proj-1", "task-1")
+    assert stored is not None
+    assert (stored.excluded, stored.excluded_reason) == (True, "drifted")
+    assert (stored.excluded_by_user_id, stored.excluded_by) == ("u-1", "alice")
+    assert stored.excluded_at is not None
+
+    restored = service.set_excluded(
+        "proj-1", "task-1", excluded=False, reason="ignored", user_id="u-2", username="bob"
+    )
+    assert restored is not None
+    assert (restored.excluded, restored.excluded_reason, restored.excluded_by) == (
+        False,
+        "",
+        "bob",
+    )
+
+
+def test_set_excluded_returns_none_for_a_missing_task_result(init_db: Any) -> None:
+    service = _service(_TaskResultRepo([]))
+
+    assert (
+        service.set_excluded(
+            "proj-1", "missing", excluded=True, reason="", user_id="u-1", username="alice"
+        )
+        is None
+    )

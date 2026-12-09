@@ -17,6 +17,7 @@ from qdash.api.schemas.calibration_pipeline import (
     ValidatePipelineResponse,
 )
 from qdash.api.schemas.flow import ExecuteFlowResponse
+from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.launch_origin import LaunchSource, ReportedLaunchOrigin
 from qdash.datamodel.run import RunIdentity
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -127,7 +128,7 @@ async def test_re_execute_reads_the_source_and_task_definition_in_worker_threads
         await re_execute_task_result(
             task_id="task-1",
             ctx=_stub(project_id="project-1", user=_stub(username="alice")),
-            service=_stub(),
+            service=_stub(find_task_result=TaskResultService.find_task_result),
             flow_service=_stub(),
             task_file_service=_stub(list_task_info=list_task_info),
             sessions=_stub(),

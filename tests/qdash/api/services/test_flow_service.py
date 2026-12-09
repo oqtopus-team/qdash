@@ -16,18 +16,18 @@ from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
 from qdash.api.services.flow import library as flow_library_module
-from qdash.api.services.flow.deployment import DeploymentRegistrationError
 from qdash.api.services.flow.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow.prefect_gateway import (
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
+from qdash.api.services.orchestration import (
+    DeploymentRegistrationError,
     SchedulePauseError,
     SystemDeployment,
     SystemDeploymentUnavailable,
 )
-from qdash.api.services.flow.service import FlowService
-from qdash.api.services.flow.source_store import FlowSourceStore
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.deployment import PrefectDeploymentClient
+    from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.repository import MongoFlowRepository
 

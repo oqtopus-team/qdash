@@ -22,6 +22,7 @@ Paths below are relative to `src/qdash/api/` unless shown otherwise.
 | `routers/` | HTTP input, dependencies, and responses |
 | `schemas/` | Request and response models |
 | `services/` | Domain rules and integration orchestration |
+| `adapters/` | Implementations of service protocols for external systems, such as Prefect |
 | `dependencies/` | Service and repository providers |
 | `lib/auth.py`, `lib/project.py` | Identity and project permissions |
 | `middleware/` | Request-wide behavior |
@@ -36,6 +37,11 @@ without changing their public contract.
 
 Inject providers with `Depends`; do not construct services in routes. Inject collaborators into
 service constructors so tests can replace external systems.
+Services reach the workflow orchestrator through the protocols in `services/orchestration.py`;
+only `adapters/prefect/` imports Prefect, and the `default_*` factories in that module wire the
+Prefect adapters when a service is built without one. Routers and `lib/` reach persistence
+through repositories and services, not `qdash.dbmodel`.
+`tests/infra/test_api_import_boundaries.py` enforces both rules.
 `@cached_dependency_provider` caches long-lived providers. Tests that change their configuration
 must call `clear_dependency_caches()`; HTTP tests must restore `app.dependency_overrides`.
 

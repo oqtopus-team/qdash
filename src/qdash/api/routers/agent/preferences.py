@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from qdash.api.dependencies import get_user_repository
 from qdash.api.lib.auth import get_current_active_user
 from qdash.api.schemas.agent_preferences import (
     AgentPreferences,
@@ -16,6 +17,7 @@ from qdash.api.schemas.agent_preferences import (
 )
 from qdash.api.schemas.auth import User
 from qdash.api.services import pi_chat
+from qdash.repository import MongoUserRepository
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -29,11 +31,10 @@ logger = logging.getLogger(__name__)
 )
 def get_agent_preferences(
     current_user: Annotated[User, Depends(get_current_active_user)],
+    users: Annotated[MongoUserRepository, Depends(get_user_repository)],
 ) -> AgentPreferences:
     """The instructions this user added to their chats."""
-    from qdash.dbmodel.user import UserDocument
-
-    user = UserDocument.find_one({"username": current_user.username}).run()
+    user = users.find_by_username(current_user.username)
     return AgentPreferences(instructions=(user.agent_instructions or "") if user else "")
 
 
@@ -46,16 +47,15 @@ def get_agent_preferences(
 def update_agent_preferences(
     body: AgentPreferencesUpdate,
     current_user: Annotated[User, Depends(get_current_active_user)],
+    users: Annotated[MongoUserRepository, Depends(get_user_repository)],
 ) -> AgentPreferences:
     """Replace this user's chat instructions; an empty text clears them."""
-    from qdash.dbmodel.user import UserDocument
-
-    user = UserDocument.find_one({"username": current_user.username}).run()
+    user = users.find_by_username(current_user.username)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     text = body.instructions.strip()
     user.agent_instructions = text or None
-    user.save()
+    users.save(user)
     return AgentPreferences(instructions=text)
 
 

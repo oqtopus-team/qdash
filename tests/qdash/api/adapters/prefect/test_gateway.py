@@ -7,13 +7,12 @@ from typing import Any, cast
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow import prefect_gateway
-from qdash.api.services.flow.prefect_gateway import (
+from qdash.api.adapters.prefect import gateway as prefect_gateway
+from qdash.api.adapters.prefect.gateway import (
     DEFAULT_PREFECT_DISPATCH_TIMEOUT_SECONDS,
     PrefectGateway,
-    SchedulePauseError,
-    SystemDeploymentUnavailable,
 )
+from qdash.api.services.orchestration import SchedulePauseError, SystemDeploymentUnavailable
 
 
 class _FakeClient:

@@ -1,4 +1,4 @@
-"""Register saved flow files as Prefect deployments with the Prefect client.
+"""Prefect implementation of ``DeploymentRegistrar``: register saved flow files.
 
 The API uses ``prefect-client`` (which sends the CSRF token the Prefect server requires)
 but never imports the flow, so it needs neither the flow runtime nor the calibration stack
@@ -27,6 +27,7 @@ from qdash.api.services.flow.inspection import (
     FlowSignature,
     inspect_flow_source,
 )
+from qdash.api.services.orchestration import DeploymentRegistrationError
 from qdash.common.config.paths import WORKFLOW_DIR
 
 if TYPE_CHECKING:
@@ -39,10 +40,6 @@ logger = logging.getLogger("uvicorn.app")
 
 WORK_POOL_NAME = "user-flows-pool"
 DEFAULT_REGISTRATION_TIMEOUT_SECONDS = 30.0
-
-
-class DeploymentRegistrationError(RuntimeError):
-    """Raised when a flow could not be registered as a Prefect deployment."""
 
 
 class PrefectDeploymentClient:
