@@ -1,11 +1,8 @@
 import logging
-import math
 from collections.abc import Mapping
 from contextlib import ExitStack
-from dataclasses import dataclass
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar
 
-import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron_adaptive
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
@@ -34,11 +31,24 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
 )
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import retry_amplitudes
-from qdash.workflow.calibtasks.qubex.input_loading import (
-    populate_input_parameters,
-    qubit_role_data_sources,
+from qdash.workflow.calibtasks.qubex.one_qubit_coarse._adaptive_chevron import (
+    Attempt,
+    ChevronInputs,
+    adaptive_result_data,
+    attempt_log_message,
+    attempt_summary,
+    build_figures,
+    empty_attempt_result,
+    fitted_outputs,
+    measurement_units,
+    merge_unit_result,
+    merged_result,
+    parse_retry_power_offsets,
+    resolve_chevron_inputs,
+    select_attempt,
+    target_amplitude_scale_bounds,
+    validation_error,
 )
-from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
@@ -46,9 +56,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO = 5.0
 CONTROL_AMPLITUDE_MIN = 1e-4
 CONTROL_AMPLITUDE_MAX = 1.0
-# A fitted amplitude at or below this comes from a spurious matched-transform arc,
-# not a Rabi oscillation; real qubits sit an order of magnitude higher.
-MINIMUM_VALID_CONTROL_AMPLITUDE = 1e-3
 DEFAULT_RETRY_POWER_OFFSETS_DB = (10.0, 20.0)
 # Run parameters added after snapshots of this task were first recorded.
 SNAPSHOT_DEFAULTED_RUN_PARAMETERS = (
@@ -57,34 +64,6 @@ SNAPSHOT_DEFAULTED_RUN_PARAMETERS = (
     "max_readout_span_ghz",
     "allow_adjacent_multiplex",
 )
-# Per-target payload keys of an adaptive chevron result, merged qubit by qubit.
-_PER_TARGET_KEYS = (
-    "results",
-    "search_results",
-    "resonant_frequencies",
-    "target_amplitudes",
-    "peak_background_rms_ratios",
-)
-
-Attempt = tuple[float, dict[str, Any], str | None]
-# Qubex's default bounds for the search-to-final amplitude rescale.
-QUBEX_TARGET_AMPLITUDE_SCALE_MIN = 0.1
-QUBEX_TARGET_AMPLITUDE_SCALE_MAX = 10.0
-
-
-def _finite(value: Any) -> float | None:
-    """``value`` as a float when it is a finite number, else None."""
-    return None if finite_value_error(value, "value") is not None else float(value)
-
-
-@dataclass(frozen=True)
-class _ChevronInputs:
-    """One qubit's resolved calibration inputs for a batch adaptive chevron."""
-
-    control_frequency: float
-    readout_frequency: float
-    readout_amplitude: float
-    control_amplitude: float
 
 
 class CheckAdaptiveChevron(QubexTask):
@@ -207,38 +186,14 @@ class CheckAdaptiveChevron(QubexTask):
                 f"unsupported data type: {type(result).__name__}"
             )
 
-        resonant_frequency = self._target_value(result, "resonant_frequencies", label)
-        target_amplitude = self._target_value(result, "target_amplitudes", label)
-
-        frequency_value_error = finite_value_error(
-            resonant_frequency,
-            f"CheckAdaptiveChevron qubit frequency for {label}",
-        )
-        target_amplitude_error = self._amplitude_error(
-            target_amplitude, f"CheckAdaptiveChevron target control amplitude for {label}"
-        )
-
-        resonant_frequency_value = (
-            float(cast("int | float | str", resonant_frequency))
-            if frequency_value_error is None
-            else None
-        )
-        target_amplitude_value = (
-            min(
-                max(
-                    float(cast("int | float | str", target_amplitude)),
-                    CONTROL_AMPLITUDE_MIN,
-                ),
-                CONTROL_AMPLITUDE_MAX,
-            )
-            if target_amplitude_error is None
-            else None
+        resonant_frequency_value, target_amplitude_value = fitted_outputs(
+            result, label, amplitude_bounds=(CONTROL_AMPLITUDE_MIN, CONTROL_AMPLITUDE_MAX)
         )
         self.output_parameters["qubit_frequency"].value = resonant_frequency_value
         self.output_parameters["control_amplitude"].value = target_amplitude_value
         output_parameters = self.attach_execution_id(execution_id)
 
-        figures = self._build_figures(result, label, resonant_frequency_value)
+        figures = build_figures(result, label, resonant_frequency_value)
         validation_error = self._validation_error(result, label)
         if validation_error is not None:
             run_logger(logger).error(validation_error)
@@ -286,7 +241,7 @@ class CheckAdaptiveChevron(QubexTask):
         amplitudes = retry_amplitudes(ctrl_amp_value, self._retry_power_offsets_db())
 
         exp.params.readout_amplitude[label] = readout_amp
-        attempts: list[tuple[float, dict[str, Any], str | None]] = []
+        attempts: list[Attempt] = []
         with self._modified_qubit_readout_frequencies(
             exp,
             qubit_label=label,
@@ -302,22 +257,16 @@ class CheckAdaptiveChevron(QubexTask):
                 error = self._validation_error(attempt_result, label)
                 attempts.append((amplitude, attempt_result, error))
                 run_logger(logger).info(
-                    f"[run] CheckAdaptiveChevron attempt for {label}: "
-                    f"control_amplitude={amplitude:.6g}, "
-                    "peak_background_rms_ratio="
-                    f"{self._target_value(attempt_result, 'peak_background_rms_ratios', label)}, "
-                    f"target_amplitude="
-                    f"{self._target_value(attempt_result, 'target_amplitudes', label)}, "
-                    f"{'accepted' if error is None else f'rejected ({error})'}"
+                    attempt_log_message("run", label, amplitude, attempt_result, error)
                 )
                 if error is None:
                     break
 
-        amplitude_used, result, _ = self._select_attempt(attempts, label)
+        amplitude_used, result, _ = select_attempt(attempts, label)
         self.save_calibration(backend)
         result["control_amplitude_used"] = amplitude_used
         result["attempts"] = [
-            self._attempt_summary(amplitude, attempt_result, error, label)
+            attempt_summary(amplitude, attempt_result, error, label)
             for amplitude, attempt_result, error in attempts
         ]
         result["readout_amplitude_used"] = readout_amp
@@ -339,86 +288,13 @@ class CheckAdaptiveChevron(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
 
     def _retry_power_offsets_db(self) -> list[float]:
-        offsets = self._run_value("retry_power_offsets_db")
-        if offsets is None:
-            return []
-        values: list[float] = []
-        for offset in offsets:
-            # A negative offset would retry at a weaker drive, which cannot rescue a weak peak.
-            error = finite_value_error(offset, "retry_power_offsets_db entry", minimum=0.0)
-            if error is not None:
-                raise ValueError(error)
-            values.append(float(offset))
-        return values
+        return parse_retry_power_offsets(self._run_value("retry_power_offsets_db"))
 
     def _validation_error(self, result: Mapping[str, Any], label: str) -> str | None:
         """The first reason ``result`` cannot be accepted, or None when it passes."""
-        input_error = self._target_value(result, "input_errors", label)
-        if input_error is not None:
-            return str(input_error)
-        resonant_frequency = self._target_value(result, "resonant_frequencies", label)
-        target_amplitude = self._target_value(result, "target_amplitudes", label)
-        peak_background_rms_ratio = self._target_value(result, "peak_background_rms_ratios", label)
-        threshold = self.run_parameters["minimum_peak_background_rms_ratio"].value
-
-        frequency_error = finite_value_error(
-            resonant_frequency,
-            f"CheckAdaptiveChevron qubit frequency for {label}",
-            minimum=2.5,
+        return validation_error(
+            result, label, self.run_parameters["minimum_peak_background_rms_ratio"].value
         )
-        threshold_error = finite_value_error(
-            threshold,
-            "minimum_peak_background_rms_ratio",
-            minimum=0.0,
-        )
-        ratio_error = finite_value_error(
-            peak_background_rms_ratio,
-            f"CheckAdaptiveChevron peak/background RMS ratio for {label}",
-            minimum=(
-                float(cast("int | float | str", threshold)) if threshold_error is None else None
-            ),
-        )
-        target_amplitude_error = self._amplitude_error(
-            target_amplitude, f"CheckAdaptiveChevron target control amplitude for {label}"
-        )
-        return first_validation_error(
-            frequency_error,
-            threshold_error,
-            ratio_error,
-            target_amplitude_error,
-        )
-
-    def _select_attempt(
-        self, attempts: list[tuple[float, dict[str, Any], str | None]], label: str
-    ) -> tuple[float, dict[str, Any], str | None]:
-        """The passing attempt, else the one with the strongest peak for diagnostics."""
-        for attempt in attempts:
-            if attempt[2] is None:
-                return attempt
-
-        def ratio(attempt: tuple[float, dict[str, Any], str | None]) -> float:
-            value = _finite(self._target_value(attempt[1], "peak_background_rms_ratios", label))
-            return -math.inf if value is None else value
-
-        if all(ratio(attempt) == -math.inf for attempt in attempts):
-            return attempts[-1]
-        return max(attempts, key=ratio)
-
-    def _attempt_summary(
-        self, amplitude: float, result: Mapping[str, Any], error: str | None, label: str
-    ) -> dict[str, Any]:
-        return {
-            "control_amplitude": amplitude,
-            "resonant_frequency": _finite(
-                self._target_value(result, "resonant_frequencies", label)
-            ),
-            "target_amplitude": _finite(self._target_value(result, "target_amplitudes", label)),
-            "peak_background_rms_ratio": _finite(
-                self._target_value(result, "peak_background_rms_ratios", label)
-            ),
-            "accepted": error is None,
-            "reason": "accepted" if error is None else error,
-        }
 
     def _run_adaptive_chevron(
         self,
@@ -435,119 +311,13 @@ class CheckAdaptiveChevron(QubexTask):
             amplitudes={label: control_amplitude},
             n_shots=self.run_parameters["shots"].get_value(),
             shot_interval=self.run_parameters["interval"].get_value(),
-            target_amplitude_scale_bounds=self._target_amplitude_scale_bounds(control_amplitude),
+            target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
             plot=False,
             save_image=False,
         )
-        result_data = self._adaptive_result_data(adaptive_result)
+        result_data = adaptive_result_data(adaptive_result)
         result_data["figures"] = getattr(adaptive_result, "figures", {})
         return result_data
-
-    @staticmethod
-    def _target_amplitude_scale_bounds(control_amplitude: float) -> tuple[float, float]:
-        """Qubex's rescale bounds, capped so the rescaled amplitude stays within full scale.
-
-        Qubex multiplies the search amplitude by the clipped scale without capping it at 1.0,
-        so a saturated seed (e.g. 1.0 from CheckControlAmplitude) scaled up makes the final
-        Rect pulse raise "magnitude of iq signal must not exceed 1".
-        """
-        if not control_amplitude > 0.0:
-            raise ValueError(f"control_amplitude must be positive: {control_amplitude}")
-        max_scale = min(QUBEX_TARGET_AMPLITUDE_SCALE_MAX, 1.0 / control_amplitude)
-        # Keep the product at or below 1.0 even if rounding of 1.0 / a would overshoot it.
-        if control_amplitude * max_scale > 1.0:
-            max_scale = math.nextafter(max_scale, 0.0)
-        return min(QUBEX_TARGET_AMPLITUDE_SCALE_MIN, max_scale), max_scale
-
-    def _adaptive_result_data(self, adaptive_result: Any) -> dict[str, Any]:
-        data = getattr(adaptive_result, "data", adaptive_result)
-        if not isinstance(data, Mapping):
-            raise TypeError(
-                "estimate_qubit_frequency_from_chevron_adaptive returned "
-                f"unsupported data type: {type(data).__name__}"
-            )
-        return dict(data)
-
-    @staticmethod
-    def _target_value(result: Mapping[str, Any], key: str, label: str) -> Any:
-        values = result.get(key)
-        if not isinstance(values, Mapping):
-            return None
-        return values.get(label)
-
-    @staticmethod
-    def _amplitude_error(value: Any, name: str) -> str | None:
-        error = finite_value_error(value, name, minimum=0.0)
-        if error is not None:
-            return error
-        if float(value) <= MINIMUM_VALID_CONTROL_AMPLITUDE:
-            return (
-                f"{name} must be above {MINIMUM_VALID_CONTROL_AMPLITUDE:g}: {value} "
-                "(likely a spurious low-amplitude chevron arc)"
-            )
-        return None
-
-    def _build_figures(
-        self, result: Mapping[str, Any], label: str, resonant_frequency: float | None
-    ) -> list[go.Figure]:
-        figures_map = result.get("figures")
-        if isinstance(figures_map, Mapping):
-            preferred_keys = [
-                f"{label}_measurement",
-                f"{label}_transform",
-                f"{label}_search_measurement",
-                f"{label}_search_transform",
-                f"{label}_rough_measurement",
-                f"{label}_rough_transform",
-            ]
-            figures: list[go.Figure] = []
-            # A batch result holds every qubit's figures; keep only this qubit's.
-            ordered_keys = preferred_keys + [
-                key
-                for key in figures_map
-                if isinstance(key, str)
-                and key.startswith(f"{label}_")
-                and key not in preferred_keys
-            ]
-            for key in ordered_keys:
-                figure = figures_map.get(key)
-                if figure is None:
-                    continue
-                figures.append(figure)
-                if key == f"{label}_measurement" and resonant_frequency is not None:
-                    marked_fig = go.Figure(figure)
-                    marked_fig.add_vline(
-                        x=resonant_frequency,
-                        line_width=1,
-                        line_color="red",
-                        line_dash="dash",
-                        annotation_text=f"f = {resonant_frequency:.6f} GHz",
-                        annotation_position="top",
-                        annotation_font_color="red",
-                    )
-                    figures.append(marked_fig)
-            if figures:
-                return figures
-
-        fig_dict = result.get("fig")
-        if isinstance(fig_dict, Mapping):
-            base_fig = fig_dict.get(label)
-            if base_fig is not None:
-                if resonant_frequency is None:
-                    return [base_fig]
-                marked_fig = go.Figure(base_fig)
-                marked_fig.add_vline(
-                    x=resonant_frequency,
-                    line_width=1,
-                    line_color="red",
-                    line_dash="dash",
-                    annotation_text=f"f = {resonant_frequency:.6f} GHz",
-                    annotation_position="top",
-                    annotation_font_color="red",
-                )
-                return [base_fig, marked_fig]
-
-        return []
 
     @override
     def batch_run(self, backend: QubexBackend, qids: list[str]) -> RunResult:
@@ -562,7 +332,7 @@ class CheckAdaptiveChevron(QubexTask):
         """
         exp = self.get_experiment(backend)
         labels = {qid: self.get_qubit_label(backend, qid) for qid in qids}
-        inputs: dict[str, _ChevronInputs] = {}
+        inputs: dict[str, ChevronInputs] = {}
         input_errors: dict[str, str] = {}
         for qid, label in labels.items():
             try:
@@ -571,8 +341,10 @@ class CheckAdaptiveChevron(QubexTask):
                 input_errors[label] = f"CheckAdaptiveChevron inputs for {label}: {error}"
                 run_logger(logger).error(input_errors[label])
 
-        units, qid_slots = self._measurement_units(
-            backend, [qid for qid in qids if labels[qid] in inputs]
+        units, qid_slots = measurement_units(
+            backend,
+            [qid for qid in qids if labels[qid] in inputs],
+            multiplex=bool(self._run_value("multiplex_qubits")),
         )
         unit_labels = [[labels[qid] for qid in unit] for unit in units]
         slots = {labels[qid]: slot for qid, slot in qid_slots.items()}
@@ -596,40 +368,24 @@ class CheckAdaptiveChevron(QubexTask):
             for label, amplitude in amplitudes.items():
                 error = self._validation_error(result, label)
                 attempts[label].append((amplitude, result, error))
-                self._log_attempt(label, amplitude, result, error)
+                run_logger(logger).info(
+                    attempt_log_message("batch_run", label, amplitude, result, error)
+                )
             pending = [label for label in amplitudes if attempts[label][-1][2] is not None]
             round_index += 1
 
         self.save_calibration(backend)
-        return RunResult(raw_result=self._merged_result(attempts, inputs, input_errors))
+        return RunResult(raw_result=merged_result(attempts, inputs, input_errors))
 
-    def _batch_inputs(self, backend: QubexBackend, qid: str) -> _ChevronInputs:
+    def _batch_inputs(self, backend: QubexBackend, qid: str) -> ChevronInputs:
         """Resolve and validate one qubit's inputs from its stored calibration."""
         if self.input_parameters_from_snapshot:
             raise ValueError(
                 "batch execution cannot replay per-qubit snapshot inputs; "
                 "re-execute one qubit at a time"
             )
-        declarations = self.__class__.input_spec
-        resolved = {name: declaration.create_model() for name, declaration in declarations.items()}
-        populate_input_parameters(
-            resolved,
-            declarations,
-            qubit_role_data_sources(dict(self._stored_calibration(backend, qid))),
-        )
-        values: dict[str, float] = {}
-        for name, declaration in declarations.items():
-            value = resolved[name].value
-            declaration.validate_effective_value(name, value)
-            error = finite_value_error(value, name)
-            if error is not None:
-                raise ValueError(error)
-            values[name] = float(cast("int | float | str", value))
-        return _ChevronInputs(
-            control_frequency=values["control_frequency"],
-            readout_frequency=values["readout_frequency"],
-            readout_amplitude=values["readout_amplitude"],
-            control_amplitude=values["coarse_control_amplitude"],
+        return resolve_chevron_inputs(
+            self.__class__.input_spec, self._stored_calibration(backend, qid)
         )
 
     @staticmethod
@@ -645,39 +401,16 @@ class CheckAdaptiveChevron(QubexTask):
             project_id=project_id, chip_id=chip_id, qid=qid
         )
 
-    def _measurement_units(
-        self, backend: QubexBackend, qids: list[str]
-    ) -> tuple[list[list[str]], dict[str, int]]:
-        """Qids measured by one call, and each multiplexed qid's local MUX slot.
-
-        With ``multiplex_qubits`` a unit is the batch's qubits of one MUX;
-        otherwise, and for a standalone qubit, it is one qubit.
-        """
-        if not self._run_value("multiplex_qubits"):
-            return [[qid] for qid in qids], {}
-        mapping = backend.ensure_mux_mapping_compatible()
-        units: dict[str, list[str]] = {}
-        slots: dict[str, int] = {}
-        for qid in qids:
-            mux_id = mapping.find_mux(qid)
-            if mux_id is None:
-                units[f"qid:{qid}"] = [qid]
-                continue
-            units.setdefault(f"mux:{mux_id}", []).append(qid)
-            slots[qid] = mapping.slot_of(qid)
-        return list(units.values()), slots
-
     def _measure_units(
         self,
         exp: Any,
         units: list[list[str]],
-        inputs: Mapping[str, _ChevronInputs],
+        inputs: Mapping[str, ChevronInputs],
         amplitudes: Mapping[str, float],
         slots: Mapping[str, int],
     ) -> dict[str, Any]:
         """One attempt for the qubits in ``amplitudes``, merged into one result."""
-        merged: dict[str, Any] = {key: {} for key in (*_PER_TARGET_KEYS, "figures")}
-        merged["readout_groups"] = []
+        merged = empty_attempt_result()
         for unit in units:
             labels = [label for label in unit if label in amplitudes]
             if not labels:
@@ -688,18 +421,14 @@ class CheckAdaptiveChevron(QubexTask):
             else:
                 result = self._run_single(exp, labels[0], inputs[labels[0]], amplitudes[labels[0]])
                 merged["readout_groups"].append(labels)
-            for key in _PER_TARGET_KEYS:
-                merged[key].update(result.get(key) or {})
-            merged["figures"].update(result.get("figures") or {})
-            merged["time_range"] = result.get("time_range")
-            merged["detuning_range"] = result.get("detuning_range")
+            merge_unit_result(merged, result)
         return merged
 
     def _run_multiplexed(
         self,
         exp: Any,
         labels: list[str],
-        inputs: Mapping[str, _ChevronInputs],
+        inputs: Mapping[str, ChevronInputs],
         amplitudes: Mapping[str, float],
         slots: Mapping[str, int],
     ) -> dict[str, Any]:
@@ -732,7 +461,7 @@ class CheckAdaptiveChevron(QubexTask):
             )
 
     def _run_single(
-        self, exp: Any, label: str, inputs: _ChevronInputs, amplitude: float
+        self, exp: Any, label: str, inputs: ChevronInputs, amplitude: float
     ) -> dict[str, Any]:
         """Measure one qubit with the Qubex adaptive chevron under ``run``'s settings."""
         with (
@@ -752,53 +481,3 @@ class CheckAdaptiveChevron(QubexTask):
                 qubit_frequency=inputs.control_frequency,
                 control_amplitude=amplitude,
             )
-
-    def _log_attempt(
-        self, label: str, amplitude: float, result: Mapping[str, Any], error: str | None
-    ) -> None:
-        run_logger(logger).info(
-            f"[batch_run] CheckAdaptiveChevron attempt for {label}: "
-            f"control_amplitude={amplitude:.6g}, "
-            "peak_background_rms_ratio="
-            f"{self._target_value(result, 'peak_background_rms_ratios', label)}, "
-            f"target_amplitude={self._target_value(result, 'target_amplitudes', label)}, "
-            f"{'accepted' if error is None else f'rejected ({error})'}"
-        )
-
-    def _merged_result(
-        self,
-        attempts: Mapping[str, list[Attempt]],
-        inputs: Mapping[str, _ChevronInputs],
-        input_errors: Mapping[str, str],
-    ) -> dict[str, Any]:
-        """Each qubit's selected attempt, merged into the payload ``postprocess`` reads."""
-        merged: dict[str, Any] = {key: {} for key in (*_PER_TARGET_KEYS, "figures")}
-        merged.update(
-            {
-                "control_amplitude_used": {},
-                "attempts": {},
-                "readout_amplitude_used": {},
-                "input_errors": dict(input_errors),
-            }
-        )
-        for label, label_attempts in attempts.items():
-            if not label_attempts:
-                continue
-            amplitude, result, _ = self._select_attempt(label_attempts, label)
-            for key in _PER_TARGET_KEYS:
-                value = self._target_value(result, key, label)
-                if value is not None:
-                    merged[key][label] = value
-            figures = result.get("figures") or {}
-            merged["figures"].update(
-                {key: figure for key, figure in figures.items() if key.startswith(f"{label}_")}
-            )
-            merged.setdefault("time_range", result.get("time_range"))
-            merged.setdefault("detuning_range", result.get("detuning_range"))
-            merged["control_amplitude_used"][label] = amplitude
-            merged["readout_amplitude_used"][label] = inputs[label].readout_amplitude
-            merged["attempts"][label] = [
-                self._attempt_summary(attempt_amplitude, attempt_result, error, label)
-                for attempt_amplitude, attempt_result, error in label_attempts
-            ]
-        return merged

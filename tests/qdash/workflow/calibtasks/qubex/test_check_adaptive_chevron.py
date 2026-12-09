@@ -7,6 +7,9 @@ import pytest
 
 from qdash.datamodel.task import InputParameterModel as ParameterModel
 from qdash.workflow.calibtasks.base import RunResult
+from qdash.workflow.calibtasks.qubex.one_qubit_coarse._adaptive_chevron import (
+    target_amplitude_scale_bounds,
+)
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron import (
     DEFAULT_MINIMUM_PEAK_BACKGROUND_RMS_RATIO,
     CheckAdaptiveChevron,
@@ -150,15 +153,13 @@ class TestTargetAmplitudeScaleBounds:
     def test_caps_upper_bound_at_full_scale(
         self, control_amplitude: float, expected: tuple[float, float]
     ) -> None:
-        assert CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude) == expected
+        assert target_amplitude_scale_bounds(control_amplitude) == expected
 
     @pytest.mark.parametrize(
         "control_amplitude", [1e-4, 0.07, 0.29, 0.3, 0.7, 0.95, 0.9999999, 1.0]
     )
     def test_rescaled_amplitude_never_exceeds_full_scale(self, control_amplitude: float) -> None:
-        min_scale, max_scale = CheckAdaptiveChevron._target_amplitude_scale_bounds(
-            control_amplitude
-        )
+        min_scale, max_scale = target_amplitude_scale_bounds(control_amplitude)
 
         assert control_amplitude * max_scale <= 1.0
         assert 0.0 < min_scale <= max_scale
@@ -166,7 +167,7 @@ class TestTargetAmplitudeScaleBounds:
     @pytest.mark.parametrize("control_amplitude", [0.0, -0.1, float("nan")])
     def test_rejects_non_positive_amplitude(self, control_amplitude: float) -> None:
         with pytest.raises(ValueError, match="control_amplitude must be positive"):
-            CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude)
+            target_amplitude_scale_bounds(control_amplitude)
 
     def test_run_passes_capped_bounds_for_each_attempt(
         self, monkeypatch: pytest.MonkeyPatch
