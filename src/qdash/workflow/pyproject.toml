@@ -11,7 +11,7 @@ dependencies = [
     "scipy",
     "matplotlib>=3.8.0,<4.0.0",
     "pyyaml==6.0.3",
-    "qubex[backend]",
+    "netcdf4>=1.7.4",
     "filelock>=3.17.0",
     "gitpython>=3.1.62",
     # Not imported directly; keeps the security floor on matplotlib's Pillow dependency.
@@ -23,6 +23,11 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "typing-extensions>=4.12.0",
 ]
+
+[project.optional-dependencies]
+# The Qubex backend and its built-in tasks. A worker that runs only a custom backend can
+# sync without this extra; the default image and development environments include it.
+qubex = ["qubex[backend]"]
 
 [tool.uv]
 package = false

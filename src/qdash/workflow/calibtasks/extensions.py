@@ -4,11 +4,13 @@
 built-in layout: ``<root>/<backend>/**/<module>.py``. Importing a module registers its
 ``BaseTask`` subclasses in ``BaseTask.registry`` through ``BaseTask.__init_subclass__``, so
 custom tasks sit next to the built-in tasks without replacing ``calibtasks/``.
-``qdash.workflow.calibtasks`` calls ``load_custom_tasks`` once the built-in tasks are
-registered, so every process that imports a task module sees the custom tasks too.
+``ensure_backend_tasks_loaded`` in ``calibtasks/loader.py`` calls ``load_custom_tasks`` for
+the directories of one backend once its built-in tasks are registered, so a process sees the
+custom tasks of every backend it runs without importing the directories of other backends.
 
 Loading rules:
 
+- ``backends`` limits loading to the named backend directories; ``None`` loads all of them.
 - Roots load in the listed order, and the modules of a backend directory in the order of
   their relative path components, as the API catalog parses them. A task whose backend and
   name are already registered replaces the earlier class, built-in or custom, so the last
@@ -30,6 +32,8 @@ Loading rules:
   again when its turn comes, so the winner follows path order even across relative imports.
 - Calling the loader again imports only modules it has not imported or tried before, so it
   is idempotent.
+- Loading holds ``TASK_LOAD_LOCK``, so concurrent calls run one after another and each
+  returns only once the registry holds the tasks it loaded.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ import importlib.util
 import logging
 import os
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -52,11 +57,16 @@ from qdash.common.config.path_resolver import (
 from qdash.workflow.calibtasks.base import BaseTask
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Collection, Iterator, Sequence
 
 logger = logging.getLogger(__name__)
 
 EXTENSION_PACKAGE_PREFIX: Final = "_qdash_calibtasks_ext_"
+
+# Serializes task registration: a thread must not see a module in ``sys.modules`` before its
+# tasks are registered, nor have its registrations undone by another thread's rollback.
+# Re-entrant so a module imported under the lock may load tasks itself.
+TASK_LOAD_LOCK: Final = threading.RLock()
 
 # Modules that raised on import; never retried in this process.
 _failed_modules: set[str] = set()
@@ -94,13 +104,17 @@ def extension_package_name(root: Path) -> str:
     return f"{EXTENSION_PACKAGE_PREFIX}{digest}"
 
 
-def load_custom_tasks(paths: Sequence[Path] | None = None) -> CustomTaskLoad:
+def load_custom_tasks(
+    paths: Sequence[Path] | None = None, *, backends: Collection[str] | None = None
+) -> CustomTaskLoad:
     """Import custom task modules and register their tasks next to the built-in ones.
 
     Parameters
     ----------
     paths : Sequence[Path] | None
         Task directories to load, in order. Defaults to ``CALIB_TASKS_EXTRA_PATHS``.
+    backends : Collection[str] | None
+        Backend directories to load under each root. Defaults to every backend directory.
 
     Returns
     -------
@@ -110,39 +124,42 @@ def load_custom_tasks(paths: Sequence[Path] | None = None) -> CustomTaskLoad:
 
     Notes
     -----
-    The fake backend borrows qubex classes when ``qdash.workflow.calibtasks`` is imported.
-    A caller that loads more tasks later and needs the fake backend to borrow a replaced
-    qubex class calls ``route_qubex_tasks_to_fake_backend`` afterwards.
+    Load the built-in tasks of a backend first, as ``ensure_backend_tasks_loaded`` does;
+    a built-in module imported afterwards registers its classes over the custom ones.
+    The fake backend borrows qubex classes when ``ensure_backend_tasks_loaded("fake")``
+    runs. A caller that loads more tasks later and needs the fake backend to borrow a
+    replaced qubex class calls ``route_qubex_tasks_to_fake_backend`` afterwards.
 
     """
     if paths is None:
         roots = resolve_extra_calibtasks_paths()
     else:
         roots = tuple(dict.fromkeys(Path(path).expanduser().resolve() for path in paths))
-    load = CustomTaskLoad()
-    modules_at_start = set(sys.modules)
-    for root in roots:
-        if not root.is_dir():
-            logger.info("Custom calibration task directory %s does not exist; skipping", root)
-            load.missing_roots.append(root)
-            continue
-        load.roots.append(root)
-        package = _ensure_root_package(root)
-        for backend, module_name, source in _iter_task_modules(root, package):
-            if module_name in _failed_modules:
+    with TASK_LOAD_LOCK:
+        load = CustomTaskLoad()
+        modules_at_start = set(sys.modules)
+        for root in roots:
+            if not root.is_dir():
+                logger.info("Custom calibration task directory %s does not exist; skipping", root)
+                load.missing_roots.append(root)
                 continue
-            if module_name not in sys.modules:
-                _import_task_module(backend, module_name, source, load)
-            elif module_name not in modules_at_start:
-                # An earlier module imported this one during this call, so its classes
-                # registered before that module's own; register them again in path order.
-                _reregister_module_tasks(backend, module_name, source, load)
-    if load.modules:
-        logger.info(
-            "Loaded %d custom calibration task module(s) registering %d task(s)",
-            len(load.modules),
-            len(load.registrations),
-        )
+            load.roots.append(root)
+            package = _ensure_root_package(root)
+            for backend, module_name, source in _iter_task_modules(root, package, backends):
+                if module_name in _failed_modules:
+                    continue
+                if module_name not in sys.modules:
+                    _import_task_module(backend, module_name, source, load)
+                elif module_name not in modules_at_start:
+                    # An earlier module imported this one during this call, so its classes
+                    # registered before that module's own; register them again in path order.
+                    _reregister_module_tasks(backend, module_name, source, load)
+        if load.modules:
+            logger.info(
+                "Loaded %d custom calibration task module(s) registering %d task(s)",
+                len(load.modules),
+                len(load.registrations),
+            )
     return load
 
 
@@ -165,8 +182,12 @@ def _is_public_entry(name: str, path: Path) -> bool:
     return False
 
 
-def _iter_task_modules(root: Path, package: str) -> Iterator[tuple[str, str, Path]]:
+def _iter_task_modules(
+    root: Path, package: str, backends: Collection[str] | None = None
+) -> Iterator[tuple[str, str, Path]]:
     """Yield ``(backend, module name, file)`` for each task module under ``root``.
+
+    ``backends`` limits the walk to the named backend directories.
 
     Modules of a backend come in the order of their relative path components, the order in
     which the API catalog parses them, so both keep the same last definition of a task.
@@ -175,6 +196,8 @@ def _iter_task_modules(root: Path, package: str) -> Iterator[tuple[str, str, Pat
         if not backend_dir.is_dir() or not _is_public_entry(backend_dir.name, backend_dir):
             continue
         backend = backend_dir.name
+        if backends is not None and backend not in backends:
+            continue
         modules: list[tuple[tuple[str, ...], Path]] = []
         for directory, dirnames, filenames in os.walk(backend_dir):
             current = Path(directory)

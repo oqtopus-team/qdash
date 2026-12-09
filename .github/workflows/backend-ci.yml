@@ -86,7 +86,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # ci-lint regenerates qdash.sdk._generated with the pinned Fern CLI (npx) and its
       # generator image (Docker, preinstalled on the runner) to check it is fresh.
@@ -125,7 +125,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       - name: Run type check
         run: task ci-typecheck
@@ -158,7 +158,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
       # The caddy service builds its image from ui/Dockerfile; the development overlay names

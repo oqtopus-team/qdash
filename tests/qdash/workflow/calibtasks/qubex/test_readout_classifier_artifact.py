@@ -24,10 +24,10 @@ from qdash.workflow.calibtasks.qubex.measurement.readout_classification import (
     ReadoutClassification,
 )
 from qdash.workflow.calibtasks.qubex.raw_data import (
+    StateClassifierRawData,
     extract_state_classifier_raw_data,
     state_classifier_raw_data,
 )
-from qdash.workflow.calibtasks.raw_data import StateClassifierRawData
 from qdash.workflow.engine.task.executor import TaskExecutor
 
 

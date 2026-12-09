@@ -32,9 +32,9 @@ logger = logging.getLogger(__name__)
 def route_qubex_tasks_to_fake_backend() -> None:
     """Route every configured fake task without a fake implementation to its qubex class.
 
-    ``qdash.workflow.calibtasks`` calls this after it loads custom tasks, so a custom qubex
-    task that replaces a built-in one, or that ``backend.yaml`` lists for the fake backend,
-    is routed too. Running it again re-routes borrowed entries to the current qubex classes
+    ``ensure_backend_tasks_loaded("fake")`` calls this after it loads custom tasks, so a
+    custom qubex task that replaces a built-in one, or that ``backend.yaml`` lists for the
+    fake backend, is routed too. Running it again re-routes borrowed entries to the current qubex classes
     and keeps the classes that declare ``backend = "fake"``.
     """
     import qdash.workflow.calibtasks.qubex  # noqa: F401

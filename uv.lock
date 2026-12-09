@@ -3427,6 +3427,7 @@ dependencies = [
     { name = "filelock" },
     { name = "gitpython" },
     { name = "matplotlib" },
+    { name = "netcdf4" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -3437,11 +3438,15 @@ dependencies = [
     { name = "pymongo" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
-    { name = "qubex", extra = ["backend"] },
     { name = "ruamel-yaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
+]
+
+[package.optional-dependencies]
+qubex = [
+    { name = "qubex", extra = ["backend"] },
 ]
 
 [package.metadata]
@@ -3449,6 +3454,7 @@ requires-dist = [
     { name = "filelock", specifier = ">=3.17.0" },
     { name = "gitpython", specifier = ">=3.1.62" },
     { name = "matplotlib", specifier = ">=3.8.0,<4.0.0" },
+    { name = "netcdf4", specifier = ">=1.7.4" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "pillow", specifier = ">=12.2.0" },
     { name = "pint", specifier = ">=0.24" },
@@ -3458,11 +3464,12 @@ requires-dist = [
     { name = "pymongo", specifier = "==4.18.3" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "qubex", extras = ["backend"], git = "https://github.com/amachino/qubex.git?branch=develop" },
+    { name = "qubex", extras = ["backend"], marker = "extra == 'qubex'", git = "https://github.com/amachino/qubex.git?branch=develop" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
+provides-extras = ["qubex"]
 
 [[package]]
 name = "qdldl"
