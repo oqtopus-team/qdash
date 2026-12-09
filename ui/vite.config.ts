@@ -1,8 +1,9 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
+import { defineConfig } from "vite-plus";
+import { fastForks } from "vitest-pool-fastforks";
 
 /**
  * The settings `/runtime-config.js` hands the app, read from the environment of the
@@ -60,15 +61,22 @@ function backendPathsNotFound(): Plugin {
   };
 }
 
+// Vitest sets VITEST before it loads this file. Tests keep the plugin set they had under a
+// separate Vitest config: route code splitting, the route tree generator, Tailwind, and the dev
+// server middleware stay out of the test run.
+const isVitest = Boolean(process.env.VITEST);
+
 export default defineConfig({
   // The router plugin generates the route tree and code-splits routes, so it runs before react().
-  plugins: [
-    tanstackRouter({ target: "react", autoCodeSplitting: true }),
-    react(),
-    tailwindcss(),
-    runtimeConfig(),
-    backendPathsNotFound(),
-  ],
+  plugins: isVitest
+    ? [react()]
+    : [
+        tanstackRouter({ target: "react", autoCodeSplitting: true }),
+        react(),
+        tailwindcss(),
+        runtimeConfig(),
+        backendPathsNotFound(),
+      ],
   resolve: {
     tsconfigPaths: true,
   },
@@ -78,5 +86,105 @@ export default defineConfig({
     strictPort: true,
     // Caddy and Cloudflare Tunnel reach the dev server under their own host names.
     allowedHosts: true,
+  },
+  test: {
+    // Vitest runs in CI must use the fast pool; local runs on an older Node.js fall back to
+    // forks. Other config loaders such as knip and vp lint do not set VITEST, so they never
+    // throw.
+    pool: fastForks({ fallback: isVitest && process.env.CI ? "error" : "forks" }),
+    setupFiles: ["./vitest.setup.ts"],
+    // Node 25+ enables Web Storage by default, which shadows happy-dom's localStorage.
+    execArgv: ["--no-experimental-webstorage"],
+    // A followed link would make happy-dom fetch the page from localhost and move the URL;
+    // tests stay on the page they rendered, as they did in jsdom.
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          navigation: { disableMainFrameNavigation: true, disableFallbackToSetURL: true },
+        },
+      },
+    },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "dom",
+          environment: "happy-dom",
+          include: ["src/**/*.test.tsx"],
+        },
+      },
+      {
+        // Logic tests skip the happy-dom startup; a .test.ts that needs the DOM starts with
+        // `// @vitest-environment happy-dom`.
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["src/**/*.test.ts"],
+        },
+      },
+    ],
+  },
+  lint: {
+    ignorePatterns: [
+      "node_modules/**",
+      "dist/**",
+      "src/schemas/**",
+      "src/client/**",
+      "src/routeTree.gen.ts",
+    ],
+    options: {
+      maxWarnings: 15,
+    },
+    plugins: ["typescript", "react"],
+    rules: {
+      "react/rules-of-hooks": "error",
+      "react/exhaustive-deps": "warn",
+      "typescript/no-explicit-any": "warn",
+      "typescript/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+        },
+      ],
+      "react/globals": "off",
+      "react/immutability": "off",
+      "react/incompatible-library": "off",
+      "react/preserve-manual-memoization": "off",
+      "react/purity": "off",
+      "react/refs": "off",
+      "react/set-state-in-effect": "off",
+      "react/static-components": "off",
+    },
+    overrides: [
+      {
+        files: ["src/components/ui/**", "src/components/charts/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: ["@/components/features/**", "@/features/**", "**/features/**"],
+                  message:
+                    "Primitives and charts must not depend on feature modules. Promote the shared piece into components/ui or components/charts, or pass it in through props.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  },
+  fmt: {
+    ignorePatterns: [
+      "dist/**",
+      "**/*.md",
+      "src/client/**",
+      "src/schemas/**",
+      "src/routeTree.gen.ts",
+    ],
+    printWidth: 100,
   },
 });

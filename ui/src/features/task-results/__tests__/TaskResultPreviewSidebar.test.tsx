@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TaskResultPreviewSidebar } from "@/features/task-results/TaskResultPreviewSidebar";
 import { renderWithRouter } from "@/test/router";

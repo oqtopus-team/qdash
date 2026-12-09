@@ -55,7 +55,10 @@ import {
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME, createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
-import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
+import {
+  createToolSearchExtension,
+  TOOL_SEARCH_TOOL_NAME,
+} from "@earendil-works/pi-durable/tool-search";
 import {
   deferredToolsGuideline,
   QDASH_SCRIPT_GUIDELINE,
@@ -182,7 +185,10 @@ function boundNestedResult(call: ToolHookCall, result: ToolExecutionResult): Too
     ...withoutData,
     isError: true,
     output: [{ type: "text", text: message }],
-    diagnostics: [...(rest.diagnostics ?? []), { severity: "error", code: "nested_data_too_large", message }],
+    diagnostics: [
+      ...(rest.diagnostics ?? []),
+      { severity: "error", code: "nested_data_too_large", message },
+    ],
   };
 }
 
@@ -211,7 +217,11 @@ export interface ToolPolicy {
  * after a restart, so the answer does not depend on the parent's code running
  * in this process when the nested call starts.
  */
-async function parentToolName(call: ToolHookCall, api: HookApi, context: Context): Promise<string | undefined> {
+async function parentToolName(
+  call: ToolHookCall,
+  api: HookApi,
+  context: Context,
+): Promise<string | undefined> {
   const parent = call.parent?.taskId;
   if (parent === undefined) return undefined;
   const live = await api.snapshot(LiveDoc, api.conversationId, context);
@@ -235,7 +245,9 @@ async function parentToolName(call: ToolHookCall, api: HookApi, context: Context
 export function toolPolicyExtension(options: ToolPolicy): Extension {
   const nested = new Set(options.nestedTools);
   const deferred = new Set(options.deferredTools);
-  const internal = new Map(Object.entries(options.internalCalls ?? {}).map(([name, callers]) => [name, new Set(callers)]));
+  const internal = new Map(
+    Object.entries(options.internalCalls ?? {}).map(([name, callers]) => [name, new Set(callers)]),
+  );
   const allowed = async (call: ToolHookCall, api: HookApi, context: Context): Promise<boolean> => {
     if (call.parent === undefined || nested.has(call.name)) return true;
     const callers = internal.get(call.name);
@@ -249,7 +261,9 @@ export function toolPolicyExtension(options: ToolPolicy): Extension {
       hook(ToolTask, {
         beforeTool: async (call: ToolHookCall, api: HookApi, context: Context) => {
           if (await allowed(call, api, context)) return undefined;
-          console.warn(`[agent-runtime] blocked nested call to ${call.name} from ${call.parent?.callId}`);
+          console.warn(
+            `[agent-runtime] blocked nested call to ${call.name} from ${call.parent?.callId}`,
+          );
           return { block: nestedBlockMessage(call.name) };
         },
         afterTool: (call: ToolHookCall, result: ToolExecutionResult) => {
@@ -290,13 +304,20 @@ function forScripts(agent: Agent, scriptTools: ReadonlySet<string>): Agent {
  * script's `tools`. The prepared source exists only for this run: the model's
  * call keeps the code it wrote, and a replay prepares it again the same way.
  */
-function boundedCodemode(tool: ToolRegistration, scriptTools: ReadonlySet<string>): ToolRegistration {
+function boundedCodemode(
+  tool: ToolRegistration,
+  scriptTools: ReadonlySet<string>,
+): ToolRegistration {
   return {
     ...tool,
     execute: (args: unknown, api, context: Context) => {
       const code = (args as { code?: unknown }).code;
-      const bounded = typeof code === "string" ? { ...(args as object), code: prepareScript(code) } : args;
-      const scriptApi = { ...api, agent: async (inner: Context) => forScripts(await api.agent(inner), scriptTools) };
+      const bounded =
+        typeof code === "string" ? { ...(args as object), code: prepareScript(code) } : args;
+      const scriptApi = {
+        ...api,
+        agent: async (inner: Context) => forScripts(await api.agent(inner), scriptTools),
+      };
       return tool.execute(bounded as never, scriptApi, context);
     },
   };
@@ -322,7 +343,8 @@ export function buildCodemodeExtensions(sandbox: CodemodeSandbox, policy: ToolPo
         ...(codemode.wraps ?? []),
         wrapSection(CODEMODE_TOOL_NAME, (inner) => ({
           ...inner,
-          render: (input, context) => inner.render({ ...input, agent: forScripts(input.agent, scriptTools) }, context),
+          render: (input, context) =>
+            inner.render({ ...input, agent: forScripts(input.agent, scriptTools) }, context),
         })),
       ],
     },

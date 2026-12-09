@@ -52,38 +52,50 @@ export function contextSummary(): string {
   const profile = currentContext.profile ?? "env/default";
   const chip = currentContext.chipId ?? "auto-chip";
   const session = currentContext.agentSessionId ? ` session:${shortId(currentContext.agentSessionId)}` : "";
-  const target = currentContext.qid ? ` q${currentContext.qid}` : currentContext.couplingId ? ` c${currentContext.couplingId}` : "";
+  const target = currentContext.qid
+    ? ` q${currentContext.qid}`
+    : currentContext.couplingId
+      ? ` c${currentContext.couplingId}`
+      : "";
   const investigation = currentContext.investigation?.name ? ` investigation:${currentContext.investigation.name}` : "";
   return `qdash ${profile} ${chip}${target}${session}${investigation}`;
 }
 
 export function contextStatusLine(theme?: Theme): string {
-  const accent = (value: string) => theme ? theme.fg("accent", value) : value;
-  const dim = (value: string) => theme ? theme.fg("dim", value) : value;
-  const success = (value: string) => theme ? theme.fg("success", value) : value;
-  const warn = (value: string) => theme ? theme.fg("warning", value) : value;
+  const accent = (value: string) => (theme ? theme.fg("accent", value) : value);
+  const dim = (value: string) => (theme ? theme.fg("dim", value) : value);
+  const success = (value: string) => (theme ? theme.fg("success", value) : value);
+  const warn = (value: string) => (theme ? theme.fg("warning", value) : value);
   const profile = currentContext.profile ?? (shouldUseEnv({}) ? "env" : selectedProfile({}));
   const chip = currentContext.chipId ?? "auto";
   const session = currentContext.agentSessionId ? shortId(currentContext.agentSessionId, 8) : "none";
-  const target = currentContext.qid ? `q${currentContext.qid}` : currentContext.couplingId ? `c${currentContext.couplingId}` : "none";
+  const target = currentContext.qid
+    ? `q${currentContext.qid}`
+    : currentContext.couplingId
+      ? `c${currentContext.couplingId}`
+      : "none";
   const profileText = `${dim("profile")} ${success(profile)}`;
   const chipText = `${dim("chip")} ${currentContext.chipId ? success(chip) : warn(chip)}`;
   const targetText = `${dim("target")} ${currentContext.qid || currentContext.couplingId ? success(target) : dim(target)}`;
   const sessionText = `${dim("agent")} ${currentContext.agentSessionId ? success(session) : dim(session)}`;
-  return [
-    `${accent("◆")} ${accent("QDash")}`,
-    profileText,
-    `${accent("▣")} ${chipText}`,
-    targetText,
-    sessionText,
-  ].join(dim("  │  "));
+  return [`${accent("◆")} ${accent("QDash")}`, profileText, `${accent("▣")} ${chipText}`, targetText, sessionText].join(
+    dim("  │  "),
+  );
 }
 
 export function isQDashContextState(value: unknown): value is QDashContextState {
   if (!value || typeof value !== "object") return false;
   const context = value as QDashContextState;
-  const stringsValid = [context.profile, context.chipId, context.agentSessionId, context.qid, context.couplingId, context.taskName, context.lastExecutionId, context.lastTaskId]
-    .every((item) => item === undefined || typeof item === "string");
+  const stringsValid = [
+    context.profile,
+    context.chipId,
+    context.agentSessionId,
+    context.qid,
+    context.couplingId,
+    context.taskName,
+    context.lastExecutionId,
+    context.lastTaskId,
+  ].every((item) => item === undefined || typeof item === "string");
   if (!stringsValid) return false;
   if (context.investigation === undefined) return true;
   try {
@@ -114,7 +126,17 @@ export function saveGlobalContext(context: QDashContextState): void {
 
 export function adoptContextFromToolInput(input: unknown): boolean {
   if (!input || typeof input !== "object") return false;
-  const params = input as { profile?: unknown; chipId?: unknown; sessionId?: unknown; qid?: unknown; couplingId?: unknown; taskName?: unknown; taskId?: unknown; executionId?: unknown; useEnv?: unknown };
+  const params = input as {
+    profile?: unknown;
+    chipId?: unknown;
+    sessionId?: unknown;
+    qid?: unknown;
+    couplingId?: unknown;
+    taskName?: unknown;
+    taskId?: unknown;
+    executionId?: unknown;
+    useEnv?: unknown;
+  };
   let changed = false;
 
   if (typeof params.profile === "string" && params.profile.trim()) {
@@ -135,7 +157,11 @@ export function adoptContextFromToolInput(input: unknown): boolean {
     changed = true;
   }
 
-  if (typeof params.sessionId === "string" && params.sessionId.trim() && currentContext.agentSessionId !== params.sessionId.trim()) {
+  if (
+    typeof params.sessionId === "string" &&
+    params.sessionId.trim() &&
+    currentContext.agentSessionId !== params.sessionId.trim()
+  ) {
     currentContext = { ...currentContext, agentSessionId: params.sessionId.trim() };
     changed = true;
   }
@@ -146,13 +172,21 @@ export function adoptContextFromToolInput(input: unknown): boolean {
     changed = true;
   }
 
-  if (typeof params.couplingId === "string" && params.couplingId.trim() && currentContext.couplingId !== params.couplingId.trim()) {
+  if (
+    typeof params.couplingId === "string" &&
+    params.couplingId.trim() &&
+    currentContext.couplingId !== params.couplingId.trim()
+  ) {
     const { qid: _qid, ...rest } = currentContext;
     currentContext = { ...rest, couplingId: params.couplingId.trim() };
     changed = true;
   }
 
-  if (typeof params.taskName === "string" && params.taskName.trim() && currentContext.taskName !== params.taskName.trim()) {
+  if (
+    typeof params.taskName === "string" &&
+    params.taskName.trim() &&
+    currentContext.taskName !== params.taskName.trim()
+  ) {
     currentContext = { ...currentContext, taskName: params.taskName.trim() };
     changed = true;
   }
@@ -162,7 +196,11 @@ export function adoptContextFromToolInput(input: unknown): boolean {
     changed = true;
   }
 
-  if (typeof params.executionId === "string" && params.executionId.trim() && currentContext.lastExecutionId !== params.executionId.trim()) {
+  if (
+    typeof params.executionId === "string" &&
+    params.executionId.trim() &&
+    currentContext.lastExecutionId !== params.executionId.trim()
+  ) {
     currentContext = { ...currentContext, lastExecutionId: params.executionId.trim() };
     changed = true;
   }

@@ -7,7 +7,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 
 import { parseSearch, stringifySearch } from "@/lib/router/search";
 

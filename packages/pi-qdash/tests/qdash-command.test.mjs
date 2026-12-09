@@ -29,7 +29,10 @@ function isolateEnv(t, values = {}) {
   });
   const qdashDir = join(process.env.XDG_CONFIG_HOME, "qdash");
   mkdirSync(qdashDir, { recursive: true });
-  return { toml: join(qdashDir, "config.toml"), contextFile: join(process.env.PI_CODING_AGENT_DIR, "qdash-context.json") };
+  return {
+    toml: join(qdashDir, "config.toml"),
+    contextFile: join(process.env.PI_CODING_AGENT_DIR, "qdash-context.json"),
+  };
 }
 
 async function fakeQDash(t, chips) {
@@ -40,7 +43,11 @@ async function fakeQDash(t, chips) {
     requests.push({ key: `${request.method} ${url.pathname}`, authorization: request.headers.authorization });
     const found = url.pathname === "/chips";
     response.writeHead(found ? 200 : 404, { "content-type": "application/json" });
-    response.end(JSON.stringify(found ? { chips: chips.map((chip_id) => ({ chip_id, activity_status: "active" })) } : { detail: "not found" }));
+    response.end(
+      JSON.stringify(
+        found ? { chips: chips.map((chip_id) => ({ chip_id, activity_status: "active" })) } : { detail: "not found" },
+      ),
+    );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
@@ -72,7 +79,8 @@ async function extension() {
   return { commands, run, notes, widgets, statuses };
 }
 
-const twoProfiles = (lab, other) => `default_profile = "lab"\n\n[lab]\nbase_url = "${lab}"\napi_token = "${SECRET}"\n\n[other]\nbase_url = "${other}"\napi_token = "other-token"\n`;
+const twoProfiles = (lab, other) =>
+  `default_profile = "lab"\n\n[lab]\nbase_url = "${lab}"\napi_token = "${SECRET}"\n\n[other]\nbase_url = "${other}"\napi_token = "other-token"\n`;
 const savedContext = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 test("only the /qdash command is registered", async (t) => {
@@ -193,7 +201,10 @@ test("/qdash clear drops the saved context so the QDASH_* environment applies ag
   assert.ok(widgets.at(-1).includes("profile lab"));
   await run("clear");
   assert.deepEqual(widgets.at(-1), ["QDash context cleared", "profile env/default", "chip auto-chip", "session none"]);
-  assert.deepEqual(notes.at(-1), { message: "QDash context cleared; using the default profile or QDASH_* environment", level: "info" });
+  assert.deepEqual(notes.at(-1), {
+    message: "QDash context cleared; using the default profile or QDASH_* environment",
+    level: "info",
+  });
   assert.deepEqual(savedContext(paths.contextFile), {});
   assert.match(statuses.at(-1), /profile env .*chip auto/);
 });

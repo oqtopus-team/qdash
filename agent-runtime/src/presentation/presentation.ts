@@ -75,7 +75,10 @@ export function acceptsPresentation(accept: string | string[] | undefined): bool
 }
 
 /** Runtime tools whose derived label would not say what they do. */
-const TOOL_LABELS: Record<string, string> = { codemode: "Code mode script", tool_search: "Search tools" };
+const TOOL_LABELS: Record<string, string> = {
+  codemode: "Code mode script",
+  tool_search: "Search tools",
+};
 
 /**
  * A tool name rendered for display. Derived rather than looked up: pi-qdash
@@ -132,7 +135,11 @@ export function blocksResult(
 
 const TERMINAL = new Set<NdjsonEvent["type"]>(["done", "noop", "error"]);
 
-type Emit = (name: PresentationEventName, data: Record<string, unknown>, internal?: PresentationInternal) => void;
+type Emit = (
+  name: PresentationEventName,
+  data: Record<string, unknown>,
+  internal?: PresentationInternal,
+) => void;
 
 /** Maps one stream's turn events to presentation envelopes; see the module comment. */
 export class PresentationStream {
@@ -166,14 +173,24 @@ export class PresentationStream {
         break;
       case "tool_draft":
         // The model is writing a tool call; the chat shows the code as it is typed.
-        emit("tool_draft", { index: event.index, id: event.id ?? null, tool: event.name, label: toolLabel(event.name) });
+        emit("tool_draft", {
+          index: event.index,
+          id: event.id ?? null,
+          tool: event.name,
+          label: toolLabel(event.name),
+        });
         break;
       case "tool_args_delta":
         emit("tool_args_delta", { index: event.index, path: event.path ?? [], delta: event.delta });
         break;
       case "tool_start": {
         const label = toolLabel(event.name);
-        emit("tool_start", { id: event.id ?? null, tool: event.name, label, args: event.args ?? null });
+        emit("tool_start", {
+          id: event.id ?? null,
+          tool: event.name,
+          label,
+          args: event.args ?? null,
+        });
         emit("status", { step: "tool_call", tool: event.name, message: `${label}...` });
         break;
       }
@@ -196,7 +213,12 @@ export class PresentationStream {
         this.#interactions.push({ type: "ask", content: null, chart: null, ask: event.ask });
         break;
       case "approval":
-        this.#interactions.push({ type: "approval", content: null, chart: null, approval: event.approval });
+        this.#interactions.push({
+          type: "approval",
+          content: null,
+          chart: null,
+          approval: event.approval,
+        });
         break;
       case "edit":
         // A change proposed to the editor the user has open; the chat shows a diff.
@@ -218,7 +240,11 @@ export class PresentationStream {
           emit("steer", applied);
         } else {
           // Settled without being placed: the run failed or was stopped first.
-          emit("steer", { request_id: event.request_id, status: "withdrawn", reason: event.reason ?? "" });
+          emit("steer", {
+            request_id: event.request_id,
+            status: "withdrawn",
+            reason: event.reason ?? "",
+          });
         }
         break;
       case "turn_start":
@@ -284,7 +310,8 @@ export class PresentationStream {
       data.evaluation = shown;
       if (isRecord(record)) {
         const evaluationRecord: InternalEvaluationRecord = { record };
-        if (typeof event.entry_id === "string" && event.entry_id) evaluationRecord.entry_id = event.entry_id;
+        if (typeof event.entry_id === "string" && event.entry_id)
+          evaluationRecord.entry_id = event.entry_id;
         if (event.before_turn) evaluationRecord.before_turn = true;
         internal = { evaluation_record: evaluationRecord };
       }
@@ -296,7 +323,9 @@ export class PresentationStream {
     // The calibration session a successful create call made, for the chat to show.
     const created = event.calibrationSession;
     if (created && !event.isError) {
-      const session: Record<string, unknown> = { calibration_session_id: created.calibrationSessionId };
+      const session: Record<string, unknown> = {
+        calibration_session_id: created.calibrationSessionId,
+      };
       if (created.chipId) session.chip_id = created.chipId;
       data.calibration_session = session;
     }
@@ -314,7 +343,11 @@ export class PresentationStream {
     if (Number.isInteger(event.exitCode)) data.exit_code = event.exitCode;
 
     emit("tool_end", data, internal);
-    emit("status", { step: "thinking", message: "AI is thinking...", completed_tools: [...this.#completedTools] });
+    emit("status", {
+      step: "thinking",
+      message: "AI is thinking...",
+      completed_tools: [...this.#completedTools],
+    });
   }
 }
 

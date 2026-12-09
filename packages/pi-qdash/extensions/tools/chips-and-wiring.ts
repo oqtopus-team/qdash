@@ -3,7 +3,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-import { resolveCooldownWiring, type CooldownWiringParams, type WiringInsightParams } from "../lib/analysis/cooldown-wiring.js";
+import {
+  resolveCooldownWiring,
+  type CooldownWiringParams,
+  type WiringInsightParams,
+} from "../lib/analysis/cooldown-wiring.js";
 import { qdashWebBaseUrl, withQDashLinks } from "../lib/render/links.js";
 import { makeClient } from "../lib/connection/qdash-client.js";
 import { toTextToolResult, toToolResult } from "../lib/query/results.js";
@@ -33,7 +37,8 @@ export function registerChipAndWiringTools(pi: ExtensionAPI): void {
   registerQueryTool(pi, {
     name: "qdash_get_chip_metrics",
     label: "QDash Chip Metrics",
-    description: "Get the latest metric value per target on a chip (default chip if chipId is omitted). Returns { chip_id, qubit_count, qubit_metrics, coupling_metrics }, where qubit_metrics[metricKey][qid] is { value, task_id, execution_id, stddev }, e.g. qubit_metrics.t1[\"6\"]. Not an array; metric keys come from metrics_config, qids are stored IDs (from qdash_list_chip_qubits), and values carry no timestamp.",
+    description:
+      'Get the latest metric value per target on a chip (default chip if chipId is omitted). Returns { chip_id, qubit_count, qubit_metrics, coupling_metrics }, where qubit_metrics[metricKey][qid] is { value, task_id, execution_id, stddev }, e.g. qubit_metrics.t1["6"]. Not an array; metric keys come from metrics_config, qids are stored IDs (from qdash_list_chip_qubits), and values carry no timestamp.',
     promptSnippet: "Get QDash chip metrics for the default or specified chip",
     action: "chip_metrics",
     parameters: Type.Object({ ...connectionParams, ...chipScopedParams }),
@@ -82,7 +87,8 @@ export function registerChipAndWiringTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "qdash_get_cooldown_wiring",
     label: "QDash Cooldown Wiring",
-    description: "Get cryostat/cooldown wiring. A cooldown can be selected explicitly, or the active/newest cooldown is resolved automatically from cryoId or the active/default chip.",
+    description:
+      "Get cryostat/cooldown wiring. A cooldown can be selected explicitly, or the active/newest cooldown is resolved automatically from cryoId or the active/default chip.",
     promptSnippet: "Resolve the relevant cryostat cooldown and retrieve its human-readable wiring information",
     promptGuidelines: [
       "Prefer qdash_get_cooldown_wiring whenever the user asks about cryo, cryostat, cooldown, cabling, or wiring.",
@@ -94,13 +100,28 @@ export function registerChipAndWiringTools(pi: ExtensionAPI): void {
     ],
     parameters: Type.Object({
       ...connectionParams,
-      chipId: Type.Optional(Type.String({ description: "Chip used to resolve its active/newest cooldown. Defaults to the current/default chip." })),
+      chipId: Type.Optional(
+        Type.String({
+          description: "Chip used to resolve its active/newest cooldown. Defaults to the current/default chip.",
+        }),
+      ),
       cryoId: Type.Optional(Type.String({ description: "Cryostat used to resolve its active/newest cooldown." })),
-      cooldownId: Type.Optional(Type.String({ description: "Explicit cooldown ID; takes precedence over chipId and cryoId." })),
-      includeBlocks: Type.Optional(Type.Boolean({ description: "Include raw BlockNote wiring blocks. Defaults to false unless markdown is unavailable." })),
+      cooldownId: Type.Optional(
+        Type.String({ description: "Explicit cooldown ID; takes precedence over chipId and cryoId." }),
+      ),
+      includeBlocks: Type.Optional(
+        Type.Boolean({
+          description: "Include raw BlockNote wiring blocks. Defaults to false unless markdown is unavailable.",
+        }),
+      ),
       includeHistory: Type.Optional(Type.Boolean({ description: "Include wiring checkpoint history." })),
       historyLimit: Type.Optional(Type.Number({ description: "Maximum wiring history entries; defaults to 20." })),
-      includeInsights: Type.Optional(Type.Boolean({ description: "Analyze attenuation totals and highlight unusual control/readout ports. Defaults to false; use qdash_wiring_insights for a focused summary." })),
+      includeInsights: Type.Optional(
+        Type.Boolean({
+          description:
+            "Analyze attenuation totals and highlight unusual control/readout ports. Defaults to false; use qdash_wiring_insights for a focused summary.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params: CooldownWiringParams) {
       const data = await resolveCooldownWiring(params);
@@ -115,7 +136,8 @@ export function registerChipAndWiringTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "qdash_wiring_insights",
     label: "QDash Wiring Insights",
-    description: "Analyze cooldown wiring markdown and summarize attenuation totals, unusual ports, and affected qubits/MUXes.",
+    description:
+      "Analyze cooldown wiring markdown and summarize attenuation totals, unusual ports, and affected qubits/MUXes.",
     promptSnippet: "Highlight unusual QDash wiring attenuation totals and affected qubits/MUXes",
     promptGuidelines: [
       "Use qdash_wiring_insights when the user asks what is characteristic, unusual, different, or noteworthy in wiring attenuation.",
@@ -125,16 +147,31 @@ export function registerChipAndWiringTools(pi: ExtensionAPI): void {
     ],
     parameters: Type.Object({
       ...connectionParams,
-      chipId: Type.Optional(Type.String({ description: "Chip used to resolve its active/newest cooldown. Defaults to the current/default chip." })),
+      chipId: Type.Optional(
+        Type.String({
+          description: "Chip used to resolve its active/newest cooldown. Defaults to the current/default chip.",
+        }),
+      ),
       cryoId: Type.Optional(Type.String({ description: "Cryostat used to resolve its active/newest cooldown." })),
-      cooldownId: Type.Optional(Type.String({ description: "Explicit cooldown ID; takes precedence over chipId and cryoId." })),
+      cooldownId: Type.Optional(
+        Type.String({ description: "Explicit cooldown ID; takes precedence over chipId and cryoId." }),
+      ),
       color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })),
     }),
     async execute(_toolCallId, params: WiringInsightParams) {
-      const data = await resolveCooldownWiring({ ...params, includeBlocks: false, includeHistory: false, includeInsights: true });
+      const data = await resolveCooldownWiring({
+        ...params,
+        includeBlocks: false,
+        includeHistory: false,
+        includeInsights: true,
+      });
       const insights = data.insights;
       const client = await makeClient(params);
-      if (!insights) return toToolResult(withQDashLinks(client, data), { tool: "qdash_wiring_insights", webBaseUrl: qdashWebBaseUrl(client) });
+      if (!insights)
+        return toToolResult(withQDashLinks(client, data), {
+          tool: "qdash_wiring_insights",
+          webBaseUrl: qdashWebBaseUrl(client),
+        });
       return toTextToolResult(wiringInsightLines(insights, params.color).join("\n"), withQDashLinks(client, data), {
         tool: "qdash_wiring_insights",
         webBaseUrl: qdashWebBaseUrl(client),

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { renderWithRouter } from "@/test/router";
 import { MiniChatWindow } from "../MiniChatWindow";
 

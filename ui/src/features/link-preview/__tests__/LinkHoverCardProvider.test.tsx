@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatLinkPreviewProvider } from "@/features/chat/ChatLinkPreview";
 import { ChatMarkdown } from "@/features/chat/ChatMarkdown";

@@ -2,7 +2,12 @@
 
 import type { ForumPostResponse, QDashConnection } from "../connection/qdash-connection.js";
 import { taskFigurePaths } from "../figures/figures.js";
-import { forumImageReplyContent, forumImageReplyPreview, loadLocalForumImages, type LocalForumImage } from "./forum-images.js";
+import {
+  forumImageReplyContent,
+  forumImageReplyPreview,
+  loadLocalForumImages,
+  type LocalForumImage,
+} from "./forum-images.js";
 import { executionPagePath, qdashWebUrl } from "../render/links.js";
 import { arrayFromPayload, firstString } from "../render/payload.js";
 
@@ -25,7 +30,6 @@ function figureApiUrl(path: string): string {
   return `/api/executions/figure?path=${encodeURIComponent(path)}`;
 }
 
-
 export type ForumImageReplyParams = {
   parentPostId: string;
   imagePaths: string[];
@@ -40,7 +44,10 @@ export type PreparedForumImageReply = {
   preview: string;
 };
 
-export async function prepareForumImageReply(client: QDashConnection, params: ForumImageReplyParams): Promise<PreparedForumImageReply> {
+export async function prepareForumImageReply(
+  client: QDashConnection,
+  params: ForumImageReplyParams,
+): Promise<PreparedForumImageReply> {
   const parent = await client.getForumPost(params.parentPostId);
   const images = loadLocalForumImages(params.imagePaths);
   const title = params.title ?? `${new Date().toISOString().slice(0, 10)} 追加分析画像`;
@@ -48,7 +55,11 @@ export async function prepareForumImageReply(client: QDashConnection, params: Fo
   return { parent, images, title, preview };
 }
 
-export async function createForumImageReply(client: QDashConnection, params: ForumImageReplyParams, prepared: PreparedForumImageReply) {
+export async function createForumImageReply(
+  client: QDashConnection,
+  params: ForumImageReplyParams,
+  prepared: PreparedForumImageReply,
+) {
   const uploaded = [];
   for (const image of prepared.images) {
     const result = await client.uploadForumImage(image.blob, image.filename);
@@ -94,13 +105,20 @@ export async function buildForumEvidenceReply(client: QDashConnection, params: F
   const taskUrl = qdashWebUrl(client, `/task-results/${encodeURIComponent(params.taskId)}`);
   const executionUrl = executionId ? qdashWebUrl(client, executionPagePath(executionId, chipId)) : undefined;
   const figures = params.includeFigures === false ? [] : taskFigurePaths(task, params.maxFigures ?? 2);
-  const figureMarkdown = figures.map((path) => `![${filenameFromFigurePath(path)}](${figureApiUrl(path)})`).join("\n\n");
-  const history = params.includeHistory === false ? [] : arrayFromPayload(await client.listTaskResults({
-    chipId,
-    taskName,
-    qid,
-    limit: params.historyLimit ?? 5,
-  })).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
+  const figureMarkdown = figures
+    .map((path) => `![${filenameFromFigurePath(path)}](${figureApiUrl(path)})`)
+    .join("\n\n");
+  const history =
+    params.includeHistory === false
+      ? []
+      : arrayFromPayload(
+          await client.listTaskResults({
+            chipId,
+            taskName,
+            qid,
+            limit: params.historyLimit ?? 5,
+          }),
+        ).filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
   const historyLines = history
     .filter((item) => firstString(item, ["task_id", "taskId"]) !== params.taskId)
     .slice(0, Math.max(0, (params.historyLimit ?? 5) - 1))
@@ -109,8 +127,11 @@ export async function buildForumEvidenceReply(client: QDashConnection, params: F
       const status = firstString(item, ["status"]) ?? "unknown";
       const start = firstString(item, ["start_at", "startAt"])?.slice(0, 16) ?? "time unknown";
       const msg = firstString(item, ["message"]);
-      return historyTaskId ? `- ${start} ${status}: [${historyTaskId}](${qdashWebUrl(client, `/task-results/${encodeURIComponent(historyTaskId)}`)})${msg ? ` — ${msg}` : ""}` : undefined;
-    }).filter((line): line is string => Boolean(line));
+      return historyTaskId
+        ? `- ${start} ${status}: [${historyTaskId}](${qdashWebUrl(client, `/task-results/${encodeURIComponent(historyTaskId)}`)})${msg ? ` — ${msg}` : ""}`
+        : undefined;
+    })
+    .filter((line): line is string => Boolean(line));
   const content = [
     `## ${title}`,
     "",

@@ -11,13 +11,13 @@ export type FigureAnalysis = {
 };
 
 function numericArray(value: unknown): number[] {
-  return Array.isArray(value) ? value.filter((item): item is number => typeof item === "number" && Number.isFinite(item)) : [];
+  return Array.isArray(value)
+    ? value.filter((item): item is number => typeof item === "number" && Number.isFinite(item))
+    : [];
 }
 
 function numericMatrix(value: unknown): number[][] {
-  return Array.isArray(value)
-    ? value.map((row) => numericArray(row)).filter((row) => row.length > 0)
-    : [];
+  return Array.isArray(value) ? value.map((row) => numericArray(row)).filter((row) => row.length > 0) : [];
 }
 
 function matrixValue(matrix: number[][], row: number, column: number): number | undefined {
@@ -37,8 +37,10 @@ function compactStats(values: number[]): string {
 }
 
 export function analyzePlotlyFigure(path: string, figure: unknown, taskId?: string): FigureAnalysis {
-  const object = figure && typeof figure === "object" ? figure as Record<string, unknown> : {};
-  const traces = Array.isArray(object.data) ? object.data.filter((trace): trace is PlotlyTrace => Boolean(trace) && typeof trace === "object") : [];
+  const object = figure && typeof figure === "object" ? (figure as Record<string, unknown>) : {};
+  const traces = Array.isArray(object.data)
+    ? object.data.filter((trace): trace is PlotlyTrace => Boolean(trace) && typeof trace === "object")
+    : [];
   const summaries: string[] = [];
   const warnings: string[] = [];
 
@@ -48,16 +50,28 @@ export function analyzePlotlyFigure(path: string, figure: unknown, taskId?: stri
     if (type === "scatter" || Array.isArray(trace.y)) {
       const y = numericArray(trace.y);
       const x = numericArray(trace.x);
-      const err = trace.error_y && typeof trace.error_y === "object" ? (trace.error_y as Record<string, unknown>).value : undefined;
-      summaries.push(`${index}: scatter ${name} y(${compactStats(y)}) first=${formatMaybeNumber(y[0])} last=${formatMaybeNumber(y[y.length - 1])}${typeof err === "number" ? ` err=${formatNumber(err)}` : ""}`);
+      const err =
+        trace.error_y && typeof trace.error_y === "object"
+          ? (trace.error_y as Record<string, unknown>).value
+          : undefined;
+      summaries.push(
+        `${index}: scatter ${name} y(${compactStats(y)}) first=${formatMaybeNumber(y[0])} last=${formatMaybeNumber(y[y.length - 1])}${typeof err === "number" ? ` err=${formatNumber(err)}` : ""}`,
+      );
       if (y.length >= 5) {
         const tail = y.slice(Math.floor(y.length / 2));
         const tailSpan = Math.max(...tail) - Math.min(...tail);
-        if (tailSpan > 0.4) warnings.push(`scatter ${name}: late repetitions still have large span ${formatNumber(tailSpan)}; repeated-pulse response may be unstable`);
+        if (tailSpan > 0.4)
+          warnings.push(
+            `scatter ${name}: late repetitions still have large span ${formatNumber(tailSpan)}; repeated-pulse response may be unstable`,
+          );
         const firstStep = Math.abs((y[1] ?? y[0]) - y[0]);
-        if (firstStep > 0.6 && Math.abs(y[y.length - 1]) > 0.1) warnings.push(`scatter ${name}: large first-step contrast but non-zero final offset ${formatNumber(y[y.length - 1])}`);
+        if (firstStep > 0.6 && Math.abs(y[y.length - 1]) > 0.1)
+          warnings.push(
+            `scatter ${name}: large first-step contrast but non-zero final offset ${formatNumber(y[y.length - 1])}`,
+          );
       }
-      if (x.length && y.length && x.length !== y.length) warnings.push(`scatter ${name}: x/y length mismatch ${x.length}/${y.length}`);
+      if (x.length && y.length && x.length !== y.length)
+        warnings.push(`scatter ${name}: x/y length mismatch ${x.length}/${y.length}`);
       return;
     }
 
@@ -70,7 +84,10 @@ export function analyzePlotlyFigure(path: string, figure: unknown, taskId?: stri
         const pop10 = diag[2];
         const coh0011Re = matrixValue(z, 0, 3);
         summaries.push(`   4x4 diag=[${diag.map(formatNumber).join(", ")}]  z00,11=${formatMaybeNumber(coh0011Re)}`);
-        if (pop10 > 0.15) warnings.push(`4x4 heatmap: |10> population/component is high (${formatNumber(pop10)}); suspect Bell/Zx angle, phase, or cancel error`);
+        if (pop10 > 0.15)
+          warnings.push(
+            `4x4 heatmap: |10> population/component is high (${formatNumber(pop10)}); suspect Bell/Zx angle, phase, or cancel error`,
+          );
       }
       return;
     }

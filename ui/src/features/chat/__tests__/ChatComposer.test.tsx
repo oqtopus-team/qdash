@@ -1,6 +1,6 @@
 import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
 import { useState, type ComponentProps } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChatComposer } from "../ChatComposer";
 import { renderWithRouter } from "@/test/router";
 

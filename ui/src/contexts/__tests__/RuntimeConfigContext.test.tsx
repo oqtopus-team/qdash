@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import { renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RuntimeConfigProvider, useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import type { RuntimeConfig } from "@/lib/runtimeConfig";

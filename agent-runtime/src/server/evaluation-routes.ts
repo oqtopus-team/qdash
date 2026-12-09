@@ -38,7 +38,11 @@ function draftIdOf(value: unknown): string | undefined {
 }
 
 /** The prompts an evaluation of a task would send (see evaluate.ts); no model call. */
-export async function handleEvaluationPrompts(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleEvaluationPrompts(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<PromptPreviewBody>(req, ctx.config.maxBodyBytes);
   if (typeof body.task_name !== "string" || !body.task_name.trim()) {
     sendJson(res, 400, { error: "task_name is required" });
@@ -85,7 +89,11 @@ export async function handleEvaluationPrompts(ctx: ServerContext, req: IncomingM
  * VLM has answered. A caller that gives up closes the connection, which
  * aborts the evaluation; concurrency is the caller's to limit.
  */
-export async function handleEvaluate(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleEvaluate(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<EvaluateBody>(req, ctx.config.maxBodyBytes);
   if (typeof body.task_id !== "string" || !body.task_id.trim()) {
     sendJson(res, 400, { error: "task_id is required" });
@@ -131,7 +139,9 @@ export async function handleEvaluate(ctx: ServerContext, req: IncomingMessage, r
       return;
     }
     if (error instanceof EvaluationError) {
-      console.warn(`[agent-runtime] evaluation of ${body.task_id} failed at ${error.stage}: ${error.message}`);
+      console.warn(
+        `[agent-runtime] evaluation of ${body.task_id} failed at ${error.stage}: ${error.message}`,
+      );
       sendJson(res, error.status, { error: error.message, stage: error.stage });
       return;
     }

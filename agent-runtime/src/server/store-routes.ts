@@ -1,7 +1,11 @@
 /** The routes that hold a chat store whole: `/chat/abort`, `/chat/branch`, and `DELETE /session`. */
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { ROOT_CONVERSATION_ID, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
+import {
+  ROOT_CONVERSATION_ID,
+  type ConversationId,
+  type EntryId,
+} from "@earendil-works/pi-durable";
 
 import { BRANCH_REFUSAL_STATUS, BranchError, parseDurableId } from "../chat/branch.ts";
 import { claimStore } from "../chat/store-identity.ts";
@@ -63,7 +67,11 @@ interface BranchBody {
  * holds the store: `200` once stopped, `404` when there is none. It needs the
  * user's QDash credentials, like every request that opens a store.
  */
-export async function handleAbortChat(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleAbortChat(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<AbortBody>(req, ctx.config.maxBodyBytes);
   if (!body.owner_id || !body.conversation_id) {
     sendJson(res, 400, { error: "owner_id and conversation_id are required" });
@@ -100,7 +108,11 @@ export async function handleAbortChat(ctx: ServerContext, req: IncomingMessage, 
   const hold = ctx.stores.get(target.key);
   if (hold) {
     // A turn of this chat in a newer incarnation of the store: the one named is gone.
-    if (hold.kind === "chat" && hold.active.target?.sessionId === target.chat.sessionId && hold.active.target.conversation === target.chat.conversation) {
+    if (
+      hold.kind === "chat" &&
+      hold.active.target?.sessionId === target.chat.sessionId &&
+      hold.active.target.conversation === target.chat.conversation
+    ) {
       sendJson(res, 404, { error: "conversation is not running" });
       return;
     }
@@ -114,7 +126,10 @@ export async function handleAbortChat(ctx: ServerContext, req: IncomingMessage, 
       sendJson(res, 404, { error: "conversation is not running" });
       return;
     }
-    const { harness, close } = await ctx.runtime.openStoreForCleanup(body.owner_id, target.store.storeSessionId ?? body.conversation_id);
+    const { harness, close } = await ctx.runtime.openStoreForCleanup(
+      body.owner_id,
+      target.store.storeSessionId ?? body.conversation_id,
+    );
     let stopped;
     try {
       stopped = await stopStoredConversation(
@@ -144,7 +159,11 @@ export async function handleAbortChat(ctx: ServerContext, req: IncomingMessage, 
  * names is removed (see store-identity.ts): a request that arrives after the
  * chat was created again under the same ID removes nothing, and says so.
  */
-export async function handleDeleteSession(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleDeleteSession(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<DeleteSessionBody>(req, ctx.config.maxBodyBytes);
   const storeSessionId = body.store_session_id || body.conversation_id;
   if (!body.owner_id || !storeSessionId) {
@@ -156,11 +175,19 @@ export async function handleDeleteSession(ctx: ServerContext, req: IncomingMessa
   const hold = ctx.stores.get(key);
   if (hold) {
     // A turn of a newer incarnation of the store holds it: the one named is gone already.
-    if (hold.kind === "chat" && generation !== undefined && hold.active.target?.generation !== generation) {
+    if (
+      hold.kind === "chat" &&
+      generation !== undefined &&
+      hold.active.target?.generation !== generation
+    ) {
       sendJson(res, 200, { deleted: true, outcome: "stale" });
       return;
     }
-    sendJson(res, 409, hold.kind === "chat" ? { error: "conversation is still running" } : storeBusy(hold));
+    sendJson(
+      res,
+      409,
+      hold.kind === "chat" ? { error: "conversation is still running" } : storeBusy(hold),
+    );
     return;
   }
   ctx.stores.set(key, { kind: "delete" });
@@ -185,11 +212,18 @@ export async function handleDeleteSession(ctx: ServerContext, req: IncomingMessa
  * so no turn of the chat or of another branch, no other fork, and no deletion
  * runs meanwhile, and nothing is scheduled. Idempotent by `target_session_id`.
  */
-export async function handleBranch(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleBranch(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<BranchBody>(req, ctx.config.maxBodyBytes);
   const at = parseDurableId<EntryId>(body.entry_id);
-  const hasSource = body.source_conversation_id !== undefined && body.source_conversation_id !== null;
-  const source = hasSource ? parseDurableId<ConversationId>(body.source_conversation_id) : undefined;
+  const hasSource =
+    body.source_conversation_id !== undefined && body.source_conversation_id !== null;
+  const source = hasSource
+    ? parseDurableId<ConversationId>(body.source_conversation_id)
+    : undefined;
   if (
     !body.owner_id ||
     !body.store_session_id ||
@@ -215,14 +249,23 @@ export async function handleBranch(ctx: ServerContext, req: IncomingMessage, res
   if (hold) {
     const busy = storeBusy(hold);
     sendJson(res, 409, {
-      error: hold.kind === "chat" ? "This chat or one of its branches is answering. Try again when it has finished." : busy.error,
+      error:
+        hold.kind === "chat"
+          ? "This chat or one of its branches is answering. Try again when it has finished."
+          : busy.error,
       reason: "busy",
     });
     return;
   }
   ctx.stores.set(key, { kind: "branch" });
   try {
-    if (claimStore(ctx.runtime.storePath(body.owner_id, body.store_session_id), generationOf(body.store_generation), false) === "stale") {
+    if (
+      claimStore(
+        ctx.runtime.storePath(body.owner_id, body.store_session_id),
+        generationOf(body.store_generation),
+        false,
+      ) === "stale"
+    ) {
       sendJson(res, 409, STALE_STORE);
       return;
     }
@@ -239,7 +282,10 @@ export async function handleBranch(ctx: ServerContext, req: IncomingMessage, res
     sendJson(res, 200, { conversation_id: String(result.conversationId), created: result.created });
   } catch (error) {
     if (error instanceof BranchError) {
-      sendJson(res, BRANCH_REFUSAL_STATUS[error.reason], { error: error.message, reason: error.reason });
+      sendJson(res, BRANCH_REFUSAL_STATUS[error.reason], {
+        error: error.message,
+        reason: error.reason,
+      });
       return;
     }
     throw error;

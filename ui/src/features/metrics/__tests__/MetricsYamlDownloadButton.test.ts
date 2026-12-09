@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { parse } from "yaml";
 
 import { buildMetricsYaml } from "@/features/metrics/MetricsYamlDownloadButton";

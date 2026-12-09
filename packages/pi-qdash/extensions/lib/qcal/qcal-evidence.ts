@@ -53,7 +53,9 @@ export function recordedParameters(value: unknown): Record<string, RecordedParam
 
 function numbers(value: unknown): number[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const list = value.map((item) => (typeof item === "number" ? item : typeof item === "string" ? Number(item) : Number.NaN));
+  const list = value.map((item) =>
+    typeof item === "number" ? item : typeof item === "string" ? Number(item) : Number.NaN,
+  );
   return list.length > 0 && list.every((item) => Number.isFinite(item)) ? list : undefined;
 }
 
@@ -78,13 +80,32 @@ export function sweepsOf(parameters: Record<string, RecordedParameter>): Sweep[]
     } else if (type === "np.linspace" && values.length === 3) {
       const [start, stop, num] = values as [number, number, number];
       const points = Math.max(1, Math.round(num));
-      sweeps.push({ ...base, spacing: "linear", start, stop, points, ...(points > 1 ? { step: (stop - start) / (points - 1) } : {}) });
+      sweeps.push({
+        ...base,
+        spacing: "linear",
+        start,
+        stop,
+        points,
+        ...(points > 1 ? { step: (stop - start) / (points - 1) } : {}),
+      });
     } else if (type === "np.logspace" && values.length === 3) {
       const [start, stop, num] = values as [number, number, number];
-      sweeps.push({ ...base, spacing: "log", start: 10 ** start, stop: 10 ** stop, points: Math.max(1, Math.round(num)) });
+      sweeps.push({
+        ...base,
+        spacing: "log",
+        start: 10 ** start,
+        stop: 10 ** stop,
+        points: Math.max(1, Math.round(num)),
+      });
     } else if (type === "list" || type === "" || values.length !== 3) {
       if (values.length < 2) continue;
-      sweeps.push({ ...base, spacing: "list", start: Math.min(...values), stop: Math.max(...values), points: values.length });
+      sweeps.push({
+        ...base,
+        spacing: "list",
+        start: Math.min(...values),
+        stop: Math.max(...values),
+        points: values.length,
+      });
     }
   }
   return sweeps;
@@ -113,11 +134,16 @@ export function formatSweep(sweep: Sweep): string {
   const range = `${sweep.name} ${formatNumber(sweep.start)} to ${withUnit(sweep.stop, sweep.unit)}`;
   if (sweep.spacing === "log") return `${range}, ${sweep.points} points log-spaced`;
   if (sweep.spacing === "list") return `${range}, ${sweep.points} points`;
-  return sweep.step === undefined ? `${range}, ${sweep.points} points` : `${range} in steps of ${withUnit(sweep.step, sweep.unit)} (${sweep.points} points)`;
+  return sweep.step === undefined
+    ? `${range}, ${sweep.points} points`
+    : `${range} in steps of ${withUnit(sweep.step, sweep.unit)} (${sweep.points} points)`;
 }
 
 /** Scalar settings as "name value unit" items, numbers and short strings only. */
-export function formatSettings(parameters: Record<string, RecordedParameter>, skip: ReadonlySet<string> = new Set()): string[] {
+export function formatSettings(
+  parameters: Record<string, RecordedParameter>,
+  skip: ReadonlySet<string> = new Set(),
+): string[] {
   const items: string[] = [];
   for (const [name, parameter] of Object.entries(parameters)) {
     if (skip.has(name)) continue;

@@ -15,7 +15,16 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import {
+  chmodSync,
+  chownSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+} from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 
@@ -312,7 +321,9 @@ class Job {
     const { log } = this.options;
     const startedAt = performance.now();
     this.send({
-      type: "accepted", v: METRIC_PROTOCOL_VERSION, job_id: this.id,
+      type: "accepted",
+      v: METRIC_PROTOCOL_VERSION,
+      job_id: this.id,
       timeout_seconds: this.request.timeout_seconds,
       queue_seconds: (startedAt - queuedAt) / 1000,
     });
@@ -366,7 +377,12 @@ class Job {
     // `close`, not `exit`: the worker's last stdout line is parsed first.
     child.on("close", (code, signal) => {
       if (this.finished) return;
-      this.fail("crash", `The metric script worker exited (${signal ?? code}) without a result`, code, signal);
+      this.fail(
+        "crash",
+        `The metric script worker exited (${signal ?? code}) without a result`,
+        code,
+        signal,
+      );
     });
     child.stdin!.on("error", () => {});
     child.stderr!.on("data", (chunk: Buffer) => {
@@ -387,14 +403,17 @@ class Job {
       }
       stdout.push(chunk);
     });
-    this.timer = setTimeout(() => {
-      this.fail(
-        "timeout",
-        `The metric script exceeded the ${this.request.timeout_seconds} s time limit and was stopped`,
-        null,
-        "SIGKILL",
-      );
-    }, Math.max(0, this.request.timeout_seconds * 1000 - (performance.now() - startedAt)));
+    this.timer = setTimeout(
+      () => {
+        this.fail(
+          "timeout",
+          `The metric script exceeded the ${this.request.timeout_seconds} s time limit and was stopped`,
+          null,
+          "SIGKILL",
+        );
+      },
+      Math.max(0, this.request.timeout_seconds * 1000 - (performance.now() - startedAt)),
+    );
     child.stdin!.write(`${JSON.stringify(this.request)}\n`);
   }
 
@@ -468,10 +487,16 @@ class Job {
     this.send(message);
     this.end();
     const outcome =
-      message.type === "failed" ? `failed (${message.code})` : `result (ok ${String((message as Record<string, unknown>).ok)})`;
+      message.type === "failed"
+        ? `failed (${message.code})`
+        : `result (ok ${String((message as Record<string, unknown>).ok)})`;
     const ran = this.spawnedAt === undefined ? "not started" : `${Date.now() - this.spawnedAt} ms`;
-    this.options.log(`job ${this.id} ${outcome} after ${ran}, ${Date.now() - this.acceptedAt} ms since accepted`);
-    this.kill().catch((error: unknown) => this.options.log(`job ${this.id} cleanup failed: ${messageOf(error)}`));
+    this.options.log(
+      `job ${this.id} ${outcome} after ${ran}, ${Date.now() - this.acceptedAt} ms since accepted`,
+    );
+    this.kill().catch((error: unknown) =>
+      this.options.log(`job ${this.id} cleanup failed: ${messageOf(error)}`),
+    );
   }
 
   private killGroup(): void {
@@ -520,7 +545,8 @@ function prepareJobRoot(root: string, isolateUsers: boolean): void {
   }
   chmodSync(root, isolateUsers ? 0o711 : 0o700);
   // Leftovers of a runner that stopped mid-job; no worker can be running now.
-  for (const entry of readdirSync(root)) rmSync(join(root, entry), { recursive: true, force: true });
+  for (const entry of readdirSync(root))
+    rmSync(join(root, entry), { recursive: true, force: true });
 }
 
 /** The worker's whole environment: nothing from the runner's own. */
@@ -570,7 +596,14 @@ function processesOf(uid: number): number[] {
       continue;
     }
     const line = status.split("\n").find((text) => text.startsWith("Uid:"));
-    if (line && line.split(/\s+/).slice(1).some((value) => Number(value) === uid)) found.push(Number(entry));
+    if (
+      line &&
+      line
+        .split(/\s+/)
+        .slice(1)
+        .some((value) => Number(value) === uid)
+    )
+      found.push(Number(entry));
   }
   return found;
 }
@@ -616,11 +649,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function number(name: string, value: string | undefined, fallback: number, min: number, integer: boolean): number {
+function number(
+  name: string,
+  value: string | undefined,
+  fallback: number,
+  min: number,
+  integer: boolean,
+): number {
   if (value === undefined || value.trim() === "") return fallback;
   const parsed = Number(value.trim());
   if (!Number.isFinite(parsed) || parsed < min || (integer && !Number.isInteger(parsed))) {
-    throw new Error(`${name}: expected ${integer ? "an integer" : "a number"} >= ${min}, got ${JSON.stringify(value)}`);
+    throw new Error(
+      `${name}: expected ${integer ? "an integer" : "a number"} >= ${min}, got ${JSON.stringify(value)}`,
+    );
   }
   return parsed;
 }
@@ -642,7 +683,8 @@ export function metricRunnerOptionsFromEnv(
   env: Record<string, string | undefined>,
   root: boolean,
 ): MetricRunnerOptions {
-  const text = (name: string, fallback: string) => (env[name]?.trim() ? env[name]!.trim() : fallback);
+  const text = (name: string, fallback: string) =>
+    env[name]?.trim() ? env[name]!.trim() : fallback;
   return {
     socketPath: text("METRIC_RUNNER_SOCKET", DEFAULT_METRIC_SOCKET),
     socketGid: number("METRIC_RUNNER_SOCKET_GID", env.METRIC_RUNNER_SOCKET_GID, 0, 0, true),
@@ -650,8 +692,20 @@ export function metricRunnerOptionsFromEnv(
     python: text("METRIC_RUNNER_PYTHON", DEFAULT_METRIC_PYTHON),
     pythonPath: text("METRIC_RUNNER_PYTHONPATH", DEFAULT_METRIC_PYTHONPATH),
     jobRoot: text("METRIC_RUNNER_JOB_ROOT", DEFAULT_METRIC_JOB_ROOT),
-    concurrency: number("METRIC_RUNNER_CONCURRENCY", env.METRIC_RUNNER_CONCURRENCY, DEFAULT_METRIC_CONCURRENCY, 1, true),
-    queueLimit: number("METRIC_RUNNER_QUEUE_LIMIT", env.METRIC_RUNNER_QUEUE_LIMIT, DEFAULT_METRIC_QUEUE_LIMIT, 0, true),
+    concurrency: number(
+      "METRIC_RUNNER_CONCURRENCY",
+      env.METRIC_RUNNER_CONCURRENCY,
+      DEFAULT_METRIC_CONCURRENCY,
+      1,
+      true,
+    ),
+    queueLimit: number(
+      "METRIC_RUNNER_QUEUE_LIMIT",
+      env.METRIC_RUNNER_QUEUE_LIMIT,
+      DEFAULT_METRIC_QUEUE_LIMIT,
+      0,
+      true,
+    ),
     queueWaitSeconds: number(
       "METRIC_RUNNER_QUEUE_WAIT_SECONDS",
       env.METRIC_RUNNER_QUEUE_WAIT_SECONDS,
@@ -718,12 +772,18 @@ export interface MemoryBudget {
 export function memoryBudget(input: MemoryBudgetInput): MemoryBudget {
   const baseline = input.workerBaselineMb ?? WORKER_BASELINE_RSS_MB;
   const supervisor = input.supervisorMb ?? SUPERVISOR_RSS_MB;
-  const requiredMb = input.concurrency * (input.maxMemoryMb + baseline) + supervisor + input.tmpfsMb;
+  const requiredMb =
+    input.concurrency * (input.maxMemoryMb + baseline) + supervisor + input.tmpfsMb;
   const formula =
     `${input.concurrency} jobs x (${input.maxMemoryMb} MiB script + ${baseline} MiB worker baseline)` +
     ` + ${supervisor} MiB supervisor + ${input.tmpfsMb} MiB /tmp = ${requiredMb} MiB`;
   if (input.limitMb === undefined) {
-    return { requiredMb, limitMb: undefined, fits: undefined, message: `memory budget ${formula}; container limit unknown` };
+    return {
+      requiredMb,
+      limitMb: undefined,
+      fits: undefined,
+      message: `memory budget ${formula}; container limit unknown`,
+    };
   }
   const fits = requiredMb <= input.limitMb;
   const message = fits

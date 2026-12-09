@@ -29,11 +29,21 @@ import {
 import { WRAP_UP_MESSAGE } from "./budget.ts";
 import { COMPACTION_FAILED_MESSAGE, isCompactionFailure } from "./compaction.ts";
 import { decisionMessage, type ApprovalRequest } from "../durable/durable-tools.ts";
-import { formatSettledDetail, toNdjsonEvents, type NdjsonEvent, type SessionEventLike } from "../presentation/events.ts";
+import {
+  formatSettledDetail,
+  toNdjsonEvents,
+  type NdjsonEvent,
+  type SessionEventLike,
+} from "../presentation/events.ts";
 import { TurnFeed } from "./turn-feed.ts";
 import { turnUsage } from "./turn-usage.ts";
 import { ViewEventStream } from "../presentation/view-events.ts";
-import { answerText, pendingApproval, BACKGROUND_CONTEXT, type OpenDurableSession } from "../runtime.ts";
+import {
+  answerText,
+  pendingApproval,
+  BACKGROUND_CONTEXT,
+  type OpenDurableSession,
+} from "../runtime.ts";
 
 export interface ImageBody {
   data: string;
@@ -114,14 +124,18 @@ export interface ChatTurn {
 const LOG_DETAIL_MAX_CHARS = 2_000;
 
 function truncateLog(text: string): string {
-  return text.length <= LOG_DETAIL_MAX_CHARS ? text : `${text.slice(0, LOG_DETAIL_MAX_CHARS)} [... truncated]`;
+  return text.length <= LOG_DETAIL_MAX_CHARS
+    ? text
+    : `${text.slice(0, LOG_DETAIL_MAX_CHARS)} [... truncated]`;
 }
 
 /** What a refused continue tells the user. */
 const CONTINUE_REFUSALS: Record<ContinueBlocker, string> = {
   busy: "The conversation is still answering.",
-  nothing_to_continue: "There is nothing to continue: the last answer finished. Send a new message instead.",
-  awaiting_user: "The assistant is waiting for your answer, approval, or decision on its proposal; answer it instead.",
+  nothing_to_continue:
+    "There is nothing to continue: the last answer finished. Send a new message instead.",
+  awaiting_user:
+    "The assistant is waiting for your answer, approval, or decision on its proposal; answer it instead.",
 };
 
 /** Translate one committed durable event to the existing NDJSON bridge. */
@@ -185,7 +199,12 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
     if (reattach) {
       // The turn ran in a runtime that is gone, or ended before this request:
       // recover its submission by request ID and submit nothing.
-      const known = await submissionByRequest(harness, conversation, body.request_id!, BACKGROUND_CONTEXT);
+      const known = await submissionByRequest(
+        harness,
+        conversation,
+        body.request_id!,
+        BACKGROUND_CONTEXT,
+      );
       if (!known) {
         response.refuse(404, {
           error: "The assistant has no record of this message; it may never have arrived.",
@@ -197,10 +216,16 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
       if (known.record.type === "input" && known.record.entry !== undefined) {
         // Only this turn is replayed: the store's submissions say where it ends. Where
         // they do not, nothing is replayed rather than another turn's events under it.
-        const stored = await readStoredTurn(turn.storePath, conversation.id, known.record, BACKGROUND_CONTEXT);
+        const stored = await readStoredTurn(
+          turn.storePath,
+          conversation.id,
+          known.record,
+          BACKGROUND_CONTEXT,
+        );
         if (stored.status === "unknown") {
           response.refuse(409, {
-            error: "Where this message's answer ends is not settled yet; reload the chat in a moment.",
+            error:
+              "Where this message's answer ends is not settled yet; reload the chat in a moment.",
             reason: "turn_boundary_unknown",
           });
           return;
@@ -245,11 +270,14 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
     const ownEntry = async (): Promise<number | undefined> => {
       const submission = await ownKnown;
       const record = await submission?.status(BACKGROUND_CONTEXT);
-      return record?.type === "input" && record.entry !== undefined ? Number(record.entry) : undefined;
+      return record?.type === "input" && record.entry !== undefined
+        ? Number(record.entry)
+        : undefined;
     };
     // A recovered turn replays what followed its own message: the view's first
     // value then counts only the entries up to that message as history.
-    const initial = replayFrom === undefined ? events.value : { entries: [], docs: {}, before: replayFrom };
+    const initial =
+      replayFrom === undefined ? events.value : { entries: [], docs: {}, before: replayFrom };
     const stream = new ViewEventStream(
       conversation,
       initial,
@@ -328,12 +356,20 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
           ? setTimeout(() => void conversation.abort(BACKGROUND_CONTEXT), timeoutMs)
           : null;
       const ownSubmission = own;
-      settlement = await settleChat(active, harness, ownSubmission, BACKGROUND_CONTEXT, async () => {
-        // The turn answered: a wrap-up still queued would only start another run.
-        await wrapUp
-          ?.then((placed) => placed?.abort(BACKGROUND_CONTEXT))
-          .catch((error: unknown) => console.warn("[agent-runtime] wrap-up steer failed:", error));
-      }).finally(() => {
+      settlement = await settleChat(
+        active,
+        harness,
+        ownSubmission,
+        BACKGROUND_CONTEXT,
+        async () => {
+          // The turn answered: a wrap-up still queued would only start another run.
+          await wrapUp
+            ?.then((placed) => placed?.abort(BACKGROUND_CONTEXT))
+            .catch((error: unknown) =>
+              console.warn("[agent-runtime] wrap-up steer failed:", error),
+            );
+        },
+      ).finally(() => {
         if (wrapUpTimer) clearTimeout(wrapUpTimer);
         if (timeout) clearTimeout(timeout);
       });
@@ -342,7 +378,12 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
       for (const [requestId, record] of settlement.steers) {
         const outcome = steerOutcomeOf(record);
         if (outcome.status === "withdrawn") {
-          write({ type: "steer", request_id: requestId, status: "withdrawn", reason: outcome.reason });
+          write({
+            type: "steer",
+            request_id: requestId,
+            status: "withdrawn",
+            reason: outcome.reason,
+          });
         }
       }
       let settled = settlement.final;
@@ -362,13 +403,21 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
         const ownRecord = await ownSubmission.status(BACKGROUND_CONTEXT);
         const start = ownRecord?.type === "input" ? ownRecord.entry : undefined;
         // Usage is a report on the turn: failing to read it does not fail the answer.
-        const usage = await turnUsage(conversation, start, settled.answer, BACKGROUND_CONTEXT).catch(
-          (error: unknown) => {
-            console.warn("[agent-runtime] turn usage could not be read:", error);
-            return undefined;
-          },
-        );
-        write({ type: "done", text, entry_id: String(settled.answer), ...(usage ? { usage } : {}) });
+        const usage = await turnUsage(
+          conversation,
+          start,
+          settled.answer,
+          BACKGROUND_CONTEXT,
+        ).catch((error: unknown) => {
+          console.warn("[agent-runtime] turn usage could not be read:", error);
+          return undefined;
+        });
+        write({
+          type: "done",
+          text,
+          entry_id: String(settled.answer),
+          ...(usage ? { usage } : {}),
+        });
       } else if (settled.type === "continue" && settled.reason === "nothing_to_answer") {
         // Not a failure: the context ended in an answer, so nothing was asked of the model.
         write({ type: "noop", reason: "nothing_to_answer" });
@@ -381,7 +430,10 @@ export async function runChatTurn(turn: ChatTurn, response: TurnResponse): Promi
         write(
           isCompactionFailure(settled.reason, settled.detail)
             ? { type: "error", code: "compaction_failed", message: COMPACTION_FAILED_MESSAGE }
-            : { type: "error", message: `conversation was not answered: ${settled.reason}${detail}` },
+            : {
+                type: "error",
+                message: `conversation was not answered: ${settled.reason}${detail}`,
+              },
         );
       }
     } catch (error) {

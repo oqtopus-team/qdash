@@ -13,7 +13,10 @@ const SOURCE_ROOT_NAMES = new Set(["qdash", "qubex", "qubecalib"]);
 const SOURCE_SUFFIXES = /\.(py|pyi)$/;
 
 function normalize(path: string): string {
-  return path.trim().replace(/\\/g, "/").replace(/^(?:\.\/)+/, "");
+  return path
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "");
 }
 
 /** Whether a path names QDash or dependency source rather than a config file. */
@@ -22,11 +25,13 @@ export function looksLikeSourcePath(path: string | undefined): boolean {
   const value = normalize(path);
   if (!value) return false;
   const segments = value.split("/").filter(Boolean);
-  return SOURCE_SUFFIXES.test(value)
-    || segments.includes("site-packages")
-    || segments.includes("dist-packages")
-    || SOURCE_ROOT_NAMES.has(segments[0] ?? "")
-    || (value.startsWith("/") && segments.some((segment) => SOURCE_ROOT_NAMES.has(segment)));
+  return (
+    SOURCE_SUFFIXES.test(value) ||
+    segments.includes("site-packages") ||
+    segments.includes("dist-packages") ||
+    SOURCE_ROOT_NAMES.has(segments[0] ?? "") ||
+    (value.startsWith("/") && segments.some((segment) => SOURCE_ROOT_NAMES.has(segment)))
+  );
 }
 
 /** The qdash_read_source arguments for a source path. */
@@ -41,7 +46,12 @@ export function readSourceArguments(path: string): { path: string; root?: string
 }
 
 /** The qdash_search_source arguments that list files under a source directory. */
-export function searchSourceArguments(path: string): { root?: string; pathPrefix?: string; mode: "path"; query: string } {
+export function searchSourceArguments(path: string): {
+  root?: string;
+  pathPrefix?: string;
+  mode: "path";
+  query: string;
+} {
   const value = normalize(path);
   const segments = value.split("/").filter(Boolean);
   const filename = segments.at(-1) ?? "";
@@ -54,7 +64,8 @@ export function searchSourceArguments(path: string): { root?: string; pathPrefix
   return { root: segments[rootIndex], ...(pathPrefix ? { pathPrefix } : {}), mode: "path", query };
 }
 
-const CONFIG_SCOPE = "qdash_query files_tree and file_content serve only the calibration config directory (the qubex config files), not QDash or qubex source code.";
+const CONFIG_SCOPE =
+  "qdash_query files_tree and file_content serve only the calibration config directory (the qubex config files), not QDash or qubex source code.";
 
 export function fileContentSourceGuidance(path: string, reason: string): string {
   return [
@@ -64,7 +75,7 @@ export function fileContentSourceGuidance(path: string, reason: string): string 
     "",
     `qdash_read_source ${JSON.stringify(readSourceArguments(path))}`,
     "",
-    "If that file is not found, locate it with qdash_search_source (mode \"path\") or list the readable roots with qdash_list_source_roots.",
+    'If that file is not found, locate it with qdash_search_source (mode "path") or list the readable roots with qdash_list_source_roots.',
   ].join("\n");
 }
 
@@ -79,7 +90,7 @@ export function filesTreeSourceGuidance(path: string): string {
     "",
     "- qdash_list_source_roots {} lists the readable source roots.",
     `- qdash_search_source ${JSON.stringify(searchSourceArguments(path))} lists file paths (narrow query to a file name).`,
-    "- qdash_read_source reads one file, for example {\"path\":\"qdash/workflow/engine/task/executor.py\"}.",
+    '- qdash_read_source reads one file, for example {"path":"qdash/workflow/engine/task/executor.py"}.',
   ].join("\n");
 }
 

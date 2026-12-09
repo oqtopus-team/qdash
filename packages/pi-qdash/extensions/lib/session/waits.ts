@@ -138,7 +138,10 @@ export const WAIT_AGENT_ACTION: WaitSpec<WaitAgentActionParams, AgentActionRespo
     const result = toToolResult(action, { tool: "qdash_wait_agent_action" });
     // A failed run gets the same mechanical next step the session context gives it.
     if (action.action_type !== "run_task" || String(action.execution_status).toLowerCase() !== "failed") return result;
-    return { ...result, content: [...result.content, { type: "text" as const, text: `Next: ${FAILED_RUN_HINT([action.action_id])}` }] };
+    return {
+      ...result,
+      content: [...result.content, { type: "text" as const, text: `Next: ${FAILED_RUN_HINT([action.action_id])}` }],
+    };
   },
   timeoutError: (params, { timeoutSeconds }) =>
     new Error(

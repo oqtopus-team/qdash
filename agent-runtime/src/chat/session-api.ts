@@ -87,7 +87,9 @@ export interface OpenDurableSession {
   conversation: Conversation;
   writeTools: QDashWriteTools;
   /** Fit user-attached images to the session model's limits before committing them. */
-  fitInputContent?(content: readonly (TextContent | ImageContent)[]): Promise<(TextContent | ImageContent)[]>;
+  fitInputContent?(
+    content: readonly (TextContent | ImageContent)[],
+  ): Promise<(TextContent | ImageContent)[]>;
   close(): Promise<void>;
 }
 

@@ -59,7 +59,7 @@ const METRIC_VALUE = Type.Object({
 });
 
 const METRIC_MAP_DESCRIPTION =
-  "metric key -> target ID -> value, e.g. qubit_metrics.t1[\"6\"]. Keys are metrics_config names and target IDs exactly as QDash stores them; a target without a value is absent. No timestamps: follow task_id with qdash_get_task_result.";
+  'metric key -> target ID -> value, e.g. qubit_metrics.t1["6"]. Keys are metrics_config names and target IDs exactly as QDash stores them; a target without a value is absent. No timestamps: follow task_id with qdash_get_task_result.';
 
 export const CHIP_METRICS_SCHEMA = Type.Object({
   chip_id: Type.String(),
@@ -68,7 +68,7 @@ export const CHIP_METRICS_SCHEMA = Type.Object({
   start_at: Type.Optional(nullable(Type.String(), "Lower bound of the query window, not a calibration time.")),
   end_at: Type.Optional(nullable(Type.String(), "Upper bound of the query window, not a calibration time.")),
   qubit_metrics: keyed(keyed(METRIC_VALUE), METRIC_MAP_DESCRIPTION),
-  coupling_metrics: keyed(keyed(METRIC_VALUE), "As qubit_metrics, keyed by coupling ID such as \"6-7\"."),
+  coupling_metrics: keyed(keyed(METRIC_VALUE), 'As qubit_metrics, keyed by coupling ID such as "6-7".'),
 });
 
 const TIMESERIES_POINT = Type.Object({
@@ -83,7 +83,7 @@ const TIMESERIES_POINT = Type.Object({
 export const TIMESERIES_SCHEMA = Type.Object({
   data: keyed(
     Type.Array(TIMESERIES_POINT),
-    "target ID -> points in task start order (oldest first), e.g. data[\"6\"]. An object, not an array, also with qid set; a target without points in the window is absent.",
+    'target ID -> points in task start order (oldest first), e.g. data["6"]. An object, not an array, also with qid set; a target without points in the window is absent.',
   ),
 });
 
@@ -107,7 +107,10 @@ export function isContractedAction(action: string): action is ContractedAction {
 export function taskResultPageProblem(params: { limit?: unknown; skip?: unknown }): string | null {
   const problems: string[] = [];
   const { limit, skip } = params;
-  if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= TASK_RESULTS_PAGE_LIMIT)) {
+  if (
+    limit !== undefined &&
+    !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= TASK_RESULTS_PAGE_LIMIT)
+  ) {
     problems.push(`limit must be an integer from 1 to ${TASK_RESULTS_PAGE_LIMIT} (got ${JSON.stringify(limit)})`);
   }
   if (skip !== undefined && !(Number.isInteger(skip) && (skip as number) >= 0)) {
@@ -146,7 +149,10 @@ export function checkQueryResponse(action: ContractedAction, data: unknown): unk
  * check refuses it first, before the default chip is resolved, with advice in
  * tool terms.
  */
-export function targetHistoryProblem(params: { action: "qubit_history" | "coupling_history"; date?: unknown }): string | null {
+export function targetHistoryProblem(params: {
+  action: "qubit_history" | "coupling_history";
+  date?: unknown;
+}): string | null {
   if (params.date === undefined) return null;
   const target = params.action === "qubit_history" ? "qid" : "couplingId";
   return `date cannot filter ${params.action}: it returns every result of the task for one target, newest first, with no date filter. Omit date to read the whole history, or use the task_results action (or qdash_list_task_results) with ${target}, taskName, startFrom and startTo for one period. No request was sent.`;

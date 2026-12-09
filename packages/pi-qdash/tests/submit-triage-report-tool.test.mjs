@@ -14,13 +14,22 @@ import {
 } from "../.test-dist/tools/submit-triage-report.js";
 import { redactCredentialText, redactCredentials } from "../.test-dist/lib/query/credential-redaction.js";
 import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
-import { isDeferredTool, isNestedReadTool, isReviewedWriteTool, isSessionGrantedWriteTool } from "../.test-dist/lib/policy/tool-policy.js";
+import {
+  isDeferredTool,
+  isNestedReadTool,
+  isReviewedWriteTool,
+  isSessionGrantedWriteTool,
+} from "../.test-dist/lib/policy/tool-policy.js";
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
 
 function registered() {
   const tools = new Map();
-  registerSubmitTriageReportTool({ registerTool(tool) { tools.set(tool.name, tool); } });
+  registerSubmitTriageReportTool({
+    registerTool(tool) {
+      tools.set(tool.name, tool);
+    },
+  });
   return tools.get(SUBMIT_TRIAGE_REPORT_TOOL);
 }
 
@@ -102,11 +111,17 @@ test("bounds apply to the redacted text, as QDash applies them", () => {
 test("the schema and description take every value and definition from the generated contract", () => {
   const tool = registered();
   const item = tool.parameters.properties.findings.items;
-  assert.deepEqual(literals(item.properties.subject.properties.kind), contractValues(TRIAGE_REPORT_CONTRACT.subject_kinds));
+  assert.deepEqual(
+    literals(item.properties.subject.properties.kind),
+    contractValues(TRIAGE_REPORT_CONTRACT.subject_kinds),
+  );
   assert.deepEqual(literals(item.properties.cause), contractValues(TRIAGE_REPORT_CONTRACT.causes));
   assert.deepEqual(literals(item.properties.status), contractValues(TRIAGE_REPORT_CONTRACT.statuses));
   assert.deepEqual(literals(item.properties.confidence), contractValues(TRIAGE_REPORT_CONTRACT.confidences));
-  assert.deepEqual(literals(item.properties.proposed_action.properties.kind), contractValues(TRIAGE_REPORT_CONTRACT.action_kinds));
+  assert.deepEqual(
+    literals(item.properties.proposed_action.properties.kind),
+    contractValues(TRIAGE_REPORT_CONTRACT.action_kinds),
+  );
   for (const vocabulary of ["subject_kinds", "causes", "statuses", "confidences", "action_kinds"]) {
     for (const { value, definition } of TRIAGE_REPORT_CONTRACT[vocabulary]) {
       assert.ok(tool.description.includes(`${value}: ${definition}`), value);
@@ -140,7 +155,12 @@ test("an accepted report comes back in the details the runtime forwards", async 
       {
         ...finding("0-1", { cause: "parameter", status: "action_proposed", confidence: "medium" }),
         subject: { kind: "coupling", id: "0-1" },
-        proposed_action: { kind: "run_task", task_name: "CheckCrossResonance", parameters: { shots: 2048 }, rationale: "Too few shots." },
+        proposed_action: {
+          kind: "run_task",
+          task_name: "CheckCrossResonance",
+          parameters: { shots: 2048 },
+          rationale: "Too few shots.",
+        },
       },
     ],
     overall_summary: "One dead qubit, one retry proposed.",
@@ -150,7 +170,13 @@ test("an accepted report comes back in the details the runtime forwards", async 
   const report = result.details.triage_report;
   assert.equal(report.schema_version, 1);
   assert.equal(report.overall_summary, "One dead qubit, one retry proposed.");
-  assert.deepEqual(report.findings.map((f) => f.subject), [{ kind: "qubit", id: "46" }, { kind: "coupling", id: "0-1" }]);
+  assert.deepEqual(
+    report.findings.map((f) => f.subject),
+    [
+      { kind: "qubit", id: "46" },
+      { kind: "coupling", id: "0-1" },
+    ],
+  );
   assert.deepEqual(report.findings[0].evidence_task_ids, ["spec-46"]);
   assert.deepEqual(report.findings[1].proposed_action.parameters, { shots: 2048 });
   // Control parameters are not part of the forwarded report.
@@ -170,19 +196,35 @@ test("refusals name every rule the submission broke", () => {
     () => checkTriageReport({ findings: [finding("46"), finding("47"), finding("46")] }),
     (error) => error.message.includes("subject qubit 46 appears in findings[0] and findings[2]"),
   );
-  assert.throws(() => checkTriageReport({ findings: [finding("46", { status: "action_proposed" })] }), /action_proposed without a proposed_action/);
   assert.throws(
-    () => checkTriageReport({ findings: [finding("46", { status: "needs_human", proposed_action: { kind: "run_task", task_name: "T", rationale: "r" } })] }),
+    () => checkTriageReport({ findings: [finding("46", { status: "action_proposed" })] }),
+    /action_proposed without a proposed_action/,
+  );
+  assert.throws(
+    () =>
+      checkTriageReport({
+        findings: [
+          finding("46", {
+            status: "needs_human",
+            proposed_action: { kind: "run_task", task_name: "T", rationale: "r" },
+          }),
+        ],
+      }),
     /is needs_human but has a proposed_action/,
   );
   assert.throws(
     () => checkTriageReport({ findings: [finding("46", { status: "resolved_by_retry" })] }),
-    (error) => /is resolved_by_retry, but this triage is triage_only/.test(error.message) && /Use action_proposed with a run_task proposed_action, or needs_human/.test(error.message),
+    (error) =>
+      /is resolved_by_retry, but this triage is triage_only/.test(error.message) &&
+      /Use action_proposed with a run_task proposed_action, or needs_human/.test(error.message),
   );
 });
 
 test("a missing or unexpected subject is a warning the agent can fix by calling again", async () => {
-  const checked = checkTriageReport({ expected_subject_ids: ["46", "47", "0-1"], findings: [finding("46"), finding("Q47")] });
+  const checked = checkTriageReport({
+    expected_subject_ids: ["46", "47", "0-1"],
+    findings: [finding("46"), finding("Q47")],
+  });
   assert.deepEqual(checked.warnings, [
     `No finding for expected subject(s) 47, 0-1. Add one finding for each and call ${SUBMIT_TRIAGE_REPORT_TOOL} again before finishing.`,
     "Finding subject(s) Q47 are not among expected_subject_ids; check that each names a flagged qubit or coupling exactly as the triage does.",
@@ -212,7 +254,15 @@ test("credentials written into a finding never leave the tool", async () => {
   });
 
   const serialized = JSON.stringify(result);
-  for (const secret of ["t-42", "abc.def-ghi", "k-123456", "sk-proj-ABCDEFGHIJKLMNOP1234", "s3cret", "dXNlcjpwYXNz", '"t-1"']) {
+  for (const secret of [
+    "t-42",
+    "abc.def-ghi",
+    "k-123456",
+    "sk-proj-ABCDEFGHIJKLMNOP1234",
+    "s3cret",
+    "dXNlcjpwYXNz",
+    '"t-1"',
+  ]) {
     assert.equal(serialized.includes(secret), false, secret);
   }
   const [reported] = result.details.triage_report.findings;
@@ -220,7 +270,11 @@ test("credentials written into a finding never leave the tool", async () => {
   // A bare value runs to the next space, so the closing period goes with the credential.
   assert.equal(reported.evidence, "The task log shows Authorization: [redacted] and x-api-key: [redacted]");
   assert.equal(reported.next_step, "Rotate [redacted] before retrying.");
-  assert.deepEqual(reported.proposed_action.parameters, { api_token: "[redacted]", header: "Authorization: [redacted]", shots: 1024 });
+  assert.deepEqual(reported.proposed_action.parameters, {
+    api_token: "[redacted]",
+    header: "Authorization: [redacted]",
+    shots: 1024,
+  });
   assert.deepEqual(result.details.data.triage_report, result.details.triage_report);
 });
 
@@ -234,18 +288,40 @@ test("text is redacted exactly as QDash's API redacts it", () => {
 });
 
 test("non-finite numbers and integers past the safe integers are refused in proposed_action.parameters, at any depth", () => {
-  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e20, 2 ** 63, -(2 ** 63), 2 ** 53, -(2 ** 53), 1e300]) {
+  for (const bad of [
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    1e20,
+    2 ** 63,
+    -(2 ** 63),
+    2 ** 53,
+    -(2 ** 53),
+    1e300,
+  ]) {
     assert.notEqual(unstorableNumber({ nested: [{ bad }] }), undefined, String(bad));
     assert.throws(
       () =>
         checkTriageReport({
-          findings: [finding("46", { cause: "parameter", status: "action_proposed", proposed_action: { kind: "run_task", task_name: "CheckRabi", parameters: { sweep: [1, { bad }] }, rationale: "r" } })],
+          findings: [
+            finding("46", {
+              cause: "parameter",
+              status: "action_proposed",
+              proposed_action: {
+                kind: "run_task",
+                task_name: "CheckRabi",
+                parameters: { sweep: [1, { bad }] },
+                rationale: "r",
+              },
+            }),
+          ],
         }),
       /proposed_action\.parameters cannot be stored/,
       String(bad),
     );
   }
-  for (const ok of [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 7.1e9, 0.5, -3]) assert.equal(unstorableNumber({ ok }), undefined, String(ok));
+  for (const ok of [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 7.1e9, 0.5, -3])
+    assert.equal(unstorableNumber({ ok }), undefined, String(ok));
   // Why the bound is the safe integers: past them the decimal written is another integer.
   assert.equal(JSON.stringify(-(2 ** 63)), "-9223372036854776000");
 });
@@ -255,5 +331,8 @@ test("lengths count Unicode code points, as QDash does, not UTF-16 units", () =>
   assert.equal("𝔸".repeat(400).length, 800);
   const summary = "𝔸".repeat(TRIAGE_REPORT_LIMITS.maxSummaryChars);
   checkTriageReport({ findings: [finding("46", { summary })] });
-  assert.throws(() => checkTriageReport({ findings: [finding("46", { summary: `${summary}𝔸` })] }), /summary has 401 characters; at most 400/);
+  assert.throws(
+    () => checkTriageReport({ findings: [finding("46", { summary: `${summary}𝔸` })] }),
+    /summary has 401 characters; at most 400/,
+  );
 });

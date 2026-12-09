@@ -9,6 +9,9 @@
     "sdks/typescript",
     "ui"
   ],
+  "devDependencies": {
+    "vite-plus": "1.9.0"
+  },
   "overrides": {
     "@babel/runtime": "^7.26.10",
     "dompurify": "^3.4.13",
@@ -24,7 +27,6 @@
     "postcss": "^8.5.23",
     "postcss-selector-parser": "^7.1.6",
     "protocol-buffers-schema": "^3.6.1",
-    "rollup": "^4.60.3",
     "serialize-javascript": "^7.0.3",
     "three": "^0.159.0",
     "three-mesh-bvh": "^0.8.0",
@@ -33,6 +35,10 @@
   },
   "scripts": {
     "build:client": "bun run --filter @oqtopus-team/qdash-client build",
-    "build:sdk": "bun run --filter @oqtopus-team/qdash-sdk build"
+    "build:sdk": "bun run --filter @oqtopus-team/qdash-sdk build",
+    "lint:ts": "vp lint vite.config.ts agent-runtime clients/typescript sdks/typescript packages",
+    "lint:ts:fix": "vp lint vite.config.ts agent-runtime clients/typescript sdks/typescript packages --fix",
+    "fmt:ts": "vp fmt --write vite.config.ts agent-runtime clients/typescript sdks/typescript packages",
+    "fmt:ts:check": "vp fmt --check vite.config.ts agent-runtime clients/typescript sdks/typescript packages"
   }
 }

@@ -1,5 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 
 /**
  * Shared doubles for the command palette test files. Each file registers them with

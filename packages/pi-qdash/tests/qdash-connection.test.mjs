@@ -7,7 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { QDash, QDashNotFoundError, QDashPreflightError, QDashResultUnknownError, QDashTimeoutError, QDashTransportError } from "@oqtopus-team/qdash-sdk";
+import {
+  QDash,
+  QDashNotFoundError,
+  QDashPreflightError,
+  QDashResultUnknownError,
+  QDashTimeoutError,
+  QDashTransportError,
+} from "@oqtopus-team/qdash-sdk";
 
 import { connectClient } from "../.test-dist/lib/connection/connection.js";
 import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
@@ -23,17 +30,27 @@ function connectionWith(answer, config = {}) {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const body = request.method === "GET" ? undefined : await request.text();
-    requests.push({ method: request.method, path: url.pathname.replace(/^\/api/, ""), url, headers: request.headers, body });
+    requests.push({
+      method: request.method,
+      path: url.pathname.replace(/^\/api/, ""),
+      url,
+      headers: request.headers,
+      body,
+    });
     return answer(requests.at(-1));
   };
-  const qdash = new QDash({ baseUrl: BASE, apiToken: "user-token", projectId: "p-1", readAttempts: 3, ...config }, { fetch, sleep: async () => {} });
+  const qdash = new QDash(
+    { baseUrl: BASE, apiToken: "user-token", projectId: "p-1", readAttempts: 3, ...config },
+    { fetch, sleep: async () => {} },
+  );
   return { client: new QDashConnection(qdash), requests };
 }
 
 test("every request carries the session's token and project, generated and passthrough alike", async () => {
   const { client, requests } = connectionWith(({ path }) => {
     if (path === "/chips") return json({ chips: [], total: 0 });
-    if (path === "/executions/figure") return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/png" } });
+    if (path === "/executions/figure")
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "Content-Type": "image/png" } });
     return json({ ok: true });
   });
   await client.listChips();
@@ -56,7 +73,10 @@ test("a project-scoped connection keeps the sign-in and changes only the project
   const other = client.withProject("p-2");
   await other.listChips();
   await client.listChips();
-  assert.deepEqual(requests.map((request) => request.headers.get("x-project-id")), ["p-2", "p-1"]);
+  assert.deepEqual(
+    requests.map((request) => request.headers.get("x-project-id")),
+    ["p-2", "p-1"],
+  );
 });
 
 test("raw GETs refuse absolute URLs, so credentials never leave the API", async () => {
@@ -92,7 +112,11 @@ test("errors are the SDK's, with status and payload", async () => {
 
 test("list filters are sent as repeated query parameters, as the API reads them", async () => {
   const { client, requests } = connectionWith(({ path }) =>
-    path === "/agent-sessions" ? json({ items: [] }) : path === "/calibration-sessions" ? json({ items: [], has_more: false }) : json({ changes: [] }),
+    path === "/agent-sessions"
+      ? json({ items: [] })
+      : path === "/calibration-sessions"
+        ? json({ items: [], has_more: false })
+        : json({ changes: [] }),
   );
   await client.listAgentSessions({ chipId: "C", statuses: ["active", "waiting_for_human"], mine: true, limit: 5 });
   await client.listCalibrationSessions({ chip_id: "C", status: ["open"], origin: ["manual", "automatic"] });
@@ -111,7 +135,9 @@ test("list filters are sent as repeated query parameters, as the API reads them"
 
 test("list filters go through the generated client with its read retries", async () => {
   let calls = 0;
-  const { client, requests } = connectionWith(() => (++calls < 2 ? json({ detail: "busy" }, 503) : json({ items: [] })));
+  const { client, requests } = connectionWith(() =>
+    ++calls < 2 ? json({ detail: "busy" }, 503) : json({ items: [] }),
+  );
   assert.deepEqual(await client.listAgentSessions({ statuses: ["active"] }), []);
   assert.equal(requests.length, 2);
   assert.equal(requests[1].url.search, "?status=active");
@@ -119,7 +145,9 @@ test("list filters go through the generated client with its read retries", async
 
 test("task knowledge Markdown comes back as text, exactly as served", async () => {
   const markdown = '{"a": 1}\n\n# CheckT1\n';
-  const { client, requests } = connectionWith(() => new Response(markdown, { headers: { "Content-Type": "text/markdown" } }));
+  const { client, requests } = connectionWith(
+    () => new Response(markdown, { headers: { "Content-Type": "text/markdown" } }),
+  );
   assert.equal(await client.getTaskKnowledgeMarkdown("CheckT1"), markdown);
   const empty = connectionWith(() => new Response("", { headers: { "Content-Type": "text/markdown" } }));
   assert.equal(await empty.client.getTaskKnowledgeMarkdown("Check T1/x"), "");
@@ -131,11 +159,19 @@ test("listing task results checks its page size before sending and the page it g
   const { client, requests } = connectionWith(() => json({ items: [{}], total: 1 }));
   await assert.rejects(client.listTaskResults({ limit: 101 }), /limit must be an integer from 1 to 100/);
   assert.equal(requests.length, 0);
-  await assert.rejects(client.listTaskResults({ limit: 1 }), /Unexpected GET \/task-results response: an item has no task_id/);
+  await assert.rejects(
+    client.listTaskResults({ limit: 1 }),
+    /Unexpected GET \/task-results response: an item has no task_id/,
+  );
 });
 
 test("an agent session in a calibration session is preflighted and its admission checked", async () => {
-  const session = { session_id: "s-1", chip_id: "C", calibration_session_id: "cs-1", calibration_admission: "admitted" };
+  const session = {
+    session_id: "s-1",
+    chip_id: "C",
+    calibration_session_id: "cs-1",
+    calibration_admission: "admitted",
+  };
   const make = (created, listed = [{ calibration_session_id: "cs-1", chip_id: "C" }]) =>
     connectionWith(({ method, path }) => {
       if (method === "GET" && path === "/calibration-sessions") return json({ items: listed, has_more: false });
@@ -143,13 +179,22 @@ test("an agent session in a calibration session is preflighted and its admission
       return json({ detail: "unexpected" }, 500);
     });
   const ok = make(session);
-  assert.deepEqual(await ok.client.createAgentSession({ chipId: "C", policy: {}, calibrationSessionId: "cs-1" }), session);
+  assert.deepEqual(
+    await ok.client.createAgentSession({ chipId: "C", policy: {}, calibrationSessionId: "cs-1" }),
+    session,
+  );
   // The preflight lists sessions; it never reads the detail, which would close an automatic one.
-  assert.deepEqual(ok.requests.map((request) => `${request.method} ${request.path}`), ["GET /calibration-sessions", "POST /agent-sessions"]);
+  assert.deepEqual(
+    ok.requests.map((request) => `${request.method} ${request.path}`),
+    ["GET /calibration-sessions", "POST /agent-sessions"],
+  );
   assert.equal(JSON.parse(ok.requests[1].body).calibration_session_id, "cs-1");
 
   const missing = make(session, []);
-  await assert.rejects(missing.client.createAgentSession({ chipId: "C", policy: {}, calibrationSessionId: "cs-1" }), QDashPreflightError);
+  await assert.rejects(
+    missing.client.createAgentSession({ chipId: "C", policy: {}, calibrationSessionId: "cs-1" }),
+    QDashPreflightError,
+  );
   assert.equal(missing.requests.filter((request) => request.method === "POST").length, 0);
 
   const dropped = make({ ...session, calibration_admission: null });
@@ -161,7 +206,10 @@ test("an agent session in a calibration session is preflighted and its admission
 
   const plain = make({ session_id: "s-2" });
   assert.equal((await plain.client.createAgentSession({ chipId: "C", policy: {} })).session_id, "s-2");
-  assert.deepEqual(plain.requests.map((request) => request.method), ["POST"]);
+  assert.deepEqual(
+    plain.requests.map((request) => request.method),
+    ["POST"],
+  );
 });
 
 test("waits stop polling and abort the read in flight when the signal aborts", async () => {
@@ -172,13 +220,21 @@ test("waits stop polling and abort the read in flight when the signal aborts", a
     if (polls === 2) controller.abort(new Error("stopped by the user"));
     return json({ execution_id: "e-1", status: "running" });
   });
-  await assert.rejects(client.waitForExecution("e-1", { pollIntervalSeconds: 0, signal: controller.signal }), /stopped by the user/);
+  await assert.rejects(
+    client.waitForExecution("e-1", { pollIntervalSeconds: 0, signal: controller.signal }),
+    /stopped by the user/,
+  );
   assert.equal(polls, 2);
 });
 
 test("an execution wait times out with the SDK's timeout error and leaves the run going", async () => {
-  const { client } = connectionWith(() => json({ execution_id: "e-1", status: "completed", pipeline: { status: "running" } }));
-  await assert.rejects(client.waitForExecution("e-1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }), QDashTimeoutError);
+  const { client } = connectionWith(() =>
+    json({ execution_id: "e-1", status: "completed", pipeline: { status: "running" } }),
+  );
+  await assert.rejects(
+    client.waitForExecution("e-1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }),
+    QDashTimeoutError,
+  );
   const step = await client.waitForExecution("e-1", { wholePipeline: false });
   assert.equal(step.status, "completed");
 });
@@ -186,9 +242,13 @@ test("an execution wait times out with the SDK's timeout error and leaves the ru
 test("an execution not listed yet is pending only when the wait says so", async () => {
   const answers = () => {
     let polls = 0;
-    return () => (++polls === 1 ? json({ detail: "not found" }, 404) : json({ execution_id: "e-1", status: "completed" }));
+    return () =>
+      ++polls === 1 ? json({ detail: "not found" }, 404) : json({ execution_id: "e-1", status: "completed" });
   };
-  await assert.rejects(connectionWith(answers()).client.waitForExecution("e-1", { pollIntervalSeconds: 0 }), QDashNotFoundError);
+  await assert.rejects(
+    connectionWith(answers()).client.waitForExecution("e-1", { pollIntervalSeconds: 0 }),
+    QDashNotFoundError,
+  );
   const pending = connectionWith(answers());
   const execution = await pending.client.waitForExecution("e-1", { pollIntervalSeconds: 0, notFoundAsPending: true });
   assert.equal(execution.status, "completed");
@@ -197,7 +257,9 @@ test("an execution not listed yet is pending only when the wait says so", async 
 
 test("a candidate apply wait polls until the backend applies or fails it, within its timeout", async () => {
   let polls = 0;
-  const { client } = connectionWith(() => json({ commit_id: "c-1", backend_status: ++polls < 3 ? "pending" : "applied" }));
+  const { client } = connectionWith(() =>
+    json({ commit_id: "c-1", backend_status: ++polls < 3 ? "pending" : "applied" }),
+  );
   const commit = await client.waitForAgentCandidateApply("s-1", "c-1", { pollIntervalSeconds: 0 });
   assert.equal(commit.backend_status, "applied");
   assert.equal(polls, 3);
@@ -217,8 +279,18 @@ test("waiting for an action's execution keeps its 600 s default when the timeout
 });
 
 test("a timeout or failed connection is a transport error", async () => {
-  const qdash = new QDash({ baseUrl: BASE, apiToken: "t", readAttempts: 1 }, { fetch: async () => { throw new TypeError("fetch failed"); } });
-  await assert.rejects(new QDashConnection(qdash).rawGet("/x"), (error) => error instanceof QDashTransportError && error.statusCode === undefined);
+  const qdash = new QDash(
+    { baseUrl: BASE, apiToken: "t", readAttempts: 1 },
+    {
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+    },
+  );
+  await assert.rejects(
+    new QDashConnection(qdash).rawGet("/x"),
+    (error) => error instanceof QDashTransportError && error.statusCode === undefined,
+  );
 });
 
 function configDir(t) {
@@ -231,7 +303,9 @@ test("the hosted private INI profile connects without a deprecation warning", as
   const dir = configDir(t);
   const configPath = join(dir, "config.ini");
   // As agent-runtime/src/server/auth.ts writes it: JSON-quoted values in one [runtime] section.
-  writeFileSync(configPath, `[runtime]\nbase_url = "${BASE}"\napi_token = "user-token"\nproject_id = "p-9"\n`, { mode: 0o600 });
+  writeFileSync(configPath, `[runtime]\nbase_url = "${BASE}"\napi_token = "user-token"\nproject_id = "p-9"\n`, {
+    mode: 0o600,
+  });
   const warnings = [];
   const onWarning = (warning) => warnings.push(warning);
   process.on("warning", onWarning);
@@ -241,20 +315,33 @@ test("the hosted private INI profile connects without a deprecation warning", as
   assert.equal(client.config.baseUrl, BASE);
   assert.equal(client.config.apiToken, "user-token");
   assert.equal(client.projectId ?? client.qdash.projectId, "p-9");
-  assert.deepEqual(warnings.filter((warning) => warning.code === "QDASH_SDK_INI_CONFIG"), []);
+  assert.deepEqual(
+    warnings.filter((warning) => warning.code === "QDASH_SDK_INI_CONFIG"),
+    [],
+  );
 });
 
 test("an explicit INI file without the .ini extension is still read as INI", async (t) => {
   const dir = configDir(t);
   const configPath = join(dir, "qdash.cfg");
-  writeFileSync(configPath, `[lab]\nbase_url = ${BASE}\napi_token = tok\ntimeout_seconds = 9\nretry_max_attempts = 4\n`);
+  writeFileSync(
+    configPath,
+    `[lab]\nbase_url = ${BASE}\napi_token = tok\ntimeout_seconds = 9\nretry_max_attempts = 4\n`,
+  );
   const client = await connectClient({ profile: "lab", configPath }, {});
   assert.equal(client.config.timeoutSec, 9);
   assert.equal(client.config.readAttempts, 4);
 });
 
 test("the environment connects as before, with the password read from the given environment", async () => {
-  const env = { QDASH_BASE_URL: `${BASE}/`, QDASH_USERNAME: "alice", QDASH_PASSWORD: "pw", QDASH_PROJECT_ID: "p-3", QDASH_TIMEOUT_SECONDS: "5", QDASH_RETRY_MAX_ATTEMPTS: "2" };
+  const env = {
+    QDASH_BASE_URL: `${BASE}/`,
+    QDASH_USERNAME: "alice",
+    QDASH_PASSWORD: "pw",
+    QDASH_PROJECT_ID: "p-3",
+    QDASH_TIMEOUT_SECONDS: "5",
+    QDASH_RETRY_MAX_ATTEMPTS: "2",
+  };
   const logins = [];
   const client = await connectClient({}, env, {
     fetch: async (input, init) => {
@@ -278,11 +365,17 @@ test("the environment connects as before, with the password read from the given 
 });
 
 test("a base URL that is not a URL is refused before any request", async () => {
-  await assert.rejects(connectClient({}, { QDASH_BASE_URL: "qdash/api", QDASH_API_TOKEN: "t" }), /baseUrl must be a valid URL/);
+  await assert.rejects(
+    connectClient({}, { QDASH_BASE_URL: "qdash/api", QDASH_API_TOKEN: "t" }),
+    /baseUrl must be a valid URL/,
+  );
 });
 
 test("the hosted INI directory may be missing its profile file only with a clear error", async (t) => {
   const dir = configDir(t);
   mkdirSync(join(dir, "hosted"));
-  await assert.rejects(connectClient({ profile: "runtime", configPath: join(dir, "hosted", "config.ini"), useEnv: false }, {}), /Config file not found/);
+  await assert.rejects(
+    connectClient({ profile: "runtime", configPath: join(dir, "hosted", "config.ini"), useEnv: false }, {}),
+    /Config file not found/,
+  );
 });

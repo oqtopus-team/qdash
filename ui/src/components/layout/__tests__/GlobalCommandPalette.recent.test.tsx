@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
 import { expectNoA11yViolations } from "@/test/a11y";

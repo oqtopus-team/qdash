@@ -46,15 +46,24 @@ async function requestBodies(t, chatModels, models) {
     hostname: "127.0.0.1",
     async fetch(request) {
       bodies.push(await request.json());
-      return Response.json({ error: { message: "Request captured", type: "test" } }, { status: 400 });
+      return Response.json(
+        { error: { message: "Request captured", type: "test" } },
+        { status: 400 },
+      );
     },
   });
   t.after(() => server.stop(true));
   const directory = mkdtempSync(join(tmpdir(), "gateway-compat-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const env = { OPENAI_COMPATIBLE_BASE_URL_CHAT: `${server.url}v1`, OPENAI_COMPATIBLE_API_KEY_CHAT: "key" };
+  const env = {
+    OPENAI_COMPATIBLE_BASE_URL_CHAT: `${server.url}v1`,
+    OPENAI_COMPATIBLE_API_KEY_CHAT: "key",
+  };
   const modelsPath = join(directory, "models.json");
-  writeFileSync(modelsPath, JSON.stringify(buildModelsConfig(`chat_models:\n${chatModels}`, undefined, env)));
+  writeFileSync(
+    modelsPath,
+    JSON.stringify(buildModelsConfig(`chat_models:\n${chatModels}`, undefined, env)),
+  );
   const runtime = await ModelRuntime.create({
     modelsPath,
     authPath: join(directory, "auth.json"),
@@ -64,7 +73,11 @@ async function requestBodies(t, chatModels, models) {
   for (const name of models) {
     const model = runtime.getModel("openai-compatible-chat", name);
     assert.ok(model, name);
-    await runtime.complete(model, { messages: HISTORY }, { env, maxTokens: 1, sessionId: "conversation-1" });
+    await runtime.complete(
+      model,
+      { messages: HISTORY },
+      { env, maxTokens: 1, sessionId: "conversation-1" },
+    );
   }
   assert.equal(bodies.length, models.length);
   return bodies;

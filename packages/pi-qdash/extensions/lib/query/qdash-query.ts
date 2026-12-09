@@ -6,11 +6,25 @@ import { executionListProblems } from "../connection/qdash-connection.js";
 import { errorText } from "../connection/errors.js";
 import { applyQDashContext } from "../context/qdash-context.js";
 import { defaultChipId, makeClient, requireValue } from "../connection/qdash-client.js";
-import { checkQueryResponse, isContractedAction, targetHistoryProblem, taskResultPageProblem } from "./query-contracts.js";
+import {
+  checkQueryResponse,
+  isContractedAction,
+  targetHistoryProblem,
+  taskResultPageProblem,
+} from "./query-contracts.js";
 import { toTextToolResult } from "./results.js";
-import { errorStatus, fileContentSourceGuidance, filesTreeSourceGuidance, looksLikeSourcePath } from "../guidance/source-guidance.js";
+import {
+  errorStatus,
+  fileContentSourceGuidance,
+  filesTreeSourceGuidance,
+  looksLikeSourcePath,
+} from "../guidance/source-guidance.js";
 import { connectionParams } from "./tool-params.js";
-import { isMetricScriptQueryAction, metricScriptQuery, type MetricScriptQueryAction } from "../../tools/metric-scripts.js";
+import {
+  isMetricScriptQueryAction,
+  metricScriptQuery,
+  type MetricScriptQueryAction,
+} from "../../tools/metric-scripts.js";
 
 export type QDashQueryParams = {
   profile?: string;
@@ -157,18 +171,32 @@ const QueryAction = Type.Union([
 export const querySchema = Type.Object({
   ...connectionParams,
   action: QueryAction,
-  chipId: Type.Optional(Type.String({ description: "Chip ID. Defaults to the active/default chip for chip-scoped actions when omitted." })),
+  chipId: Type.Optional(
+    Type.String({ description: "Chip ID. Defaults to the active/default chip for chip-scoped actions when omitted." }),
+  ),
   qid: Type.Optional(Type.String()),
   couplingId: Type.Optional(Type.String()),
   cryoId: Type.Optional(Type.String()),
   cooldownId: Type.Optional(Type.String()),
   taskId: Type.Optional(Type.String()),
   taskName: Type.Optional(Type.String()),
-  task: Type.Optional(Type.String({ description: "Task name for qubit_latest, coupling_latest, qubit_history and coupling_history (taskName is accepted too)." })),
+  task: Type.Optional(
+    Type.String({
+      description:
+        "Task name for qubit_latest, coupling_latest, qubit_history and coupling_history (taskName is accepted too).",
+    }),
+  ),
   projectId: Type.Optional(Type.String()),
-  path: Type.Optional(Type.String({ description: "file_content only: a file path relative to the calibration config directory. Not source code; read QDash or qubex source with qdash_read_source. files_tree takes no path." })),
+  path: Type.Optional(
+    Type.String({
+      description:
+        "file_content only: a file path relative to the calibration config directory. Not source code; read QDash or qubex source with qdash_read_source. files_tree takes no path.",
+    }),
+  ),
   flowName: Type.Optional(Type.String()),
-  templateId: Type.Optional(Type.String({ description: "flow_template, metric_script_template or dashboard_template: the template ID." })),
+  templateId: Type.Optional(
+    Type.String({ description: "flow_template, metric_script_template or dashboard_template: the template ID." }),
+  ),
   scriptId: Type.Optional(Type.String({ description: "metric_script: the script ID (ms_…)." })),
   dashboardId: Type.Optional(Type.String({ description: "dashboard: the dashboard ID." })),
   filename: Type.Optional(Type.String()),
@@ -177,10 +205,19 @@ export const querySchema = Type.Object({
   parameter: Type.Optional(Type.String({ description: "Metric/parameter name for timeseries." })),
   parameterName: Type.Optional(Type.String()),
   tag: Type.Optional(Type.String()),
-  date: Type.Optional(Type.String({ description: "executions only: only executions started on this day, YYYYMMDD. qubit_history and coupling_history take no date and return the whole history." })),
-  timezone: Type.Optional(Type.String({ description: "executions only: IANA time zone that defines the day for date. Defaults to UTC." })),
+  date: Type.Optional(
+    Type.String({
+      description:
+        "executions only: only executions started on this day, YYYYMMDD. qubit_history and coupling_history take no date and return the whole history.",
+    }),
+  ),
+  timezone: Type.Optional(
+    Type.String({ description: "executions only: IANA time zone that defines the day for date. Defaults to UTC." }),
+  ),
   backend: Type.Optional(Type.String()),
-  status: Type.Optional(Type.String({ description: "task_results or forum_posts status filter. executions has no status filter." })),
+  status: Type.Optional(
+    Type.String({ description: "task_results or forum_posts status filter. executions has no status filter." }),
+  ),
   username: Type.Optional(Type.String()),
   messageContains: Type.Optional(Type.String()),
   startAt: Type.Optional(Type.String()),
@@ -188,8 +225,12 @@ export const querySchema = Type.Object({
   startFrom: Type.Optional(Type.String()),
   startTo: Type.Optional(Type.String()),
   withinHours: Type.Optional(Type.Number()),
-  limit: Type.Optional(Type.Number({ description: "Page size. task_results and executions: an integer from 1 to 100." })),
-  skip: Type.Optional(Type.Number({ description: "Rows to skip. task_results and executions: an integer of 0 or more." })),
+  limit: Type.Optional(
+    Type.Number({ description: "Page size. task_results and executions: an integer from 1 to 100." }),
+  ),
+  skip: Type.Optional(
+    Type.Number({ description: "Rows to skip. task_results and executions: an integer of 0 or more." }),
+  ),
   offset: Type.Optional(Type.Number()),
 });
 
@@ -199,7 +240,9 @@ export const querySchema = Type.Object({
  */
 function taskResultTarget(params: { qid?: string; couplingId?: string }): string | undefined {
   if (params.qid !== undefined && params.couplingId !== undefined && params.qid !== params.couplingId) {
-    throw new Error("task_results: give qid or couplingId, not both; QDash filters task results by one exact target ID.");
+    throw new Error(
+      "task_results: give qid or couplingId, not both; QDash filters task results by one exact target ID.",
+    );
   }
   return params.qid ?? params.couplingId;
 }
@@ -233,55 +276,166 @@ async function dispatchQuery(params: QDashQueryParams) {
   const client = await makeClient(params);
   if (isMetricScriptQueryAction(params.action)) return metricScriptQuery(client, params.action, params);
   switch (params.action) {
-    case "chips": return client.listChips();
-    case "default_chip": return client.getDefaultChip();
-    case "metrics_config": return client.getMetricsConfig();
-    case "chip_metrics": return client.getChipMetrics(await defaultChipId(client, params.chipId));
-    case "chip_qubits": return client.listChipQubits(await defaultChipId(client, params.chipId), { limit: params.limit, offset: params.offset });
-    case "chip_qubit": return client.getChipQubit(await defaultChipId(client, params.chipId), requireValue(params.qid, "qid"));
-    case "chip_couplings": return client.listChipCouplings(await defaultChipId(client, params.chipId), { limit: params.limit, offset: params.offset });
-    case "chip_coupling": return client.getChipCoupling(await defaultChipId(client, params.chipId), requireValue(params.couplingId, "couplingId"));
-    case "cryostats": return client.listCryostats();
-    case "cryostat": return client.getCryostat(requireValue(params.cryoId, "cryoId"));
-    case "cooldowns": return client.listCooldowns({ cryoId: params.cryoId, chipId: params.chipId });
-    case "cooldown": return client.getCooldown(requireValue(params.cooldownId, "cooldownId"));
-    case "cooldown_wiring_events": return client.listCooldownWiringEvents(requireValue(params.cooldownId, "cooldownId"), { limit: params.limit, skip: params.skip });
-    case "timeseries": return client.getTaskResultsTimeseries({ chipId: await defaultChipId(client, params.chipId), parameter: requireValue(params.parameter, "parameter"), tag: params.tag, qid: params.qid, startAt: requireValue(params.startAt, "startAt"), endAt: requireValue(params.endAt, "endAt") });
-    case "task_results": return client.listTaskResults({ chipId: params.chipId, taskName: params.taskName, qid: taskResultTarget(params), executionId: params.executionId, username: params.username, status: params.status, startFrom: params.startFrom ?? params.startAt, startTo: params.startTo ?? params.endAt, messageContains: params.messageContains, limit: params.limit, skip: params.skip });
-    case "task_result": return client.getTaskResult(requireValue(params.taskId, "taskId"));
-    case "task_note": return client.getTaskNote(requireValue(params.taskId, "taskId"));
-    case "qubit_latest": return client.getLatestQubitTaskResults(await defaultChipId(client, params.chipId), requireValue(params.task ?? params.taskName, "task"));
-    case "qubit_history": return client.getQubitTaskHistory({ chipId: await defaultChipId(client, params.chipId), qid: requireValue(params.qid, "qid"), task: requireValue(params.task ?? params.taskName, "task") });
-    case "coupling_latest": return client.getLatestCouplingTaskResults(await defaultChipId(client, params.chipId), requireValue(params.task ?? params.taskName, "task"));
-    case "coupling_history": return client.getCouplingTaskHistory({ chipId: await defaultChipId(client, params.chipId), couplingId: requireValue(params.couplingId, "couplingId"), task: requireValue(params.task ?? params.taskName, "task") });
-    case "tasks": return client.listTasks(params.backend);
-    case "task_knowledge": return params.taskName ? client.getTaskKnowledge(params.taskName) : client.listTaskKnowledge();
-    case "task_knowledge_markdown": return client.getTaskKnowledgeMarkdown(requireValue(params.taskName, "taskName"));
-    case "projects": return client.listProjects();
-    case "project": return client.getProject(requireValue(params.projectId, "projectId"));
-    case "files_tree": return client.getFilesTree();
-    case "file_content": return client.getFileContent(requireValue(params.path, "path"));
-    case "git_status": return client.getGitStatus();
-    case "flows": return client.listFlows();
-    case "flow": return client.getFlow(requireValue(params.flowName, "flowName"));
-    case "flow_templates": return client.listFlowTemplates();
-    case "flow_template": return client.getFlowTemplate(requireValue(params.templateId, "templateId"));
-    case "flow_helper_files": return client.listFlowHelperFiles();
-    case "flow_helper_file": return client.getFlowHelperFile(requireValue(params.filename, "filename"));
-    case "executions": return client.listExecutions({ chipId: await defaultChipId(client, params.chipId), skip: params.skip, limit: params.limit, date: params.date, timezone: params.timezone });
-    case "execution": return client.getExecution(requireValue(params.executionId, "executionId"));
-    case "forum_posts": return client.listForumPosts({ status: params.status, chipId: params.chipId, limit: params.limit, skip: params.skip });
-    case "provenance_stats": return client.getProvenanceStats();
+    case "chips":
+      return client.listChips();
+    case "default_chip":
+      return client.getDefaultChip();
+    case "metrics_config":
+      return client.getMetricsConfig();
+    case "chip_metrics":
+      return client.getChipMetrics(await defaultChipId(client, params.chipId));
+    case "chip_qubits":
+      return client.listChipQubits(await defaultChipId(client, params.chipId), {
+        limit: params.limit,
+        offset: params.offset,
+      });
+    case "chip_qubit":
+      return client.getChipQubit(await defaultChipId(client, params.chipId), requireValue(params.qid, "qid"));
+    case "chip_couplings":
+      return client.listChipCouplings(await defaultChipId(client, params.chipId), {
+        limit: params.limit,
+        offset: params.offset,
+      });
+    case "chip_coupling":
+      return client.getChipCoupling(
+        await defaultChipId(client, params.chipId),
+        requireValue(params.couplingId, "couplingId"),
+      );
+    case "cryostats":
+      return client.listCryostats();
+    case "cryostat":
+      return client.getCryostat(requireValue(params.cryoId, "cryoId"));
+    case "cooldowns":
+      return client.listCooldowns({ cryoId: params.cryoId, chipId: params.chipId });
+    case "cooldown":
+      return client.getCooldown(requireValue(params.cooldownId, "cooldownId"));
+    case "cooldown_wiring_events":
+      return client.listCooldownWiringEvents(requireValue(params.cooldownId, "cooldownId"), {
+        limit: params.limit,
+        skip: params.skip,
+      });
+    case "timeseries":
+      return client.getTaskResultsTimeseries({
+        chipId: await defaultChipId(client, params.chipId),
+        parameter: requireValue(params.parameter, "parameter"),
+        tag: params.tag,
+        qid: params.qid,
+        startAt: requireValue(params.startAt, "startAt"),
+        endAt: requireValue(params.endAt, "endAt"),
+      });
+    case "task_results":
+      return client.listTaskResults({
+        chipId: params.chipId,
+        taskName: params.taskName,
+        qid: taskResultTarget(params),
+        executionId: params.executionId,
+        username: params.username,
+        status: params.status,
+        startFrom: params.startFrom ?? params.startAt,
+        startTo: params.startTo ?? params.endAt,
+        messageContains: params.messageContains,
+        limit: params.limit,
+        skip: params.skip,
+      });
+    case "task_result":
+      return client.getTaskResult(requireValue(params.taskId, "taskId"));
+    case "task_note":
+      return client.getTaskNote(requireValue(params.taskId, "taskId"));
+    case "qubit_latest":
+      return client.getLatestQubitTaskResults(
+        await defaultChipId(client, params.chipId),
+        requireValue(params.task ?? params.taskName, "task"),
+      );
+    case "qubit_history":
+      return client.getQubitTaskHistory({
+        chipId: await defaultChipId(client, params.chipId),
+        qid: requireValue(params.qid, "qid"),
+        task: requireValue(params.task ?? params.taskName, "task"),
+      });
+    case "coupling_latest":
+      return client.getLatestCouplingTaskResults(
+        await defaultChipId(client, params.chipId),
+        requireValue(params.task ?? params.taskName, "task"),
+      );
+    case "coupling_history":
+      return client.getCouplingTaskHistory({
+        chipId: await defaultChipId(client, params.chipId),
+        couplingId: requireValue(params.couplingId, "couplingId"),
+        task: requireValue(params.task ?? params.taskName, "task"),
+      });
+    case "tasks":
+      return client.listTasks(params.backend);
+    case "task_knowledge":
+      return params.taskName ? client.getTaskKnowledge(params.taskName) : client.listTaskKnowledge();
+    case "task_knowledge_markdown":
+      return client.getTaskKnowledgeMarkdown(requireValue(params.taskName, "taskName"));
+    case "projects":
+      return client.listProjects();
+    case "project":
+      return client.getProject(requireValue(params.projectId, "projectId"));
+    case "files_tree":
+      return client.getFilesTree();
+    case "file_content":
+      return client.getFileContent(requireValue(params.path, "path"));
+    case "git_status":
+      return client.getGitStatus();
+    case "flows":
+      return client.listFlows();
+    case "flow":
+      return client.getFlow(requireValue(params.flowName, "flowName"));
+    case "flow_templates":
+      return client.listFlowTemplates();
+    case "flow_template":
+      return client.getFlowTemplate(requireValue(params.templateId, "templateId"));
+    case "flow_helper_files":
+      return client.listFlowHelperFiles();
+    case "flow_helper_file":
+      return client.getFlowHelperFile(requireValue(params.filename, "filename"));
+    case "executions":
+      return client.listExecutions({
+        chipId: await defaultChipId(client, params.chipId),
+        skip: params.skip,
+        limit: params.limit,
+        date: params.date,
+        timezone: params.timezone,
+      });
+    case "execution":
+      return client.getExecution(requireValue(params.executionId, "executionId"));
+    case "forum_posts":
+      return client.listForumPosts({
+        status: params.status,
+        chipId: params.chipId,
+        limit: params.limit,
+        skip: params.skip,
+      });
+    case "provenance_stats":
+      return client.getProvenanceStats();
     // chipId is the given or context chip; with neither, the history spans every chip (no default-chip lookup).
-    case "provenance_history": return client.getParameterHistory({ parameterName: requireValue(params.parameterName ?? params.parameter, "parameterName"), qid: requireValue(params.qid, "qid"), chipId: params.chipId, limit: params.limit });
+    case "provenance_history":
+      return client.getParameterHistory({
+        parameterName: requireValue(params.parameterName ?? params.parameter, "parameterName"),
+        qid: requireValue(params.qid, "qid"),
+        chipId: params.chipId,
+        limit: params.limit,
+      });
     case "provenance_changes": {
       const parameterName = params.parameterName ?? params.parameter;
-      return client.getRecentChanges({ parameterNames: parameterName ? [parameterName] : undefined, withinHours: params.withinHours, limit: params.limit });
+      return client.getRecentChanges({
+        parameterNames: parameterName ? [parameterName] : undefined,
+        withinHours: params.withinHours,
+        limit: params.limit,
+      });
     }
-    case "provenance_lineage": return client.getProvenanceLineage(requireValue(params.entityId, "entityId"));
+    case "provenance_lineage":
+      return client.getProvenanceLineage(requireValue(params.entityId, "entityId"));
     // From a task run's activity: works for a failed task that generated no parameter.
-    case "provenance_activity_lineage": return client.getProvenanceActivityLineage({ executionId: requireValue(params.executionId, "executionId"), taskId: requireValue(params.taskId, "taskId") });
-    case "provenance_impact": return client.getProvenanceImpact(requireValue(params.entityId, "entityId"));
+    case "provenance_activity_lineage":
+      return client.getProvenanceActivityLineage({
+        executionId: requireValue(params.executionId, "executionId"),
+        taskId: requireValue(params.taskId, "taskId"),
+      });
+    case "provenance_impact":
+      return client.getProvenanceImpact(requireValue(params.entityId, "entityId"));
   }
 }
 
@@ -294,7 +448,11 @@ async function dispatchQuery(params: QDashQueryParams) {
 export function filesTreeWithPath(params: QDashQueryParams) {
   const path = params.path?.trim();
   if (params.action !== "files_tree" || !path) return undefined;
-  return toTextToolResult(filesTreeSourceGuidance(path), { error: "files_tree takes no path" }, { action: params.action, path, misdirected: true });
+  return toTextToolResult(
+    filesTreeSourceGuidance(path),
+    { error: "files_tree takes no path" },
+    { action: params.action, path, misdirected: true },
+  );
 }
 
 export function fileContentSourceMiss(params: QDashQueryParams, error: unknown) {
@@ -303,5 +461,9 @@ export function fileContentSourceMiss(params: QDashQueryParams, error: unknown) 
   const status = errorStatus(error);
   if (status !== 400 && status !== 404) return undefined;
   const reason = `config file API: ${errorText(error)}`;
-  return toTextToolResult(fileContentSourceGuidance(path, reason), { error: reason }, { action: params.action, path, misdirected: true });
+  return toTextToolResult(
+    fileContentSourceGuidance(path, reason),
+    { error: reason },
+    { action: params.action, path, misdirected: true },
+  );
 }

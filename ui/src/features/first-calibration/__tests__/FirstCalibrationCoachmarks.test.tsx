@@ -1,5 +1,5 @@
 import { act, cleanup, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FirstCalibrationCoachmarks } from "@/features/first-calibration/FirstCalibrationCoachmarks";
 import { renderWithRouter } from "@/test/router";

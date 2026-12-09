@@ -357,6 +357,7 @@ tasks:
       - clients/typescript/src/**/*
       - clients/typescript/package.json
       - clients/typescript/tsconfig*.json
+      - clients/typescript/vite.config.ts
       # build:client is defined in the root package.json.
       - package.json
       - bun.lock
@@ -375,6 +376,7 @@ tasks:
       - sdks/typescript/src/**/*
       - sdks/typescript/package.json
       - sdks/typescript/tsconfig*.json
+      - sdks/typescript/vite.config.ts
       - package.json
       - bun.lock
     status:
@@ -524,10 +526,11 @@ tasks:
   # =============================================================================
 
   lint:
-    desc: Run all linting and formatting (Python + UI)
+    desc: Run all linting and formatting (Python + UI + TypeScript packages)
     cmds:
       - task: lint-python
       - task: lint-ui
+      - task: lint-ts
 
   lint-python:
     desc: Run Python linting and formatting (auto-fix)
@@ -541,6 +544,12 @@ tasks:
     cmds:
       - bun run fmt
       - bun run lint:fix
+
+  lint-ts:
+    desc: Run linting and formatting of the TypeScript packages outside ui/ (auto-fix)
+    cmds:
+      - bun run fmt:ts
+      - bun run lint:ts:fix
 
   # =============================================================================
   # Secret Scanning
@@ -710,7 +719,7 @@ tasks:
 
   check-lane-typescript-after-build:
     internal: true
-    deps: [test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
+    deps: [ci-ts-lint, test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
 
   # =============================================================================
   # CI Checks (check-only, no auto-fix)
@@ -789,6 +798,12 @@ tasks:
       # The wrapper adds time-limited advisory exceptions and fails once any of them expires.
       - node --test ../.github/scripts/audit-exceptions.test.mjs
       - node ../.github/scripts/audit-exceptions.mjs -- bunx bun@1.4.0 audit
+
+  ci-ts-lint:
+    desc: Check linting and formatting of the TypeScript packages outside ui/ (no auto-fix)
+    cmds:
+      - bun run fmt:ts:check
+      - bun run lint:ts
 
   ci-pi-packages:
     desc: Typecheck and test the independently published pi packages

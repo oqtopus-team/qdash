@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { TransformStepOutcome } from "@/features/execution/TransformStepOutcome";
 import { isTransformExecution, transformRecordOf, transformSummary } from "@/lib/transformStep";

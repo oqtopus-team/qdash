@@ -30,7 +30,11 @@ writeFileSync(
 );
 const skills = [
   { name: "qdash-one-qubit-calibration", description: "Calibrate qubits.", filePath },
-  { name: "qdash-characterization", description: "Remeasure properties.", filePath: withFrontmatter },
+  {
+    name: "qdash-characterization",
+    description: "Remeasure properties.",
+    filePath: withFrontmatter,
+  },
 ];
 
 test("skillCommands lists names and descriptions only, sorted by name", () => {

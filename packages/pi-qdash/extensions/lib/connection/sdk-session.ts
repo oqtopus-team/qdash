@@ -23,7 +23,9 @@ export const sdkSession: SdkSessionFactory = ({ qdash }) => qdash;
  * another copy of the SDK package.
  */
 export function isResultUnknown(error: unknown): error is QDashResultUnknownError {
-  return error instanceof QDashResultUnknownError || (error instanceof Error && error.name === "QDashResultUnknownError");
+  return (
+    error instanceof QDashResultUnknownError || (error instanceof Error && error.name === "QDashResultUnknownError")
+  );
 }
 
 /** Where a launch whose outcome is unknown was meant to run, for finding it without an ID. */

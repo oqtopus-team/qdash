@@ -13,12 +13,7 @@
  * the polling loops of the waiting tools and the guarded creation of an agent session in a
  * calibration session.
  */
-import {
-  QDashNotFoundError,
-  QDashTimeoutError,
-  QDashValidationError,
-  type QDashApi,
-} from "@oqtopus-team/qdash-sdk";
+import { QDashNotFoundError, QDashTimeoutError, QDashValidationError, type QDashApi } from "@oqtopus-team/qdash-sdk";
 
 import { QDashAgentSessionConnection } from "./qdash-connection-agent-sessions.js";
 import {
@@ -69,7 +64,13 @@ export class QDashConnection extends QDashAgentSessionConnection {
     if (problems.length > 0) throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
     return this.read((o) =>
       this.api.execution.listExecutions(
-        defined({ chip_id: options.chipId, skip: options.skip, limit: options.limit, date: options.date, timezone: options.timezone }),
+        defined({
+          chip_id: options.chipId,
+          skip: options.skip,
+          limit: options.limit,
+          date: options.date,
+          timezone: options.timezone,
+        }),
         o,
       ),
     );
@@ -128,7 +129,10 @@ export class QDashConnection extends QDashAgentSessionConnection {
         const status = wholePipeline && execution.pipeline ? execution.pipeline.status : execution.status;
         return EXECUTION_TERMINAL.has(String(status).toLowerCase());
       },
-      (timeoutSeconds) => new QDashTimeoutError(`Execution '${executionId}' did not reach a terminal state within ${timeoutSeconds} seconds`),
+      (timeoutSeconds) =>
+        new QDashTimeoutError(
+          `Execution '${executionId}' did not reach a terminal state within ${timeoutSeconds} seconds`,
+        ),
     );
   }
   listForumPosts(options: ForumPostListOptions = {}): Promise<QDashApi.ListForumPostsResponse> {
@@ -156,7 +160,10 @@ export class QDashConnection extends QDashAgentSessionConnection {
     return this.read((o) => this.api.forum.getForumPost({ post_id: postId }, o));
   }
 
-  updateForumPost(postId: string, request: Omit<QDashApi.ForumPostUpdate, "post_id">): Promise<QDashApi.ForumPostResponse> {
+  updateForumPost(
+    postId: string,
+    request: Omit<QDashApi.ForumPostUpdate, "post_id">,
+  ): Promise<QDashApi.ForumPostResponse> {
     return this.send((o) => this.api.forum.updateForumPost({ ...request, post_id: postId }, o));
   }
 
@@ -166,7 +173,10 @@ export class QDashConnection extends QDashAgentSessionConnection {
 
   uploadForumImage(image: Blob, filename: string): Promise<QDashApi.ForumImageUploadResponse> {
     return this.send((o) =>
-      this.api.forum.uploadForumImage({ file: { data: image, filename, ...(image.type ? { contentType: image.type } : {}) } }, o),
+      this.api.forum.uploadForumImage(
+        { file: { data: image, filename, ...(image.type ? { contentType: image.type } : {}) } },
+        o,
+      ),
     );
   }
 
@@ -175,7 +185,11 @@ export class QDashConnection extends QDashAgentSessionConnection {
   }
 
   /** The lineage of one task run from its activity: the parameters it used and the tasks that produced them. */
-  getProvenanceActivityLineage(options: { executionId: string; taskId: string; maxDepth?: number }): Promise<QDashApi.LineageResponse> {
+  getProvenanceActivityLineage(options: {
+    executionId: string;
+    taskId: string;
+    maxDepth?: number;
+  }): Promise<QDashApi.LineageResponse> {
     return this.read((o) =>
       this.api.provenance.getProvenanceActivityLineage(
         defined({ execution_id: options.executionId, task_id: options.taskId, max_depth: options.maxDepth }),
@@ -193,18 +207,34 @@ export class QDashConnection extends QDashAgentSessionConnection {
   }
 
   /** Versions of one parameter on one target, newest first; `chipId` keeps only that chip's versions. */
-  getParameterHistory(options: { parameterName: string; qid: string; chipId?: string; limit?: number }): Promise<QDashApi.ParameterHistoryResponse> {
+  getParameterHistory(options: {
+    parameterName: string;
+    qid: string;
+    chipId?: string;
+    limit?: number;
+  }): Promise<QDashApi.ParameterHistoryResponse> {
     return this.read((o) =>
       this.api.provenance.getParameterHistory(
-        defined({ parameter_name: options.parameterName, qid: options.qid, chip_id: options.chipId, limit: options.limit }),
+        defined({
+          parameter_name: options.parameterName,
+          qid: options.qid,
+          chip_id: options.chipId,
+          limit: options.limit,
+        }),
         o,
       ),
     );
   }
 
-  compareExecutions(executionIdBefore: string, executionIdAfter: string): Promise<QDashApi.ExecutionComparisonResponse> {
+  compareExecutions(
+    executionIdBefore: string,
+    executionIdAfter: string,
+  ): Promise<QDashApi.ExecutionComparisonResponse> {
     return this.read((o) =>
-      this.api.provenance.compareExecutions({ execution_id_before: executionIdBefore, execution_id_after: executionIdAfter }, o),
+      this.api.provenance.compareExecutions(
+        { execution_id_before: executionIdBefore, execution_id_after: executionIdAfter },
+        o,
+      ),
     );
   }
 
@@ -231,11 +261,16 @@ export class QDashConnection extends QDashAgentSessionConnection {
     options: RecalibrationRecommendationsOptions = {},
   ): Promise<QDashApi.RecalibrationRecommendationResponse> {
     return this.read((o) =>
-      this.api.provenance.getRecalibrationRecommendations(defined({ entity_id: entityId, max_depth: options.maxDepth }), o),
+      this.api.provenance.getRecalibrationRecommendations(
+        defined({ entity_id: entityId, max_depth: options.maxDepth }),
+        o,
+      ),
     );
   }
 
-  listCalibrationSessions(request: QDashApi.ListCalibrationSessionsRequest = {}): Promise<QDashApi.ListCalibrationSessionsResponse> {
+  listCalibrationSessions(
+    request: QDashApi.ListCalibrationSessionsRequest = {},
+  ): Promise<QDashApi.ListCalibrationSessionsResponse> {
     return this.read((o) =>
       this.api.calibrationSession.listCalibrationSessions(
         defined({
@@ -251,13 +286,17 @@ export class QDashConnection extends QDashAgentSessionConnection {
     );
   }
 
-  createCalibrationSession(request: QDashApi.CreateCalibrationSessionRequest): Promise<QDashApi.CalibrationSessionResponse> {
+  createCalibrationSession(
+    request: QDashApi.CreateCalibrationSessionRequest,
+  ): Promise<QDashApi.CalibrationSessionResponse> {
     return this.send((o) => this.api.calibrationSession.createCalibrationSession(request, o));
   }
 
   /** A calibration session with its runs; reading an ended automatic session's detail closes it. */
   getCalibrationSession(calibrationSessionId: string): Promise<QDashApi.CalibrationSessionDetailResponse> {
-    return this.read((o) => this.api.calibrationSession.getCalibrationSession({ calibration_session_id: calibrationSessionId }, o));
+    return this.read((o) =>
+      this.api.calibrationSession.getCalibrationSession({ calibration_session_id: calibrationSessionId }, o),
+    );
   }
 
   recordCalibrationDecision(
@@ -265,7 +304,10 @@ export class QDashConnection extends QDashAgentSessionConnection {
     request: Omit<QDashApi.RecordCalibrationDecisionRequest, "calibration_session_id">,
   ): Promise<QDashApi.CalibrationDecisionResponse> {
     return this.send((o) =>
-      this.api.calibrationSession.recordCalibrationDecision({ ...request, calibration_session_id: calibrationSessionId }, o),
+      this.api.calibrationSession.recordCalibrationDecision(
+        { ...request, calibration_session_id: calibrationSessionId },
+        o,
+      ),
     );
   }
 

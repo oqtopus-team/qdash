@@ -96,7 +96,9 @@ function text(value: unknown, max: number): string | undefined {
 }
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
 /** The page context of a request body, or `undefined` when it carries none the runtime understands. */
@@ -124,7 +126,12 @@ export function parsePageContext(value: unknown): PageContext | undefined {
     const scriptId = text(m.script_id ?? m.scriptId, 64);
     const name = text(m.name, 200);
     if (scriptId && name && typeof m.code === "string") {
-      page.metricScript = { scriptId, name, code: m.code, ...(m.dirty === true ? { dirty: true } : {}) };
+      page.metricScript = {
+        scriptId,
+        name,
+        code: m.code,
+        ...(m.dirty === true ? { dirty: true } : {}),
+      };
     }
   }
   const d = objectOf(record.dashboard);
@@ -133,7 +140,8 @@ export function parsePageContext(value: unknown): PageContext | undefined {
     const description = text(d.description, 2000);
     const visibility = text(d.visibility, 20);
     const chipId = text(d.chip_id ?? d.chipId, 100);
-    const version = typeof d.version === "number" && Number.isInteger(d.version) ? d.version : undefined;
+    const version =
+      typeof d.version === "number" && Number.isInteger(d.version) ? d.version : undefined;
     page.dashboard = {
       name: text(d.name, 200) ?? "",
       code: d.code,
@@ -156,7 +164,12 @@ export function editorOf(page: PageContext | undefined): EditorContext | undefin
   return undefined;
 }
 
-export const DASHBOARD_PANEL_TYPES = ["qubit_metric", "coupling_metric", "metric_script", "markdown"] as const;
+export const DASHBOARD_PANEL_TYPES = [
+  "qubit_metric",
+  "coupling_metric",
+  "metric_script",
+  "markdown",
+] as const;
 const MAX_DASHBOARD_PANELS = 50;
 const NEW_DASHBOARD_KEYS = ["name", "description", "chip_id", "template_id", "panels"];
 
@@ -195,7 +208,8 @@ export function parseDashboardDraft(
   const out: Record<string, unknown> = {};
   if (isNew) {
     for (const key of ["name", "description"] as const) {
-      if (draft[key] !== undefined && typeof draft[key] !== "string") problems.push(`${key} must be a string`);
+      if (draft[key] !== undefined && typeof draft[key] !== "string")
+        problems.push(`${key} must be a string`);
     }
     for (const key of ["chip_id", "template_id"] as const) {
       if (draft[key] !== undefined && draft[key] !== null && typeof draft[key] !== "string") {
@@ -205,7 +219,8 @@ export function parseDashboardDraft(
     out.name = typeof draft.name === "string" ? draft.name : "";
     out.description = typeof draft.description === "string" ? draft.description : "";
     out.chip_id = typeof draft.chip_id === "string" && draft.chip_id ? draft.chip_id : null;
-    out.template_id = typeof draft.template_id === "string" && draft.template_id ? draft.template_id : null;
+    out.template_id =
+      typeof draft.template_id === "string" && draft.template_id ? draft.template_id : null;
   }
   const panels = draft.panels;
   if (panels === undefined) {
@@ -214,7 +229,8 @@ export function parseDashboardDraft(
   } else if (!Array.isArray(panels)) {
     problems.push("panels must be a list");
   } else {
-    if (panels.length > MAX_DASHBOARD_PANELS) problems.push(`at most ${MAX_DASHBOARD_PANELS} panels`);
+    if (panels.length > MAX_DASHBOARD_PANELS)
+      problems.push(`at most ${MAX_DASHBOARD_PANELS} panels`);
     const ids = new Set<string>();
     out.panels = panels.map((raw, index) => {
       const panel = objectOf(raw);
@@ -224,22 +240,35 @@ export function parseDashboardDraft(
         return raw;
       }
       const id = panel.panel_id;
-      if (typeof id !== "string" || !id || id.length > 64) problems.push(`${where}.panel_id must be a string of 1 to 64 characters`);
+      if (typeof id !== "string" || !id || id.length > 64)
+        problems.push(`${where}.panel_id must be a string of 1 to 64 characters`);
       else if (ids.has(id)) problems.push(`${where}.panel_id '${id}' is used twice`);
       else ids.add(id);
       if (!DASHBOARD_PANEL_TYPES.includes(panel.type as (typeof DASHBOARD_PANEL_TYPES)[number])) {
         problems.push(`${where}.type must be one of ${DASHBOARD_PANEL_TYPES.join(", ")}`);
       }
-      if (panel.title !== undefined && typeof panel.title !== "string") problems.push(`${where}.title must be a string`);
+      if (panel.title !== undefined && typeof panel.title !== "string")
+        problems.push(`${where}.title must be a string`);
       const layout = objectOf(panel.layout);
       if (
         !layout ||
-        !isInt(layout.x) || !isInt(layout.y) || !isInt(layout.w) || !isInt(layout.h) ||
-        layout.x < 0 || layout.y < 0 || layout.w < 1 || layout.h < 1 || layout.h > 12 || layout.x + layout.w > 12
+        !isInt(layout.x) ||
+        !isInt(layout.y) ||
+        !isInt(layout.w) ||
+        !isInt(layout.h) ||
+        layout.x < 0 ||
+        layout.y < 0 ||
+        layout.w < 1 ||
+        layout.h < 1 ||
+        layout.h > 12 ||
+        layout.x + layout.w > 12
       ) {
-        problems.push(`${where}.layout must be {x, y, w, h} integers on the 12-column grid (x + w <= 12, 1 <= h <= 12)`);
+        problems.push(
+          `${where}.layout must be {x, y, w, h} integers on the 12-column grid (x + w <= 12, 1 <= h <= 12)`,
+        );
       }
-      if (panel.config !== undefined && !objectOf(panel.config)) problems.push(`${where}.config must be an object`);
+      if (panel.config !== undefined && !objectOf(panel.config))
+        problems.push(`${where}.config must be an object`);
       return {
         panel_id: id,
         type: panel.type,
@@ -327,7 +356,7 @@ function dashboardSection(dashboard: DashboardEditorContext): string[] {
     isNew
       ? "A new draft holds name, description, chip_id (the default chip, or null for the newest chip), template_id and panels. template_id names a starter template (qdash_query dashboard_templates); its panels are copied in when the dashboard is created, so set panels to [] when you use one; the page then previews the template's panels without creating anything. When the project has no shared script for the template's script panels, Save also adds one, and the page says so before the user saves."
       : "A saved dashboard's draft holds only panels; its name, description and default chip are changed in Dashboard settings.",
-    "Each panel is {panel_id, type, title, layout: {x, y, w, h}, config} on a 12-column grid (x + w <= 12, h of 1 to 12 rows of 120 px). Types and their config: qubit_metric and coupling_metric {metric} (a metric key from qdash_get_chip_metrics); markdown {content}; metric_script {script_id, script_revision, metric_id, period, params, view, targets, direction, hops}, where the script and its metric come from qdash_query metric_scripts and metric_script, and period is {kind: \"relative\", days} or {kind: \"absolute\", start, end} with timezones. view is \"map\" or \"table\" for a scalar metric, with targets []; a series metric (result \"series\", a trend over time) needs view \"timeseries\" and targets listing the 1 to 16 qubit IDs (\"5\") or directed pairs (\"5>6\") the user asked about, the only ones QDash evaluates. Keep the panel_id and the pinned script_revision of every panel you do not mean to change; move a pin only when the user asks. A metric_script panel needs a saved script: when none computes what the user wants, write it and save it with qdash_save_metric_script, which asks the user to confirm, before you propose a panel for it; a draft never creates a script, apart from a starter template's shared script on Save. QDash checks scripts, revisions and metrics when the user saves, and a project-visible dashboard can only use project scripts.",
+    'Each panel is {panel_id, type, title, layout: {x, y, w, h}, config} on a 12-column grid (x + w <= 12, h of 1 to 12 rows of 120 px). Types and their config: qubit_metric and coupling_metric {metric} (a metric key from qdash_get_chip_metrics); markdown {content}; metric_script {script_id, script_revision, metric_id, period, params, view, targets, direction, hops}, where the script and its metric come from qdash_query metric_scripts and metric_script, and period is {kind: "relative", days} or {kind: "absolute", start, end} with timezones. view is "map" or "table" for a scalar metric, with targets []; a series metric (result "series", a trend over time) needs view "timeseries" and targets listing the 1 to 16 qubit IDs ("5") or directed pairs ("5>6") the user asked about, the only ones QDash evaluates. Keep the panel_id and the pinned script_revision of every panel you do not mean to change; move a pin only when the user asks. A metric_script panel needs a saved script: when none computes what the user wants, write it and save it with qdash_save_metric_script, which asks the user to confirm, before you propose a panel for it; a draft never creates a script, apart from a starter template\'s shared script on Save. QDash checks scripts, revisions and metrics when the user saves, and a project-visible dashboard can only use project scripts.',
   ];
 }
 
@@ -340,7 +369,8 @@ export function codeFence(text: string): string {
 
 /** The edit tool for the editor the user has open; only offered while one is. */
 export function buildProposeCodeEditTool(editor: EditorContext, pagePath: string) {
-  if (editor.kind === "dashboard") return buildProposeDashboardDraftTool(editor.dashboard, pagePath);
+  if (editor.kind === "dashboard")
+    return buildProposeDashboardDraftTool(editor.dashboard, pagePath);
   const isScript = editor.kind === "metric_script";
   const what = isScript
     ? `the metric script \`${editor.script.name}\` the user has open in the Metric script editor`
@@ -363,13 +393,22 @@ export function buildProposeCodeEditTool(editor: EditorContext, pagePath: string
       const edit: EditProposal =
         editor.kind === "metric_script"
           ? {
-              summary: params.summary, code: params.code, target: "metric_script",
-              flowName: editor.script.name, chipId: null,
-              scriptId: editor.script.scriptId, scriptName: editor.script.name, pagePath,
+              summary: params.summary,
+              code: params.code,
+              target: "metric_script",
+              flowName: editor.script.name,
+              chipId: null,
+              scriptId: editor.script.scriptId,
+              scriptName: editor.script.name,
+              pagePath,
             }
           : {
-              summary: params.summary, code: params.code, target: "flow",
-              flowName: editor.flow.name, chipId: editor.flow.chipId ?? null, pagePath,
+              summary: params.summary,
+              code: params.code,
+              target: "flow",
+              flowName: editor.flow.name,
+              chipId: editor.flow.chipId ?? null,
+              pagePath,
             };
       return {
         output: [
@@ -408,7 +447,9 @@ function buildProposeDashboardDraftTool(dashboard: DashboardEditorContext, pageP
     execute: async (params) => {
       const parsed = parseDashboardDraft(params.code, isNew);
       if (!parsed.ok) {
-        throw new Error(`The dashboard draft is invalid; nothing was shown to the user:\n- ${parsed.problems.slice(0, 12).join("\n- ")}`);
+        throw new Error(
+          `The dashboard draft is invalid; nothing was shown to the user:\n- ${parsed.problems.slice(0, 12).join("\n- ")}`,
+        );
       }
       const edit: EditProposal = {
         summary: params.summary,

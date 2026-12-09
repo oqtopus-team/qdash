@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxThinking,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
 import {
   CompactionEntry,
@@ -37,7 +43,12 @@ const WINDOW = 24_000;
 const OUTPUT = 2_048;
 const SETTINGS = {
   retry: { enabled: false },
-  compaction: { enabled: true, reserveTokens: 11_000, keepRecentTokens: 1_000, backgroundTokens: 0 },
+  compaction: {
+    enabled: true,
+    reserveTokens: 11_000,
+    keepRecentTokens: 1_000,
+    backgroundTokens: 0,
+  },
 };
 
 /** Which kind of request the faux model got: pi-ai puts the system prompt first. */
@@ -52,12 +63,16 @@ function requestKind(ctx) {
 function lastUserText(ctx) {
   const message = ctx.messages.filter((m) => m.role === "user").at(-1);
   if (!message) return "";
-  return typeof message.content === "string" ? message.content : message.content.map((b) => b.text ?? "").join("");
+  return typeof message.content === "string"
+    ? message.content
+    : message.content.map((b) => b.text ?? "").join("");
 }
 
 /** Japanese and JSON heavy text, as dashboard chats are. */
-const FILLER = "量子ビットのT1とT2を比較するダッシュボード {\"qid\":\"Q12\",\"t1\":41.2} ".repeat(20);
-const METRICS = JSON.stringify(Array.from({ length: 2_000 }, (_, i) => ({ qid: `Q${i}`, t1: 41.2, t2: 30.1 })));
+const FILLER = '量子ビットのT1とT2を比較するダッシュボード {"qid":"Q12","t1":41.2} '.repeat(20);
+const METRICS = JSON.stringify(
+  Array.from({ length: 2_000 }, (_, i) => ({ qid: `Q${i}`, t1: 41.2, t2: 30.1 })),
+);
 
 /**
  * A harness over memory storage with the QDash compaction extension, a write
@@ -74,7 +89,14 @@ async function openChat({ summarize, extension = true, logs = [], outputTokens =
   const models = createModels();
   models.setProvider(faux.provider);
   const model = faux.getModel();
-  const calls = { chat: 0, "qdash-summary": 0, "builtin-summary": 0, summaryOptions: [], saves: 0, reads: 0 };
+  const calls = {
+    chat: 0,
+    "qdash-summary": 0,
+    "builtin-summary": 0,
+    summaryOptions: [],
+    saves: 0,
+    reads: 0,
+  };
   const readTool = defineTool({
     name: "read_metrics",
     description: "Reads metric values (test)",
@@ -97,18 +119,27 @@ async function openChat({ summarize, extension = true, logs = [], outputTokens =
     const kind = requestKind(ctx);
     calls[kind]++;
     if (kind !== "chat") {
-      calls.summaryOptions.push({ kind, maxTokens: options?.maxTokens, reasoning: options?.reasoning });
+      calls.summaryOptions.push({
+        kind,
+        maxTokens: options?.maxTokens,
+        reasoning: options?.reasoning,
+      });
       return summarize(kind, ctx, options);
     }
     const user = lastUserText(ctx);
     const last = ctx.messages.at(-1);
     if (last?.role === "user" && user.startsWith("Save")) {
-      return fauxAssistantMessage([fauxToolCall("save_dashboard", { script: "def metric(): return 1" }, { id: "s1" })], {
-        stopReason: "toolUse",
-      });
+      return fauxAssistantMessage(
+        [fauxToolCall("save_dashboard", { script: "def metric(): return 1" }, { id: "s1" })],
+        {
+          stopReason: "toolUse",
+        },
+      );
     }
     if (last?.role === "user" && user.startsWith("Explain")) {
-      return fauxAssistantMessage([fauxToolCall("read_metrics", {}, { id: "r1" })], { stopReason: "toolUse" });
+      return fauxAssistantMessage([fauxToolCall("read_metrics", {}, { id: "r1" })], {
+        stopReason: "toolUse",
+      });
     }
     return fauxAssistantMessage(fauxText(`Answer ${calls.chat}`));
   };
@@ -116,7 +147,11 @@ async function openChat({ summarize, extension = true, logs = [], outputTokens =
   const registry = createRegistry();
   registry.install(defineExtension({ name: "t", tools: [saveTool, readTool] }));
   if (extension) registry.install(buildCompactionExtension({ log: (line) => logs.push(line) }));
-  const harness = await Harness.open(new MemoryStorage(), { models, registry, settings: SETTINGS }, context);
+  const harness = await Harness.open(
+    new MemoryStorage(),
+    { models, registry, settings: SETTINGS },
+    context,
+  );
   const conversation = await harness.root(context, {
     agent: { model: { provider: model.provider, modelId: model.id }, thinkingLevel: "medium" },
   });
@@ -138,7 +173,10 @@ async function entries(conversation) {
   return (await conversation.entries({}, 1000, undefined, context)).items;
 }
 
-const lengthStop = () => fauxAssistantMessage([fauxThinking("x".repeat(500)), fauxText("## Goal\n- partial")], { stopReason: "length" });
+const lengthStop = () =>
+  fauxAssistantMessage([fauxThinking("x".repeat(500)), fauxText("## Goal\n- partial")], {
+    stopReason: "length",
+  });
 const summaryOf = (text) => fauxAssistantMessage(fauxText(text));
 
 test("summaryBudget gives the summary the model's output cap within its window", () => {
@@ -157,11 +195,17 @@ test("summaryBudget gives the summary the model's output cap within its window",
 test("summaryBudget never exceeds a small stated limit and declines when there is no safe room", () => {
   // A tiny output limit is respected exactly, not raised to a floor.
   assert.equal(summaryBudget({ contextWindow: 65_536, maxTokens: 600 }).maxTokens, 600);
-  assert.deepEqual(summaryBudget({ contextWindow: 65_536, maxTokens: 256 }), { reason: "output_limit_too_small" });
+  assert.deepEqual(summaryBudget({ contextWindow: 65_536, maxTokens: 256 }), {
+    reason: "output_limit_too_small",
+  });
   // A small window cannot hold output and margin: no request.
-  assert.deepEqual(summaryBudget({ contextWindow: 4_096, maxTokens: 8_192 }), { reason: "context_window_too_small" });
+  assert.deepEqual(summaryBudget({ contextWindow: 4_096, maxTokens: 8_192 }), {
+    reason: "context_window_too_small",
+  });
   // An unknown window is not guessed.
-  assert.deepEqual(summaryBudget({ contextWindow: 0, maxTokens: 0 }), { reason: "no_context_window" });
+  assert.deepEqual(summaryBudget({ contextWindow: 0, maxTokens: 0 }), {
+    reason: "no_context_window",
+  });
   for (const model of [
     { contextWindow: 8_192, maxTokens: 1_000 },
     { contextWindow: 24_000, maxTokens: 2_048 },
@@ -183,7 +227,9 @@ test("summarySource keeps every message whole and bounds only tool output", () =
   const oldSummary = `<summary>\nold goal ${"g".repeat(20_000)} end of old summary\n</summary>`;
   const requirement = `ダッシュボード d-42 の要件: ${"r".repeat(20_000)} end of requirement`;
   const messages = [
-    user(`The conversation history before this point was compacted into the following summary:\n\n${oldSummary}`),
+    user(
+      `The conversation history before this point was compacted into the following summary:\n\n${oldSummary}`,
+    ),
     user(requirement),
     { role: "assistant", content: [{ type: "text", text: "saved d-42 revision 7" }], timestamp: 0 },
     user("newest"),
@@ -197,8 +243,20 @@ test("summarySource keeps every message whole and bounds only tool output", () =
     assert.doesNotMatch(text, /left out|truncated/);
   }
   // The stricter attempt cuts tool output shorter.
-  const tool = [{ role: "toolResult", toolCallId: "c", toolName: "get", content: [{ type: "text", text: "z".repeat(5_000) }], isError: false, timestamp: 0 }];
-  assert.ok(summarySource(tool, SUMMARY_ATTEMPTS[1]).length < summarySource(tool, SUMMARY_ATTEMPTS[0]).length);
+  const tool = [
+    {
+      role: "toolResult",
+      toolCallId: "c",
+      toolName: "get",
+      content: [{ type: "text", text: "z".repeat(5_000) }],
+      isError: false,
+      timestamp: 0,
+    },
+  ];
+  assert.ok(
+    summarySource(tool, SUMMARY_ATTEMPTS[1]).length <
+      summarySource(tool, SUMMARY_ATTEMPTS[0]).length,
+  );
 });
 
 test("summaryRequest counts the system prompt and instructions in its estimate", () => {
@@ -216,7 +274,11 @@ test("a stored summary is placed again without asking the model", async () => {
     snapshot: async () => assert.fail("no model lookup"),
     models: { completeSimple: async () => assert.fail("no request") },
   };
-  const result = await beforeCompact({ entries: [{ id: 3 }], firstKept: 9, messages: [] }, api, context);
+  const result = await beforeCompact(
+    { entries: [{ id: 3 }], firstKept: 9, messages: [] },
+    api,
+    context,
+  );
   assert.deepEqual(result, { kind: "summary", summary: "## Goal\n- stored" });
 });
 
@@ -238,12 +300,16 @@ test("a transcript too large to send whole sends no QDash request and falls back
 });
 
 test("a small model output limit caps the summary request", async () => {
-  const chat = await openChat({ outputTokens: 600, summarize: () => summaryOf("## Goal\n- Compare T1 and T2") });
+  const chat = await openChat({
+    outputTokens: 600,
+    summarize: () => summaryOf("## Goal\n- Compare T1 and T2"),
+  });
   try {
     await saveTurn(chat.conversation);
     assert.equal((await turn(chat.conversation, `Explain it. ${FILLER}`)).status, "done");
     assert.equal(chat.calls["qdash-summary"], 1);
-    for (const options of chat.calls.summaryOptions) assert.ok(options.maxTokens <= 600, String(options.maxTokens));
+    for (const options of chat.calls.summaryOptions)
+      assert.ok(options.maxTokens <= 600, String(options.maxTokens));
   } finally {
     await chat.harness.close(context);
   }
@@ -256,7 +322,9 @@ test("a summary cut off at the token limit is retried once, smaller, without rea
     logs,
     summarize: () => {
       attempt++;
-      return attempt === 1 ? lengthStop() : summaryOf("## Goal\n- Compare T1 and T2 on dashboard d-42 (saved, revision 7)");
+      return attempt === 1
+        ? lengthStop()
+        : summaryOf("## Goal\n- Compare T1 and T2 on dashboard d-42 (saved, revision 7)");
     },
   });
   try {
@@ -267,7 +335,10 @@ test("a summary cut off at the token limit is retried once, smaller, without rea
     assert.equal(chat.calls["builtin-summary"], 0);
     for (const options of chat.calls.summaryOptions) {
       assert.equal(options.reasoning, undefined, "the summary request runs with thinking off");
-      assert.equal(options.maxTokens, summaryBudget({ contextWindow: WINDOW, maxTokens: OUTPUT }).maxTokens);
+      assert.equal(
+        options.maxTokens,
+        summaryBudget({ contextWindow: WINDOW, maxTokens: OUTPUT }).maxTokens,
+      );
     }
     const all = await entries(chat.conversation);
     const summaries = all.filter((entry) => CompactionEntry.is(entry));
@@ -279,7 +350,10 @@ test("a summary cut off at the token limit is retried once, smaller, without rea
     assert.equal(chat.calls.saves, 1);
     assert.equal(chat.calls.reads, 1);
     assert.ok(logs.some((line) => line.includes("attempt 1/2") && line.includes("stop=length")));
-    assert.ok(logs.every((line) => !line.includes("量子") && !line.includes("d-42")), "diagnostics hold no conversation text");
+    assert.ok(
+      logs.every((line) => !line.includes("量子") && !line.includes("d-42")),
+      "diagnostics hold no conversation text",
+    );
   } finally {
     await chat.harness.close(context);
   }
@@ -317,18 +391,36 @@ test("a compaction that keeps failing ends the turn once, keeps the history, and
     assert.equal(chat.calls["qdash-summary"], 2);
     assert.equal(chat.calls["builtin-summary"], 1);
     const before = await entries(chat.conversation);
-    assert.equal(before.filter((entry) => CompactionEntry.is(entry)).length, 0, "no partial summary is placed");
+    assert.equal(
+      before.filter((entry) => CompactionEntry.is(entry)).length,
+      0,
+      "no partial summary is placed",
+    );
     assert.equal(before.filter((entry) => UserEntry.is(entry)).length, 2);
-    assert.equal(before.filter((entry) => ToolResultEntry.is(entry)).length, 2, "the read result is kept");
+    assert.equal(
+      before.filter((entry) => ToolResultEntry.is(entry)).length,
+      2,
+      "the read result is kept",
+    );
     // The UI's Continue goes on without sending the message again.
     assert.equal(await continueBlocker(chat.conversation, context), undefined);
     failing = false;
-    const resumed = await (await chat.conversation.submit({ type: "continue" }, context)).wait(context);
+    const resumed = await (
+      await chat.conversation.submit({ type: "continue" }, context)
+    ).wait(context);
     assert.equal(resumed.status, "done");
     const after = await entries(chat.conversation);
-    for (const entry of before) assert.ok(after.some((kept) => kept.id === entry.id), "no stored entry is dropped");
+    for (const entry of before)
+      assert.ok(
+        after.some((kept) => kept.id === entry.id),
+        "no stored entry is dropped",
+      );
     assert.equal(after.filter((entry) => CompactionEntry.is(entry)).length, 1);
-    assert.equal(after.filter((entry) => UserEntry.is(entry)).length, 2, "the user's message is not repeated");
+    assert.equal(
+      after.filter((entry) => UserEntry.is(entry)).length,
+      2,
+      "the user's message is not repeated",
+    );
     assert.equal(chat.calls.saves, 1, "the save does not run again");
     assert.equal(chat.calls.reads, 1, "the read does not run again");
   } finally {
@@ -344,7 +436,9 @@ test("without the extension the same reasoning summary fails as observed", async
     assert.equal(settled.status, "unanswered");
     assert.match(String(settled.detail), /Compaction failed: Summarization hit the token limit/);
     // The built-in request carries the chat's thinking level into the shared cap.
-    assert.deepEqual(chat.calls.summaryOptions, [{ kind: "builtin-summary", maxTokens: OUTPUT, reasoning: "medium" }]);
+    assert.deepEqual(chat.calls.summaryOptions, [
+      { kind: "builtin-summary", maxTokens: OUTPUT, reasoning: "medium" },
+    ]);
   } finally {
     await chat.harness.close(context);
   }
@@ -359,14 +453,18 @@ test("stopping a turn while its summary is written places nothing and asks no fa
         started();
         options.signal?.addEventListener(
           "abort",
-          () => resolve(fauxAssistantMessage([], { stopReason: "aborted", errorMessage: "aborted" })),
+          () =>
+            resolve(fauxAssistantMessage([], { stopReason: "aborted", errorMessage: "aborted" })),
           { once: true },
         );
       }),
   });
   try {
     await saveTurn(chat.conversation);
-    const submission = await chat.conversation.submit({ type: "input", content: `Explain it. ${FILLER}` }, context);
+    const submission = await chat.conversation.submit(
+      { type: "input", content: `Explain it. ${FILLER}` },
+      context,
+    );
     await summaryStarted;
     await chat.conversation.abort(context);
     const settled = await submission.wait(context);
@@ -383,11 +481,19 @@ test("stopping a turn while its summary is written places nothing and asks no fa
 });
 
 test("the compaction error tells the user what to do, not the provider's words", () => {
-  assert.equal(isCompactionFailure("model_error", "Compaction failed: Summarization hit the token limit; the summary is incomplete"), true);
+  assert.equal(
+    isCompactionFailure(
+      "model_error",
+      "Compaction failed: Summarization hit the token limit; the summary is incomplete",
+    ),
+    true,
+  );
   assert.equal(isCompactionFailure("model_error", "HTTP 500"), false);
   assert.equal(isCompactionFailure("aborted", "Compaction failed: x"), false);
   assert.match(COMPACTION_FAILED_MESSAGE, /Continue/);
   assert.match(COMPACTION_FAILED_MESSAGE, /summarized form/);
-  assert.doesNotMatch(COMPACTION_FAILED_MESSAGE, /token limit|model_error|Nothing was lost|nothing was run/);
+  assert.doesNotMatch(
+    COMPACTION_FAILED_MESSAGE,
+    /token limit|model_error|Nothing was lost|nothing was run/,
+  );
 });
-

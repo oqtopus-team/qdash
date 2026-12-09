@@ -243,8 +243,11 @@ function runScenario(body) {
   }
 }
 
-test("a normal second turn repeats no answer; only the turn's own message closes a recovered run's answer", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a normal second turn repeats no answer; only the turn's own message closes a recovered run's answer",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const root = { ...turn, conversation_id: "c1", store_generation: "G1" };
     const q1 = await chat({ ...root, request_id: "t1", message: "Q1" });
     assert.equal(q1.done.text, "Answer: Q1");
@@ -285,10 +288,14 @@ test("a normal second turn repeats no answer; only the turn's own message closes
     assert.equal(q3.done.text, "Answer: Q3");
     assert.deepEqual(await users("c1", ROOT_CONVERSATION_ID), ["Q1", "Q2", "WAIT calibrate", "Wrap up now.", "Q3"]);
   `);
-});
+  },
+);
 
-test("a stop while the turn checks the store for a sibling's crashed run resumes nothing", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a stop while the turn checks the store for a sibling's crashed run resumes nothing",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const root = { ...turn, conversation_id: "c1", store_generation: "G1" };
     const q1 = await chat({ ...root, request_id: "t1", message: "Q1" });
     const b1 = await branchAt("c1", q1.done.entry_id, "b1");
@@ -331,10 +338,14 @@ test("a stop while the turn checks the store for a sibling's crashed run resumes
     assert.deepEqual(await work("c1"), { [b1]: "runnable" });
     releaseTool();
   `);
-});
+  },
+);
 
-test("a deleted branch's crashed run is stopped from the store; siblings stay untouched and usable", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a deleted branch's crashed run is stopped from the store; siblings stay untouched and usable",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const root = { ...turn, conversation_id: "c1", store_generation: "G1" };
     const q1 = await chat({ ...root, request_id: "t1", message: "Q1" });
     const b1 = await branchAt("c1", q1.done.entry_id, "b1");
@@ -408,10 +419,14 @@ test("a deleted branch's crashed run is stopped from the store; siblings stay un
     releaseTool();
     assert.equal((await lines(await running)).at(-1).type, "done");
   `);
-});
+  },
+);
 
-test("a store's generation fences stale removals, chats, stops, and branches", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a store's generation fences stale removals, chats, stops, and branches",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const g = (generation) => ({ ...turn, conversation_id: "g1", ...(generation ? { store_generation: generation } : {}) });
     const path = pathOf("alice", "g1");
     const q1 = await chat({ ...g("G1"), request_id: "t1", message: "Q1" });
@@ -486,10 +501,14 @@ test("a store's generation fences stale removals, chats, stops, and branches", {
     response = await remove({ conversation_id: "legacy", store_generation: "L1" });
     assert.deepEqual(await response.json(), { deleted: true, outcome: "removed" });
   `);
-});
+  },
+);
 
-test("a steer a status lookup reported not found is never admitted, also by the turn requested again", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a steer a status lookup reported not found is never admitted, also by the turn requested again",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const root = { ...turn, conversation_id: "c1" };
     const ref = { owner_id: "alice", conversation_id: "c1" };
     // Turn t1 was started by a runtime that died: no request of it is in memory.
@@ -525,4 +544,5 @@ test("a steer a status lookup reported not found is never admitted, also by the 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: "applied", submission_id: queued.submission_id, entry_id: placed.entry_id });
   `);
-});
+  },
+);

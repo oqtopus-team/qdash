@@ -15,7 +15,10 @@ const python = process.env.METRIC_RUNNER_TEST_PYTHON || join(repo, ".venv", "bin
 const pythonPath = join(repo, "src");
 const canRunWorker =
   existsSync(python) &&
-  spawnSync(python, ["-c", "import numpy, scipy, pint"], { env: { PYTHONPATH: pythonPath }, timeout: 30_000 }).status === 0;
+  spawnSync(python, ["-c", "import numpy, scipy, pint"], {
+    env: { PYTHONPATH: pythonPath },
+    timeout: 30_000,
+  }).status === 0;
 // The worker tests need an interpreter with the metric SDK's dependencies.
 const live = canRunWorker ? test : test.skip;
 
@@ -73,14 +76,22 @@ function client(socketPath) {
     ended,
     send: (value) => socket.write(`${typeof value === "string" ? value : JSON.stringify(value)}\n`),
     /** The next message, or `undefined` once the runner closed the connection. */
-    next: () => new Promise((resolve) => {
-      waiters.push(resolve);
-      flush();
-    }),
+    next: () =>
+      new Promise((resolve) => {
+        waiters.push(resolve);
+        flush();
+      }),
   };
 }
 
-const request = (source, extra = {}) => ({ v: 2, mode: "catalog", source, timeout_seconds: 10, memory_mb: 1024, ...extra });
+const request = (source, extra = {}) => ({
+  v: 2,
+  mode: "catalog",
+  source,
+  timeout_seconds: 10,
+  memory_mb: 1024,
+  ...extra,
+});
 
 const TINY = `from qdash_metrics import metric
 
@@ -161,7 +172,11 @@ test("malformed requests get invalid_request and the connection closes", async (
   // A request line longer than 1 MiB is refused before its newline arrives.
   const api = client(socketPath);
   api.socket.write("x".repeat(1024 * 1024 + 10));
-  assert.deepEqual(await api.next(), { type: "error", code: "invalid_request", message: "Request line is too long" });
+  assert.deepEqual(await api.next(), {
+    type: "error",
+    code: "invalid_request",
+    message: "Request line is too long",
+  });
   await api.ended;
   assert.equal(logs.filter((text) => text.startsWith("refused")).length, 4);
 });
@@ -189,10 +204,17 @@ live("catalog compiles a script and returns its metric metadata", async (t) => {
   const result = await api.next();
   assert.equal(result.type, "result");
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual(result.result.metrics.map((metric) => metric.id), ["tiny"]);
+  assert.deepEqual(
+    result.result.metrics.map((metric) => metric.id),
+    ["tiny"],
+  );
   assert.equal(result.log_truncated, false);
   assert.equal(await api.next(), undefined);
-  assert.ok(await eventually(() => logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`))));
+  assert.ok(
+    await eventually(() =>
+      logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`)),
+    ),
+  );
   assert.deepEqual(await readdir(jobRoot), []);
   // Neither the source nor broker data reach the log.
   assert.ok(!logs.some((text) => text.includes("qdash_metrics")));
@@ -213,9 +235,15 @@ live("evaluate relays the worker's data requests to the API in order", async (t)
   );
   assert.equal((await api.next()).type, "accepted");
   const answers = {
-    topology: { qubits: { 0: { row: 0, col: 0 }, 1: { row: 0, col: 1 } }, couplings: [[0, 1]], muxes: {} },
+    topology: {
+      qubits: { 0: { row: 0, col: 0 }, 1: { row: 0, col: 1 } },
+      couplings: [[0, 1]],
+      muxes: {},
+    },
     metrics_config: {
-      qubit_metrics: { qubit_frequency: { title: "Qubit Frequency", unit: "GHz", scale: 1, description: "" } },
+      qubit_metrics: {
+        qubit_frequency: { title: "Qubit Frequency", unit: "GHz", scale: 1, description: "" },
+      },
       coupling_metrics: {},
     },
     latest: { 0: { value: 7.25, task_id: "task-0", execution_id: "exec-1" } },
@@ -240,36 +268,39 @@ live("evaluate relays the worker's data requests to the API in order", async (t)
   assert.equal(cells["1"].status, "missing");
 });
 
-live("a broker error answer reaches the script and a stray line is a protocol failure", async (t) => {
-  const { socketPath } = await startRunner(t);
-  const evaluate = request(FREQUENCY, {
-    mode: "evaluate",
-    metric_id: "frequency",
-    chip_id: "chip-1",
-    start: "2026-11-06T00:00:00+00:00",
-    end: "2026-11-20T00:00:00+00:00",
-    params: {},
-  });
-  const refused = client(socketPath);
-  refused.send(evaluate);
-  assert.equal((await refused.next()).type, "accepted");
-  assert.equal((await refused.next()).op, "topology");
-  refused.send({ type: "answer", ok: false, error: "Chip has no topology" });
-  const result = await refused.next();
-  assert.equal(result.type, "result");
-  assert.equal(result.ok, false);
-  assert.match(result.error, /Chip has no topology/);
+live(
+  "a broker error answer reaches the script and a stray line is a protocol failure",
+  async (t) => {
+    const { socketPath } = await startRunner(t);
+    const evaluate = request(FREQUENCY, {
+      mode: "evaluate",
+      metric_id: "frequency",
+      chip_id: "chip-1",
+      start: "2026-11-06T00:00:00+00:00",
+      end: "2026-11-20T00:00:00+00:00",
+      params: {},
+    });
+    const refused = client(socketPath);
+    refused.send(evaluate);
+    assert.equal((await refused.next()).type, "accepted");
+    assert.equal((await refused.next()).op, "topology");
+    refused.send({ type: "answer", ok: false, error: "Chip has no topology" });
+    const result = await refused.next();
+    assert.equal(result.type, "result");
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Chip has no topology/);
 
-  const stray = client(socketPath);
-  stray.send(evaluate);
-  assert.equal((await stray.next()).type, "accepted");
-  assert.equal((await stray.next()).op, "topology");
-  stray.send({ type: "bogus" });
-  const failed = await stray.next();
-  assert.equal(failed.type, "failed");
-  assert.equal(failed.code, "protocol");
-  assert.equal(await stray.next(), undefined);
-});
+    const stray = client(socketPath);
+    stray.send(evaluate);
+    assert.equal((await stray.next()).type, "accepted");
+    assert.equal((await stray.next()).op, "topology");
+    stray.send({ type: "bogus" });
+    const failed = await stray.next();
+    assert.equal(failed.type, "failed");
+    assert.equal(failed.code, "protocol");
+    assert.equal(await stray.next(), undefined);
+  },
+);
 
 live("a full queue refuses a job while another holds the only slot", async (t) => {
   const { socketPath, logs } = await startRunner(t, { concurrency: 1, queueLimit: 0 });
@@ -287,7 +318,11 @@ live("a full queue refuses a job while another holds the only slot", async (t) =
   slow.socket.destroy();
   assert.ok(await eventually(() => !alive(pid)), "the slow job's worker survived its client");
   // The slot frees once cleanup ends; a queued job would get it next.
-  assert.ok(await eventually(() => logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`))));
+  assert.ok(
+    await eventually(() =>
+      logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`)),
+    ),
+  );
   const next = client(socketPath);
   next.send(request(TINY));
   assert.equal((await next.next()).type, "accepted");
@@ -295,7 +330,11 @@ live("a full queue refuses a job while another holds the only slot", async (t) =
 });
 
 live("a waiting job gets the slot when the running one ends", async (t) => {
-  const { socketPath } = await startRunner(t, { concurrency: 1, queueLimit: 1, queueWaitSeconds: 4 });
+  const { socketPath } = await startRunner(t, {
+    concurrency: 1,
+    queueLimit: 1,
+    queueWaitSeconds: 4,
+  });
   const first = client(socketPath);
   const second = client(socketPath);
   first.send(request(TINY));
@@ -319,7 +358,11 @@ live("the wall-clock limit kills a looping script", async (t) => {
   assert.equal(failed.exit_code, null);
   assert.match(failed.message, /1 s time limit/);
   assert.ok(await eventually(() => !alive(pid)), "the worker outlived its timeout");
-  assert.ok(await eventually(() => logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`))));
+  assert.ok(
+    await eventually(() =>
+      logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`)),
+    ),
+  );
   assert.deepEqual(await readdir(jobRoot), []);
 });
 
@@ -333,7 +376,11 @@ live("a client disconnect kills the worker", async (t) => {
   assert.equal((await readdir(jobRoot)).length, 1);
   api.socket.destroy();
   assert.ok(await eventually(() => !alive(pid)), "the worker outlived its client");
-  assert.ok(await eventually(() => logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`))));
+  assert.ok(
+    await eventually(() =>
+      logs.some((text) => text.startsWith(`job ${accepted.job_id} cleaned up`)),
+    ),
+  );
   assert.deepEqual(await readdir(jobRoot), []);
   assert.ok(logs.some((text) => text.includes("client disconnected")));
 });
@@ -349,7 +396,10 @@ live("worker output beyond the limit stops the job", async (t) => {
 });
 
 test("a worker that cannot start fails the job and frees the slot", async (t) => {
-  const { socketPath, jobRoot } = await startRunner(t, { python: "/nonexistent/python3", concurrency: 1 });
+  const { socketPath, jobRoot } = await startRunner(t, {
+    python: "/nonexistent/python3",
+    concurrency: 1,
+  });
   for (let attempt = 0; attempt < 2; attempt++) {
     const api = client(socketPath);
     api.send(request(TINY));
@@ -361,7 +411,6 @@ test("a worker that cannot start fails the job and frees the slot", async (t) =>
   }
   assert.ok(await eventually(() => readdirSync(jobRoot).length === 0));
 });
-
 
 live("acceptance reports the adopted timeout and measured queue duration", async (t) => {
   const runner = await startRunner(t, { concurrency: 1, maxTimeoutSeconds: 1 });

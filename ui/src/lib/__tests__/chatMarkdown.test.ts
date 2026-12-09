@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { chatUrlTransform, escapeRawHtml } from "@/lib/chatMarkdown";
 import { balanceHighlightedLines } from "@/lib/highlight";

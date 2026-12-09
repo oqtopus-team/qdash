@@ -7,10 +7,21 @@ import { formatCalibrationSession, registerCalibrationSessionTools } from "../.t
 function registeredTools(methods, chipId = "64Qv3") {
   const tools = new Map();
   const client = { ...methods, config: { projectId: "project-1" } };
-  registerCalibrationSessionTools({ registerTool(tool) { tools.set(tool.name, tool); } }, {
-    async makeClient() { return client; },
-    async resolveChipId(_client, explicit) { return explicit ?? chipId; },
-  });
+  registerCalibrationSessionTools(
+    {
+      registerTool(tool) {
+        tools.set(tool.name, tool);
+      },
+    },
+    {
+      async makeClient() {
+        return client;
+      },
+      async resolveChipId(_client, explicit) {
+        return explicit ?? chipId;
+      },
+    },
+  );
   return tools;
 }
 
@@ -31,7 +42,10 @@ const SESSION = {
 test("creating a calibration session is confirmation-gated and returns its ID", async () => {
   const calls = [];
   const tools = registeredTools({
-    async createCalibrationSession(body) { calls.push(body); return SESSION; },
+    async createCalibrationSession(body) {
+      calls.push(body);
+      return SESSION;
+    },
   });
   const create = tools.get("qdash_create_calibration_session");
   await assert.rejects(
@@ -39,9 +53,24 @@ test("creating a calibration session is confirmation-gated and returns its ID", 
     /requires explicit confirmation/,
   );
   assert.equal(calls.length, 0);
-  await assert.rejects(create.execute("c1", { objective: "   " }, undefined, undefined, approved("c1", "qdash_create_calibration_session")), /objective is required/);
+  await assert.rejects(
+    create.execute(
+      "c1",
+      { objective: "   " },
+      undefined,
+      undefined,
+      approved("c1", "qdash_create_calibration_session"),
+    ),
+    /objective is required/,
+  );
 
-  const result = await create.execute("c1", { objective: " Bring up qubits 0 and 1 " }, undefined, undefined, approved("c1", "qdash_create_calibration_session"));
+  const result = await create.execute(
+    "c1",
+    { objective: " Bring up qubits 0 and 1 " },
+    undefined,
+    undefined,
+    approved("c1", "qdash_create_calibration_session"),
+  );
   assert.deepEqual(calls, [{ chip_id: "64Qv3", objective: "Bring up qubits 0 and 1" }]);
   // The chat discovers the new session from these details, which the agent runtime forwards as
   // the typed `calibrationSession` of a successful tool_end (agent-runtime/test/events.test.mjs).
@@ -69,7 +98,11 @@ test("a calibration session can declare the output parameters its comparison tra
     approved("c2", "qdash_create_calibration_session"),
   );
   assert.deepEqual(calls, [
-    { chip_id: "64Qv3", objective: "Shorten ZX90 on 0-1", tracked_parameters: ["zx90_gate_time", "zx90_gate_fidelity"] },
+    {
+      chip_id: "64Qv3",
+      objective: "Shorten ZX90 on 0-1",
+      tracked_parameters: ["zx90_gate_time", "zx90_gate_fidelity"],
+    },
   ]);
   assert.match(result.content[0].text, /Tracked parameters: zx90_gate_time, zx90_gate_fidelity/);
 });
@@ -141,7 +174,12 @@ test("a calibration session reads as its runs, each with every step execution, a
     close_blockers: ["pipeline run cpr-1 is running", "agent session as-1 waits for a person"],
     unknown_runs: ["cpr-2"],
   };
-  const tools = registeredTools({ async getCalibrationSession(id) { assert.equal(id, "cs-1"); return detail; } });
+  const tools = registeredTools({
+    async getCalibrationSession(id) {
+      assert.equal(id, "cs-1");
+      return detail;
+    },
+  });
   const result = await tools.get("qdash_get_calibration_session").execute("g", { calibrationSessionId: "cs-1" });
   const text = result.content[0].text;
   assert.match(text, /pipeline run cpr-1 'coarse': dispatched, run running/);
@@ -150,7 +188,10 @@ test("a calibration session reads as its runs, each with every step execution, a
   assert.match(text, /cpr-2 'fine': unknown/);
   // A run requested directly says so; a reported tool origin is labeled as unverified.
   assert.match(text, /requested by alice; no launch origin reported/);
-  assert.match(text, /pi-qdash reported it was launched by the agent tool qdash_run_pipeline \(client reported, not verified by QDash; not an agent session\)/);
+  assert.match(
+    text,
+    /pi-qdash reported it was launched by the agent tool qdash_run_pipeline \(client reported, not verified by QDash; not an agent session\)/,
+  );
   assert.match(text, /may be running/);
   assert.match(text, /agent session as-1: waiting_for_human, auto, qubits 0, 2 actions/);
   assert.match(text, /execution e9 — completed/);
@@ -158,7 +199,15 @@ test("a calibration session reads as its runs, each with every step execution, a
   const cut = formatCalibrationSession({
     ...detail,
     pipeline_run_total: 140,
-    unknown_starts: [{ reservation_id: "csr-1", kind: "agent_session", child_id: "as-lost", reserved_by: "alice", reserved_at: "2026-11-23T00:00:00Z" }],
+    unknown_starts: [
+      {
+        reservation_id: "csr-1",
+        kind: "agent_session",
+        child_id: "as-lost",
+        reserved_by: "alice",
+        reserved_at: "2026-11-23T00:00:00Z",
+      },
+    ],
   });
   assert.match(cut, /Runs \(latest 2 of 140; the close check covers all\)/);
   assert.match(cut, /- agent session as-lost/);
@@ -166,7 +215,15 @@ test("a calibration session reads as its runs, each with every step execution, a
   const scheduled = formatCalibrationSession({
     ...detail,
     origin: "automatic",
-    pipeline_runs: [{ ...detail.pipeline_runs[0], run_kind: "workflow", run_name: "nightly", trigger: "schedule", reported_origin: null }],
+    pipeline_runs: [
+      {
+        ...detail.pipeline_runs[0],
+        run_kind: "workflow",
+        run_name: "nightly",
+        trigger: "schedule",
+        reported_origin: null,
+      },
+    ],
   });
   assert.match(scheduled, /\(open, automatic: QDash created it for a run started without one\)/);
   assert.match(scheduled, /- workflow run cpr-1 'nightly'/);
@@ -188,16 +245,34 @@ test("a calibration session reads as its runs, each with every step execution, a
   });
   assert.match(autoClosed, /Closed by QDash \(automatic close, not a person\): Closed automatically/);
   assert.doesNotMatch(autoClosed, /system:auto-close/);
-  const manualClosed = formatCalibrationSession({ ...detail, status: "closed", close_origin: "manual", closed_by: "alice", closing_note: "done" });
+  const manualClosed = formatCalibrationSession({
+    ...detail,
+    status: "closed",
+    close_origin: "manual",
+    closed_by: "alice",
+    closing_note: "done",
+  });
   assert.match(manualClosed, /Closed by alice: done\./);
   assert.match(text, /may still start, even after the session is closed/);
-  assert.equal(formatCalibrationSession({ ...SESSION, pipeline_runs: [], agent_sessions: [] }).includes("Nothing has been started"), true);
+  assert.equal(
+    formatCalibrationSession({ ...SESSION, pipeline_runs: [], agent_sessions: [] }).includes(
+      "Nothing has been started",
+    ),
+    true,
+  );
 });
 
 test("listing passes only the filters asked for", async () => {
   const calls = [];
-  const tools = registeredTools({ async listCalibrationSessions(params) { calls.push(params); return { items: [SESSION], total: 1 }; } });
-  const result = await tools.get("qdash_list_calibration_sessions").execute("l", { mine: true, openOnly: true, limit: 500 });
+  const tools = registeredTools({
+    async listCalibrationSessions(params) {
+      calls.push(params);
+      return { items: [SESSION], total: 1 };
+    },
+  });
+  const result = await tools
+    .get("qdash_list_calibration_sessions")
+    .execute("l", { mine: true, openOnly: true, limit: 500 });
   assert.deepEqual(calls, [{ mine: true, status: ["open"], limit: 100 }]);
   assert.match(result.content[0].text, /cs-1 \[open\] chip 64Qv3, by alice: Bring up qubits 0 and 1/);
 });
@@ -226,7 +301,9 @@ test("a decision is appended to the calibration session audit once per tool call
       candidateId: "c03",
       stage: "screening",
       target: "0-1",
-      requestedChanges: [{ taskName: "CheckCrossResonance", parameter: "adiabatic_safe_factor", value: 0.8, previous: 0.75 }],
+      requestedChanges: [
+        { taskName: "CheckCrossResonance", parameter: "adiabatic_safe_factor", value: 0.8, previous: 0.75 },
+      ],
     },
     // A model argument is ignored: provenance comes from the host context only.
     model: { provider: "evil", model_id: "x" },
@@ -242,7 +319,9 @@ test("a decision is appended to the calibration session audit once per tool call
     candidate_id: "c03",
     stage: "screening",
     target: "0-1",
-    requested_changes: [{ task_name: "CheckCrossResonance", parameter: "adiabatic_safe_factor", value: 0.8, previous: 0.75 }],
+    requested_changes: [
+      { task_name: "CheckCrossResonance", parameter: "adiabatic_safe_factor", value: 0.8, previous: 0.75 },
+    ],
   });
   assert.equal(calls[0].body.model.provider, "local");
   assert.equal(calls[0].body.model.model_id, "qwen");
@@ -256,11 +335,38 @@ test("the audit reads as events marked server-recorded or stated, with unrecorde
       assert.equal(id, "cs-1");
       assert.deepEqual(params, { limit: 50 });
       return {
-        calibration_session: { calibration_session_id: "cs-1", status: "open", chip_id: "64Qv3", objective: "Shorten the 0-1 ZX90" },
+        calibration_session: {
+          calibration_session_id: "cs-1",
+          status: "open",
+          chip_id: "64Qv3",
+          objective: "Shorten the 0-1 ZX90",
+        },
         events: [
-          { sequence: 0, at: "2026-11-23T00:00:00Z", kind: "decision", summary: "Proposed screening of c03 on 0-1", provenance: "agent_reported", missing: [] },
-          { sequence: 1, at: "2026-11-23T00:01:00Z", kind: "pipeline_requested", summary: "alice requested pipeline", provenance: "server_record", missing: ["host_approval"] },
-          { sequence: 2, at: "2026-11-23T00:02:00Z", kind: "measurement", summary: "e1: completed", provenance: "server_record", missing: [], agent_session_id: null },
+          {
+            sequence: 0,
+            at: "2026-11-23T00:00:00Z",
+            kind: "decision",
+            summary: "Proposed screening of c03 on 0-1",
+            provenance: "agent_reported",
+            missing: [],
+          },
+          {
+            sequence: 1,
+            at: "2026-11-23T00:01:00Z",
+            kind: "pipeline_requested",
+            summary: "alice requested pipeline",
+            provenance: "server_record",
+            missing: ["host_approval"],
+          },
+          {
+            sequence: 2,
+            at: "2026-11-23T00:02:00Z",
+            kind: "measurement",
+            summary: "e1: completed",
+            provenance: "server_record",
+            missing: [],
+            agent_session_id: null,
+          },
         ],
         total_events: 3,
         complete: true,
@@ -268,7 +374,9 @@ test("the audit reads as events marked server-recorded or stated, with unrecorde
       };
     },
   });
-  const result = await tools.get("qdash_get_calibration_session_audit").execute("c", { calibrationSessionId: "cs-1", limit: 50 });
+  const result = await tools
+    .get("qdash_get_calibration_session_audit")
+    .execute("c", { calibrationSessionId: "cs-1", limit: 50 });
   const text = result.content[0].text;
   assert.match(text, /0\. .* decision: Proposed screening of c03 on 0-1 \[agent reported\]/);
   assert.match(text, /pipeline_requested: .*\[server\] \(not recorded: host_approval\)/);
@@ -292,13 +400,37 @@ test("the session detail shows experiments, mismatched parameters, and a recomme
         rationale: "x",
         recorded_at: "2026-11-23T00:00:00Z",
         pipeline_run_id: "cpr-1",
-        parameter_checks: [{ task_name: "CheckCrossResonance", parameter: "adiabatic_safe_factor", requested: 0.8, in_spec: 0.8, executed: 0.75, consistent: false, missing: [] }],
+        parameter_checks: [
+          {
+            task_name: "CheckCrossResonance",
+            parameter: "adiabatic_safe_factor",
+            requested: 0.8,
+            in_spec: 0.8,
+            executed: 0.75,
+            consistent: false,
+            missing: [],
+          },
+        ],
         measured: {
           evidence_status: "complete",
           measurements: {
             zx90_gate_time: { value: 192, unit: "ns", task_id: "t", task_name: "CreateZX90", execution_id: "e" },
-            zx90_gate_fidelity: { value: 0.991, error: 0.002, unit: "", task_id: "t2", task_name: "ZX90InterleavedRandomizedBenchmarking", execution_id: "e" },
-            x90_gate_fidelity: { value: 0.998, error: 0, unit: "", task_id: "t3", task_name: "X90InterleavedRandomizedBenchmarking", execution_id: "e" },
+            zx90_gate_fidelity: {
+              value: 0.991,
+              error: 0.002,
+              unit: "",
+              task_id: "t2",
+              task_name: "ZX90InterleavedRandomizedBenchmarking",
+              execution_id: "e",
+            },
+            x90_gate_fidelity: {
+              value: 0.998,
+              error: 0,
+              unit: "",
+              task_id: "t3",
+              task_name: "X90InterleavedRandomizedBenchmarking",
+              execution_id: "e",
+            },
           },
           execution_seconds: 600,
         },
@@ -317,17 +449,38 @@ test("the session detail shows experiments, mismatched parameters, and a recomme
         measured: { evidence_status: "not_run" },
       },
     ],
-    recommendation: { decision_id: "cd-3", conclusion: { outcome: "keep_baseline", recommended_candidate_id: "incumbent" } },
-    latest_requested_run: { pipeline_run_id: "cpr-1", requested_at: "2026-01-01T00:00:00Z", dispatch_status: "dispatched", execution_outcome: "completed", candidate_id: "c03", candidate_is_recommended: false, execution_ids: [], missing: [] },
+    recommendation: {
+      decision_id: "cd-3",
+      conclusion: { outcome: "keep_baseline", recommended_candidate_id: "incumbent" },
+    },
+    latest_requested_run: {
+      pipeline_run_id: "cpr-1",
+      requested_at: "2026-01-01T00:00:00Z",
+      dispatch_status: "dispatched",
+      execution_outcome: "completed",
+      candidate_id: "c03",
+      candidate_is_recommended: false,
+      execution_ids: [],
+      missing: [],
+    },
   });
   assert.match(text, /#1 screening c03 on 0-1 .*run cpr-1/);
-  assert.match(text, /zx90_gate_time 192 ns, zx90_gate_fidelity 0.991 ± 0.002, x90_gate_fidelity 0.998 ± 0, 600 s hardware/);
+  assert.match(
+    text,
+    /zx90_gate_time 192 ns, zx90_gate_fidelity 0.991 ± 0.002, x90_gate_fidelity 0.998 ± 0, 600 s hardware/,
+  );
   assert.match(text, /measured \(not_run\): no output parameter measured/);
   assert.match(text, /Tracked parameters: zx90_gate_time, zx90_gate_fidelity/);
   assert.match(text, /executed 0.75: NOT consistent/);
   assert.match(text, /Recommendation .*keep_baseline incumbent/);
-  assert.match(text, /Latest requested run in this session \(by request time\): cpr-1 \(candidate c03\), dispatch dispatched, execution outcome completed: every execution completed\./);
-  assert.match(text, /requested candidate is not the recommended candidate \(a comparison of records, not of the hardware\)/);
+  assert.match(
+    text,
+    /Latest requested run in this session \(by request time\): cpr-1 \(candidate c03\), dispatch dispatched, execution outcome completed: every execution completed\./,
+  );
+  assert.match(
+    text,
+    /requested candidate is not the recommended candidate \(a comparison of records, not of the hardware\)/,
+  );
   assert.match(text, /not the current or last written hardware state/);
   assert.doesNotMatch(text, /hardware write in this session/i);
 });

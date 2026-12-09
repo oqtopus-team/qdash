@@ -20,12 +20,26 @@ import { replaceControlCharacters, truncateToWidth, visibleWidth } from "@earend
 
 /** The parts of pi's extension UI the review uses. */
 export interface WriteReviewUI {
-  confirm(title: string, message: string, opts?: { signal?: AbortSignal; blockedKind?: "permission" }): Promise<boolean>;
+  confirm(
+    title: string,
+    message: string,
+    opts?: { signal?: AbortSignal; blockedKind?: "permission" },
+  ): Promise<boolean>;
   custom?<T>(
-    factory: (tui: TUI, theme: ReviewTheme, keybindings: KeybindingsManager, done: (result: T) => void) => Component & { dispose?(): void },
+    factory: (
+      tui: TUI,
+      theme: ReviewTheme,
+      keybindings: KeybindingsManager,
+      done: (result: T) => void,
+    ) => Component & { dispose?(): void },
     options?: {
       overlay?: boolean;
-      overlayOptions?: { width?: number | `${number}%`; maxHeight?: number | `${number}%`; anchor?: "center"; margin?: number };
+      overlayOptions?: {
+        width?: number | `${number}%`;
+        maxHeight?: number | `${number}%`;
+        anchor?: "center";
+        margin?: number;
+      };
       blocked?: { kind: "permission"; message: string };
     },
   ): Promise<T>;
@@ -186,7 +200,9 @@ export class WriteReviewView implements Component {
         altCancel
           ? `Enlarge the terminal, or press n or ${altCancel} to decline.`
           : "Enlarge the terminal, or press n to decline.",
-      ].slice(0, height).map(fit);
+      ]
+        .slice(0, height)
+        .map(fit);
     }
     const rows = this.rowsFor(width);
     if (rows.some((row) => visibleWidth(row) > width)) {
@@ -276,7 +292,12 @@ export class WriteReviewView implements Component {
  * Show `text` for review and resolve true only when the user approved it.
  * An abort of `signal` before or during the review resolves false.
  */
-export async function reviewWrite(ctx: WriteReviewContext, title: string, text: string, signal?: AbortSignal): Promise<boolean> {
+export async function reviewWrite(
+  ctx: WriteReviewContext,
+  title: string,
+  text: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
   if (signal?.aborted) return false;
   if (ctx.mode !== "tui" || typeof ctx.ui.custom !== "function") {
     // RPC mode: the client receives the complete text. The review waits for permission,

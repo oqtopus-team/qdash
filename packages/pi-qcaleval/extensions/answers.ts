@@ -33,7 +33,11 @@ export const ICL_QUESTIONS: ReadonlySet<Question> = new Set<Question>([
 
 /** The four outcomes of Q2, as the benchmark words them, with the key the diagnosis uses. */
 export const OUTCOMES = [
-  { key: "expected", option: "Expected behavior", meaning: "Experiment produced usable calibration data" },
+  {
+    key: "expected",
+    option: "Expected behavior",
+    meaning: "Experiment produced usable calibration data",
+  },
   {
     key: "suboptimal",
     option: "Suboptimal parameters",
@@ -44,7 +48,11 @@ export const OUTCOMES = [
     option: "Anomalous behavior",
     meaning: "Requires upstream recalibration or shows uncontrollable quantum effects",
   },
-  { key: "apparatus", option: "Apparatus issue", meaning: "No meaningful signal — measurement system misconfigured" },
+  {
+    key: "apparatus",
+    option: "Apparatus issue",
+    meaning: "No meaningful signal — measurement system misconfigured",
+  },
 ] as const;
 export type Outcome = (typeof OUTCOMES)[number]["key"];
 
@@ -116,20 +124,25 @@ function parseObject(json: string): Record<string, unknown> | undefined {
 
 /** The value after `Label:` on its own line (markdown emphasis tolerated), or undefined. */
 export function labeledLine(text: string, label: string): string | undefined {
-  const match = text.match(new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*(.+?)[ \\t]*$`, "im"));
+  const match = text.match(
+    new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*(.+?)[ \\t]*$`, "im"),
+  );
   return match?.[1]?.replace(/[*_]+$/, "").trim() || undefined;
 }
 
 /** Everything after `Label:` to the end of the text, across lines. */
 function labeledRest(text: string, label: string): string | undefined {
-  const match = text.match(new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*([\\s\\S]*)$`, "im"));
+  const match = text.match(
+    new RegExp(`^[ \\t]*[*_#]*${label}[*_]*[ \\t]*:[*_ \\t]*([\\s\\S]*)$`, "im"),
+  );
   return match?.[1]?.trim() || undefined;
 }
 
 export function parseOutcome(text: string): Outcome | null {
   const line = (labeledLine(text, "Classification") ?? text).toLowerCase();
   for (const outcome of OUTCOMES) {
-    if (line.includes(outcome.key) || line.includes(outcome.option.toLowerCase())) return outcome.key;
+    if (line.includes(outcome.key) || line.includes(outcome.option.toLowerCase()))
+      return outcome.key;
   }
   return null;
 }
@@ -186,13 +199,16 @@ export function parseAnswer(question: Question, text: string): unknown {
  * SUCCESS; without a Q6 answer, the Q2 outcome is expected; null when neither
  * was answered.
  */
-export function assembleDiagnosis(answers: Partial<Record<Question, unknown>>): Record<string, unknown> {
+export function assembleDiagnosis(
+  answers: Partial<Record<Question, unknown>>,
+): Record<string, unknown> {
   const diagnosis: Record<string, unknown> = {};
   for (const question of QUESTIONS) {
     if (question in answers) diagnosis[question] = answers[question];
   }
   const status = (answers.calibration_diagnosis as { status?: unknown } | undefined)?.status;
-  const outcome = (answers.experimental_conclusion as { classification?: unknown } | undefined)?.classification;
+  const outcome = (answers.experimental_conclusion as { classification?: unknown } | undefined)
+    ?.classification;
   diagnosis.success =
     typeof status === "string"
       ? status === "SUCCESS"
@@ -280,7 +296,9 @@ export async function askQuestions(
       question,
       duration_ms: Math.max(0, clock() - started),
       stop_reason: message.stopReason,
-      ...(message.usage ? { input_tokens: message.usage.input, output_tokens: message.usage.output } : {}),
+      ...(message.usage
+        ? { input_tokens: message.usage.input, output_tokens: message.usage.output }
+        : {}),
     });
     if (message.usage) usages.push(message.usage);
     return message;
@@ -309,7 +327,11 @@ export async function askQuestions(
   // Calls finish in any order; the record lists them by question.
   calls.sort((a, b) => QUESTIONS.indexOf(a.question) - QUESTIONS.indexOf(b.question));
   const stops = calls.map((c) => c.stop_reason);
-  const stopReason = stops.includes("length") ? "length" : missing.length === questions.length && stops.length ? stops[stops.length - 1]! : "stop";
+  const stopReason = stops.includes("length")
+    ? "length"
+    : missing.length === questions.length && stops.length
+      ? stops[stops.length - 1]!
+      : "stop";
   return {
     diagnosis: assembleDiagnosis(parsed),
     answers,

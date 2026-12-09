@@ -10,6 +10,7 @@ on:
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "package.json"
+      - "vite.config.ts"
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
@@ -25,6 +26,7 @@ on:
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "package.json"
+      - "vite.config.ts"
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
@@ -85,6 +87,12 @@ jobs:
           bun run lint
           bun run fmt:check
           bun run knip
+
+      # The TypeScript packages outside ui/ use the root vite.config.ts lint and fmt settings.
+      - name: Run TypeScript package lint and format checks
+        run: |
+          bun run fmt:ts:check
+          bun run lint:ts
 
       # Bun <1.4 cannot read the current lockfile format, even when other UI commands succeed.
       # The audit covers every package in the root bun.lock, not only the UI's.
@@ -186,6 +194,12 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
+
+      # vp, which builds the client and SDK, needs Node.js 22.18 or later.
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
 
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

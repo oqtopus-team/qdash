@@ -37,7 +37,10 @@ type EntryLike = { type?: string; message?: FigureMessage & { role?: string } };
 type SessionLike = { buildContextEntries?: () => EntryLike[]; getBranch?: () => EntryLike[] };
 
 /** The active branch's messages as the model sees them, newest first. */
-export function* branchMessagesNewestFirst(session: SessionLike, limit = FIGURE_SCAN_MESSAGES): Generator<FigureMessage> {
+export function* branchMessagesNewestFirst(
+  session: SessionLike,
+  limit = FIGURE_SCAN_MESSAGES,
+): Generator<FigureMessage> {
   const entries = session.buildContextEntries?.() ?? session.getBranch?.() ?? [];
   let seen = 0;
   for (let index = entries.length - 1; index >= 0 && seen < limit; index -= 1) {
@@ -70,12 +73,15 @@ export function installQcalHydration(pi: ExtensionAPI, deps: QcalHydrationDepend
     const parameters = pi.getAllTools?.().find((tool) => tool.name === event.toolName)?.parameters;
     if (!acceptsImages(parameters) && !acceptsKnowledge(parameters)) return undefined;
     const input = event.input as Record<string, unknown>;
-    const hydrated = await hydrateEvaluationArgs({ ...input }, {
-      parameters,
-      messages: () => branchMessagesNewestFirst(ctx.sessionManager as unknown as SessionLike),
-      loadKnowledge: deps.loadTaskKnowledge,
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
-    });
+    const hydrated = await hydrateEvaluationArgs(
+      { ...input },
+      {
+        parameters,
+        messages: () => branchMessagesNewestFirst(ctx.sessionManager as unknown as SessionLike),
+        loadKnowledge: deps.loadTaskKnowledge,
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      },
+    );
     replaceInPlace(input, hydrated.args as Record<string, unknown>);
     summaries.set(event.toolCallId, hydrated.summary);
     return undefined;
@@ -85,7 +91,8 @@ export function installQcalHydration(pi: ExtensionAPI, deps: QcalHydrationDepend
     const summary = summaries.get(event.toolCallId);
     if (!summary) return undefined;
     summaries.delete(event.toolCallId);
-    const details = event.details && typeof event.details === "object" ? (event.details as Record<string, unknown>) : {};
+    const details =
+      event.details && typeof event.details === "object" ? (event.details as Record<string, unknown>) : {};
     return { details: { ...details, hydration: summary } };
   });
 }

@@ -1,6 +1,6 @@
 import { parseMarkdown } from "@tanstack/markdown/parser";
 import type { BlockNode, InlineNode } from "@tanstack/markdown";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { createHeadingSlugger, headingSlug, markdownOptions, safeUrlTransform } from "../markdown";
 

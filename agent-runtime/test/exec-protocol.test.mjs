@@ -28,7 +28,10 @@ test("workspace names are filename-safe, stable, and distinct for distinct ids",
   assert.match(workspaceName("../etc/passwd"), /^_+etc_passwd-[0-9a-f]{12}$/);
   assert.match(workspaceName("x".repeat(100)), /^x{32}-[0-9a-f]{12}$/);
   assert.match(workspaceName("日本語"), /^_-[0-9a-f]{12}$/);
-  assert.equal(workspacePath("/workspace", "alice", "s1"), `/workspace/${workspaceName("alice")}/${workspaceName("s1")}`);
+  assert.equal(
+    workspacePath("/workspace", "alice", "s1"),
+    `/workspace/${workspaceName("alice")}/${workspaceName("s1")}`,
+  );
 });
 
 test("owner uids are stable and stay inside the reserved range", () => {

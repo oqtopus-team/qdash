@@ -91,9 +91,23 @@ function oneOf(entries: readonly VocabularyEntry[], description: string) {
 
 const ProposedActionSchema = Type.Object({
   kind: oneOf(contract.action_kinds, "The machine-executable follow-up."),
-  task_name: Type.Optional(Type.String({ maxLength: L.maxTaskNameChars, description: "Task to run, such as CheckQubitSpectroscopy; required for run_task." })),
-  task_id: Type.Optional(Type.String({ maxLength: L.maxTaskIdChars, description: "Task result to reanalyze; reanalyze_result falls back to the finding's primary_task_id." })),
-  parameters: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "Parameter overrides the follow-up would use, for any task." })),
+  task_name: Type.Optional(
+    Type.String({
+      maxLength: L.maxTaskNameChars,
+      description: "Task to run, such as CheckQubitSpectroscopy; required for run_task.",
+    }),
+  ),
+  task_id: Type.Optional(
+    Type.String({
+      maxLength: L.maxTaskIdChars,
+      description: "Task result to reanalyze; reanalyze_result falls back to the finding's primary_task_id.",
+    }),
+  ),
+  parameters: Type.Optional(
+    Type.Record(Type.String(), Type.Unknown(), {
+      description: "Parameter overrides the follow-up would use, for any task.",
+    }),
+  ),
   rationale: Type.String({ maxLength: L.maxRationaleChars, description: "Why this follow-up, from the evidence." }),
 });
 
@@ -101,30 +115,68 @@ const FindingSchema = Type.Object({
   subject: Type.Object(
     {
       kind: oneOf(contract.subject_kinds, "What the finding is about."),
-      id: Type.String({ minLength: 1, maxLength: L.maxSubjectIdChars, description: 'The qid ("46") or coupling ID ("0-1"), as the triage names it.' }),
+      id: Type.String({
+        minLength: 1,
+        maxLength: L.maxSubjectIdChars,
+        description: 'The qid ("46") or coupling ID ("0-1"), as the triage names it.',
+      }),
     },
     { description: "The flagged target." },
   ),
   cause: oneOf(contract.causes, "What best explains why the target was flagged."),
   status: oneOf(contract.statuses, "What happened or comes next."),
   confidence: oneOf(contract.confidences, "How strongly the evidence supports the finding."),
-  primary_task_id: Type.Optional(Type.String({ maxLength: L.maxTaskIdChars, description: "Full ID of the task result the finding is mainly about, usually the flagged one." })),
-  evidence_task_ids: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: L.maxTaskIdChars }), { maxItems: L.maxEvidenceTaskIds, description: "Full IDs of the other task results relied on, most relevant first." })),
+  primary_task_id: Type.Optional(
+    Type.String({
+      maxLength: L.maxTaskIdChars,
+      description: "Full ID of the task result the finding is mainly about, usually the flagged one.",
+    }),
+  ),
+  evidence_task_ids: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: L.maxTaskIdChars }), {
+      maxItems: L.maxEvidenceTaskIds,
+      description: "Full IDs of the other task results relied on, most relevant first.",
+    }),
+  ),
   summary: Type.String({ maxLength: L.maxSummaryChars, description: "One-sentence cause." }),
   evidence: Type.String({ maxLength: L.maxEvidenceChars, description: "Concise facts from the figures and outputs." }),
   next_step: Type.String({ maxLength: L.maxNextStepChars, description: "Recommended next step, for a person." }),
-  evidence_gaps: Type.Optional(Type.Array(Type.String({ maxLength: L.maxEvidenceGapChars }), { maxItems: L.maxEvidenceGaps, description: 'Evidence that was missing, such as "No task knowledge for CheckCrossResonance" or "No figure saved".' })),
+  evidence_gaps: Type.Optional(
+    Type.Array(Type.String({ maxLength: L.maxEvidenceGapChars }), {
+      maxItems: L.maxEvidenceGaps,
+      description:
+        'Evidence that was missing, such as "No task knowledge for CheckCrossResonance" or "No figure saved".',
+    }),
+  ),
   proposed_action: Type.Optional(ProposedActionSchema),
 });
 
 const ParamsSchema = Type.Object({
-  mode: Type.Optional(Type.Union([Type.Literal("triage_only"), Type.Literal("auto_recover")], {
-    description: "The triage's mode as its opening states. Omitted, it is triage_only: resolved_by_retry needs auto_recover, where a retry actually ran.",
-  })),
-  expected_subject_ids: Type.Optional(Type.Array(Type.String(), { description: "Every flagged qid or coupling ID the report must cover; the result warns about any without a finding." })),
-  schema_version: Type.Optional(Type.Literal(contract.schema_version, { description: `The report's schema version; defaults to ${contract.schema_version}.` })),
-  findings: Type.Array(FindingSchema, { minItems: 1, maxItems: L.maxFindings, description: "One finding per flagged qubit or coupling, each subject once." }),
-  overall_summary: Type.Optional(Type.String({ maxLength: L.maxOverallSummaryChars, description: "A short summary across all findings." })),
+  mode: Type.Optional(
+    Type.Union([Type.Literal("triage_only"), Type.Literal("auto_recover")], {
+      description:
+        "The triage's mode as its opening states. Omitted, it is triage_only: resolved_by_retry needs auto_recover, where a retry actually ran.",
+    }),
+  ),
+  expected_subject_ids: Type.Optional(
+    Type.Array(Type.String(), {
+      description:
+        "Every flagged qid or coupling ID the report must cover; the result warns about any without a finding.",
+    }),
+  ),
+  schema_version: Type.Optional(
+    Type.Literal(contract.schema_version, {
+      description: `The report's schema version; defaults to ${contract.schema_version}.`,
+    }),
+  ),
+  findings: Type.Array(FindingSchema, {
+    minItems: 1,
+    maxItems: L.maxFindings,
+    description: "One finding per flagged qubit or coupling, each subject once.",
+  }),
+  overall_summary: Type.Optional(
+    Type.String({ maxLength: L.maxOverallSummaryChars, description: "A short summary across all findings." }),
+  ),
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -150,7 +202,8 @@ export function codePointLength(value: string): number {
 export function unstorableNumber(value: unknown): string | undefined {
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return `${value} is not a finite number`;
-    if (Number.isInteger(value) && !Number.isSafeInteger(value)) return `${value} is an integer outside the safe integers ±(2**53 - 1)`;
+    if (Number.isInteger(value) && !Number.isSafeInteger(value))
+      return `${value} is an integer outside the safe integers ±(2**53 - 1)`;
     return undefined;
   }
   if (Array.isArray(value)) {
@@ -187,12 +240,16 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
   const problems: string[] = [];
   const warnings: string[] = [];
   const mode: TriageMode = params.mode ?? "triage_only";
-  if (mode !== "triage_only" && mode !== "auto_recover") problems.push(`mode must be triage_only or auto_recover, not ${JSON.stringify(params.mode)}.`);
+  if (mode !== "triage_only" && mode !== "auto_recover")
+    problems.push(`mode must be triage_only or auto_recover, not ${JSON.stringify(params.mode)}.`);
   const schemaVersion = params.schema_version ?? contract.schema_version;
-  if (schemaVersion !== contract.schema_version) problems.push(`schema_version must be ${contract.schema_version}, not ${JSON.stringify(params.schema_version)}.`);
+  if (schemaVersion !== contract.schema_version)
+    problems.push(`schema_version must be ${contract.schema_version}, not ${JSON.stringify(params.schema_version)}.`);
   const findings: unknown[] = Array.isArray(params.findings) ? params.findings : [];
-  if (findings.length === 0) problems.push("findings must hold at least one finding, one per flagged qubit or coupling.");
-  if (findings.length > L.maxFindings) problems.push(`findings holds ${findings.length} findings; at most ${L.maxFindings} are accepted.`);
+  if (findings.length === 0)
+    problems.push("findings must hold at least one finding, one per flagged qubit or coupling.");
+  if (findings.length > L.maxFindings)
+    problems.push(`findings holds ${findings.length} findings; at most ${L.maxFindings} are accepted.`);
 
   const text = (where: string, value: unknown, max: number, required: boolean): string | undefined => {
     if (value === undefined || value === null) {
@@ -212,13 +269,20 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
     problems.push(`${where} ${JSON.stringify(value)} is not one of ${values(entries).join(", ")}.`);
     return String(value);
   };
-  const strings = (where: string, value: unknown, maxItems: number, maxChars: number, minChars = 0): string[] | undefined => {
+  const strings = (
+    where: string,
+    value: unknown,
+    maxItems: number,
+    maxChars: number,
+    minChars = 0,
+  ): string[] | undefined => {
     if (value === undefined || value === null) return undefined;
     if (!Array.isArray(value)) {
       problems.push(`${where} must be a list of strings.`);
       return undefined;
     }
-    if (value.length > maxItems) problems.push(`${where} holds ${value.length} entries; at most ${maxItems} are accepted.`);
+    if (value.length > maxItems)
+      problems.push(`${where} holds ${value.length} entries; at most ${maxItems} are accepted.`);
     return value.map((item, index) => {
       const checked = text(`${where}[${index}]`, item, maxChars, true) ?? "";
       if (codePointLength(checked) < minChars) problems.push(`${where}[${index}] must not be empty.`);
@@ -237,10 +301,14 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
       kind: member(`${where}.subject.kind`, rawSubject.kind, contract.subject_kinds),
       id: text(`${where}.subject.id`, rawSubject.id, L.maxSubjectIdChars, true) ?? "",
     };
-    if (isRecord(finding.subject) && typeof rawSubject.id === "string" && rawSubject.id === "") problems.push(`${where}.subject.id must not be empty.`);
+    if (isRecord(finding.subject) && typeof rawSubject.id === "string" && rawSubject.id === "")
+      problems.push(`${where}.subject.id must not be empty.`);
     const key = `${subject.kind} ${subject.id}`;
     const first = seen.get(key);
-    if (first !== undefined) problems.push(`subject ${key} appears in findings[${first}] and ${where}; give each qubit or coupling exactly one finding.`);
+    if (first !== undefined)
+      problems.push(
+        `subject ${key} appears in findings[${first}] and ${where}; give each qubit or coupling exactly one finding.`,
+      );
     else seen.set(key, index);
 
     const status = member(`${where}.status`, finding.status, contract.statuses);
@@ -260,15 +328,25 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
     };
     const primary = text(`${where}.primary_task_id`, finding.primary_task_id, L.maxTaskIdChars, false);
     if (primary !== undefined) out.primary_task_id = primary;
-    const evidenceTasks = strings(`${where}.evidence_task_ids`, finding.evidence_task_ids, L.maxEvidenceTaskIds, L.maxTaskIdChars, 1);
+    const evidenceTasks = strings(
+      `${where}.evidence_task_ids`,
+      finding.evidence_task_ids,
+      L.maxEvidenceTaskIds,
+      L.maxTaskIdChars,
+      1,
+    );
     if (evidenceTasks?.length) out.evidence_task_ids = evidenceTasks;
     const gaps = strings(`${where}.evidence_gaps`, finding.evidence_gaps, L.maxEvidenceGaps, L.maxEvidenceGapChars);
     if (gaps?.length) out.evidence_gaps = gaps;
 
     const rawAction = finding.proposed_action;
     const hasAction = rawAction !== undefined && rawAction !== null;
-    if (status === ACTION_PROPOSED && !hasAction) problems.push(`${where} is action_proposed without a proposed_action; add the follow-up, or use needs_human with the guidance in next_step.`);
-    if (status !== ACTION_PROPOSED && hasAction) problems.push(`${where} is ${status} but has a proposed_action; a proposed_action needs status action_proposed.`);
+    if (status === ACTION_PROPOSED && !hasAction)
+      problems.push(
+        `${where} is action_proposed without a proposed_action; add the follow-up, or use needs_human with the guidance in next_step.`,
+      );
+    if (status !== ACTION_PROPOSED && hasAction)
+      problems.push(`${where} is ${status} but has a proposed_action; a proposed_action needs status action_proposed.`);
     if (hasAction) {
       if (!isRecord(rawAction)) {
         problems.push(`${where}.proposed_action must be an object.`);
@@ -290,9 +368,12 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
             problems.push(`${where}.proposed_action.parameters must be an object.`);
           }
         }
-        if (action.kind === "run_task" && !present(taskName)) problems.push(`${where}.proposed_action run_task requires a task_name.`);
+        if (action.kind === "run_task" && !present(taskName))
+          problems.push(`${where}.proposed_action run_task requires a task_name.`);
         if (action.kind === "reanalyze_result" && !present(taskId) && !present(primary)) {
-          problems.push(`${where}.proposed_action reanalyze_result requires a task_id or the finding's primary_task_id.`);
+          problems.push(
+            `${where}.proposed_action reanalyze_result requires a task_id or the finding's primary_task_id.`,
+          );
         }
         out.proposed_action = action;
       }
@@ -307,21 +388,37 @@ export function checkTriageReport(submission: SubmitTriageReportParams): Checked
     ...(overall !== undefined ? { overall_summary: overall } : {}),
   };
   const bytes = triageReportBytes(report);
-  if (bytes > L.maxReportBytes) problems.push(`the report is ${bytes} bytes as compact JSON; at most ${L.maxReportBytes} are accepted. Shorten the text fields.`);
+  if (bytes > L.maxReportBytes)
+    problems.push(
+      `the report is ${bytes} bytes as compact JSON; at most ${L.maxReportBytes} are accepted. Shorten the text fields.`,
+    );
   if (problems.length > 0) {
-    throw new Error(`${SUBMIT_TRIAGE_REPORT_TOOL} refused the report; fix every problem and call it again:\n- ${problems.join("\n- ")}`);
+    throw new Error(
+      `${SUBMIT_TRIAGE_REPORT_TOOL} refused the report; fix every problem and call it again:\n- ${problems.join("\n- ")}`,
+    );
   }
 
   if (Array.isArray(params.expected_subject_ids)) {
     const ids = new Set(checked.map((finding) => finding.subject.id));
-    const expected = [...new Set(params.expected_subject_ids.filter((id): id is string => typeof id === "string").map((id) => id.trim()).filter(Boolean))];
+    const expected = [
+      ...new Set(
+        params.expected_subject_ids
+          .filter((id): id is string => typeof id === "string")
+          .map((id) => id.trim())
+          .filter(Boolean),
+      ),
+    ];
     const missing = expected.filter((id) => !ids.has(id));
     if (missing.length) {
-      warnings.push(`No finding for expected subject(s) ${missing.join(", ")}. Add one finding for each and call ${SUBMIT_TRIAGE_REPORT_TOOL} again before finishing.`);
+      warnings.push(
+        `No finding for expected subject(s) ${missing.join(", ")}. Add one finding for each and call ${SUBMIT_TRIAGE_REPORT_TOOL} again before finishing.`,
+      );
     }
     const unexpected = [...ids].filter((id) => !expected.includes(id));
     if (unexpected.length) {
-      warnings.push(`Finding subject(s) ${unexpected.join(", ")} are not among expected_subject_ids; check that each names a flagged qubit or coupling exactly as the triage does.`);
+      warnings.push(
+        `Finding subject(s) ${unexpected.join(", ")} are not among expected_subject_ids; check that each names a flagged qubit or coupling exactly as the triage does.`,
+      );
     }
   }
   return { report, warnings };
@@ -331,10 +428,16 @@ export function triageReportText(checked: CheckedTriageReport): string {
   const { report, warnings } = checked;
   const lines = [
     `Validated triage report for submission: ${report.findings.length} finding(s). QDash validates it again and keeps the last report it accepts, so a later call replaces it.`,
-    ...report.findings.map((finding) => `- ${finding.subject.kind} ${finding.subject.id}: ${finding.cause} / ${finding.status} (${finding.confidence})`),
+    ...report.findings.map(
+      (finding) =>
+        `- ${finding.subject.kind} ${finding.subject.id}: ${finding.cause} / ${finding.status} (${finding.confidence})`,
+    ),
   ];
   if (warnings.length) lines.push("", "Warnings:", ...warnings.map((warning) => `- ${warning}`));
-  lines.push("", "Now finish with the written report the triage asked for; its table states the same cause and status.");
+  lines.push(
+    "",
+    "Now finish with the written report the triage asked for; its table states the same cause and status.",
+  );
   return lines.join("\n");
 }
 
@@ -360,10 +463,14 @@ export function registerSubmitTriageReportTool(pi: Pick<ExtensionAPI, "registerT
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async execute(_toolCallId, params: SubmitTriageReportParams) {
       const checked = checkTriageReport(params);
-      return toTextToolResult(triageReportText(checked), { triage_report: checked.report, warnings: checked.warnings }, {
-        tool: SUBMIT_TRIAGE_REPORT_TOOL,
-        triage_report: checked.report,
-      });
+      return toTextToolResult(
+        triageReportText(checked),
+        { triage_report: checked.report, warnings: checked.warnings },
+        {
+          tool: SUBMIT_TRIAGE_REPORT_TOOL,
+          triage_report: checked.report,
+        },
+      );
     },
   });
 }

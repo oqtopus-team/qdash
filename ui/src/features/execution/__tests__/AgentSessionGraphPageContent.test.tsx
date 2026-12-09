@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AgentSessionGraphPageContent } from "@/features/execution/AgentSessionGraphPageContent";
 import { renderWithRouter } from "@/test/router";

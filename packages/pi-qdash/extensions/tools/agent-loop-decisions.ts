@@ -11,10 +11,7 @@ import type {
   AgentDecisionAssessment,
   AgentDecisionNextAction,
 } from "../lib/connection/qdash-connection.js";
-import {
-  callIdempotencyKey,
-  sessionOwnerRefusal,
-} from "../lib/session/agent-loop.js";
+import { callIdempotencyKey, sessionOwnerRefusal } from "../lib/session/agent-loop.js";
 import {
   ASSESSMENTS,
   connectionParams,
@@ -48,17 +45,38 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
     parameters: Type.Object({
       ...connectionParams,
       sessionId: Type.String(),
-      assessment: Type.Optional(Type.Union(ASSESSMENTS.map((value) => Type.Literal(value)), { description: "pass, fail, or inconclusive; omit when you did not judge a result." })),
+      assessment: Type.Optional(
+        Type.Union(
+          ASSESSMENTS.map((value) => Type.Literal(value)),
+          { description: "pass, fail, or inconclusive; omit when you did not judge a result." },
+        ),
+      ),
       interpretation: Type.String({ description: "Your concise reasoning, citing the evidence (2000 characters)." }),
-      nextAction: Type.Union(NEXT_ACTIONS.map((value) => Type.Literal(value)), {
-        description: "next_task, repeat, adjust_and_retry, rollback, propose_commit, request_human, skip_target, complete, or stop.",
-      }),
+      nextAction: Type.Union(
+        NEXT_ACTIONS.map((value) => Type.Literal(value)),
+        {
+          description:
+            "next_task, repeat, adjust_and_retry, rollback, propose_commit, request_human, skip_target, complete, or stop.",
+        },
+      ),
       nextDetail: Type.Optional(Type.String({ description: "The chosen next step in a few words (500 characters)." })),
-      evidenceActionIds: Type.Optional(Type.Array(Type.String(), { description: "Actions of this session whose results the decision reads, at most 20." })),
-      evaluationIds: Type.Optional(Type.Array(Type.String(), { description: "Evaluations of those results, at most 20." })),
-      nextActionId: Type.Optional(Type.String({ description: "The action of this session that carries out the next step, when one exists." })),
-      interventionId: Type.Optional(Type.String({ description: "The intervention of this session the decision opened or acts on." })),
-      supersedesDecisionId: Type.Optional(Type.String({ description: "An earlier decision of this session this one corrects." })),
+      evidenceActionIds: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "Actions of this session whose results the decision reads, at most 20.",
+        }),
+      ),
+      evaluationIds: Type.Optional(
+        Type.Array(Type.String(), { description: "Evaluations of those results, at most 20." }),
+      ),
+      nextActionId: Type.Optional(
+        Type.String({ description: "The action of this session that carries out the next step, when one exists." }),
+      ),
+      interventionId: Type.Optional(
+        Type.String({ description: "The intervention of this session the decision opened or acts on." }),
+      ),
+      supersedesDecisionId: Type.Optional(
+        Type.String({ description: "An earlier decision of this session this one corrects." }),
+      ),
     }),
     async execute(
       toolCallId,
@@ -90,7 +108,8 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       ]);
       const decisions = listed.items;
       const refusal = sessionOwnerRefusal(session, username);
-      if (refusal) return toTextToolResult(`Not recorded: ${refusal}`, { reason: refusal }, { ...details, refused: true });
+      if (refusal)
+        return toTextToolResult(`Not recorded: ${refusal}`, { reason: refusal }, { ...details, refused: true });
       const existing = decisions?.find((item) => item.idempotency_key === key);
       let decision = existing;
       if (!decision) {
@@ -134,7 +153,8 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       }
       const snapshot = decision.evidence_snapshot as { actions?: Array<Record<string, unknown>> };
       const cited = (snapshot.actions ?? []).map(
-        (item) => `- ${String(item.action_id)}: ${String(item.task_name ?? item.action_type)} ${String(item.execution_status ?? "")}${item.task_id ? `, task ${String(item.task_id)}` : ""}`,
+        (item) =>
+          `- ${String(item.action_id)}: ${String(item.task_name ?? item.action_type)} ${String(item.execution_status ?? "")}${item.task_id ? `, task ${String(item.task_id)}` : ""}`,
       );
       const text = [
         `${existing ? "Already recorded" : "Recorded"} decision ${decision.decision_id}: ${decision.assessment ?? "no assessment"}; next ${decision.next_action}${decision.next_detail ? ` (${decision.next_detail})` : ""}.`,
@@ -166,12 +186,23 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       sessionId: Type.String(),
       actionId: Type.String({ description: "The completed measurement whose candidate is committed." }),
       parameterName: Type.String({ description: "A parameter the session's approval grants updates of." }),
-      interpretation: Type.String({ description: "Why the result is a pass, citing the fit values, quality metrics, and figures you read (2000 characters). Recorded as your pass assessment." }),
-      evaluationIds: Type.Optional(Type.Array(Type.String(), { description: "qcal_evaluate evaluations of that result." })),
+      interpretation: Type.String({
+        description:
+          "Why the result is a pass, citing the fit values, quality metrics, and figures you read (2000 characters). Recorded as your pass assessment.",
+      }),
+      evaluationIds: Type.Optional(
+        Type.Array(Type.String(), { description: "qcal_evaluate evaluations of that result." }),
+      ),
     }),
     async execute(
       toolCallId,
-      params: ConnectionParams & { sessionId: string; actionId: string; parameterName: string; interpretation: string; evaluationIds?: string[] },
+      params: ConnectionParams & {
+        sessionId: string;
+        actionId: string;
+        parameterName: string;
+        interpretation: string;
+        evaluationIds?: string[];
+      },
       signal,
       _onUpdate,
       ctx,
@@ -179,7 +210,11 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       // The host's current model, recorded with the pass decision this update rests on.
       const model = hostModelIdentity(ctx);
       const client = await deps.makeClient(params);
-      const details = { tool: "qdash_commit_agent_session_update", sessionId: params.sessionId, actionId: params.actionId };
+      const details = {
+        tool: "qdash_commit_agent_session_update",
+        sessionId: params.sessionId,
+        actionId: params.actionId,
+      };
       const refuse = (reason: string, extra: Record<string, unknown> = {}) =>
         toTextToolResult(`Not committed: ${reason}`, { reason, ...extra }, { ...details, refused: true, ...extra });
       const ask = "Commit nothing; call qdash_request_agent_human citing the action, and wait for the expert.";
@@ -200,24 +235,38 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       const action = actions.find((item) => item.action_id === params.actionId);
       if (!action) return refuse(`${params.actionId} is not an action of session ${params.sessionId}.`);
       if (!grant.parameters.includes(params.parameterName)) {
-        return refuse(`the approval grants updates of ${grant.parameters.join(", ")} only, not ${params.parameterName}. Its candidate stays staged for reference; it does not block committing a granted parameter of the same result, and the grant cannot be widened in this session.`);
+        return refuse(
+          `the approval grants updates of ${grant.parameters.join(", ")} only, not ${params.parameterName}. Its candidate stays staged for reference; it does not block committing a granted parameter of the same result, and the grant cannot be widened in this session.`,
+        );
       }
       if (!action.task_name || !grant.tasks.includes(action.task_name)) {
-        return refuse(`the approval grants updates from ${grant.tasks.join(", ")} only, not ${action.task_name ?? "this action"}.`);
+        return refuse(
+          `the approval grants updates from ${grant.tasks.join(", ")} only, not ${action.task_name ?? "this action"}.`,
+        );
       }
       if (String(action.execution_status).toLowerCase() !== "completed") {
         return refuse(`action ${action.action_id} did not complete (${action.execution_status}). ${ask}`);
       }
       let candidates: AgentCandidateResponse[];
       try {
-        candidates = await withAbort(client.listAgentActionCandidates(params.sessionId, params.actionId), signal, `Candidates of ${params.actionId}`);
+        candidates = await withAbort(
+          client.listAgentActionCandidates(params.sessionId, params.actionId),
+          signal,
+          `Candidates of ${params.actionId}`,
+        );
       } catch (error) {
         if (signal?.aborted) throw error;
         return refuse(`QDash could not read the candidates of ${params.actionId} (${errorText(error)}). ${ask}`);
       }
       const candidate = candidates.find((item) => item.parameter_name === params.parameterName);
-      if (!candidate) return refuse(`the result of ${params.actionId} has no ${params.parameterName} candidate (missing evidence). ${ask}`);
-      if (!candidate.accepted) return refuse(`QDash's gate rejected ${params.parameterName} = ${candidate.value} (${candidate.reason}). ${ask}`);
+      if (!candidate)
+        return refuse(
+          `the result of ${params.actionId} has no ${params.parameterName} candidate (missing evidence). ${ask}`,
+        );
+      if (!candidate.accepted)
+        return refuse(
+          `QDash's gate rejected ${params.parameterName} = ${candidate.value} (${candidate.reason}). ${ask}`,
+        );
 
       const assessed = await recordCallDecision(
         client,
@@ -237,7 +286,10 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
         "assessment",
       );
       if (assessed.kind !== "recorded") {
-        return refuse(`QDash did not record the pass assessment the update rests on (${assessed.reason}). Nothing was committed; call the tool again once QDash answers.`, { decisionRecorded: false });
+        return refuse(
+          `QDash did not record the pass assessment the update rests on (${assessed.reason}). Nothing was committed; call the tool again once QDash answers.`,
+          { decisionRecorded: false },
+        );
       }
       let commit: AgentCandidateCommitResponse;
       try {
@@ -256,7 +308,9 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
       } catch (error) {
         const refused = refusedByQDash(error);
         if (refused === undefined) throw error;
-        return refuse(`QDash refused the update: ${refused}. Nothing was committed.\n${assessed.line}`, { decisionId: assessed.decision.decision_id });
+        return refuse(`QDash refused the update: ${refused}. Nothing was committed.\n${assessed.line}`, {
+          decisionId: assessed.decision.decision_id,
+        });
       }
       if (commit.authority !== "session_policy") {
         return toTextToolResult(
@@ -288,12 +342,24 @@ export function registerAgentDecisionTools(pi: ExtensionAPI, deps: AgentLoopDepe
         } catch (error) {
           const refused = refusedByQDash(error);
           if (refused === undefined) throw error;
-          lines.push(`QDash refused the backend apply: ${refused}. The value is committed in QDash but not applied. ${ask}`);
+          lines.push(
+            `QDash refused the backend apply: ${refused}. The value is committed in QDash but not applied. ${ask}`,
+          );
         }
       } else {
         lines.push("The approval did not grant backend apply: the value is in QDash's calibration state only.");
       }
-      return toTextToolResult(lines.join("\n"), { commit, apply: applied ?? null }, { ...details, commitId: commit.commit_id, committed: true, applied: applied?.backend_status ?? null, decisionId: assessed.decision.decision_id });
+      return toTextToolResult(
+        lines.join("\n"),
+        { commit, apply: applied ?? null },
+        {
+          ...details,
+          commitId: commit.commit_id,
+          committed: true,
+          applied: applied?.backend_status ?? null,
+          decisionId: assessed.decision.decision_id,
+        },
+      );
     },
   });
 }

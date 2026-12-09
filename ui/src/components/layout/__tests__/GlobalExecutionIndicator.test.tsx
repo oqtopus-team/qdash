@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalExecutionIndicator } from "@/components/layout/GlobalExecutionIndicator";
 import { renderWithRouter } from "@/test/router";

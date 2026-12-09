@@ -1,5 +1,5 @@
 import { isRedirect } from "@tanstack/react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { redirectSignedInUser, requireSession } from "@/lib/auth/routeGuards";
 

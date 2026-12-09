@@ -82,9 +82,16 @@ export interface AgentParameterUpdateGrant {
 
 /** The session's update grant as QDash returned it, or null when it granted none. */
 export function parameterUpdateGrant(policy: unknown): AgentParameterUpdateGrant | null {
-  const grant = (policy as { parameter_updates?: unknown } | null)?.parameter_updates as Partial<AgentParameterUpdateGrant> | null | undefined;
+  const grant = (policy as { parameter_updates?: unknown } | null)?.parameter_updates as
+    | Partial<AgentParameterUpdateGrant>
+    | null
+    | undefined;
   if (!grant || !Array.isArray(grant.parameters) || !Array.isArray(grant.tasks)) return null;
-  return { parameters: grant.parameters.map(String), tasks: grant.tasks.map(String), apply_backend: grant.apply_backend === true };
+  return {
+    parameters: grant.parameters.map(String),
+    tasks: grant.tasks.map(String),
+    apply_backend: grant.apply_backend === true,
+  };
 }
 
 /** One line that states the update authority, for the session's summaries. */
@@ -102,7 +109,9 @@ export function grantBoundsText(grant: AgentParameterUpdateGrant | null, overrid
   const bounds = (overrides ?? {}) as Record<string, { minimum?: number | null; maximum?: number | null } | undefined>;
   const parts = grant.parameters.map((name) => {
     const b = bounds[name];
-    return b ? `${name} [${b.minimum ?? "-inf"}, ${b.maximum ?? "inf"}]` : `${name} no numeric bounds (its task's own checks decide)`;
+    return b
+      ? `${name} [${b.minimum ?? "-inf"}, ${b.maximum ?? "inf"}]`
+      : `${name} no numeric bounds (its task's own checks decide)`;
   });
   return `Update criteria: ${parts.join("; ")}. Bounds shown are values approved with this session; QDash does not verify where they came from.`;
 }
@@ -138,9 +147,13 @@ export function candidateStanding(candidate: AgentCandidateResponse, policy: unk
   if (candidate.accepted) return "accepted";
   const reported = (candidate as { rejection?: unknown }).rejection;
   if (reported === "not_in_scope" || reported === "outside_bounds" || reported === "quality_gate") return reported;
-  const bounds = ((policy as { allowed_overrides?: Record<string, unknown> } | null)?.allowed_overrides ?? {})[candidate.parameter_name];
+  const bounds = ((policy as { allowed_overrides?: Record<string, unknown> } | null)?.allowed_overrides ?? {})[
+    candidate.parameter_name
+  ];
   if (bounds) {
-    const inside = (candidate.minimum == null || candidate.value >= candidate.minimum) && (candidate.maximum == null || candidate.value <= candidate.maximum);
+    const inside =
+      (candidate.minimum == null || candidate.value >= candidate.minimum) &&
+      (candidate.maximum == null || candidate.value <= candidate.maximum);
     return inside ? "quality_gate" : "outside_bounds";
   }
   return isGranted(candidate, policy) ? "quality_gate" : "not_in_scope";
@@ -148,12 +161,15 @@ export function candidateStanding(candidate: AgentCandidateResponse, policy: unk
 
 function isGranted(candidate: Pick<AgentCandidateResponse, "parameter_name" | "task_name">, policy: unknown): boolean {
   const grant = parameterUpdateGrant(policy);
-  return grant !== null && grant.tasks.includes(candidate.task_name) && grant.parameters.includes(candidate.parameter_name);
+  return (
+    grant !== null && grant.tasks.includes(candidate.task_name) && grant.parameters.includes(candidate.parameter_name)
+  );
 }
 
 const STANDING_TEXT: Record<AgentCandidateStanding, string> = {
   accepted: "accepted",
-  not_in_scope: "not in the session's scope, staged for reference only (cannot be committed here; not evidence against this result or its other candidates)",
+  not_in_scope:
+    "not in the session's scope, staged for reference only (cannot be committed here; not evidence against this result or its other candidates)",
   outside_bounds: "rejected: outside the session's approved bounds",
   quality_gate: "rejected: a quality gate of its task failed",
 };
@@ -324,7 +340,11 @@ function isoOf(value: unknown): string {
 }
 
 /** Key of a measurement: same task, target, and overrides measure the same thing. */
-export function measurementKey(taskName: string | null | undefined, qid: string | null | undefined, overrides: Record<string, number> | undefined): string {
+export function measurementKey(
+  taskName: string | null | undefined,
+  qid: string | null | undefined,
+  overrides: Record<string, number> | undefined,
+): string {
   const sorted = Object.keys(overrides ?? {})
     .sort()
     .map((name) => [name, (overrides ?? {})[name]]);
@@ -340,7 +360,11 @@ function isRunTask(action: Pick<AgentActionResponse, "action_type" | "decision">
 }
 
 function isInFlight(action: AgentActionResponse): boolean {
-  return isRunTask(action) && action.execution_status !== "not_started" && !SETTLED_EXECUTION_STATUSES.has(String(action.execution_status).toLowerCase());
+  return (
+    isRunTask(action) &&
+    action.execution_status !== "not_started" &&
+    !SETTLED_EXECUTION_STATUSES.has(String(action.execution_status).toLowerCase())
+  );
 }
 
 function isUnstarted(action: AgentActionResponse): boolean {
@@ -362,7 +386,11 @@ function isExpired(session: AgentSessionResponse, now: Date): boolean {
   return !Number.isFinite(expiresAt) || expiresAt <= now.getTime();
 }
 
-function attemptOf(action: AgentActionResponse, policy: unknown, candidates?: AgentCandidateResponse[] | { error: string }): AgentLoopAttempt {
+function attemptOf(
+  action: AgentActionResponse,
+  policy: unknown,
+  candidates?: AgentCandidateResponse[] | { error: string },
+): AgentLoopAttempt {
   const attempt: AgentLoopAttempt = {
     action_id: action.action_id,
     action_type: action.action_type,
@@ -396,7 +424,10 @@ function attemptOf(action: AgentActionResponse, policy: unknown, candidates?: Ag
 }
 
 /** The actions whose candidates a context read loads: the newest settled successful runs. */
-export function candidateActionIds(actions: readonly AgentActionResponse[], limit = CONTEXT_CANDIDATE_ACTIONS): string[] {
+export function candidateActionIds(
+  actions: readonly AgentActionResponse[],
+  limit = CONTEXT_CANDIDATE_ACTIONS,
+): string[] {
   return actions
     .filter((action) => isSettledRun(action) && String(action.execution_status).toLowerCase() === "completed")
     .slice(-limit)
@@ -407,7 +438,10 @@ function sortedByCreation<T extends { created_at: unknown }>(items: readonly T[]
   return [...items].sort((a, b) => compareServerTimestamps(a.created_at, b.created_at));
 }
 
-function interventionOf(intervention: AgentInterventionResponse, actions: readonly AgentActionResponse[]): AgentLoopIntervention {
+function interventionOf(
+  intervention: AgentInterventionResponse,
+  actions: readonly AgentActionResponse[],
+): AgentLoopIntervention {
   const response = intervention.response ?? null;
   const answeredAt = response ? parseServerTimestamp(response.responded_at) : undefined;
   return {
@@ -434,7 +468,9 @@ function interventionOf(intervention: AgentInterventionResponse, actions: readon
     actions_since_answer:
       answeredAt === undefined
         ? []
-        : actions.filter((action) => parseServerTimestamp(action.created_at) > answeredAt).map((action) => action.action_id),
+        : actions
+            .filter((action) => parseServerTimestamp(action.created_at) > answeredAt)
+            .map((action) => action.action_id),
   };
 }
 
@@ -485,11 +521,13 @@ export function buildAgentLoopContext(input: {
     next = `The session is ${session.status} and is never reactivated. Run nothing in it; continuing needs a new session the user approves.`;
   } else if (isExpired(session, now)) {
     state = "expired";
-    next = "The session expired and is never reactivated. Run nothing in it; continuing needs a new session the user approves.";
+    next =
+      "The session expired and is never reactivated. Run nothing in it; continuing needs a new session the user approves.";
   } else if (session.status === "waiting_for_human") {
     if (active && active.status === "resume_authorized") {
       state = "resume_needs_plan_runner";
-      next = "An expert authorized resuming a qdash-agent plan. That resume is claimed by `qdash-agent resume-plan`, not by pi; run nothing in this session and tell the user.";
+      next =
+        "An expert authorized resuming a qdash-agent plan. That resume is claimed by `qdash-agent resume-plan`, not by pi; run nothing in this session and tell the user.";
     } else {
       state = "waiting_for_expert";
       next = `The session is paused until an expert answers intervention ${session.active_intervention_id ?? "(unknown)"} in QDash. Start no measurement, commit, apply, flow, or pipeline for it; wait with qdash_wait_agent_intervention or tell the user, and continue only after the expert answers.`;
@@ -499,10 +537,12 @@ export function buildAgentLoopContext(input: {
     next = `Action ${inFlight.join(", ")} is still running. Wait for it with qdash_wait_agent_action and qdash_wait_execution and read its result before choosing another step; do not start the same measurement again.`;
   } else if (actionsLeft <= 0) {
     state = "budget_exhausted";
-    next = "The session used every approved action. Run no more steps; report the results, or record an intervention with qdash_request_agent_human if a person must decide.";
+    next =
+      "The session used every approved action. Run no more steps; report the results, or record an intervention with qdash_request_agent_human if a person must decide.";
   } else if (autonomy !== "auto") {
     state = "confirm_each";
-    next = "The user approved this session with autonomy confirm_each: every action needs the reviewed tools (qdash_submit_agent_action, qdash_execute_agent_action) and their per-call approval.";
+    next =
+      "The user approved this session with autonomy confirm_each: every action needs the reviewed tools (qdash_submit_agent_action, qdash_execute_agent_action) and their per-call approval.";
   } else {
     state = "ready";
     next = unstarted.length
@@ -517,7 +557,8 @@ export function buildAgentLoopContext(input: {
 
   const snapshotConsistent = input.snapshotConsistent ?? true;
   if (!snapshotConsistent && state === "ready") {
-    next = "The session kept changing while it was read (another step or person is acting in it). Read it again with qdash_get_agent_session_context before choosing a step.";
+    next =
+      "The session kept changing while it was read (another step or person is acting in it). Read it again with qdash_get_agent_session_context before choosing a step.";
   }
 
   const intervention = shown ? interventionOf(shown, actions) : null;
@@ -532,11 +573,14 @@ export function buildAgentLoopContext(input: {
   }
   const decisions = input.decisions ?? null;
   const cited = new Set((decisions ?? []).flatMap((decision) => decision.evidence_action_ids));
-  const undecidedActions = decisions === null ? [] : actions.filter((action) => isSettledRun(action) && !cited.has(action.action_id));
+  const undecidedActions =
+    decisions === null ? [] : actions.filter((action) => isSettledRun(action) && !cited.has(action.action_id));
   const undecided = undecidedActions.map((action) => action.action_id);
   if (undecided.length && (state === "ready" || state === "budget_exhausted")) {
     next += ` Results without a recorded decision: ${undecided.join(", ")}; the next step's rationale is recorded as the decision on them, or record one with qdash_record_agent_decision.`;
-    const unsuccessful = undecidedActions.filter((action) => String(action.execution_status).toLowerCase() !== "completed").map((action) => action.action_id);
+    const unsuccessful = undecidedActions
+      .filter((action) => String(action.execution_status).toLowerCase() !== "completed")
+      .map((action) => action.action_id);
     if (unsuccessful.length) next += ` ${FAILED_RUN_HINT(unsuccessful)}`;
   }
 
@@ -546,7 +590,10 @@ export function buildAgentLoopContext(input: {
       project_id: session.project_id,
       chip_id: session.chip_id,
       created_by: session.created_by,
-      status: isExpired(session, now) && session.status !== "completed" && session.status !== "cancelled" ? "expired" : session.status,
+      status:
+        isExpired(session, now) && session.status !== "completed" && session.status !== "cancelled"
+          ? "expired"
+          : session.status,
       autonomy,
       state_version: session.state_version,
       actions_used: session.action_count,
@@ -557,9 +604,11 @@ export function buildAgentLoopContext(input: {
         qids: policy.qids,
         allowed_tasks: policy.allowed_tasks,
         allowed_actions: (policy.allowed_actions ?? ["run_task", "request_human", "complete_session"]).map(String),
-        allowed_overrides: (policy.allowed_overrides ?? {}) as AgentLoopContext["session"]["scope"]["allowed_overrides"],
+        allowed_overrides: (policy.allowed_overrides ??
+          {}) as AgentLoopContext["session"]["scope"]["allowed_overrides"],
         quality_gates: (policy.quality_gates ?? {}) as AgentLoopContext["session"]["scope"]["quality_gates"],
-        task_quality_gates: ((policy as { task_quality_gates?: unknown }).task_quality_gates ?? {}) as AgentLoopContext["session"]["scope"]["task_quality_gates"],
+        task_quality_gates: ((policy as { task_quality_gates?: unknown }).task_quality_gates ??
+          {}) as AgentLoopContext["session"]["scope"]["task_quality_gates"],
         allow_reconfigure: policy.allow_reconfigure ?? false,
         max_rounds_per_target: policy.max_rounds_per_target ?? 3,
         parameter_updates: parameterUpdateGrant(policy),
@@ -620,25 +669,45 @@ export type AgentStepDecision =
  * the two rules QDash cannot know: the round budget per task and target, and
  * that an identical finished measurement is repeated only on purpose.
  */
-export function decideAgentStep(context: AgentLoopContext, actions: readonly AgentActionResponse[], request: AgentStepRequest): AgentStepDecision {
+export function decideAgentStep(
+  context: AgentLoopContext,
+  actions: readonly AgentActionResponse[],
+  request: AgentStepRequest,
+): AgentStepDecision {
   if (!context.may_run_step) return { kind: "refuse", reason: context.next };
   const scope = context.session.scope;
   if (!scope.allowed_actions.includes("run_task")) {
     return { kind: "refuse", reason: "The session policy does not allow run_task actions." };
   }
   if (!scope.allowed_tasks.includes(request.taskName)) {
-    return { kind: "refuse", reason: `Task '${request.taskName}' is outside the approved session (allowed: ${scope.allowed_tasks.join(", ")}). A different task needs a new session the user approves.` };
+    return {
+      kind: "refuse",
+      reason: `Task '${request.taskName}' is outside the approved session (allowed: ${scope.allowed_tasks.join(", ")}). A different task needs a new session the user approves.`,
+    };
   }
   if (!scope.qids.includes(request.qid)) {
-    return { kind: "refuse", reason: `Qubit '${request.qid}' is outside the approved session (allowed: ${scope.qids.join(", ")}). Another target needs a new session the user approves.` };
+    return {
+      kind: "refuse",
+      reason: `Qubit '${request.qid}' is outside the approved session (allowed: ${scope.qids.join(", ")}). Another target needs a new session the user approves.`,
+    };
   }
   for (const [name, value] of Object.entries(request.parameterOverrides ?? {})) {
     const bounds = scope.allowed_overrides[name];
     if (!bounds) {
-      return { kind: "refuse", reason: `Override '${name}' is not allowed by the session (allowed: ${Object.keys(scope.allowed_overrides).join(", ") || "none"}).` };
+      return {
+        kind: "refuse",
+        reason: `Override '${name}' is not allowed by the session (allowed: ${Object.keys(scope.allowed_overrides).join(", ") || "none"}).`,
+      };
     }
-    if (!Number.isFinite(value) || (bounds.minimum != null && value < bounds.minimum) || (bounds.maximum != null && value > bounds.maximum)) {
-      return { kind: "refuse", reason: `Override ${name}=${value} is outside the approved bounds [${bounds.minimum ?? "-inf"}, ${bounds.maximum ?? "inf"}]. A wider range needs a new session the user approves.` };
+    if (
+      !Number.isFinite(value) ||
+      (bounds.minimum != null && value < bounds.minimum) ||
+      (bounds.maximum != null && value > bounds.maximum)
+    ) {
+      return {
+        kind: "refuse",
+        reason: `Override ${name}=${value} is outside the approved bounds [${bounds.minimum ?? "-inf"}, ${bounds.maximum ?? "inf"}]. A wider range needs a new session the user approves.`,
+      };
     }
   }
   if (request.reconfigure && !scope.allow_reconfigure) {
@@ -647,14 +716,18 @@ export function decideAgentStep(context: AgentLoopContext, actions: readonly Age
 
   const key = measurementKey(request.taskName, request.qid, request.parameterOverrides);
   const same = sortedByCreation(actions).filter(
-    (action) => isRunTask(action) && measurementKey(action.task_name, action.qids[0], action.parameter_overrides) === key,
+    (action) =>
+      isRunTask(action) && measurementKey(action.task_name, action.qids[0], action.parameter_overrides) === key,
   );
   const unstarted = same.find(isUnstarted);
   if (unstarted) return { kind: "reuse", actionId: unstarted.action_id };
 
   const rounds = context.runs_per_target[targetKey(request.taskName, request.qid)] ?? 0;
   if (rounds >= scope.max_rounds_per_target) {
-    return { kind: "refuse", reason: `${request.taskName} on ${request.qid} already ran ${rounds} times, the session's max_rounds_per_target. Record an intervention with qdash_request_agent_human if a person must decide, or report the results.` };
+    return {
+      kind: "refuse",
+      reason: `${request.taskName} on ${request.qid} already ran ${rounds} times, the session's max_rounds_per_target. Record an intervention with qdash_request_agent_human if a person must decide, or report the results.`,
+    };
   }
 
   const settled = same.filter(isSettledRun);
@@ -677,7 +750,10 @@ export function decideAgentStep(context: AgentLoopContext, actions: readonly Age
  * the user QDash authenticated for this client (`client.getCurrentUser()`),
  * never a name the model supplies; when it is unknown the write is refused.
  */
-export function sessionOwnerRefusal(session: { session_id: string; created_by: string }, username: string | undefined): string | null {
+export function sessionOwnerRefusal(
+  session: { session_id: string; created_by: string },
+  username: string | undefined,
+): string | null {
   if (!username) {
     return "QDash did not confirm who you are signed in as, so nothing was written: session-granted steps run only in a session you created. Try again once QDash answers.";
   }
@@ -686,7 +762,11 @@ export function sessionOwnerRefusal(session: { session_id: string; created_by: s
 }
 
 /** The idempotency key of one tool call: a replay of the call reuses the action it created. */
-export function callIdempotencyKey(kind: "step" | "human" | "decision" | "update" | "apply" | "stop" | "complete" | "end-decision", sessionId: string, toolCallId: string): string {
+export function callIdempotencyKey(
+  kind: "step" | "human" | "decision" | "update" | "apply" | "stop" | "complete" | "end-decision",
+  sessionId: string,
+  toolCallId: string,
+): string {
   const digest = createHash("sha256").update(`${sessionId}\u0000${toolCallId}`).digest("hex").slice(0, 40);
   return `pi-${kind}-${digest}`;
 }
@@ -697,7 +777,10 @@ export function actionOfCall(actions: readonly AgentActionResponse[], key: strin
 }
 
 /** Readable summary of a loop context for the model. */
-export function formatAgentLoopContext(context: AgentLoopContext, links: { sessionUrl?: string; interventionUrl?: string } = {}): string {
+export function formatAgentLoopContext(
+  context: AgentLoopContext,
+  links: { sessionUrl?: string; interventionUrl?: string } = {},
+): string {
   const s = context.session;
   const lines = [
     `Agent session ${s.session_id} on chip ${s.chip_id} (project ${s.project_id}, created by ${s.created_by})`,
@@ -737,14 +820,24 @@ export function formatAgentLoopContext(context: AgentLoopContext, links: { sessi
   lines.push("", `Actions (${context.attempts.length}, oldest first):`);
   if (context.attempts.length === 0) lines.push("- none");
   for (const attempt of context.attempts) {
-    const overrides = Object.entries(attempt.parameter_overrides).map(([name, value]) => `${name}=${value}`).join(", ");
-    const target = attempt.action_type === "run_task" ? ` ${attempt.task_name} on ${attempt.qid}${overrides ? ` (${overrides})` : ""}` : "";
+    const overrides = Object.entries(attempt.parameter_overrides)
+      .map(([name, value]) => `${name}=${value}`)
+      .join(", ");
+    const target =
+      attempt.action_type === "run_task"
+        ? ` ${attempt.task_name} on ${attempt.qid}${overrides ? ` (${overrides})` : ""}`
+        : "";
     lines.push(
       `- ${attempt.action_id}: ${attempt.action_type}${target}; ${attempt.decision}; execution ${attempt.execution_status}${attempt.execution_id ? ` ${attempt.execution_id}` : ""}`,
     );
     for (const candidate of attempt.candidates ?? []) {
-      const blocking = candidate.granted && !candidate.accepted ? "; granted output rejected, so QDash holds this result as unresolved evidence" : "";
-      lines.push(`  candidate ${candidate.parameter_name} = ${candidate.value}${candidate.unit ? ` ${candidate.unit}` : ""}: ${STANDING_TEXT[candidate.standing]}${blocking} (${candidate.reason}); task ${candidate.task_id}`);
+      const blocking =
+        candidate.granted && !candidate.accepted
+          ? "; granted output rejected, so QDash holds this result as unresolved evidence"
+          : "";
+      lines.push(
+        `  candidate ${candidate.parameter_name} = ${candidate.value}${candidate.unit ? ` ${candidate.unit}` : ""}: ${STANDING_TEXT[candidate.standing]}${blocking} (${candidate.reason}); task ${candidate.task_id}`,
+      );
     }
     if (attempt.candidates_error) lines.push(`  candidates unavailable: ${attempt.candidates_error}`);
   }
@@ -759,7 +852,12 @@ export function formatAgentLoopContext(context: AgentLoopContext, links: { sessi
 
 /** The client calls the pause guard needs. */
 export interface PausedSessionLister {
-  listAgentSessions(options: { chipId?: string; statuses?: Array<"waiting_for_human">; mine?: boolean; limit?: number }): Promise<AgentSessionResponse[]>;
+  listAgentSessions(options: {
+    chipId?: string;
+    statuses?: Array<"waiting_for_human">;
+    mine?: boolean;
+    limit?: number;
+  }): Promise<AgentSessionResponse[]>;
 }
 
 /**
@@ -767,7 +865,9 @@ export interface PausedSessionLister {
  * a present non-numeric `status` means no status even when `statusCode` is numeric.
  */
 function statusOf(error: unknown): number | undefined {
-  const status = (error as { status?: unknown; statusCode?: unknown } | null)?.status ?? (error as { statusCode?: unknown } | null)?.statusCode;
+  const status =
+    (error as { status?: unknown; statusCode?: unknown } | null)?.status ??
+    (error as { statusCode?: unknown } | null)?.statusCode;
   return typeof status === "number" ? status : undefined;
 }
 
@@ -800,7 +900,12 @@ export async function pausedSessionConflict(
   const where = chipId ? `chip ${chipId}` : "any chip";
   let paused: AgentSessionResponse[];
   try {
-    paused = await client.listAgentSessions({ chipId, statuses: ["waiting_for_human"], mine: true, limit: PAUSED_SESSION_LIST_LIMIT });
+    paused = await client.listAgentSessions({
+      chipId,
+      statuses: ["waiting_for_human"],
+      mine: true,
+      limit: PAUSED_SESSION_LIST_LIMIT,
+    });
   } catch (error) {
     const status = statusOf(error);
     if (status === 404 || status === 405) {
@@ -810,14 +915,18 @@ export async function pausedSessionConflict(
   }
   const wanted = qids ? new Set(qids) : undefined;
   const blocking = paused.filter(
-    (session) => (!chipId || session.chip_id === chipId) && (!wanted || session.policy.qids.some((qid) => wanted.has(qid))),
+    (session) =>
+      (!chipId || session.chip_id === chipId) && (!wanted || session.policy.qids.some((qid) => wanted.has(qid))),
   );
   if (blocking.length === 0) {
     if (paused.length < PAUSED_SESSION_LIST_LIMIT) return null;
     return `Nothing was started: you have at least ${PAUSED_SESSION_LIST_LIMIT} agent sessions paused for an expert on ${where}, as many as QDash lists at once, so pi cannot show that no older paused session covers ${wanted ? "these targets" : "this run"}. A flow or pipeline could bypass such a pause and the session's candidate gate. Have an expert answer or stop the paused sessions in QDash, or start the run from QDash itself.`;
   }
   const names = blocking
-    .map((session) => `${session.session_id} (qubits ${session.policy.qids.join(", ")}, waiting on intervention ${session.active_intervention_id ?? "unknown"})`)
+    .map(
+      (session) =>
+        `${session.session_id} (qubits ${session.policy.qids.join(", ")}, waiting on intervention ${session.active_intervention_id ?? "unknown"})`,
+    )
     .join("; ");
   return `Nothing was started: your agent session ${names} is paused for an expert on ${where}${wanted ? " and covers these targets" : ""}. A flow or pipeline would bypass that pause and the session's candidate gate. Wait for the expert's answer in QDash (or have them stop the session) before running other work on these qubits.`;
 }
@@ -844,18 +953,25 @@ export function agentSessionApprovalText(chipId: string, policy: unknown, expire
     `- qubits: ${list(p.qids)}`,
     `- tasks: ${list(p.allowed_tasks)}`,
     // The tool refuses numeric bounds and gates, so a policy that still holds one is shown.
-    ...(Object.keys((p.allowed_overrides ?? {}) as object).length ? [`- bounds (overrides and candidate gate): ${bounds(p.allowed_overrides)}`] : []),
-    ...(Object.keys((p.task_quality_gates ?? {}) as object).length ? [`- quality gates (each checks only its task's results): ${taskGates(p.task_quality_gates)}`] : []),
+    ...(Object.keys((p.allowed_overrides ?? {}) as object).length
+      ? [`- bounds (overrides and candidate gate): ${bounds(p.allowed_overrides)}`]
+      : []),
+    ...(Object.keys((p.task_quality_gates ?? {}) as object).length
+      ? [`- quality gates (each checks only its task's results): ${taskGates(p.task_quality_gates)}`]
+      : []),
     ...(Object.keys((p.quality_gates ?? {}) as object).length
       ? [`- session-wide quality gates (check every task): ${bounds(p.quality_gates)}`]
       : []),
-    ...(Object.keys((p.allowed_overrides ?? {}) as object).length || Object.keys((p.task_quality_gates ?? {}) as object).length
+    ...(Object.keys((p.allowed_overrides ?? {}) as object).length ||
+    Object.keys((p.task_quality_gates ?? {}) as object).length
       ? []
       : ["- numeric bounds and quality gates: none; no task input is overridden"]),
     `- steps: ${auto ? "run without asking" : "each action asks"}, up to ${typeof p.max_actions === "number" ? p.max_actions : 100} actions, ${typeof p.max_rounds_per_target === "number" ? p.max_rounds_per_target : 3} runs per task and qubit`,
     `- expires in: ${typeof expiresInSeconds === "number" ? `${expiresInSeconds} s` : "QDash default (6 h)"}`,
     `- ${evaluationApprovalText(evaluationModeOf(p))}`,
     `- ${parameterUpdateText(parameterUpdateGrant(p))}`,
-    ...[grantBoundsText(parameterUpdateGrant(p), p.allowed_overrides)].filter((line): line is string => line !== null).map((line) => `- ${line}`),
+    ...[grantBoundsText(parameterUpdateGrant(p), p.allowed_overrides)]
+      .filter((line): line is string => line !== null)
+      .map((line) => `- ${line}`),
   ].join("\n");
 }

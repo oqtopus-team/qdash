@@ -18,7 +18,14 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 
-import { askQuestions, FIT_ASSESSMENTS, OUTCOMES, QUESTIONS, type CallRecord, type Question } from "./answers.js";
+import {
+  askQuestions,
+  FIT_ASSESSMENTS,
+  OUTCOMES,
+  QUESTIONS,
+  type CallRecord,
+  type Question,
+} from "./answers.js";
 
 export * from "./answers.js";
 
@@ -86,7 +93,9 @@ export function resolveEvaluationModel(
       ? { model, fallback: false }
       : { error: `model ${spec.provider}/${spec.modelId} is not configured (QCALEVAL_MODEL)` };
   }
-  const calibration = registry.getAvailable().find((model) => CALIBRATION_MODEL_PATTERN.test(model.id));
+  const calibration = registry
+    .getAvailable()
+    .find((model) => CALIBRATION_MODEL_PATTERN.test(model.id));
   if (calibration) return { model: calibration, fallback: false };
   if (current?.input.includes("image")) return { model: current, fallback: true };
   return {
@@ -110,7 +119,8 @@ export const DEFAULT_GUIDANCE = [
 /** Q6 statuses when the host gives none; a task's own criteria replace them. */
 export const DEFAULT_STATUSES: Readonly<Record<string, string>> = {
   SUCCESS: "The plot shows the expected behavior described above and the result is usable",
-  SUBOPTIMAL: "Usable data, but a parameter of this experiment (range, amplitude, resolution) needs adjustment",
+  SUBOPTIMAL:
+    "Usable data, but a parameter of this experiment (range, amplitude, resolution) needs adjustment",
   NO_SIGNAL: "Flat or random data with no usable signal",
   ANOMALOUS: "Behavior that calls for upstream recalibration or shows uncontrolled effects",
 };
@@ -192,7 +202,9 @@ export function fitExamples(examples: ReadonlyArray<LabeledExample>): LabeledExa
   let figures = 0;
   for (const example of examples) {
     if (kept.length >= MAX_EXAMPLES) break;
-    const labeled = Boolean(example.analysis?.trim() || example.status?.trim() || example.parameters);
+    const labeled = Boolean(
+      example.analysis?.trim() || example.status?.trim() || example.parameters,
+    );
     if (!labeled || !example.images?.length) continue;
     if (figures + example.images.length > MAX_EXAMPLE_IMAGES) break;
     figures += example.images.length;
@@ -218,7 +230,10 @@ function statusList(statuses: Readonly<Record<string, string>>): string {
  * the example figures in order, then the figure to judge. Templates follow the
  * QCalEval dataset's prompts; the host's criteria fill the family-specific parts.
  */
-export function questionTemplate(question: Question, input: PromptInput): { text: string; images: Figure[] } {
+export function questionTemplate(
+  question: Question,
+  input: PromptInput,
+): { text: string; images: Figure[] } {
   const criteria = input.criteria ?? {};
   const examples = fitExamples(input.examples ?? []);
   const exampleImages: Figure[] = [];
@@ -273,9 +288,11 @@ export function questionTemplate(question: Question, input: PromptInput): { text
         text = paragraphs(
           opening(input),
           `What does this result ${IMAGE} imply?`,
-          ["Explain:", ...guidance.map((line) => `- ${line.trim()}`), ...(specific ? [`- ${specific}`] : [])].join(
-            "\n",
-          ),
+          [
+            "Explain:",
+            ...guidance.map((line) => `- ${line.trim()}`),
+            ...(specific ? [`- ${specific}`] : []),
+          ].join("\n"),
           "Provide your assessment.",
         );
       }
@@ -316,7 +333,10 @@ export function questionTemplate(question: Question, input: PromptInput): { text
       break;
     }
     case "calibration_diagnosis": {
-      const statuses = criteria.statuses && Object.keys(criteria.statuses).length > 0 ? criteria.statuses : DEFAULT_STATUSES;
+      const statuses =
+        criteria.statuses && Object.keys(criteria.statuses).length > 0
+          ? criteria.statuses
+          : DEFAULT_STATUSES;
       const range = criteria.range_format?.trim() || DEFAULT_RANGE_FORMAT;
       const shown = examples.filter((example) => example.status?.trim());
       if (shown.length > 0) {
@@ -372,14 +392,20 @@ export function buildQuestionContent(
   parts.forEach((part, index) => {
     if (part.trim()) content.push({ type: "text", text: part.trim() });
     const figure = images[index];
-    if (index < parts.length - 1 && figure) content.push({ type: "image", data: figure.data, mimeType: figure.mimeType });
+    if (index < parts.length - 1 && figure)
+      content.push({ type: "image", data: figure.data, mimeType: figure.mimeType });
   });
-  const prompt = text.replace(/<image>/g, "[figure]").replace(/\n{3,}/g, "\n\n").trim();
+  const prompt = text
+    .replace(/<image>/g, "[figure]")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { content, prompt };
 }
 
 /** The prompts of several questions as one text, headed by the question key, for the record. */
-export function promptRecord(prompts: ReadonlyArray<{ question: Question; prompt: string }>): string {
+export function promptRecord(
+  prompts: ReadonlyArray<{ question: Question; prompt: string }>,
+): string {
   return prompts.map(({ question, prompt }) => `## ${question}\n${prompt}`).join("\n\n");
 }
 
@@ -395,25 +421,41 @@ const imageSchema = Type.Object({
 const exampleSchema = Type.Object({
   images: Type.Array(imageSchema, { minItems: 1 }),
   scenario: Type.Optional(Type.String({ description: "What the example shows, in a few words" })),
-  analysis: Type.Optional(Type.String({ description: "The expert's analysis of the example (its experimental_significance answer)" })),
+  analysis: Type.Optional(
+    Type.String({
+      description: "The expert's analysis of the example (its experimental_significance answer)",
+    }),
+  ),
   parameters: Type.Optional(
     Type.Union([Type.String(), Type.Record(Type.String(), Type.Unknown())], {
       description: "The parameters read from the example plot, as JSON",
     }),
   ),
-  status: Type.Optional(Type.String({ description: "The example's status code (its calibration_diagnosis answer)" })),
-  suggested_range: Type.Optional(Type.String({ description: "The example's suggested range, or N/A" })),
+  status: Type.Optional(
+    Type.String({ description: "The example's status code (its calibration_diagnosis answer)" }),
+  ),
+  suggested_range: Type.Optional(
+    Type.String({ description: "The example's suggested range, or N/A" }),
+  ),
 });
 
 const criteriaSchema = Type.Object({
-  guidance: Type.Optional(Type.Array(Type.String(), { description: "Points the analysis should explain" })),
+  guidance: Type.Optional(
+    Type.Array(Type.String(), { description: "Points the analysis should explain" }),
+  ),
   parameters: Type.Optional(
-    Type.Record(Type.String(), Type.String(), { description: "Parameters to extract: name to type, e.g. float" }),
+    Type.Record(Type.String(), Type.String(), {
+      description: "Parameters to extract: name to type, e.g. float",
+    }),
   ),
   statuses: Type.Optional(
-    Type.Record(Type.String(), Type.String(), { description: "Decision criteria: status code to criterion, SUCCESS first" }),
+    Type.Record(Type.String(), Type.String(), {
+      description: "Decision criteria: status code to criterion, SUCCESS first",
+    }),
   ),
-  range_format: Type.Optional(Type.String({ description: "Format of the suggested range for a failed status" })),
+  range_format: Type.Optional(
+    Type.String({ description: "Format of the suggested range for a failed status" }),
+  ),
 });
 
 const questionSchema = Type.Union(QUESTIONS.map((question) => Type.Literal(question)));
@@ -424,7 +466,9 @@ const parameters = Type.Object({
       "Experiment context the background cannot know: task name, target qubit/coupling, swept range, previous values",
   }),
   question: Type.Optional(
-    Type.String({ description: "A specific point the analysis should address, on top of the standard questions" }),
+    Type.String({
+      description: "A specific point the analysis should address, on top of the standard questions",
+    }),
   ),
   task_name: Type.Optional(
     Type.String({
@@ -562,7 +606,10 @@ export function targetProblem(params: {
   figure_index?: unknown;
   figure_indices?: unknown;
 }): string | undefined {
-  if (params.task_id !== undefined && (typeof params.task_id !== "string" || !params.task_id.trim())) {
+  if (
+    params.task_id !== undefined &&
+    (typeof params.task_id !== "string" || !params.task_id.trim())
+  ) {
     return "task_id must be a non-blank task result ID; omit it to judge the newest figure.";
   }
   const index = params.figure_index;
@@ -597,14 +644,20 @@ export function targetProblem(params: {
  */
 export function prepareEvaluateArguments(args: unknown): Static<typeof parameters> {
   if (args && typeof args === "object" && !Array.isArray(args)) {
-    const problem = targetProblem(args as { task_id?: unknown; figure_index?: unknown; figure_indices?: unknown });
+    const problem = targetProblem(
+      args as { task_id?: unknown; figure_index?: unknown; figure_indices?: unknown },
+    );
     if (problem) throw new Error(`qcal_evaluate: ${problem}`);
   }
   return args as Static<typeof parameters>;
 }
 
 /** Why no plot reached the evaluation; names the figure the caller targeted, if any. */
-export function missingPlotText(params: { task_id?: string; figure_index?: number; figure_indices?: ReadonlyArray<number> }): string {
+export function missingPlotText(params: {
+  task_id?: string;
+  figure_index?: number;
+  figure_indices?: ReadonlyArray<number>;
+}): string {
   if (params.figure_indices !== undefined) {
     const list = params.figure_indices.join(", ");
     return `not every figure of task_id ${params.task_id} with figure_indices [${list}] is in the conversation, and a partial set is never judged. Fetch each of figure index(es) ${list} of that task result (qdash_get_task_figures with that index, or qdash_build_qcal_evidence with enough maxFigures), then call again.`;
@@ -613,7 +666,8 @@ export function missingPlotText(params: { task_id?: string; figure_index?: numbe
     params.task_id ? `task_id ${params.task_id}` : undefined,
     params.figure_index !== undefined ? `figure_index ${params.figure_index}` : undefined,
   ].filter(Boolean);
-  if (target.length === 0) return "no plot was given. Pass the figure in `images` or fetch it first.";
+  if (target.length === 0)
+    return "no plot was given. Pass the figure in `images` or fetch it first.";
   return `no figure matching ${target.join(", ")} is in the conversation. Check the task_id and figure_index of a figure already fetched, or fetch that figure first.`;
 }
 
@@ -644,7 +698,11 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
     ): Promise<AgentToolResult<EvaluationDetails>> {
       let resolved: EvaluationModel;
       try {
-        resolved = resolveEvaluationModel(ctx.modelRegistry, ctx.model, params.model?.trim() || process.env.QCALEVAL_MODEL);
+        resolved = resolveEvaluationModel(
+          ctx.modelRegistry,
+          ctx.model,
+          params.model?.trim() || process.env.QCALEVAL_MODEL,
+        );
       } catch (error) {
         return failure(undefined, error instanceof Error ? error.message : String(error));
       }
@@ -667,7 +725,10 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
       }
 
       const requested = new Set<string>(params.questions ?? []);
-      const questions: Question[] = requested.size > 0 ? QUESTIONS.filter((question) => requested.has(question)) : [...QUESTIONS];
+      const questions: Question[] =
+        requested.size > 0
+          ? QUESTIONS.filter((question) => requested.has(question))
+          : [...QUESTIONS];
       const input: PromptInput = {
         background: params.knowledge,
         context: params.context,
@@ -677,12 +738,16 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
         ...(params.figure_indices !== undefined ? { companions: "same-result" as const } : {}),
         examples: params.examples ?? [],
       };
-      const turns = new Map(questions.map((question) => [question, buildQuestionContent(question, input)]));
+      const turns = new Map(
+        questions.map((question) => [question, buildQuestionContent(question, input)]),
+      );
       const examplesUsed = fitExamples(input.examples ?? []).length;
-      const prompts = Object.fromEntries(questions.map((question) => [question, turns.get(question)!.prompt])) as Partial<
-        Record<Question, string>
-      >;
-      const prompt = promptRecord(questions.map((question) => ({ question, prompt: turns.get(question)!.prompt })));
+      const prompts = Object.fromEntries(
+        questions.map((question) => [question, turns.get(question)!.prompt]),
+      ) as Partial<Record<Question, string>>;
+      const prompt = promptRecord(
+        questions.map((question) => ({ question, prompt: turns.get(question)!.prompt })),
+      );
       if (dryRun || !resolved.model) {
         return {
           content: [{ type: "text", text: prompt }],
@@ -698,26 +763,26 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
         };
       }
       const { model, fallback } = resolved;
-      const answers = await askQuestions(
-        questions,
-        (question) =>
-          ctx.modelRegistry.complete(
-            model,
-            {
-              messages: [
-                {
-                  role: "user",
-                  content: turns.get(question)!.content.map((block) =>
+      const answers = await askQuestions(questions, (question) =>
+        ctx.modelRegistry.complete(
+          model,
+          {
+            messages: [
+              {
+                role: "user",
+                content: turns
+                  .get(question)!
+                  .content.map((block) =>
                     block.type === "text"
                       ? { type: "text" as const, text: block.text }
                       : { type: "image" as const, data: block.data, mimeType: block.mimeType },
                   ),
-                  timestamp: Date.now(),
-                },
-              ],
-            },
-            { signal, maxTokens: outputBudget(model) },
-          ),
+                timestamp: Date.now(),
+              },
+            ],
+          },
+          { signal, maxTokens: outputBudget(model) },
+        ),
       );
       // Usage rides on the tool result, failed or not: Pi counts toolResult usage in the footer and
       // session stats, and agent-runtime reads it from the result. pi.appendUsage() would count it twice.

@@ -1,5 +1,5 @@
 import { AxiosError } from "axios";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { getForumLabelErrorMessage, type ForumLabelDefinition } from "../categories";
 import {

@@ -4,7 +4,7 @@ import { join, relative, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/postcss";
 import postcss, { type AtRule, type Node, type Rule } from "postcss";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 const UI_DIR = resolve(__dirname, "../../..");
 const SRC_DIR = resolve(UI_DIR, "src");

@@ -19,5 +19,9 @@ export function sdkStatusCode(error: unknown): number | undefined {
 export function statusCodeOrStatus(error: unknown): number | undefined {
   if (!error || typeof error !== "object") return undefined;
   const value = error as { statusCode?: unknown; status?: unknown };
-  return typeof value.statusCode === "number" ? value.statusCode : typeof value.status === "number" ? value.status : undefined;
+  return typeof value.statusCode === "number"
+    ? value.statusCode
+    : typeof value.status === "number"
+      ? value.status
+      : undefined;
 }

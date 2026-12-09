@@ -24,8 +24,14 @@ export interface AgentSessionEndDependencies {
 }
 
 /** The session page, scoped to the session's own project. */
-export function sessionPageUrl(client: QDashConnection, session: Pick<AgentSessionResponse, "session_id" | "project_id">): string {
-  return qdashWebUrl(client, `/agent-sessions/${encodeURIComponent(session.session_id)}?project=${encodeURIComponent(session.project_id)}`);
+export function sessionPageUrl(
+  client: QDashConnection,
+  session: Pick<AgentSessionResponse, "session_id" | "project_id">,
+): string {
+  return qdashWebUrl(
+    client,
+    `/agent-sessions/${encodeURIComponent(session.session_id)}?project=${encodeURIComponent(session.project_id)}`,
+  );
 }
 
 /** What QDash says still runs after the end; it does not cancel any of it. */
@@ -39,7 +45,10 @@ function inFlightLines(operations: StopAgentSessionResponse["in_flight"] = []): 
   };
   return [
     "Still in progress and NOT cancelled (it passed the session gate before the end; QDash records its result when it finishes):",
-    ...operations.map((op) => `- ${label[op.kind] ?? op.kind} ${op.id}: ${op.status}${op.execution_id ? `, execution ${op.execution_id}` : ""}`),
+    ...operations.map(
+      (op) =>
+        `- ${label[op.kind] ?? op.kind} ${op.id}: ${op.status}${op.execution_id ? `, execution ${op.execution_id}` : ""}`,
+    ),
   ];
 }
 
@@ -123,13 +132,20 @@ export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSession
       const client = await deps.makeClient(params);
       const details = { tool: END_AGENT_SESSION_TOOL, sessionId: params.sessionId, outcome: params.outcome };
       const reason = params.reason.slice(0, 2000);
-      const before = await withAbort(client.getAgentSession(params.sessionId), signal, `Agent session ${params.sessionId}`);
+      const before = await withAbort(
+        client.getAgentSession(params.sessionId),
+        signal,
+        `Agent session ${params.sessionId}`,
+      );
 
       let stop: StopAgentSessionResponse | undefined;
       try {
         if (params.outcome === "stopped") {
           stop = await withAbort(
-            client.stopAgentSession(params.sessionId, { idempotencyKey: callIdempotencyKey("stop", params.sessionId, toolCallId), reason }),
+            client.stopAgentSession(params.sessionId, {
+              idempotencyKey: callIdempotencyKey("stop", params.sessionId, toolCallId),
+              reason,
+            }),
             signal,
             "Stopping the session",
           );
@@ -162,11 +178,19 @@ export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSession
           : status === 404 || status === 405
             ? `Not ended: this QDash has no ${params.outcome === "stopped" ? "stop request" : "completion"} for agent sessions (${errorText(error)}). Ask the user to stop it from the session page instead; nothing changed.`
             : `Not ended: QDash refused (${errorText(error)}). The session is still ${before.status}.`;
-        return toTextToolResult(text, { reason: errorText(error) }, { ...details, ended: false, ...(unconfirmed ? { outcomeUnknown: true } : {}) });
+        return toTextToolResult(
+          text,
+          { reason: errorText(error) },
+          { ...details, ended: false, ...(unconfirmed ? { outcomeUnknown: true } : {}) },
+        );
       }
 
       // The status QDash holds now, whatever the request returned.
-      const after = await withAbort(client.getAgentSession(params.sessionId), signal, `Agent session ${params.sessionId}`);
+      const after = await withAbort(
+        client.getAgentSession(params.sessionId),
+        signal,
+        `Agent session ${params.sessionId}`,
+      );
       const page = sessionPageUrl(client, after);
       const ended = after.status === "cancelled" || after.status === "completed" || after.status === "expired";
       const headline =
@@ -177,16 +201,25 @@ export function registerAgentSessionEndTool(pi: ExtensionAPI, deps: AgentSession
             : ended
               ? `QDash ${after.status === "cancelled" ? "stopped" : after.status} agent session ${after.session_id}: its status is now ${after.status} (state version ${after.state_version}).`
               : `QDash still reports agent session ${after.session_id} as ${after.status}; it did not end.`;
-      const decision = ended && stop?.outcome !== "already_ended" ? await recordEnd(client, params, after, reason, toolCallId, signal, ctx) : undefined;
+      const decision =
+        ended && stop?.outcome !== "already_ended"
+          ? await recordEnd(client, params, after, reason, toolCallId, signal, ctx)
+          : undefined;
       const lines = [
         headline,
         ...(ended ? ["No new step, commit, apply, or resume will be accepted in it."] : []),
         ...(stop ? inFlightLines(stop.in_flight) : []),
-        ...(stop?.closed_intervention_ids?.length ? [`Closed expert questions: ${stop.closed_intervention_ids.join(", ")}.`] : []),
+        ...(stop?.closed_intervention_ids?.length
+          ? [`Closed expert questions: ${stop.closed_intervention_ids.join(", ")}.`]
+          : []),
         ...(decision ? [decision] : []),
         `Session page: ${page}`,
       ];
-      return toTextToolResult(lines.join("\n"), { session: after, stop: stop ?? null }, { ...details, ended, status: after.status, sessionUrl: page });
+      return toTextToolResult(
+        lines.join("\n"),
+        { session: after, stop: stop ?? null },
+        { ...details, ended, status: after.status, sessionUrl: page },
+      );
     },
   });
 }

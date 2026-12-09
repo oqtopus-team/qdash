@@ -46,7 +46,7 @@ export function registerQDashCommands(pi: ExtensionAPI, { persistContext, refres
     }
     try {
       const client = await makeClient({ profile });
-      const chipId = chipArg ?? await client.getDefaultChipId();
+      const chipId = chipArg ?? (await client.getDefaultChipId());
       setQDashContext({ ...qdashContext(), profile, chipId });
       persistContext();
       refreshContextUi(ctx);
@@ -59,7 +59,7 @@ export function registerQDashCommands(pi: ExtensionAPI, { persistContext, refres
   const chip = async (ctx: ExtensionCommandContext, chipArg: string | undefined) => {
     try {
       // The active connection: the context profile when one is selected, else QDASH_* or the default profile.
-      const chipId = chipArg ?? await (await makeClient({})).getDefaultChipId();
+      const chipId = chipArg ?? (await (await makeClient({})).getDefaultChipId());
       setQDashContext({ ...qdashContext(), chipId });
       persistContext();
       refreshContextUi(ctx);
@@ -90,7 +90,8 @@ export function registerQDashCommands(pi: ExtensionAPI, { persistContext, refres
   };
 
   pi.registerCommand("qdash", {
-    description: "Show the QDash context; subcommands: use <profile> [chip_id], chip [chip_id], config [profile], clear",
+    description:
+      "Show the QDash context; subcommands: use <profile> [chip_id], chip [chip_id], config [profile], clear",
     handler: async (args, ctx) => {
       const [subcommand, first, second, ...rest] = args.trim().split(/\s+/).filter(Boolean);
       if (!subcommand) return showStatus(ctx);

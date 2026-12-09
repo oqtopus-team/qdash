@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import tailwindcss from "@tailwindcss/postcss";
 import postcss, { type AtRule, type Node, type Rule } from "postcss";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 const UI_DIR = resolve(__dirname, "../../..");
 const GLOBALS_CSS = resolve(UI_DIR, "src/styles/globals.css");

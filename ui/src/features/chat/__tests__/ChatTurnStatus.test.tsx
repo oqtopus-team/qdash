@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatStatusLine, chatStatus } from "@/features/chat/ChatTurnStatus";
 import type { SessionRun } from "@/contexts/AgentChatSessionContext";

@@ -55,7 +55,9 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
     );
     if (
       calibrationSessionId !== undefined &&
-      (!isRecord(result) || result.calibration_session_id !== calibrationSessionId || result.calibration_admission !== "admitted")
+      (!isRecord(result) ||
+        result.calibration_session_id !== calibrationSessionId ||
+        result.calibration_admission !== "admitted")
     ) {
       throw new QDashResultUnknownError(
         "Agent session creation result unknown: a session may exist without its requested admission. Do not retry automatically or run actions; reconcile the session first.",
@@ -133,17 +135,26 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
   }
 
   getAgentAction(sessionId: string, actionId: string, signal?: AbortSignal): Promise<AgentActionResponse> {
-    return this.read((o) => this.api.agentSession.getAgentAction({ session_id: sessionId, action_id: actionId }, o), signal);
+    return this.read(
+      (o) => this.api.agentSession.getAgentAction({ session_id: sessionId, action_id: actionId }, o),
+      signal,
+    );
   }
 
   /** A session's interventions, newest first. */
   async listAgentInterventions(sessionId: string, signal?: AbortSignal): Promise<AgentInterventionResponse[]> {
-    const payload = await this.read((o) => this.api.agentSession.listAgentInterventions({ session_id: sessionId }, o), signal);
+    const payload = await this.read(
+      (o) => this.api.agentSession.listAgentInterventions({ session_id: sessionId }, o),
+      signal,
+    );
     return payload.items;
   }
 
   /** Record that the agent stopped and needs a person; a repeated key returns the same record. */
-  createAgentIntervention(sessionId: string, options: CreateAgentInterventionOptions): Promise<AgentInterventionResponse> {
+  createAgentIntervention(
+    sessionId: string,
+    options: CreateAgentInterventionOptions,
+  ): Promise<AgentInterventionResponse> {
     return this.send((o) =>
       this.api.agentSession.createAgentIntervention(
         {
@@ -164,7 +175,11 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
     );
   }
 
-  getAgentIntervention(sessionId: string, interventionId: string, signal?: AbortSignal): Promise<AgentInterventionResponse> {
+  getAgentIntervention(
+    sessionId: string,
+    interventionId: string,
+    signal?: AbortSignal,
+  ): Promise<AgentInterventionResponse> {
     return this.read(
       (o) => this.api.agentSession.getAgentIntervention({ session_id: sessionId, intervention_id: interventionId }, o),
       signal,
@@ -196,30 +211,52 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
 
   /** A session's recorded decisions, oldest first. */
   async listAgentDecisions(sessionId: string, signal?: AbortSignal): Promise<AgentDecisionResponse[]> {
-    const payload = await this.read((o) => this.api.agentSession.listAgentDecisions({ session_id: sessionId }, o), signal);
+    const payload = await this.read(
+      (o) => this.api.agentSession.listAgentDecisions({ session_id: sessionId }, o),
+      signal,
+    );
     return payload.items;
   }
 
   /** One page of a session's chronological audit; follow `next_cursor` until `complete`. */
-  getAgentSessionAudit(sessionId: string, options: AgentSessionAuditPageOptions = {}): Promise<AgentSessionAuditResponse> {
+  getAgentSessionAudit(
+    sessionId: string,
+    options: AgentSessionAuditPageOptions = {},
+  ): Promise<AgentSessionAuditResponse> {
     return this.read((o) =>
-      this.api.agentSession.getAgentSessionAudit(defined({ session_id: sessionId, cursor: options.cursor, limit: options.limit }), o),
+      this.api.agentSession.getAgentSessionAudit(
+        defined({ session_id: sessionId, cursor: options.cursor, limit: options.limit }),
+        o,
+      ),
     );
   }
 
   async listAgentActions(sessionId: string, signal?: AbortSignal): Promise<AgentActionResponse[]> {
-    const payload = await this.read((o) => this.api.agentSession.listAgentActions({ session_id: sessionId }, o), signal);
+    const payload = await this.read(
+      (o) => this.api.agentSession.listAgentActions({ session_id: sessionId }, o),
+      signal,
+    );
     return payload.items;
   }
 
   /** Poll an action until it has an operation ID or failed (default 120 s). */
   waitForAgentAction(sessionId: string, actionId: string, options: PollOptions = {}): Promise<AgentActionResponse> {
-    return this.pollAgentAction(sessionId, actionId, "operation_id", { ...options, timeoutSeconds: options.timeoutSeconds ?? 120 });
+    return this.pollAgentAction(sessionId, actionId, "operation_id", {
+      ...options,
+      timeoutSeconds: options.timeoutSeconds ?? 120,
+    });
   }
 
   /** Poll an action until it has an execution ID or failed (default 600 s). */
-  waitForAgentActionExecution(sessionId: string, actionId: string, options: PollOptions = {}): Promise<AgentActionResponse> {
-    return this.pollAgentAction(sessionId, actionId, "execution_id", { ...options, timeoutSeconds: options.timeoutSeconds ?? 600 });
+  waitForAgentActionExecution(
+    sessionId: string,
+    actionId: string,
+    options: PollOptions = {},
+  ): Promise<AgentActionResponse> {
+    return this.pollAgentAction(sessionId, actionId, "execution_id", {
+      ...options,
+      timeoutSeconds: options.timeoutSeconds ?? 600,
+    });
   }
 
   async listAgentActionCandidates(sessionId: string, actionId: string): Promise<AgentCandidateResponse[]> {
@@ -233,7 +270,13 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
     sessionId: string,
     actionId: string,
     parameterName: string,
-    options: { idempotencyKey: string; expectedStateVersion: number; taskId: string; autonomous?: boolean; decisionId?: string },
+    options: {
+      idempotencyKey: string;
+      expectedStateVersion: number;
+      taskId: string;
+      autonomous?: boolean;
+      decisionId?: string;
+    },
   ): Promise<AgentCandidateCommitResponse> {
     return this.send((o) =>
       this.api.agentSession.commitAgentActionCandidate(
@@ -271,7 +314,9 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
   }
 
   getAgentCandidateCommit(sessionId: string, commitId: string): Promise<AgentCandidateCommitResponse> {
-    return this.read((o) => this.api.agentSession.getAgentCandidateCommit({ session_id: sessionId, commit_id: commitId }, o));
+    return this.read((o) =>
+      this.api.agentSession.getAgentCandidateCommit({ session_id: sessionId, commit_id: commitId }, o),
+    );
   }
 
   applyAgentCandidateCommit(
@@ -295,13 +340,18 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
   }
 
   /** Poll a candidate commit until its backend apply is `applied` or `failed` (default 300 s). */
-  waitForAgentCandidateApply(sessionId: string, commitId: string, options: PollOptions = {}): Promise<AgentCandidateCommitResponse> {
+  waitForAgentCandidateApply(
+    sessionId: string,
+    commitId: string,
+    options: PollOptions = {},
+  ): Promise<AgentCandidateCommitResponse> {
     return pollUntil(
       options,
       300,
       () => this.getAgentCandidateCommit(sessionId, commitId),
       (commit) => commit.backend_status === "applied" || commit.backend_status === "failed",
-      (timeoutSeconds) => new Error(`Agent candidate commit '${commitId}' was not applied within ${timeoutSeconds} seconds`),
+      (timeoutSeconds) =>
+        new Error(`Agent candidate commit '${commitId}' was not applied within ${timeoutSeconds} seconds`),
     );
   }
 
@@ -316,7 +366,8 @@ export class QDashAgentSessionConnection extends QDashConnectionCore {
       120,
       () => this.getAgentAction(sessionId, actionId, options.signal),
       (action) => action.execution_status === "failed" || action[field] != null,
-      (timeoutSeconds) => new Error(`Agent action '${actionId}' did not produce ${field} within ${timeoutSeconds} seconds`),
+      (timeoutSeconds) =>
+        new Error(`Agent action '${actionId}' did not produce ${field} within ${timeoutSeconds} seconds`),
     );
   }
 }

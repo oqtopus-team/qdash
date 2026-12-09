@@ -85,10 +85,17 @@ const connectionParams = {
 
 function targetParams(taskName: string) {
   return {
-    chipId: Type.Optional(Type.String({ description: "Chip ID. Defaults to the session's chip when the call uses the session's profile, else the connected server's default chip." })),
-    qid: Type.String({ description: "Qubit ID, such as \"6\"." }),
+    chipId: Type.Optional(
+      Type.String({
+        description:
+          "Chip ID. Defaults to the session's chip when the call uses the session's profile, else the connected server's default chip.",
+      }),
+    ),
+    qid: Type.String({ description: 'Qubit ID, such as "6".' }),
     sourceTaskId: Type.Optional(
-      Type.String({ description: `${taskName} task result to re-analyze. Defaults to the qubit's latest ${taskName} result; pass it to keep comparing the same measurement. Not with figure.` }),
+      Type.String({
+        description: `${taskName} task result to re-analyze. Defaults to the qubit's latest ${taskName} result; pass it to keep comparing the same measurement. Not with figure.`,
+      }),
     ),
     figure: Type.Optional(
       Type.Record(Type.String(), Type.Unknown(), {
@@ -96,54 +103,90 @@ function targetParams(taskName: string) {
       }),
     ),
     frequencyMin: Type.Optional(
-      Type.Number({ description: "Lowest frequency (GHz) to analyze. Heatmap columns below it are dropped before the analysis, and the returned figure shows only the window. Use it to exclude a spur or edge noise without measuring again." }),
+      Type.Number({
+        description:
+          "Lowest frequency (GHz) to analyze. Heatmap columns below it are dropped before the analysis, and the returned figure shows only the window. Use it to exclude a spur or edge noise without measuring again.",
+      }),
     ),
     frequencyMax: Type.Optional(
-      Type.Number({ description: "Highest frequency (GHz) to analyze. Heatmap columns above it are dropped before the analysis. Must be greater than frequencyMin when both are given." }),
+      Type.Number({
+        description:
+          "Highest frequency (GHz) to analyze. Heatmap columns above it are dropped before the analysis. Must be greater than frequencyMin when both are given.",
+      }),
     ),
     includeImage: Type.Optional(
-      Type.Boolean({ description: "Return a PNG of the re-analyzed marked figure as image content, for qcal_evaluate. Defaults to true; pass false from a code mode script, which receives no images." }),
+      Type.Boolean({
+        description:
+          "Return a PNG of the re-analyzed marked figure as image content, for qcal_evaluate. Defaults to true; pass false from a code mode script, which receives no images.",
+      }),
     ),
   };
 }
 
 const resonatorParameters = Type.Object(
   {
-    num_resonators: Type.Optional(Type.Integer({ minimum: 1, description: "Resonators to detect in the MUX (usually 4)." })),
-    high_power_min: Type.Optional(Type.Number({ description: "Lower edge (dB) of the high-power (punched-out) region." })),
+    num_resonators: Type.Optional(
+      Type.Integer({ minimum: 1, description: "Resonators to detect in the MUX (usually 4)." }),
+    ),
+    high_power_min: Type.Optional(
+      Type.Number({ description: "Lower edge (dB) of the high-power (punched-out) region." }),
+    ),
     high_power_max: Type.Optional(Type.Number({ description: "Upper edge (dB) of the high-power region." })),
     low_power: Type.Optional(Type.Number({ description: "Power (dB) sampled for the low-power (dressed) peaks." })),
     bare_shift_estimator_type: Type.Optional(
       Type.Union([Type.Literal("config"), Type.Literal("high_frequency_strength")], {
-        description: "\"high_frequency_strength\" (the task's default) estimates the bare-shift boundary from the data and overrides the three power fields; \"config\" uses them as given.",
+        description:
+          '"high_frequency_strength" (the task\'s default) estimates the bare-shift boundary from the data and overrides the three power fields; "config" uses them as given.',
       }),
     ),
-    bare_shift_strength_limit: Type.Optional(Type.Number({ description: "Strength cutoff of the high_frequency_strength estimator (default 4.0)." })),
+    bare_shift_strength_limit: Type.Optional(
+      Type.Number({ description: "Strength cutoff of the high_frequency_strength estimator (default 4.0)." }),
+    ),
     resonator_assignment_order: Type.Optional(
       Type.Array(Type.Integer({ minimum: 0, maximum: 3 }), {
         minItems: 4,
         maxItems: 4,
-        description: "Qubit offsets in the MUX in increasing resonator-frequency order, each of 0..3 once. Defaults to the stored order.",
+        description:
+          "Qubit offsets in the MUX in increasing resonator-frequency order, each of 0..3 once. Defaults to the stored order.",
       }),
     ),
   },
-  { description: "Analysis overrides, in QDash's snake_case names. A field left out keeps the stored task's value or the analysis default." },
+  {
+    description:
+      "Analysis overrides, in QDash's snake_case names. A field left out keeps the stored task's value or the analysis default.",
+  },
 );
 
 const qubitParameters = Type.Object(
   {
-    binarize_threshold_sigma_plus: Type.Optional(Type.Number({ description: "Upper binarization threshold in sigma (default 3.0)." })),
-    binarize_threshold_sigma_minus: Type.Optional(Type.Number({ description: "Lower binarization threshold in sigma (default -2.0)." })),
-    top_power: Type.Optional(
-      Type.Number({ description: "Power (dB) just above the strongest analyzed row; peak heights are measured from it (default 0.0). Rows at or above it are dropped, so -5 with a sweep ending at -5 dB leaves out that row." }),
+    binarize_threshold_sigma_plus: Type.Optional(
+      Type.Number({ description: "Upper binarization threshold in sigma (default 3.0)." }),
     ),
-    f01_height_min: Type.Optional(Type.Number({ description: "Smallest f01 feature height, in power rows times step (default 14.9)." })),
+    binarize_threshold_sigma_minus: Type.Optional(
+      Type.Number({ description: "Lower binarization threshold in sigma (default -2.0)." }),
+    ),
+    top_power: Type.Optional(
+      Type.Number({
+        description:
+          "Power (dB) just above the strongest analyzed row; peak heights are measured from it (default 0.0). Rows at or above it are dropped, so -5 with a sweep ending at -5 dB leaves out that row.",
+      }),
+    ),
+    f01_height_min: Type.Optional(
+      Type.Number({ description: "Smallest f01 feature height, in power rows times step (default 14.9)." }),
+    ),
     f12_distance_min: Type.Optional(Type.Number({ description: "Smallest f01-f12 distance (GHz) searched for f12." })),
     f12_distance_max: Type.Optional(Type.Number({ description: "Largest f01-f12 distance (GHz) searched for f12." })),
     f12_height_min: Type.Optional(Type.Number({ description: "Smallest f12 feature height." })),
-    retry_with_trim: Type.Optional(Type.Boolean({ description: "Retry after trimming the highest-power row (and then one more) when no f01 is found." })),
+    retry_with_trim: Type.Optional(
+      Type.Boolean({
+        description: "Retry after trimming the highest-power row (and then one more) when no f01 is found.",
+      }),
+    ),
   },
-  { description: "Analysis overrides, in QDash's snake_case names. A field left out keeps the stored task's value or the analysis default." },
+  {
+    description:
+      "Analysis overrides, in QDash's snake_case names. A field left out keeps the stored task's value or the analysis default.",
+  },
 );
 
 type ResonatorParameters = QDashApi.ReanalyzeResonatorSpectroscopyParams;
@@ -163,7 +206,12 @@ function definedEntries(object: object | undefined): Json {
  * precedence over `frequency_min` and `frequency_max` in `parameters`. Throws before any request
  * when the merged window is unusable.
  */
-export function withFrequencyWindow(tool: string, parameters: Json, frequencyMin: number | undefined, frequencyMax: number | undefined): Json {
+export function withFrequencyWindow(
+  tool: string,
+  parameters: Json,
+  frequencyMin: number | undefined,
+  frequencyMax: number | undefined,
+): Json {
   const window = definedEntries({ frequency_min: frequencyMin, frequency_max: frequencyMax });
   const merged = { ...parameters, ...window };
   const edges = [
@@ -180,7 +228,9 @@ export function withFrequencyWindow(tool: string, parameters: Json, frequencyMin
   const min = merged.frequency_min as number | undefined;
   const max = merged.frequency_max as number | undefined;
   if (min !== undefined && max !== undefined && min >= max) {
-    throw new Error(`${tool}: the frequency window's minimum (${min} GHz) must be less than its maximum (${max} GHz); check frequencyMin, frequencyMax, and parameters.frequency_min and frequency_max.`);
+    throw new Error(
+      `${tool}: the frequency window's minimum (${min} GHz) must be less than its maximum (${max} GHz); check frequencyMin, frequencyMax, and parameters.frequency_min and frequency_max.`,
+    );
   }
   return merged;
 }
@@ -196,7 +246,8 @@ export function reanalysisData(
   links: Record<string, string>,
 ): ReanalysisData {
   const outputs: ReanalysisOutputs = {};
-  for (const output of response.output_parameters ?? []) outputs[output.name] = { value: output.value, unit: output.unit ?? "" };
+  for (const output of response.output_parameters ?? [])
+    outputs[output.name] = { value: output.value, unit: output.unit ?? "" };
   const included = imageRequested && typeof response.image_base64 === "string" && response.image_base64.length > 0;
   return {
     tool,
@@ -221,7 +272,9 @@ export function reanalysisData(
 
 /** A short summary of the reanalysis for the model, followed by its data. */
 export function reanalysisText(data: ReanalysisData): string {
-  const outputs = Object.entries(data.outputs).map(([name, { value, unit }]) => `${name}=${formatNumber(value)}${unit ? ` ${unit}` : ""}`);
+  const outputs = Object.entries(data.outputs).map(
+    ([name, { value, unit }]) => `${name}=${formatNumber(value)}${unit ? ` ${unit}` : ""}`,
+  );
   const overrides = Object.entries(data.parameters).map(([name, value]) => `${name}=${JSON.stringify(value)}`);
   const image = !data.image.requested
     ? "not requested"
@@ -255,7 +308,13 @@ function registerReanalysisTool<P extends object>(
     promptSnippet: string;
     promptGuidelines: string[];
     parameters: typeof resonatorParameters | typeof qubitParameters;
-    call(client: QDashConnection, chipId: string, qid: string, body: { source_task_id?: string; figure?: Record<string, unknown>; parameters?: P; include_image: boolean }, signal?: AbortSignal): Promise<QDashApi.ReanalyzeResponse>;
+    call(
+      client: QDashConnection,
+      chipId: string,
+      qid: string,
+      body: { source_task_id?: string; figure?: Record<string, unknown>; parameters?: P; include_image: boolean },
+      signal?: AbortSignal,
+    ): Promise<QDashApi.ReanalyzeResponse>;
   },
 ): void {
   pi.registerTool({
@@ -271,9 +330,16 @@ function registerReanalysisTool<P extends object>(
     }),
     async execute(_toolCallId, params: ReanalyzeParams<P>, signal) {
       if (params.sourceTaskId && params.figure) {
-        throw new Error(`${spec.name} takes either sourceTaskId or figure, not both. Pass sourceTaskId to re-analyze a stored result, or figure for a Plotly figure you already have.`);
+        throw new Error(
+          `${spec.name} takes either sourceTaskId or figure, not both. Pass sourceTaskId to re-analyze a stored result, or figure for a Plotly figure you already have.`,
+        );
       }
-      const parameters = withFrequencyWindow(spec.name, definedEntries(params.parameters), params.frequencyMin, params.frequencyMax);
+      const parameters = withFrequencyWindow(
+        spec.name,
+        definedEntries(params.parameters),
+        params.frequencyMin,
+        params.frequencyMax,
+      );
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params);
       const includeImage = params.includeImage !== false;
@@ -314,7 +380,8 @@ export function registerReanalysisTools(pi: Pick<ExtensionAPI, "registerTool">, 
     taskName: "CheckResonatorSpectroscopy",
     description:
       "Re-run the analysis of a stored CheckResonatorSpectroscopy result for one qubit with adjusted analysis parameters (power region, bare-shift estimator, resonator assignment order) and return the re-estimated readout_frequency, optimal_power (dB), and readout_amplitude (a.u.), with the marked figure as an image. frequencyMin and frequencyMax restrict the analysis to a frequency window. Pass figure instead to analyze a raw Plotly figure JSON you already have. Read-only preview: QDash stores nothing and uses no hardware.",
-    promptSnippet: "Re-analyze a stored resonator spectroscopy result with adjusted analysis parameters (preview, no hardware)",
+    promptSnippet:
+      "Re-analyze a stored resonator spectroscopy result with adjusted analysis parameters (preview, no hardware)",
     promptGuidelines: [
       `Use ${REANALYZE_RESONATOR_TOOL} when a resonator spectroscopy result shows a real resonance that the analysis missed or assigned to the wrong qubit; adjust the analysis parameters instead of measuring again.`,
       `When a spur or edge noise outside the resonators pulls the ${REANALYZE_RESONATOR_TOOL} analysis, pass frequencyMin and frequencyMax (GHz) to exclude it instead of measuring again.`,
@@ -329,7 +396,8 @@ export function registerReanalysisTools(pi: Pick<ExtensionAPI, "registerTool">, 
     taskName: "CheckQubitSpectroscopy",
     description:
       "Re-run the analysis of a stored CheckQubitSpectroscopy result for one qubit with adjusted analysis parameters (binarization thresholds, top power, f01 and f12 limits, trim retry) and return the re-estimated coarse_qubit_frequency, coarse_control_amplitude, f01_repr_db, and f01_quality_level, with the marked figure as an image. frequencyMin and frequencyMax restrict the analysis to a frequency window. Pass figure instead to analyze a raw Plotly figure JSON you already have. Read-only preview: QDash stores nothing and uses no hardware.",
-    promptSnippet: "Re-analyze a stored qubit spectroscopy result with adjusted analysis parameters (preview, no hardware)",
+    promptSnippet:
+      "Re-analyze a stored qubit spectroscopy result with adjusted analysis parameters (preview, no hardware)",
     promptGuidelines: [
       `Use ${REANALYZE_QUBIT_TOOL} when a qubit spectroscopy figure shows a real f01 line that the analysis missed, marked in the wrong place, or rated low; adjust the analysis parameters instead of measuring again.`,
       `When a spur or edge noise is picked as f01 by ${REANALYZE_QUBIT_TOOL}, pass frequencyMin and frequencyMax (GHz) around the real line to exclude it instead of measuring again.`,

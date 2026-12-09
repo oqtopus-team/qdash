@@ -50,14 +50,27 @@ export function figureResultText(details: FigureDetails): string {
     ...(details.figureIndex !== undefined ? [`figure index ${details.figureIndex}`] : []),
     ...(details.figurePaths?.length ? [`figures ${details.figurePaths.length}`] : []),
     ...(details.jsonFigurePaths?.length ? [`json figures ${details.jsonFigurePaths.length}`] : []),
-    ...(details.text ? ["", ...details.text.split("\n").slice(0, 12).map((line) => `  ${line}`)] : []),
+    ...(details.text
+      ? [
+          "",
+          ...details.text
+            .split("\n")
+            .slice(0, 12)
+            .map((line) => `  ${line}`),
+        ]
+      : []),
   ]);
   return lines.join("\n");
 }
 
 export function figureComponent(details: FigureDetails, theme: Theme) {
   if (details.base64 && details.mediaType.startsWith("image/")) {
-    return new Image(details.base64, details.mediaType, { fallbackColor: (text: string) => theme.fg("dim", text) }, { maxWidthCells: 90, maxHeightCells: 30 });
+    return new Image(
+      details.base64,
+      details.mediaType,
+      { fallbackColor: (text: string) => theme.fg("dim", text) },
+      { maxWidthCells: 90, maxHeightCells: 30 },
+    );
   }
   return textComponent(figureResultText(details).split("\n"), theme);
 }

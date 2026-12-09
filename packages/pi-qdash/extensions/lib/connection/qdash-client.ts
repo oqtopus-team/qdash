@@ -6,7 +6,11 @@ import { connectClient } from "./connection.js";
 import type { QDashConnection } from "./qdash-connection.js";
 import { applyQDashContext, qdashContext } from "../context/qdash-context.js";
 
-export async function makeClient(params: { useEnv?: boolean; profile?: string; configPath?: string }): Promise<QDashConnection> {
+export async function makeClient(params: {
+  useEnv?: boolean;
+  profile?: string;
+  configPath?: string;
+}): Promise<QDashConnection> {
   return connectClient(applyQDashContext(params));
 }
 

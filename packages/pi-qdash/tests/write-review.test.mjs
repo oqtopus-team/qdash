@@ -11,13 +11,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { KeybindingsManager, setKeybindings, stripTerminalSequences, TUI_KEYBINDINGS, TuiMainScreen, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  KeybindingsManager,
+  setKeybindings,
+  stripTerminalSequences,
+  TUI_KEYBINDINGS,
+  TuiMainScreen,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 
 import { canonicalArgs, requireWriteApproval } from "../.test-dist/lib/approval/write-approval.js";
 import { gateDialogMessage } from "../.test-dist/lib/approval/write-gate.js";
 import { reviewWrite, WriteReviewView } from "../.test-dist/lib/approval/write-review.js";
 
-const KEY = { down: "\x1b[B", up: "\x1b[A", pageDown: "\x1b[6~", pageUp: "\x1b[5~", home: "\x1b[H", end: "\x1b[F", escape: "\x1b" };
+const KEY = {
+  down: "\x1b[B",
+  up: "\x1b[A",
+  pageDown: "\x1b[6~",
+  pageUp: "\x1b[5~",
+  home: "\x1b[H",
+  end: "\x1b[F",
+  escape: "\x1b",
+};
 const keybindings = new KeybindingsManager(TUI_KEYBINDINGS);
 setKeybindings(keybindings);
 const plainTheme = { fg: (_color, text) => text, bold: (text) => text };
@@ -131,7 +146,12 @@ test("a long review scrolls inside the terminal and approves only after its end 
       previous = rows;
       await term.press(KEY.down);
     }
-    seen.push(view.render(48).slice(2, 2 + 9).at(-1));
+    seen.push(
+      view
+        .render(48)
+        .slice(2, 2 + 9)
+        .at(-1),
+    );
     const shown = seen.join("\n");
     assert.match(shown, /line 79: calibrate/);
     assert.match(shown, /important-target/);
@@ -150,12 +170,28 @@ test("a long review scrolls inside the terminal and approves only after its end 
 
 test("long lines wrap without losing characters and terminal escapes are not interpreted", () => {
   const value = `${"a  b".repeat(30)}\u001b[31mred`;
-  const view = new WriteReviewView({ terminal: { rows: 200 }, requestRender() {} }, plainTheme, keybindings, "t", `x\n${value}`, () => {});
-  const rows = view.render(20).slice(2).filter((row) => row.startsWith("│") || row.startsWith("┆"));
+  const view = new WriteReviewView(
+    { terminal: { rows: 200 }, requestRender() {} },
+    plainTheme,
+    keybindings,
+    "t",
+    `x\n${value}`,
+    () => {},
+  );
+  const rows = view
+    .render(20)
+    .slice(2)
+    .filter((row) => row.startsWith("│") || row.startsWith("┆"));
   assert.ok(rows.every((row) => visibleWidth(row) <= 20));
-  const joined = rows.slice(1).map((row) => row.slice(2)).join("");
+  const joined = rows
+    .slice(1)
+    .map((row) => row.slice(2))
+    .join("");
   assert.equal(joined, `${"a  b".repeat(30)} [31mred`);
-  assert.ok(rows.slice(2).every((row) => row.startsWith("┆ ")), "continuations are marked");
+  assert.ok(
+    rows.slice(2).every((row) => row.startsWith("┆ ")),
+    "continuations are marked",
+  );
 });
 
 test("decline, Escape, a terminal too small to review, and pi's abort never approve", async () => {
@@ -206,14 +242,20 @@ test("decline, Escape, a terminal too small to review, and pi's abort never appr
     assert.equal(opened.length, 0, "an aborted turn opens no review");
   }
   // A host whose custom() yields nothing (pi's RPC stub) approves nothing.
-  assert.equal(await reviewWrite({ mode: "tui", ui: { confirm: async () => true, custom: async () => undefined } }, "t", "x"), false);
+  assert.equal(
+    await reviewWrite({ mode: "tui", ui: { confirm: async () => true, custom: async () => undefined } }, "t", "x"),
+    false,
+  );
 });
 
 test("RPC mode sends the complete text to the client through confirm()", async () => {
   const text = gateDialogMessage("qdash_save_flow", canonicalArgs(longArgs()));
   const received = [];
   const signal = new AbortController().signal;
-  const ui = { confirm: async (title, message, opts) => (received.push({ title, message, opts }), true), custom: () => assert.fail("RPC has no custom UI") };
+  const ui = {
+    confirm: async (title, message, opts) => (received.push({ title, message, opts }), true),
+    custom: () => assert.fail("RPC has no custom UI"),
+  };
   assert.equal(await reviewWrite({ mode: "rpc", ui }, "Approve?", text, signal), true);
   assert.equal(received[0].message, text);
   assert.deepEqual(received[0].opts, { signal, blockedKind: "permission" });
@@ -241,7 +283,13 @@ test("a tool's own dialog in the terminal shows every argument and needs the end
   const opened = [];
   try {
     const params = longArgs();
-    const approval = requireWriteApproval("qdash_save_flow", "own-tui", params, { hasUI: true, mode: "tui", ui: tuiUi(term.tui, opened) }, { title: "Save QDash flow?", message: "This writes flow 'flow'." });
+    const approval = requireWriteApproval(
+      "qdash_save_flow",
+      "own-tui",
+      params,
+      { hasUI: true, mode: "tui", ui: tuiUi(term.tui, opened) },
+      { title: "Save QDash flow?", message: "This writes flow 'flow'." },
+    );
     await settle();
     const view = opened[0].component;
     const all = [];
@@ -264,7 +312,14 @@ test("a tool's own dialog in the terminal shows every argument and needs the end
 test("narrow widths cannot approve hidden text, including after a resize", () => {
   for (const width of [1, 2, 3, 19]) {
     const approvals = [];
-    const view = new WriteReviewView({ terminal: { rows: 24 }, requestRender() {} }, plainTheme, keybindings, "Review", "SECRET", (value) => approvals.push(value));
+    const view = new WriteReviewView(
+      { terminal: { rows: 24 }, requestRender() {} },
+      plainTheme,
+      keybindings,
+      "Review",
+      "SECRET",
+      (value) => approvals.push(value),
+    );
     view.render(width);
     view.handleInput("y");
     assert.equal(view.reviewedToEnd, false);
@@ -290,16 +345,37 @@ test("key hints reflect remapped and unbound keybindings and still keep minimal 
     "tui.select.pageDown": "ctrl+d",
   });
   const declined = [];
-  const customView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, customKb, "Review", body, (v) => declined.push(v));
+  const customView = new WriteReviewView(
+    { terminal: { rows: 16 }, requestRender() {} },
+    plainTheme,
+    customKb,
+    "Review",
+    body,
+    (v) => declined.push(v),
+  );
   const normalHint = customView.render(80).at(-2);
   assert.match(normalHint, /^n\/Ctrl\+X decline · y approve · Ctrl\+P\/Ctrl\+N Ctrl\+U\/Ctrl\+D Home\/End$/);
-  const smallView = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, customKb, "Review", body, () => {});
+  const smallView = new WriteReviewView(
+    { terminal: { rows: 6 }, requestRender() {} },
+    plainTheme,
+    customKb,
+    "Review",
+    body,
+    () => {},
+  );
   assert.match(smallView.render(60)[1], /press n or Ctrl\+X to decline/);
   customView.handleInput("\x18");
   assert.deepEqual(declined, [false]);
 
   const altKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": "alt+k" });
-  const altView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, altKb, "Review", "ok", () => {});
+  const altView = new WriteReviewView(
+    { terminal: { rows: 16 }, requestRender() {} },
+    plainTheme,
+    altKb,
+    "Review",
+    "ok",
+    () => {},
+  );
   const expectedAlt = process.platform === "darwin" ? "Option+K" : "Alt+K";
   assert.match(altView.render(80).at(-2), new RegExp(`^n/${expectedAlt.replace("+", "\\+")} decline`));
 
@@ -310,25 +386,67 @@ test("key hints reflect remapped and unbound keybindings and still keep minimal 
     "tui.select.pageUp": [],
     "tui.select.pageDown": [],
   });
-  const unboundView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, unboundKb, "Review", body, () => {});
+  const unboundView = new WriteReviewView(
+    { terminal: { rows: 16 }, requestRender() {} },
+    plainTheme,
+    unboundKb,
+    "Review",
+    body,
+    () => {},
+  );
   assert.match(unboundView.render(80).at(-2), /^n decline · y approve · k\/j b\/Space Home\/End$/);
-  const unboundSmall = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, unboundKb, "Review", body, () => {});
+  const unboundSmall = new WriteReviewView(
+    { terminal: { rows: 6 }, requestRender() {} },
+    plainTheme,
+    unboundKb,
+    "Review",
+    body,
+    () => {},
+  );
   assert.match(unboundSmall.render(60)[1], /press n to decline\.$/);
 
   // Minimal { matches } mocks without getKeys fall back cleanly to default hints.
   const minimalKb = { matches: (data, binding) => keybindings.matches(data, binding) };
-  const minimalView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, minimalKb, "Review", body, () => {});
+  const minimalView = new WriteReviewView(
+    { terminal: { rows: 16 }, requestRender() {} },
+    plainTheme,
+    minimalKb,
+    "Review",
+    body,
+    () => {},
+  );
   assert.match(minimalView.render(80).at(-2), /^n\/Esc decline · y approve · ↑↓ PgUp\/PgDn Home\/End$/);
 
   // Approval and decline keys (y/Y/n/N) are excluded from the alternate cancel hint so y is never advertised as decline.
   for (const shadowed of ["y", "Y", "n", "N"]) {
     const shadowedKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": shadowed });
-    const normal = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, shadowedKb, "Review", body, () => {});
+    const normal = new WriteReviewView(
+      { terminal: { rows: 16 }, requestRender() {} },
+      plainTheme,
+      shadowedKb,
+      "Review",
+      body,
+      () => {},
+    );
     assert.match(normal.render(80).at(-2), /^n decline · y approve/, shadowed);
-    const small = new WriteReviewView({ terminal: { rows: 6 }, requestRender() {} }, plainTheme, shadowedKb, "Review", body, () => {});
+    const small = new WriteReviewView(
+      { terminal: { rows: 6 }, requestRender() {} },
+      plainTheme,
+      shadowedKb,
+      "Review",
+      body,
+      () => {},
+    );
     assert.match(small.render(60)[1], /press n to decline\.$/, shadowed);
   }
   const mixedKb = new KeybindingsManager(TUI_KEYBINDINGS, { "tui.select.cancel": ["y", "ctrl+x"] });
-  const mixedView = new WriteReviewView({ terminal: { rows: 16 }, requestRender() {} }, plainTheme, mixedKb, "Review", body, () => {});
+  const mixedView = new WriteReviewView(
+    { terminal: { rows: 16 }, requestRender() {} },
+    plainTheme,
+    mixedKb,
+    "Review",
+    body,
+    () => {},
+  );
   assert.match(mixedView.render(80).at(-2), /^n\/Ctrl\+X decline · y approve/);
 });

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProfileSettingsPanel } from "@/features/settings/ProfileSettingsPanel";
 import { glyphAvatarDataUri } from "@/lib/avatar/glyphAvatar";

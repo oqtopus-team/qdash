@@ -5,7 +5,13 @@ import type { SteerOutcome } from "../chat/chat-control.ts";
 import { fenceSteer } from "../chat/store-identity.ts";
 import { requestQDashAuth } from "./auth.ts";
 import { readJsonBody, sendJson } from "./http.ts";
-import { activeFor, requestTarget, type RequestTarget, type ServerContext, type StoreFields } from "./stores.ts";
+import {
+  activeFor,
+  requestTarget,
+  type RequestTarget,
+  type ServerContext,
+  type StoreFields,
+} from "./stores.ts";
 
 interface SteerBody extends StoreFields {
   owner_id?: string;
@@ -20,7 +26,11 @@ interface SteerBody extends StoreFields {
 function steerJson(outcome: SteerOutcome): Record<string, unknown> {
   switch (outcome.status) {
     case "applied":
-      return { status: "applied", submission_id: outcome.submissionId, entry_id: String(outcome.entryId) };
+      return {
+        status: "applied",
+        submission_id: outcome.submissionId,
+        entry_id: String(outcome.entryId),
+      };
     case "queued":
       return { status: "queued", submission_id: outcome.submissionId };
     case "withdrawn":
@@ -43,7 +53,12 @@ interface SteerRequest {
 }
 
 /** The fields every steer route takes, or a reply already sent for a bad request. */
-function steerRequest(ctx: ServerContext, req: IncomingMessage, res: ServerResponse, body: SteerBody): SteerRequest | undefined {
+function steerRequest(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+  body: SteerBody,
+): SteerRequest | undefined {
   if (!body.owner_id || !body.conversation_id || !body.request_id) {
     sendJson(res, 400, { error: "owner_id, conversation_id and request_id are required" });
     return undefined;
@@ -77,7 +92,11 @@ function steerRequest(ctx: ServerContext, req: IncomingMessage, res: ServerRespo
 }
 
 /** Where a steer stands in the durable store, or a reply already sent when it cannot say. */
-async function storedSteer(ctx: ServerContext, res: ServerResponse, request: SteerRequest): Promise<SteerOutcome | undefined> {
+async function storedSteer(
+  ctx: ServerContext,
+  res: ServerResponse,
+  request: SteerRequest,
+): Promise<SteerOutcome | undefined> {
   let receipt: SteerOutcome | "wrong_project";
   try {
     receipt = await ctx.runtime.steerReceipt(
@@ -110,7 +129,11 @@ async function storedSteer(ctx: ServerContext, res: ServerResponse, request: Ste
  * silently starting a run. A request ID already admitted, also by a turn that
  * ended or before a restart, reports that steer from the durable store.
  */
-export async function handleSteer(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleSteer(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<SteerBody>(req, ctx.config.maxBodyBytes);
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const turnRequestId = typeof body.turn_request_id === "string" ? body.turn_request_id : "";
@@ -155,7 +178,11 @@ export async function handleSteer(ctx: ServerContext, req: IncomingMessage, res:
  * told it was not sent. The fence is written before the read whatever the
  * read finds: a steer the store already holds is reported from there anyway.
  */
-export async function handleSteerStatus(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleSteerStatus(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<SteerBody>(req, ctx.config.maxBodyBytes);
   const request = steerRequest(ctx, req, res, body);
   if (!request) return;

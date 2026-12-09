@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { ForumLabelDefinition } from "../categories";
 import { getForumMarkerStyle, getReadableTextColor } from "../ForumLabelBadge";

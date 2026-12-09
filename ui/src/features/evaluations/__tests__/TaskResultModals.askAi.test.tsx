@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CouplingTaskHistoryModal } from "@/features/chip/modals/CouplingTaskHistoryModal";
 import { TaskHistoryModal } from "@/features/chip/modals/TaskHistoryModal";

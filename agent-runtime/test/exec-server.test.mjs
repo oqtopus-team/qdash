@@ -35,7 +35,11 @@ async function startServer(t, isolateUsers = false) {
     await server.close();
     await rm(root, { recursive: true, force: true });
   });
-  return { root, logs, config: { socketPath: server.socketPath, workspaceRoot: join(root, "workspace") } };
+  return {
+    root,
+    logs,
+    config: { socketPath: server.socketPath, workspaceRoot: join(root, "workspace") },
+  };
 }
 
 test("entries that are not owner directories do not block uid allocation", async (t) => {
@@ -55,48 +59,63 @@ test("the socket group comes from the environment with a default for a blank val
 });
 
 test("the coding tools are the four the workspace advertises", () => {
-  const names = createCodingTools().tools.map((tool) => tool.name).sort();
+  const names = createCodingTools()
+    .tools.map((tool) => tool.name)
+    .sort();
   assert.deepEqual(names, [...WORKSPACE_TOOL_NAMES]);
 });
 
-live("a conversation gets its own directory and runs commands there through the relay", async (t) => {
-  const { root, config, logs } = await startServer(t);
-  const workspace = new ExecWorkspace(config, "alice", "session-1", (message) => logs.push(message));
-  t.after(() => workspace.close());
-  const env = await workspace.env();
-  assert.equal(env.cwd, workspace.cwd);
-  assert.ok(workspace.cwd.startsWith(root));
+live(
+  "a conversation gets its own directory and runs commands there through the relay",
+  async (t) => {
+    const { root, config, logs } = await startServer(t);
+    const workspace = new ExecWorkspace(config, "alice", "session-1", (message) =>
+      logs.push(message),
+    );
+    t.after(() => workspace.close());
+    const env = await workspace.env();
+    assert.equal(env.cwd, workspace.cwd);
+    assert.ok(workspace.cwd.startsWith(root));
 
-  let output = "";
-  const run = await env.exec("pwd && echo \"$HOME\" && env | grep -c ^AGENT_ || true", {
-    onOutput: (text) => (output += text),
-  }, BACKGROUND_CONTEXT);
-  assert.ok(run.ok, JSON.stringify(run));
-  assert.equal(run.value.exitCode, 0);
-  const [cwd, home, inherited] = output.trim().split("\n");
-  assert.equal(cwd, workspace.cwd);
-  assert.equal(home, join(config.workspaceRoot, workspace.cwd.split("/").at(-2)));
-  // The daemon's environment is the server's minimal one, never the runtime's.
-  assert.equal(inherited, "0");
+    let output = "";
+    const run = await env.exec(
+      'pwd && echo "$HOME" && env | grep -c ^AGENT_ || true',
+      {
+        onOutput: (text) => (output += text),
+      },
+      BACKGROUND_CONTEXT,
+    );
+    assert.ok(run.ok, JSON.stringify(run));
+    assert.equal(run.value.exitCode, 0);
+    const [cwd, home, inherited] = output.trim().split("\n");
+    assert.equal(cwd, workspace.cwd);
+    assert.equal(home, join(config.workspaceRoot, workspace.cwd.split("/").at(-2)));
+    // The daemon's environment is the server's minimal one, never the runtime's.
+    assert.equal(inherited, "0");
 
-  const written = await env.writeFile(join(workspace.cwd, "data.csv"), "a,b\n1,2\n", BACKGROUND_CONTEXT);
-  assert.ok(written.ok);
-  assert.equal(await readFile(join(workspace.cwd, "data.csv"), "utf8"), "a,b\n1,2\n");
-  const read = await env.readTextFile("data.csv", BACKGROUND_CONTEXT);
-  assert.ok(read.ok && read.value === "a,b\n1,2\n");
+    const written = await env.writeFile(
+      join(workspace.cwd, "data.csv"),
+      "a,b\n1,2\n",
+      BACKGROUND_CONTEXT,
+    );
+    assert.ok(written.ok);
+    assert.equal(await readFile(join(workspace.cwd, "data.csv"), "utf8"), "a,b\n1,2\n");
+    const read = await env.readTextFile("data.csv", BACKGROUND_CONTEXT);
+    assert.ok(read.ok && read.value === "a,b\n1,2\n");
 
-  // Another conversation of the same owner shares the owner directory but not the session's.
-  const sibling = new ExecWorkspace(config, "alice", "session-2", () => {});
-  t.after(() => sibling.close());
-  const siblingEnv = await sibling.env();
-  assert.notEqual(siblingEnv.cwd, env.cwd);
-  const missing = await siblingEnv.exists("data.csv", BACKGROUND_CONTEXT);
-  assert.ok(missing.ok && missing.value === false);
+    // Another conversation of the same owner shares the owner directory but not the session's.
+    const sibling = new ExecWorkspace(config, "alice", "session-2", () => {});
+    t.after(() => sibling.close());
+    const siblingEnv = await sibling.env();
+    assert.notEqual(siblingEnv.cwd, env.cwd);
+    const missing = await siblingEnv.exists("data.csv", BACKGROUND_CONTEXT);
+    assert.ok(missing.ok && missing.value === false);
 
-  await removeWorkspace(config, "alice", "session-1", () => {});
-  assert.equal(existsSync(join(workspace.cwd, "data.csv")), false);
-  assert.ok(logs.some((line) => line.includes("daemon for alice-")));
-});
+    await removeWorkspace(config, "alice", "session-1", () => {});
+    assert.equal(existsSync(join(workspace.cwd, "data.csv")), false);
+    assert.ok(logs.some((line) => line.includes("daemon for alice-")));
+  },
+);
 
 live("the server closes a connection whose hello is not the relay's", async (t) => {
   const { config, logs } = await startServer(t);
@@ -108,7 +127,10 @@ live("the server closes a connection whose hello is not the relay's", async (t) 
       socket.on("error", () => resolve("closed"));
     });
   assert.equal(await closedBy("not json\n"), "closed");
-  assert.equal(await closedBy(`${JSON.stringify({ owner: "x", argv: ["sh", "-c", "id"] })}\n`), "closed");
+  assert.equal(
+    await closedBy(`${JSON.stringify({ owner: "x", argv: ["sh", "-c", "id"] })}\n`),
+    "closed",
+  );
   assert.equal(await closedBy("x".repeat(5000)), "closed");
   assert.equal(logs.filter((line) => line.includes("refused")).length, 3);
 });
@@ -120,25 +142,35 @@ live("the socket and its parent exclude workspace users", async (t) => {
 });
 
 const rootLive = canRun && process.getuid?.() === 0 ? test : test.skip;
-rootLive("isolated users cannot impersonate owners or read a colliding owner's files", async (t) => {
-  const { config } = await startServer(t, true);
-  const first = new ExecWorkspace(config, "user79", "s1", () => {});
-  const second = new ExecWorkspace(config, "user974", "s2", () => {});
-  t.after(() => { first.close(); second.close(); });
-  const firstEnv = await first.env();
-  const secondEnv = await second.env();
-  const secret = join(first.cwd, "private.txt");
-  assert.ok((await firstEnv.writeFile(secret, "private", BACKGROUND_CONTEXT)).ok);
-  assert.equal((await secondEnv.readTextFile(secret, BACKGROUND_CONTEXT)).ok, false);
-  const firstUid = (await stat(join(config.workspaceRoot, workspaceName("user79")))).uid;
-  const secondUid = (await stat(join(config.workspaceRoot, workspaceName("user974")))).uid;
-  assert.notEqual(firstUid, secondUid);
-  // No in-memory registry: reconnects and restarts recover the persisted uid.
-  assert.equal(workspaceUid(config.workspaceRoot, "user974"), secondUid);
-  let output = "";
-  const probe = `const s = require("node:net").connect(${JSON.stringify(config.socketPath)}); s.on("connect", () => { console.log("connected"); s.destroy(); }); s.on("error", e => console.log(e.code));`;
-  const binary = `'${process.execPath.replaceAll("'", "'\\''")}'`;
-  const run = await secondEnv.exec(`${binary} -e '${probe}'`, { onOutput: text => output += text }, BACKGROUND_CONTEXT);
-  assert.ok(run.ok);
-  assert.match(output, /EACCES/);
-});
+rootLive(
+  "isolated users cannot impersonate owners or read a colliding owner's files",
+  async (t) => {
+    const { config } = await startServer(t, true);
+    const first = new ExecWorkspace(config, "user79", "s1", () => {});
+    const second = new ExecWorkspace(config, "user974", "s2", () => {});
+    t.after(() => {
+      first.close();
+      second.close();
+    });
+    const firstEnv = await first.env();
+    const secondEnv = await second.env();
+    const secret = join(first.cwd, "private.txt");
+    assert.ok((await firstEnv.writeFile(secret, "private", BACKGROUND_CONTEXT)).ok);
+    assert.equal((await secondEnv.readTextFile(secret, BACKGROUND_CONTEXT)).ok, false);
+    const firstUid = (await stat(join(config.workspaceRoot, workspaceName("user79")))).uid;
+    const secondUid = (await stat(join(config.workspaceRoot, workspaceName("user974")))).uid;
+    assert.notEqual(firstUid, secondUid);
+    // No in-memory registry: reconnects and restarts recover the persisted uid.
+    assert.equal(workspaceUid(config.workspaceRoot, "user974"), secondUid);
+    let output = "";
+    const probe = `const s = require("node:net").connect(${JSON.stringify(config.socketPath)}); s.on("connect", () => { console.log("connected"); s.destroy(); }); s.on("error", e => console.log(e.code));`;
+    const binary = `'${process.execPath.replaceAll("'", "'\\''")}'`;
+    const run = await secondEnv.exec(
+      `${binary} -e '${probe}'`,
+      { onOutput: (text) => (output += text) },
+      BACKGROUND_CONTEXT,
+    );
+    assert.ok(run.ok);
+    assert.match(output, /EACCES/);
+  },
+);

@@ -15,13 +15,23 @@ import {
   runPipelineArgumentProblem,
 } from "../.test-dist/lib/approval/pipeline-plan-preview.js";
 import { preApprovalProblems } from "../.test-dist/lib/policy/agent-session-policy.js";
-import { canonicalArgs, hasGateApproval, HOST_WRITE_APPROVAL_KEY, recordGateApproval } from "../.test-dist/lib/approval/write-approval.js";
+import {
+  canonicalArgs,
+  hasGateApproval,
+  HOST_WRITE_APPROVAL_KEY,
+  recordGateApproval,
+} from "../.test-dist/lib/approval/write-approval.js";
 import { installQDashWriteGate } from "../.test-dist/lib/approval/write-gate.js";
 import { sdkOver } from "./helpers/sdk-session.mjs";
 
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:v1:${"b".repeat(64)}`;
-const SPEC = { spec_version: 3, name: "nightly", targets: { mux_ids: [0] }, steps: [{ type: "OneQubit", step_id: "one_qubit_check", tasks: [{ name: "CheckRabi" }] }] };
+const SPEC = {
+  spec_version: 3,
+  name: "nightly",
+  targets: { mux_ids: [0] },
+  steps: [{ type: "OneQubit", step_id: "one_qubit_check", tasks: [{ name: "CheckRabi" }] }],
+};
 const PLAN = {
   plan_id: "cpp-1",
   chip_id: "64Qv3",
@@ -43,7 +53,9 @@ const PLAN = {
       step_id: "one_qubit_check",
       kind: "calibration",
       tasks: ["CheckRabi"],
-      calls: [{ call_id: "CheckRabi", name: "CheckRabi", on_failure: "stop", settings: { run: { shots: { value: 1024 } } } }],
+      calls: [
+        { call_id: "CheckRabi", name: "CheckRabi", on_failure: "stop", settings: { run: { shots: { value: 1024 } } } },
+      ],
     },
   ],
   warnings: [{ path: "steps[0]", message: "probably unintended" }],
@@ -68,24 +80,58 @@ const DISPATCHED = {
 function registeredTools(api, { paused = [] } = {}) {
   const tools = new Map();
   const client = {
-    async listAgentSessions() { return paused; },
-    api: { async listCalibrationSessions() { return { items: [], has_more: false }; }, ...api },
+    async listAgentSessions() {
+      return paused;
+    },
+    api: {
+      async listCalibrationSessions() {
+        return { items: [], has_more: false };
+      },
+      ...api,
+    },
     config: { projectId: "project-1" },
   };
-  registerCalibrationPipelineTools({ registerTool(tool) { tools.set(tool.name, tool); } }, {
-    sdk: sdkOver,
-    async makeClient() { return client; },
-    async resolveChipId(_client, explicit) { return explicit ?? "64Qv3"; },
-  });
+  registerCalibrationPipelineTools(
+    {
+      registerTool(tool) {
+        tools.set(tool.name, tool);
+      },
+    },
+    {
+      sdk: sdkOver,
+      async makeClient() {
+        return client;
+      },
+      async resolveChipId(_client, explicit) {
+        return explicit ?? "64Qv3";
+      },
+    },
+  );
   return tools;
 }
 
-const previewOf = (plan = PLAN) => resolvePipelinePlanPreview({ async getPlan() { return plan; } }, { planId: plan.plan_id, chipId: plan.chip_id });
-const hostApproved = (toolCallId, preview) => ({ hasUI: false, [HOST_WRITE_APPROVAL_KEY]: { toolCallId, toolName: "qdash_run_pipeline", ...(preview ? { preview } : {}) } });
+const previewOf = (plan = PLAN) =>
+  resolvePipelinePlanPreview(
+    {
+      async getPlan() {
+        return plan;
+      },
+    },
+    { planId: plan.plan_id, chipId: plan.chip_id },
+  );
+const hostApproved = (toolCallId, preview) => ({
+  hasUI: false,
+  [HOST_WRITE_APPROVAL_KEY]: { toolCallId, toolName: "qdash_run_pipeline", ...(preview ? { preview } : {}) },
+});
 
 test("creating a plan stores it under a key from the tool call and returns its ID", async () => {
   const requests = [];
-  const tools = registeredTools({ async createCalibrationPipelinePlan(body) { requests.push(body); return PLAN; } });
+  const tools = registeredTools({
+    async createCalibrationPipelinePlan(body) {
+      requests.push(body);
+      return PLAN;
+    },
+  });
   const result = await tools.get("qdash_create_pipeline_plan").execute("call-7", { spec: SPEC });
   assert.deepEqual(requests, [{ chip_id: "64Qv3", spec: SPEC, idempotency_key: pipelinePlanKey("call-7") }]);
   assert.equal(pipelinePlanKey("call-7"), "qdash_create_pipeline_plan:call-7");
@@ -121,19 +167,46 @@ test("the preview refuses an expired plan and one for another chip or backend", 
   await assert.rejects(previewOf({ ...PLAN, expired: true }), /expired/);
   await assert.rejects(previewOf({ ...PLAN, expires_at: "2000-01-01T00:00:00Z" }), /expired/);
   await assert.rejects(
-    resolvePipelinePlanPreview({ async getPlan() { return PLAN; } }, { planId: "cpp-1", chipId: "16Qv1" }),
+    resolvePipelinePlanPreview(
+      {
+        async getPlan() {
+          return PLAN;
+        },
+      },
+      { planId: "cpp-1", chipId: "16Qv1" },
+    ),
     /for chip 64Qv3, not 16Qv1/,
   );
   await assert.rejects(
-    resolvePipelinePlanPreview({ async getPlan() { return PLAN; } }, { planId: "cpp-1", chipId: "64Qv3", backendName: "fake" }),
+    resolvePipelinePlanPreview(
+      {
+        async getPlan() {
+          return PLAN;
+        },
+      },
+      { planId: "cpp-1", chipId: "64Qv3", backendName: "fake" },
+    ),
     /backend qubex, not fake/,
   );
   await assert.rejects(
-    resolvePipelinePlanPreview({ async getPlan() { return { ...PLAN, plan_id: "cpp-2" }; } }, { planId: "cpp-1", chipId: "64Qv3" }),
+    resolvePipelinePlanPreview(
+      {
+        async getPlan() {
+          return { ...PLAN, plan_id: "cpp-2" };
+        },
+      },
+      { planId: "cpp-1", chipId: "64Qv3" },
+    ),
     /cannot be shown/,
   );
   const text = formatPlanApprovalPreview(await previewOf());
-  for (const shown of [/Review digest sha256:v1:a{64}/, /Starting qubits \(4\): 0, 1, 2, 3 \(MUX 0\)/, /CheckRabi on_failure=stop \{"run":\{"shots":\{"value":1024\}\}\}/, /steps\[0\]: probably unintended/, /"interval":153600/]) {
+  for (const shown of [
+    /Review digest sha256:v1:a{64}/,
+    /Starting qubits \(4\): 0, 1, 2, 3 \(MUX 0\)/,
+    /CheckRabi on_failure=stop \{"run":\{"shots":\{"value":1024\}\}\}/,
+    /steps\[0\]: probably unintended/,
+    /"interval":153600/,
+  ]) {
     assert.match(text, shown);
   }
 });
@@ -160,7 +233,15 @@ test("the review shows every setting the digest binds: manual rounds and filter 
     spec,
     steps: [
       PLAN.steps[0],
-      { index: 2, type: "FilterByMetric", name: "filter_by_metric", kind: "transform", tasks: [], calls: [], reference: { step: "check", call_id: null } },
+      {
+        index: 2,
+        type: "FilterByMetric",
+        name: "filter_by_metric",
+        kind: "transform",
+        tasks: [],
+        calls: [],
+        reference: { step: "check", call_id: null },
+      },
     ],
   };
   const preview = await previewOf(plan);
@@ -171,53 +252,126 @@ test("the review shows every setting the digest binds: manual rounds and filter 
   assert.match(text, /settings \{"step":"check","metric":"t1","threshold":12\.5,"inverse":true\}/);
   // The full normalized spec follows, so nothing the digest covers is left out.
   const disclosed = text.slice(text.indexOf("Approved spec (normalized, as stored):"));
-  assert.deepEqual(JSON.parse(disclosed.slice(disclosed.indexOf("\n") + 1, disclosed.lastIndexOf("\n\nCompleted"))), spec);
+  assert.deepEqual(
+    JSON.parse(disclosed.slice(disclosed.indexOf("\n") + 1, disclosed.lastIndexOf("\n\nCompleted"))),
+    spec,
+  );
   // Formatting never changes the stored preview.
   assert.deepEqual(preview.plan.spec, spec);
 });
 
 test("a host-approved plan runs with the shown digest, never one from the arguments", async () => {
   const requests = [];
-  const tools = registeredTools({ async executeCalibrationPipelinePlan(id, body) { requests.push([id, body]); return DISPATCHED; } });
+  const tools = registeredTools({
+    async executeCalibrationPipelinePlan(id, body) {
+      requests.push([id, body]);
+      return DISPATCHED;
+    },
+  });
   const run = tools.get("qdash_run_pipeline");
   const preview = await previewOf();
-  const result = await run.execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
+  const result = await run.execute(
+    "t",
+    { chipId: "64Qv3", planId: "cpp-1" },
+    undefined,
+    undefined,
+    hostApproved("t", preview),
+  );
   assert.equal(result.details.started, true);
   assert.equal(result.details.reviewDigest, DIGEST);
-  assert.deepEqual(requests, [["cpp-1", {
-    chip_id: "64Qv3",
-    expected_review_digest: DIGEST,
-    idempotency_key: "qdash_run_pipeline:t",
-    reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
-  }]]);
+  assert.deepEqual(requests, [
+    [
+      "cpp-1",
+      {
+        chip_id: "64Qv3",
+        expected_review_digest: DIGEST,
+        idempotency_key: "qdash_run_pipeline:t",
+        reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
+      },
+    ],
+  ]);
   // A digest the model adds is not a parameter and changes nothing.
   assert.equal("expectedReviewDigest" in run.parameters.properties, false);
 });
 
 test("a plan run without the shown plan, or for another plan, is refused and sends nothing", async () => {
   let dispatched = 0;
-  const tools = registeredTools({ async executeCalibrationPipelinePlan() { dispatched += 1; return DISPATCHED; } });
+  const tools = registeredTools({
+    async executeCalibrationPipelinePlan() {
+      dispatched += 1;
+      return DISPATCHED;
+    },
+  });
   const run = tools.get("qdash_run_pipeline");
   const preview = await previewOf();
-  await assert.rejects(run.execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t")), /does not carry the stored plan/);
-  await assert.rejects(run.execute("t", { chipId: "64Qv3", planId: "cpp-2" }, undefined, undefined, hostApproved("t", preview)), /differs from the one the user approved/);
-  await assert.rejects(run.execute("t", { chipId: "64Qv3", planId: "cpp-1", backendName: "fake" }, undefined, undefined, hostApproved("t", preview)), /backend differs/);
-  await assert.rejects(run.execute("t", { chipId: "64Qv3", planId: "cpp-1", spec: SPEC }, undefined, undefined, hostApproved("t", preview)), /exactly one/);
+  await assert.rejects(
+    run.execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t")),
+    /does not carry the stored plan/,
+  );
+  await assert.rejects(
+    run.execute("t", { chipId: "64Qv3", planId: "cpp-2" }, undefined, undefined, hostApproved("t", preview)),
+    /differs from the one the user approved/,
+  );
+  await assert.rejects(
+    run.execute(
+      "t",
+      { chipId: "64Qv3", planId: "cpp-1", backendName: "fake" },
+      undefined,
+      undefined,
+      hostApproved("t", preview),
+    ),
+    /backend differs/,
+  );
+  await assert.rejects(
+    run.execute(
+      "t",
+      { chipId: "64Qv3", planId: "cpp-1", spec: SPEC },
+      undefined,
+      undefined,
+      hostApproved("t", preview),
+    ),
+    /exactly one/,
+  );
   // Without any approval the plan is not run either.
-  await assert.rejects(run.execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, { hasUI: false }), /requires explicit confirmation/);
+  await assert.rejects(
+    run.execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, { hasUI: false }),
+    /requires explicit confirmation/,
+  );
   assert.equal(dispatched, 0);
-  assert.match(planBindingProblem({ kind: "calibration_pipeline_plan", planId: "cpp-1", chipId: "64Qv3", reviewDigest: "" }, { planId: "cpp-1", chipId: "64Qv3" }), /does not carry/);
+  assert.match(
+    planBindingProblem(
+      { kind: "calibration_pipeline_plan", planId: "cpp-1", chipId: "64Qv3", reviewDigest: "" },
+      { planId: "cpp-1", chipId: "64Qv3" },
+    ),
+    /does not carry/,
+  );
 });
 
 test("the tool's own dialog shows the plan it fetched and runs that digest", async () => {
   const requests = [];
   const tools = registeredTools({
-    async getCalibrationPipelinePlan(id) { assert.equal(id, "cpp-1"); return PLAN; },
-    async executeCalibrationPipelinePlan(id, body) { requests.push(body); return DISPATCHED; },
+    async getCalibrationPipelinePlan(id) {
+      assert.equal(id, "cpp-1");
+      return PLAN;
+    },
+    async executeCalibrationPipelinePlan(id, body) {
+      requests.push(body);
+      return DISPATCHED;
+    },
   });
   const shown = [];
-  const ctx = { hasUI: true, ui: { async confirm(_title, message) { shown.push(message); return true; } } };
-  const result = await tools.get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, ctx);
+  const ctx = {
+    hasUI: true,
+    ui: {
+      async confirm(_title, message) {
+        shown.push(message);
+        return true;
+      },
+    },
+  };
+  const result = await tools
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, ctx);
   assert.equal(result.details.started, true);
   assert.equal(requests[0].expected_review_digest, DIGEST);
   assert.match(shown.join("\n"), /Review digest sha256:v1:a{64}/);
@@ -225,22 +379,54 @@ test("the tool's own dialog shows the plan it fetched and runs that digest", asy
 });
 
 test("an expired plan is refused before the user is asked", async () => {
-  const tools = registeredTools({ async getCalibrationPipelinePlan() { return { ...PLAN, expired: true }; } });
+  const tools = registeredTools({
+    async getCalibrationPipelinePlan() {
+      return { ...PLAN, expired: true };
+    },
+  });
   let asked = 0;
-  const ctx = { hasUI: true, ui: { async confirm() { asked += 1; return true; } } };
-  await assert.rejects(tools.get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, ctx), /expired/);
+  const ctx = {
+    hasUI: true,
+    ui: {
+      async confirm() {
+        asked += 1;
+        return true;
+      },
+    },
+  };
+  await assert.rejects(
+    tools.get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, ctx),
+    /expired/,
+  );
   assert.equal(asked, 0);
 });
 
 test("a paused agent session blocks a plan on its expanded MUX qubits only", async () => {
-  const session = (qid) => [{ session_id: "s-1", chip_id: "64Qv3", status: "waiting_for_human", active_intervention_id: "i", policy: { qids: [qid] } }];
+  const session = (qid) => [
+    {
+      session_id: "s-1",
+      chip_id: "64Qv3",
+      status: "waiting_for_human",
+      active_intervention_id: "i",
+      policy: { qids: [qid] },
+    },
+  ];
   const preview = await previewOf();
   let dispatched = 0;
-  const api = { async executeCalibrationPipelinePlan() { dispatched += 1; return DISPATCHED; } };
-  const blocked = await registeredTools(api, { paused: session("3") }).get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
+  const api = {
+    async executeCalibrationPipelinePlan() {
+      dispatched += 1;
+      return DISPATCHED;
+    },
+  };
+  const blocked = await registeredTools(api, { paused: session("3") })
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
   assert.equal(blocked.details.blockedByPausedSession, true);
   assert.equal(dispatched, 0);
-  const elsewhere = await registeredTools(api, { paused: session("9") }).get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
+  const elsewhere = await registeredTools(api, { paused: session("9") })
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
   assert.equal(elsewhere.details.started, true);
   assert.equal(dispatched, 1);
 });
@@ -248,9 +434,16 @@ test("a paused agent session blocks a plan on its expanded MUX qubits only", asy
 test("a plan run whose answer does not confirm the plan is unknown, never retried", async () => {
   for (const change of [{ plan_id: null }, { review_digest: OTHER_DIGEST }]) {
     let dispatched = 0;
-    const tools = registeredTools({ async executeCalibrationPipelinePlan() { dispatched += 1; return { ...DISPATCHED, ...change }; } });
+    const tools = registeredTools({
+      async executeCalibrationPipelinePlan() {
+        dispatched += 1;
+        return { ...DISPATCHED, ...change };
+      },
+    });
     await assert.rejects(
-      tools.get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", await previewOf())),
+      tools
+        .get("qdash_run_pipeline")
+        .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", await previewOf())),
       /result unknown.*Do not start this run again/s,
     );
     assert.equal(dispatched, 1);
@@ -260,11 +453,17 @@ test("a plan run whose answer does not confirm the plan is unknown, never retrie
 test("a replayed approval still runs from its stored preview after the plan expired", async () => {
   // The preview was frozen with the approval; the approved call does not fetch the plan again.
   const tools = registeredTools({
-    async getCalibrationPipelinePlan() { throw new Error("must not fetch"); },
-    async executeCalibrationPipelinePlan() { return { ...DISPATCHED, replayed: true }; },
+    async getCalibrationPipelinePlan() {
+      throw new Error("must not fetch");
+    },
+    async executeCalibrationPipelinePlan() {
+      return { ...DISPATCHED, replayed: true };
+    },
   });
   const preview = await previewOf();
-  const result = await tools.get("qdash_run_pipeline").execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
+  const result = await tools
+    .get("qdash_run_pipeline")
+    .execute("t", { chipId: "64Qv3", planId: "cpp-1" }, undefined, undefined, hostApproved("t", preview));
   assert.equal(result.details.replayed, true);
 });
 
@@ -288,11 +487,26 @@ test("the CLI write gate fetches the plan before asking and binds the approval t
   const pi = gatePi();
   const resolved = [];
   installQDashWriteGate(pi, {
-    async resolvePreview(toolName, args) { resolved.push([toolName, args]); return previewOf(); },
+    async resolvePreview(toolName, args) {
+      resolved.push([toolName, args]);
+      return previewOf();
+    },
   });
-  const tools = registeredTools({ async executeCalibrationPipelinePlan(_id, body) { return { ...DISPATCHED, review_digest: body.expected_review_digest }; } });
+  const tools = registeredTools({
+    async executeCalibrationPipelinePlan(_id, body) {
+      return { ...DISPATCHED, review_digest: body.expected_review_digest };
+    },
+  });
   const shown = [];
-  const ctx = { hasUI: true, ui: { async confirm(_title, message) { shown.push(message); return true; } } };
+  const ctx = {
+    hasUI: true,
+    ui: {
+      async confirm(_title, message) {
+        shown.push(message);
+        return true;
+      },
+    },
+  };
   const args = { chipId: "64Qv3", planId: "cpp-1" };
   assert.equal(await pi.toolCall({ toolName: "qdash_run_pipeline", toolCallId: "g1", input: args }, ctx), undefined);
   assert.deepEqual(resolved, [["qdash_run_pipeline", args]]);
@@ -305,7 +519,11 @@ test("the CLI write gate fetches the plan before asking and binds the approval t
 
   // A plan that cannot be shown is blocked without a dialog.
   const failing = gatePi();
-  installQDashWriteGate(failing, { async resolvePreview() { throw new Error("Plan cpp-1 expired at then"); } });
+  installQDashWriteGate(failing, {
+    async resolvePreview() {
+      throw new Error("Plan cpp-1 expired at then");
+    },
+  });
   shown.length = 0;
   const blocked = await failing.toolCall({ toolName: "qdash_run_pipeline", toolCallId: "g2", input: args }, ctx);
   assert.equal(blocked.block, true);
@@ -314,15 +532,27 @@ test("the CLI write gate fetches the plan before asking and binds the approval t
   // Without a resolver the gate cannot show a plan, so it does not ask.
   const blind = gatePi();
   installQDashWriteGate(blind);
-  assert.equal((await blind.toolCall({ toolName: "qdash_run_pipeline", toolCallId: "g3", input: args }, ctx)).block, true);
+  assert.equal(
+    (await blind.toolCall({ toolName: "qdash_run_pipeline", toolCallId: "g3", input: args }, ctx)).block,
+    true,
+  );
 });
 
 test("the CLI write gate records the plan it showed, even if the resolver changes it later", async () => {
   const pi = gatePi();
   const returned = await previewOf();
-  installQDashWriteGate(pi, { async resolvePreview() { return returned; } });
+  installQDashWriteGate(pi, {
+    async resolvePreview() {
+      return returned;
+    },
+  });
   const sent = [];
-  const tools = registeredTools({ async executeCalibrationPipelinePlan(_id, body) { sent.push(body); return { ...DISPATCHED, review_digest: body.expected_review_digest }; } });
+  const tools = registeredTools({
+    async executeCalibrationPipelinePlan(_id, body) {
+      sent.push(body);
+      return { ...DISPATCHED, review_digest: body.expected_review_digest };
+    },
+  });
   const shown = [];
   const ctx = {
     hasUI: true,
@@ -345,7 +575,11 @@ test("the CLI write gate records the plan it showed, even if the resolver change
 
   // A preview that cannot be copied blocks the call before the user is asked.
   const uncopyable = gatePi();
-  installQDashWriteGate(uncopyable, { async resolvePreview() { return { ...(await previewOf()), plan: { bad: () => 1 } }; } });
+  installQDashWriteGate(uncopyable, {
+    async resolvePreview() {
+      return { ...(await previewOf()), plan: { bad: () => 1 } };
+    },
+  });
   shown.length = 0;
   const blocked = await uncopyable.toolCall({ toolName: "qdash_run_pipeline", toolCallId: "g7", input: args }, ctx);
   assert.equal(blocked.block, true);
@@ -353,11 +587,21 @@ test("the CLI write gate records the plan it showed, even if the resolver change
 });
 
 test("a gate approval recorded without the plan does not run the plan", async () => {
-  const tools = registeredTools({ async executeCalibrationPipelinePlan() { throw new Error("must not run"); } });
+  const tools = registeredTools({
+    async executeCalibrationPipelinePlan() {
+      throw new Error("must not run");
+    },
+  });
   const args = { chipId: "64Qv3", planId: "cpp-1" };
   recordGateApproval("g4", "qdash_run_pipeline", canonicalArgs(args));
-  await assert.rejects(tools.get("qdash_run_pipeline").execute("g4", args, undefined, undefined, { hasUI: false }), /does not carry the stored plan/);
+  await assert.rejects(
+    tools.get("qdash_run_pipeline").execute("g4", args, undefined, undefined, { hasUI: false }),
+    /does not carry the stored plan/,
+  );
   // Changed arguments are refused as for every reviewed write.
   recordGateApproval("g5", "qdash_run_pipeline", canonicalArgs(args), await previewOf());
-  await assert.rejects(tools.get("qdash_run_pipeline").execute("g5", { ...args, planId: "cpp-2" }, undefined, undefined, { hasUI: false }), /arguments changed/);
+  await assert.rejects(
+    tools.get("qdash_run_pipeline").execute("g5", { ...args, planId: "cpp-2" }, undefined, undefined, { hasUI: false }),
+    /arguments changed/,
+  );
 });

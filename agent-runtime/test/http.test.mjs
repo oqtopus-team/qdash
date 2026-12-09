@@ -44,7 +44,6 @@ test("hasBearerToken requires the configured credential", () => {
   assert.equal(hasBearerToken("Bearer secret", "secret"), true);
 });
 
-
 test("runtime credentials load from a file and fail closed when absent or empty", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "runtime-auth-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
