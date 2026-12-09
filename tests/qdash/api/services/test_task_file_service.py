@@ -13,6 +13,7 @@ from qdash.api.lib.task_catalog import (
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.common.config.loader import ConfigLoader
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
 
@@ -777,3 +778,32 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     files.close()
 
     assert len(list(Path("/dev/fd").iterdir())) == baseline
+
+
+def test_get_backend_config_accepts_adapter_without_exposing_it(
+    monkeypatch, tmp_path: Path
+) -> None:
+    config_dir = tmp_path / "config"
+    (config_dir / "app").mkdir(parents=True)
+    (config_dir / "app" / "backend.yaml").write_text(
+        "default_backend: qubex\n"
+        "backends:\n"
+        "  qubex:\n    description: hw\n    tasks:\n      One Qubit: [CheckRabi]\n"
+        "  my_backend:\n    description: lab\n    adapter: my_lab.backend:MyBackend\n"
+        "    tasks:\n      One Qubit: [CheckT1]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    ConfigLoader.clear_cache()
+    clear_backend_config_cache()
+    try:
+        response = TaskFileService(calibtasks_base_path=tmp_path).get_backend_config()
+    finally:
+        ConfigLoader.clear_cache()
+        clear_backend_config_cache()
+
+    assert response.model_dump()["backends"] == {
+        "qubex": {"description": "hw", "tasks": ["CheckRabi"]},
+        "my_backend": {"description": "lab", "tasks": ["CheckT1"]},
+    }

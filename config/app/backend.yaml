@@ -17,6 +17,16 @@ default_backend: qubex
 # =============================================================================
 # Backend Definitions
 # =============================================================================
+# qubex and fake are built in. Enable another backend by pointing `adapter` at
+# a BaseBackend subclass, or a factory that returns one, in a module the
+# workflow worker can import; it is imported only when the backend is selected.
+#
+#   my_backend:
+#     description: "Lab backend"
+#     adapter: "my_lab.backend:MyBackend"
+#     tasks:
+#       One Qubit:
+#         - CheckRabi
 backends:
   # ---------------------------------------------------------------------------
   # Qubex Backend (Production - Real Quantum Hardware)

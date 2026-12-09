@@ -2,30 +2,31 @@
 
 QDash owns the :class:`BaseBackend` contract; this module decides which
 implementations may stand behind a backend name. The built-in ``qubex`` and
-``fake`` backends always win their names. Other packages add a backend without
-touching QDash by declaring an entry point in the ``qdash.backends`` group, or
-by calling :func:`register_backend`; neither may claim a built-in name or a name
-another source already claims.
+``fake`` backends always own their names. Another backend is enabled
+explicitly, by an ``adapter: "<module>:<attribute>"`` entry under
+``backends.<name>`` in ``config/app/backend.yaml``, or in process by
+:func:`register_backend`; neither may claim a built-in name or a name the other
+already claims.
 
-An entry point or registered target is either a concrete ``BaseBackend``
-subclass or a factory callable; QDash calls it with the session config mapping
-and rejects any result that is not a ``BaseBackend`` instance.
+An adapter or registered target is either a concrete ``BaseBackend`` subclass
+or a factory callable; QDash calls it with the session config mapping and
+rejects any result that is not a ``BaseBackend`` instance.
 """
 
+import importlib
 import inspect
+import keyword
 import re
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any, Final
 
+from qdash.common.config.backend import load_backend_config
 from qdash.workflow.engine.backend.base import BaseBackend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-
-BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
 
 BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 """A ``BaseBackend`` subclass or a callable that builds one from the session config."""
@@ -59,7 +60,8 @@ def _load_fake_backend(config: Mapping[str, Any], mux_mapping: "MuxMapping | Non
     return FakeBackend(config)
 
 
-# Each built-in backend package is imported only when that backend is selected.
+# Each backend class module is imported when its backend is created, not when
+# this registry is imported.
 _BUILTIN_LOADERS: Final[Mapping[str, _BuiltinLoader]] = {
     "qubex": _load_qubex_backend,
     "fake": _load_fake_backend,
@@ -79,6 +81,25 @@ class _PluginSource:
     load: Callable[[], object]
 
 
+@dataclass(frozen=True)
+class AdapterSpec:
+    """A parsed ``"<module>:<attribute>"`` adapter reference."""
+
+    module: str
+    attribute: str
+
+    def load(self) -> object:
+        """Import the module and return the referenced attribute."""
+        target: object = importlib.import_module(self.module)
+        for part in self.attribute.split("."):
+            try:
+                target = getattr(target, part)
+            except AttributeError as e:
+                msg = f"Adapter '{self.module}:{self.attribute}' has no attribute {part!r}"
+                raise BackendRegistrationError(msg) from e
+        return target
+
+
 def validate_backend_name(name: str) -> str:
     """Return ``name`` if it is a valid backend name, else raise ``BackendRegistrationError``.
 
@@ -92,6 +113,26 @@ def validate_backend_name(name: str) -> str:
         )
         raise BackendRegistrationError(msg)
     return name
+
+
+def _is_dotted_identifier(path: str) -> bool:
+    return all(part.isidentifier() and not keyword.iskeyword(part) for part in path.split("."))
+
+
+def parse_adapter(backend: str, adapter: str) -> AdapterSpec:
+    """Parse ``adapter`` as ``"<module.path>:<attribute.path>"`` or raise.
+
+    Both sides are dotted Python identifiers, without empty segments or
+    surrounding whitespace.
+    """
+    module, sep, attribute = adapter.partition(":")
+    if not sep or not _is_dotted_identifier(module) or not _is_dotted_identifier(attribute):
+        msg = (
+            f"Backend {backend!r} adapter {adapter!r} is malformed: expected "
+            "'<module.path>:<AttributeName>', such as 'my_lab.backend:MyBackend'"
+        )
+        raise BackendRegistrationError(msg)
+    return AdapterSpec(module=module, attribute=attribute)
 
 
 def validate_backend_target(name: str, target: object) -> _CheckedTarget:
@@ -120,9 +161,9 @@ def validate_backend_target(name: str, target: object) -> _CheckedTarget:
 def register_backend(name: str, target: BackendFactory, *, overwrite: bool = False) -> None:
     """Register a backend under ``name`` for this process.
 
-    Use this for backends that are not installed with a ``qdash.backends``
-    entry point. Built-in names cannot be registered; an existing registration
-    is replaced only with ``overwrite=True``.
+    Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``;
+    this is for tests and code that embeds QDash. Built-in names cannot be
+    registered, and an existing registration is replaced only with ``overwrite=True``.
     """
     validate_backend_name(name)
     if name in _BUILTIN_LOADERS:
@@ -136,11 +177,19 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
         _registered[name] = factory
 
 
-def _plugin_sources() -> dict[str, _PluginSource]:
-    """Collect registered and entry-point backends, rejecting conflicting names.
+def _configured_adapters() -> dict[str, str]:
+    """Return the ``adapter`` of each ``backend.yaml`` entry that sets one."""
+    return {
+        name: definition.adapter
+        for name, definition in load_backend_config().backends.items()
+        if definition.adapter is not None
+    }
 
-    Entry points are read from package metadata only; their modules are not
-    imported until the backend is created.
+
+def _plugin_sources() -> dict[str, _PluginSource]:
+    """Collect registered and configured backends, rejecting conflicting names.
+
+    Adapters are parsed here but imported only when their backend is created.
     """
     with _registry_lock:
         registered = dict(_registered)
@@ -148,18 +197,18 @@ def _plugin_sources() -> dict[str, _PluginSource]:
         name: _PluginSource(name=name, origin="register_backend()", load=lambda f=factory: f)
         for name, factory in registered.items()
     }
-    for entry_point in entry_points(group=BACKEND_ENTRY_POINT_GROUP):
-        name = entry_point.name
-        origin = f"entry point {name} = {entry_point.value}"
-        validate_backend_name(name)
+    for name, adapter in _configured_adapters().items():
+        origin = f"backend.yaml adapter {adapter!r}"
         if name in _BUILTIN_LOADERS:
-            msg = f"{origin} conflicts with the built-in {name!r} backend"
+            msg = f"Backend {name!r} is built in; remove its {origin}"
             raise BackendRegistrationError(msg)
+        validate_backend_name(name)
+        spec = parse_adapter(name, adapter)
         existing = sources.get(name)
         if existing is not None:
-            msg = f"{origin} conflicts with {existing.origin} for backend {name!r}"
+            msg = f"Backend {name!r} {origin} conflicts with {existing.origin}"
             raise BackendRegistrationError(msg)
-        sources[name] = _PluginSource(name=name, origin=origin, load=entry_point.load)
+        sources[name] = _PluginSource(name=name, origin=origin, load=spec.load)
     return sources
 
 

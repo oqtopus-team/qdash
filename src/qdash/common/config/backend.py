@@ -15,6 +15,9 @@ class BackendDefinition(BaseModel):
 
     description: str = ""
     tasks: dict[str, list[str]] = Field(default_factory=dict)
+    # "<module>:<attribute>" of a BaseBackend subclass or factory; the workflow
+    # backend registry validates and imports it. Built-in backends omit it.
+    adapter: str | None = None
 
 
 class BackendConfig(BaseModel):

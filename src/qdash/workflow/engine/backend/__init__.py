@@ -29,8 +29,8 @@ create_backend
 
 register_backend / available_backends (``engine/backend/registry.py``)
     Contract-validated registry. Built-in ``qubex`` and ``fake`` backends
-    always own their names; other packages add backends through the
-    ``qdash.backends`` entry point group or ``register_backend()``.
+    always own their names; other backends are enabled by an ``adapter`` in
+    ``config/app/backend.yaml`` or, in process, by ``register_backend()``.
 
 Backend Interface
 -----------------
@@ -76,13 +76,15 @@ Usage Example
 
 Adding a New Backend
 --------------------
-1. Implement the ``BaseBackend`` interface in your own package and override the
-   hooks it needs. Its constructor (or a factory function) takes the session
+1. Implement the ``BaseBackend`` interface in an importable module and override
+   the hooks it needs. Its constructor (or a factory function) takes the session
    config mapping.
-2. Declare it as an entry point so QDash discovers it without core changes::
+2. Enable it under its name in ``config/app/backend.yaml``; no packaging or
+   change to QDash is needed::
 
-       [project.entry-points."qdash.backends"]
-       my_backend = "my_package.backend:MyBackend"
+       backends:
+         my_backend:
+           adapter: "my_lab.backend:MyBackend"
 
    Names are lowercase identifiers and cannot be ``qubex`` or ``fake``.
 """
@@ -91,7 +93,6 @@ from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
 from qdash.workflow.engine.backend.factory import create_backend
 from qdash.workflow.engine.backend.fake import FakeBackend
 from qdash.workflow.engine.backend.registry import (
-    BACKEND_ENTRY_POINT_GROUP,
     BackendFactory,
     BackendRegistrationError,
     available_backends,
@@ -99,7 +100,6 @@ from qdash.workflow.engine.backend.registry import (
 )
 
 __all__ = [
-    "BACKEND_ENTRY_POINT_GROUP",
     "BackendFactory",
     "BackendRegistrationError",
     "BackendSessionConfig",

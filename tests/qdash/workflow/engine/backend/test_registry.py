@@ -1,28 +1,35 @@
-"""Tests for the contract-validated backend registry and plugin discovery."""
+"""Tests for the contract-validated backend registry and ``backend.yaml`` adapters."""
 
 import sys
 import threading
-from collections.abc import Iterator, Mapping
+import uuid
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
 from typing_extensions import override
 
+from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.common.config.loader import ConfigLoader
 from qdash.workflow.engine import backend as backend_pkg
 from qdash.workflow.engine.backend import registry
 from qdash.workflow.engine.backend.base import BaseBackend
 from qdash.workflow.engine.backend.factory import create_backend, create_backend_for_execution
 from qdash.workflow.engine.backend.fake import FakeBackend
 from qdash.workflow.engine.backend.registry import (
-    BACKEND_ENTRY_POINT_GROUP,
     BackendRegistrationError,
     available_backends,
+    parse_adapter,
     register_backend,
 )
 from qdash.workflow.engine.config import CalibConfig
+
+ADAPTERS = "qdash_test_backend_adapters"
 
 
 class CustomBackend(BaseBackend):
@@ -67,35 +74,54 @@ class NotABackend:
         self.config = config
 
 
-@dataclass(frozen=True)
-class _EntryPoint:
-    """The part of ``importlib.metadata.EntryPoint`` the registry reads."""
+def make_custom(config: Mapping[str, Any]) -> BaseBackend:
+    return CustomBackend({**config, "from_factory": True})
 
-    name: str
-    target: object
-    value: str = "plugin.module:target"
-    group: str = BACKEND_ENTRY_POINT_GROUP
 
-    def load(self) -> object:
-        if isinstance(self.target, BaseException):
-            raise self.target
-        return self.target
+def make_wrong(config: Mapping[str, Any]) -> object:
+    return NotABackend(config)
+
+
+WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 
 
 @pytest.fixture(autouse=True)
-def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
+    """Start each test with no registrations and no ``backend.yaml``."""
     monkeypatch.setattr(registry, "_registered", {})
-    _install_entry_points(monkeypatch, [])
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    ConfigLoader.clear_cache()
+    clear_backend_config_cache()
+    adapters = ModuleType(ADAPTERS)
+    for name, value in {
+        "CustomBackend": CustomBackend,
+        "AbstractCustomBackend": AbstractCustomBackend,
+        "BaseBackend": BaseBackend,
+        "NotABackend": NotABackend,
+        "make_custom": make_custom,
+        "make_wrong": make_wrong,
+        "Namespace": SimpleNamespace(Backend=CustomBackend),
+        "NOT_CALLABLE": "not callable",
+    }.items():
+        setattr(adapters, name, value)
+    monkeypatch.setitem(sys.modules, ADAPTERS, adapters)
+    yield
+    ConfigLoader.clear_cache()
+    clear_backend_config_cache()
 
 
-def _install_entry_points(monkeypatch: pytest.MonkeyPatch, eps: list[_EntryPoint]) -> MagicMock:
-    def fake_entry_points(*, group: str) -> Iterator[_EntryPoint]:
-        assert group == BACKEND_ENTRY_POINT_GROUP
-        return iter(eps)
+@pytest.fixture
+def write_backend_yaml(tmp_path: Path) -> WriteBackendYaml:
+    def write(backends: Mapping[str, Mapping[str, Any]]) -> None:
+        path = tmp_path / "config" / "app" / "backend.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"default_backend": "qubex", "backends": {k: dict(v) for k, v in backends.items()}}
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        ConfigLoader.clear_cache()
+        clear_backend_config_cache()
 
-    spy = MagicMock(side_effect=fake_entry_points)
-    monkeypatch.setattr(registry, "entry_points", spy)
-    return spy
+    return write
 
 
 def _config(backend_name: str) -> CalibConfig:
@@ -110,15 +136,20 @@ def _config(backend_name: str) -> CalibConfig:
 
 
 def test_public_api_is_exported_from_backend_package() -> None:
-    assert backend_pkg.BACKEND_ENTRY_POINT_GROUP == "qdash.backends"
     assert backend_pkg.available_backends is available_backends
     assert backend_pkg.register_backend is register_backend
     assert backend_pkg.BackendRegistrationError is BackendRegistrationError
     assert issubclass(BackendRegistrationError, ValueError)
+    assert not hasattr(backend_pkg, "BACKEND_ENTRY_POINT_GROUP")
 
 
-def test_builtin_backends_are_available_without_plugins() -> None:
+def test_missing_backend_yaml_falls_back_to_builtins_and_registrations() -> None:
     assert available_backends() == ("qubex", "fake")
+
+    register_backend("in_process", CustomBackend)
+
+    assert available_backends() == ("qubex", "fake", "in_process")
+    assert isinstance(create_backend("in_process", {}), CustomBackend)
 
 
 def test_creates_builtin_fake_backend() -> None:
@@ -139,8 +170,23 @@ def test_creates_builtin_qubex_backend_with_mux_mapping(monkeypatch: pytest.Monk
     qubex_cls.assert_called_once_with(config, mux_mapping=mapping)
 
 
-def test_loads_backend_subclass_from_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_entry_points(monkeypatch, [_EntryPoint("custom", CustomBackend)])
+def test_builtin_entries_without_adapter_are_accepted(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"qubex": {"description": "hw"}, "fake": {"tasks": {"One": ["CheckT1"]}}})
+
+    assert available_backends() == ("qubex", "fake")
+    assert isinstance(create_backend("fake", {}), FakeBackend)
+
+
+def test_entries_without_adapter_are_not_backends(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"tasks_only": {"description": "lists tasks, no adapter"}})
+
+    assert available_backends() == ("qubex", "fake")
+    with pytest.raises(ValueError, match="Unsupported BACKEND: 'tasks_only'"):
+        create_backend("tasks_only", {})
+
+
+def test_loads_backend_subclass_from_adapter(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:CustomBackend"}})
 
     backend = create_backend("custom", {"chip_id": "chip-1"}, mux_mapping=MagicMock())
 
@@ -149,11 +195,8 @@ def test_loads_backend_subclass_from_entry_point(monkeypatch: pytest.MonkeyPatch
     assert available_backends() == ("qubex", "fake", "custom")
 
 
-def test_loads_factory_callable_from_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
-    def factory(config: Mapping[str, Any]) -> BaseBackend:
-        return CustomBackend({**config, "from_factory": True})
-
-    _install_entry_points(monkeypatch, [_EntryPoint("via_factory", factory)])
+def test_loads_factory_callable_from_adapter(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"via_factory": {"adapter": f"{ADAPTERS}:make_custom"}})
 
     backend = create_backend("via_factory", {"chip_id": "chip-1"})
 
@@ -161,9 +204,41 @@ def test_loads_factory_callable_from_entry_point(monkeypatch: pytest.MonkeyPatch
     assert backend.config == {"chip_id": "chip-1", "from_factory": True}
 
 
-def test_entry_points_are_not_imported_until_selected(monkeypatch: pytest.MonkeyPatch) -> None:
-    broken = _EntryPoint("broken", ModuleNotFoundError("plugin_missing"))
-    _install_entry_points(monkeypatch, [broken])
+def test_adapter_resolves_dotted_attribute_path(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"nested": {"adapter": f"{ADAPTERS}:Namespace.Backend"}})
+
+    assert isinstance(create_backend("nested", {}), CustomBackend)
+
+
+def test_adapter_module_is_imported_only_when_selected(
+    write_backend_yaml: WriteBackendYaml, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = f"qdash_lazy_adapter_{uuid.uuid4().hex}"
+    plugin_dir = tmp_path / "plugins"
+    plugin_dir.mkdir()
+    (plugin_dir / f"{module}.py").write_text(
+        "from qdash.workflow.engine.backend.fake import FakeBackend\n\n\n"
+        "def make(config):\n    return FakeBackend(config)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(plugin_dir))
+    write_backend_yaml({"lazy": {"adapter": f"{module}:make"}})
+
+    try:
+        assert available_backends() == ("qubex", "fake", "lazy")
+        assert isinstance(create_backend("fake", {}), FakeBackend)
+        assert module not in sys.modules
+
+        assert isinstance(create_backend("lazy", {}), FakeBackend)
+        assert module in sys.modules
+    finally:
+        sys.modules.pop(module, None)
+
+
+def test_unimportable_adapter_affects_only_its_backend(
+    write_backend_yaml: WriteBackendYaml,
+) -> None:
+    write_backend_yaml({"broken": {"adapter": "qdash_missing_adapter_module:Backend"}})
 
     assert available_backends() == ("qubex", "fake", "broken")
     assert isinstance(create_backend("fake", {}), FakeBackend)
@@ -171,82 +246,103 @@ def test_entry_points_are_not_imported_until_selected(monkeypatch: pytest.Monkey
         create_backend("broken", {})
 
 
-def test_plugins_are_listed_in_name_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_entry_points(
-        monkeypatch, [_EntryPoint("zeta", CustomBackend), _EntryPoint("alpha", CustomBackend)]
-    )
-    register_backend("mid", CustomBackend)
+def test_missing_adapter_attribute_is_rejected(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:Missing"}})
 
-    assert available_backends() == ("qubex", "fake", "alpha", "mid", "zeta")
+    with pytest.raises(BackendRegistrationError, match="has no attribute 'Missing'"):
+        create_backend("custom", {})
 
 
 @pytest.mark.parametrize(
-    ("target", "message"),
+    "adapter",
     [
-        (NotABackend, "is not a BaseBackend subclass"),
-        (AbstractCustomBackend, "is abstract"),
-        (BaseBackend, "is abstract"),
-        ("plugin.module:target", "neither a BaseBackend subclass nor a callable"),
+        "",
+        "my_lab.backend",
+        "my_lab.backend:",
+        ":MyBackend",
+        ".my_lab:MyBackend",
+        "my_lab.:MyBackend",
+        "my_lab..backend:MyBackend",
+        "my_lab.backend:MyBackend.",
+        "my_lab.backend:My-Backend",
+        "my-lab.backend:MyBackend",
+        " my_lab.backend:MyBackend",
+        "my_lab.backend:MyBackend:extra",
+        "my_lab.class:MyBackend",
+        "my_lab/backend.py:MyBackend",
     ],
 )
-def test_rejects_entry_point_targets_that_break_the_contract(
-    monkeypatch: pytest.MonkeyPatch, target: object, message: str
+def test_rejects_malformed_adapter(write_backend_yaml: WriteBackendYaml, adapter: str) -> None:
+    write_backend_yaml({"custom": {"adapter": adapter}})
+
+    with pytest.raises(BackendRegistrationError, match="is malformed"):
+        available_backends()
+
+
+@pytest.mark.parametrize(
+    ("adapter", "module", "attribute"),
+    [
+        ("my_lab.backend:MyBackend", "my_lab.backend", "MyBackend"),
+        ("lab:factories.make", "lab", "factories.make"),
+    ],
+)
+def test_parses_well_formed_adapter(adapter: str, module: str, attribute: str) -> None:
+    spec = parse_adapter("custom", adapter)
+
+    assert (spec.module, spec.attribute) == (module, attribute)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "message"),
+    [
+        ("NotABackend", "is not a BaseBackend subclass"),
+        ("AbstractCustomBackend", "is abstract"),
+        ("BaseBackend", "is abstract"),
+        ("NOT_CALLABLE", "neither a BaseBackend subclass nor a callable"),
+    ],
+)
+def test_rejects_adapter_targets_that_break_the_contract(
+    write_backend_yaml: WriteBackendYaml, attribute: str, message: str
 ) -> None:
-    _install_entry_points(monkeypatch, [_EntryPoint("bad", target)])
+    write_backend_yaml({"bad": {"adapter": f"{ADAPTERS}:{attribute}"}})
 
     with pytest.raises(BackendRegistrationError, match=message):
         create_backend("bad", {})
 
 
-def test_rejects_factory_returning_non_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    def factory(config: Mapping[str, Any]) -> object:
-        return NotABackend(config)
-
-    _install_entry_points(monkeypatch, [_EntryPoint("bad_factory", factory)])
+def test_rejects_factory_returning_non_backend(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml({"bad_factory": {"adapter": f"{ADAPTERS}:make_wrong"}})
 
     with pytest.raises(BackendRegistrationError, match="returned NotABackend, not a BaseBackend"):
         create_backend("bad_factory", {})
 
 
-@pytest.mark.parametrize("name", ["", " ", "My_Backend", "1backend", "my-backend", "my backend"])
-def test_rejects_invalid_entry_point_names(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    _install_entry_points(monkeypatch, [_EntryPoint(name, CustomBackend)])
+@pytest.mark.parametrize("name", ["My_Backend", "1backend", "my-backend", "_custom"])
+def test_rejects_invalid_adapter_backend_names(
+    write_backend_yaml: WriteBackendYaml, name: str
+) -> None:
+    write_backend_yaml({name: {"adapter": f"{ADAPTERS}:CustomBackend"}})
 
     with pytest.raises(BackendRegistrationError, match="Invalid backend name"):
         available_backends()
 
 
-@pytest.mark.parametrize("name", ["", "Custom", "custom-backend", "_custom"])
+@pytest.mark.parametrize("name", ["", "Custom", "custom-backend", "_custom", " custom"])
 def test_register_backend_rejects_invalid_names(name: str) -> None:
     with pytest.raises(BackendRegistrationError, match="Invalid backend name"):
         register_backend(name, CustomBackend)
 
 
-def test_rejects_duplicate_entry_point_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_entry_points(
-        monkeypatch,
-        [
-            _EntryPoint("custom", CustomBackend, value="first.module:Backend"),
-            _EntryPoint("custom", CustomBackend, value="second.module:Backend"),
-        ],
-    )
-
-    with pytest.raises(BackendRegistrationError, match=r"second\.module:Backend conflicts with"):
-        create_backend("custom", {})
-
-
 @pytest.mark.parametrize("name", ["qubex", "fake"])
-def test_entry_points_cannot_hijack_builtin_backends(
-    monkeypatch: pytest.MonkeyPatch, name: str
+def test_adapter_cannot_hijack_builtin_backends(
+    write_backend_yaml: WriteBackendYaml, name: str
 ) -> None:
-    hijacker = MagicMock()
-    _install_entry_points(monkeypatch, [_EntryPoint(name, hijacker)])
+    write_backend_yaml({name: {"adapter": f"{ADAPTERS}:CustomBackend"}})
 
-    with pytest.raises(BackendRegistrationError, match=f"conflicts with the built-in '{name}'"):
+    with pytest.raises(BackendRegistrationError, match=f"Backend '{name}' is built in"):
         create_backend(name, {})
-    with pytest.raises(BackendRegistrationError, match="built-in"):
+    with pytest.raises(BackendRegistrationError, match="is built in"):
         available_backends()
-    hijacker.assert_not_called()
 
 
 @pytest.mark.parametrize("name", ["qubex", "fake"])
@@ -255,11 +351,11 @@ def test_register_backend_cannot_replace_builtin_backends(name: str) -> None:
         register_backend(name, CustomBackend, overwrite=True)
 
 
-def test_entry_point_conflicting_with_registered_backend_is_rejected(
-    monkeypatch: pytest.MonkeyPatch,
+def test_adapter_conflicting_with_registered_backend_is_rejected(
+    write_backend_yaml: WriteBackendYaml,
 ) -> None:
     register_backend("custom", CustomBackend)
-    _install_entry_points(monkeypatch, [_EntryPoint("custom", CustomBackend)])
+    write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:CustomBackend"}})
 
     with pytest.raises(BackendRegistrationError, match=r"conflicts with register_backend\(\)"):
         available_backends()
@@ -290,21 +386,37 @@ def test_register_backend_validates_target_eagerly(target: Any, message: str) ->
     assert available_backends() == ("qubex", "fake")
 
 
-def test_unknown_backend_error_lists_available_backends(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_entry_points(monkeypatch, [_EntryPoint("from_ep", CustomBackend)])
+def test_backends_are_listed_in_name_order(write_backend_yaml: WriteBackendYaml) -> None:
+    write_backend_yaml(
+        {
+            "zeta": {"adapter": f"{ADAPTERS}:CustomBackend"},
+            "alpha": {"adapter": f"{ADAPTERS}:make_custom"},
+        }
+    )
+    register_backend("mid", CustomBackend)
+
+    assert available_backends() == ("qubex", "fake", "alpha", "mid", "zeta")
+
+
+def test_unknown_backend_error_lists_available_backends(
+    write_backend_yaml: WriteBackendYaml,
+) -> None:
+    write_backend_yaml({"from_yaml": {"adapter": f"{ADAPTERS}:CustomBackend"}})
     register_backend("in_process", CustomBackend)
 
     with pytest.raises(ValueError, match="Unsupported BACKEND: 'missing'") as exc_info:
         create_backend("missing", {})
 
     assert str(exc_info.value).endswith(
-        "Available backends: 'qubex', 'fake', 'from_ep', 'in_process'."
+        "Available backends: 'qubex', 'fake', 'from_yaml', 'in_process'."
     )
     assert not isinstance(exc_info.value, BackendRegistrationError)
 
 
-def test_create_backend_for_execution_uses_plugin_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    _install_entry_points(monkeypatch, [_EntryPoint("custom", CustomBackend)])
+def test_create_backend_for_execution_uses_adapter_backend(
+    write_backend_yaml: WriteBackendYaml,
+) -> None:
+    write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:CustomBackend"}})
     config = _config("custom")
 
     backend = create_backend_for_execution(config, "manager-1")
@@ -328,7 +440,10 @@ def frequent_thread_switches() -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("frequent_thread_switches")
-def test_concurrent_registration_and_discovery_do_not_race() -> None:
+def test_concurrent_registration_and_discovery_do_not_race(
+    write_backend_yaml: WriteBackendYaml,
+) -> None:
+    write_backend_yaml({"from_yaml": {"adapter": f"{ADAPTERS}:CustomBackend"}})
     names = [f"plugin_{i}" for i in range(1000)]
     start = threading.Barrier(4)
 
@@ -352,4 +467,4 @@ def test_concurrent_registration_and_discovery_do_not_race() -> None:
         for future in futures:
             future.result()
 
-    assert available_backends() == ("qubex", "fake", *sorted(names))
+    assert available_backends() == ("qubex", "fake", *sorted([*names, "from_yaml"]))
