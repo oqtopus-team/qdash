@@ -15,13 +15,7 @@ import type {
 } from "@/types/agentChat";
 import { ChatMarkdown } from "@/features/chat/ChatMarkdown";
 import { FigureStrip, figuresInSteps } from "@/features/chat/ChatFigures";
-import {
-  ToolDetails,
-  hasDetails,
-  stepPreview,
-  stepTitle,
-  toolIcon,
-} from "@/features/chat/ToolStepDetails";
+import { ToolDetails, hasDetails, stepPreview, toolIcon } from "@/features/chat/ToolStepDetails";
 import {
   ExecutionProgress,
   executionIdFromArgs,
@@ -34,23 +28,14 @@ import {
   ChainOfThoughtTrigger,
 } from "@/components/ui/ChainOfThought";
 import { Loader } from "@/components/ui/Loader";
-
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
-}
-
-/** Re-render once per second while something is running, for live timers. */
-export function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [active]);
-  return now;
-}
+import {
+  activityShownInTrace,
+  currentActivity,
+  formatDuration,
+  QUIET_AFTER_MS,
+  stepTitle,
+  useNow,
+} from "@/features/chat/traceActivity";
 
 /** Which model judged a plot and, on request, exactly what it was sent. */
 function EvaluationPanel({ evaluation }: { evaluation: ToolEvaluation }) {
@@ -705,44 +690,6 @@ export function LiveTrace({
   );
 }
 
-/** What an active tool call is doing, phrased as an ongoing activity. */
-function toolActivity(step: ToolStep): string {
-  const title = stepTitle(step);
-  // Tools without a phrased title fall back to their label, which names no action.
-  return title === step.label ? `Running ${step.label}` : title;
-}
-
-function activeTools(steps: TraceStep[]): ToolStep[] {
-  return steps.filter(
-    (s): s is ToolStep => s.kind === "tool" && (s.status === "drafting" || s.status === "running"),
-  );
-}
-
-function isThinking(steps: TraceStep[]): boolean {
-  return steps.some((s) => s.kind === "thinking" && s.endedAt === undefined);
-}
-
-/**
- * The one thing the streaming turn is doing now, read from its steps: a call
- * being written or run, a thought, or the answer. Between events it is what the
- * server last said it was doing, or null when it has said nothing.
- */
-export function currentActivity(steps: TraceStep[], statusMessage: string | null): string | null {
-  const active = activeTools(steps);
-  if (active.length > 1) {
-    const running = active.filter((s) => s.status === "running").length;
-    return running > 1 ? `Running ${running} tools` : toolActivity(active[active.length - 1]);
-  }
-  if (active.length === 1) return toolActivity(active[0]);
-  if (isThinking(steps)) return "Thinking";
-  const last = steps[steps.length - 1];
-  if (last?.kind === "text" && last.text) return "Writing the answer";
-  return statusMessage;
-}
-
-/** How long a turn may send nothing before the footer says when it last did. */
-export const QUIET_AFTER_MS = 30_000;
-
 /**
  * What the footer says about the turn's connection, apart from what the turn
  * does: that it is reconnecting, or, once the turn has sent nothing for a while,
@@ -760,11 +707,6 @@ export function connectionNote(
     return { lost: true, text: `Connection lost, reconnecting · ${last}` };
   }
   return silent >= QUIET_AFTER_MS ? { lost: false, text: `Connected · ${last}` } : null;
-}
-
-/** Whether a row of the live trace already shows what the turn is doing. */
-function activityShownInTrace(steps: TraceStep[]): boolean {
-  return activeTools(steps).length > 0 || isThinking(steps);
 }
 
 /**

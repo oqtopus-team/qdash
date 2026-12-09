@@ -3,8 +3,13 @@
 import { twMerge } from "tailwind-merge";
 import type { SessionRun } from "@/contexts/AgentChatSessionContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
-import { currentActivity, formatDuration, QUIET_AFTER_MS, useNow } from "@/features/chat/ChatTrace";
-import { stepTitle } from "@/features/chat/ToolStepDetails";
+import {
+  currentActivity,
+  formatDuration,
+  QUIET_AFTER_MS,
+  stepTitle,
+  useNow,
+} from "@/features/chat/traceActivity";
 import type {
   ChatMessage,
   AgentBlocksResult,

@@ -72,6 +72,28 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Every page needs React and the TanStack router and query runtime. Their own chunks
+        // keep the entry small and stay cached across app releases. Heavy libraries (Plotly,
+        // Monaco, BlockNote, XYFlow, Mermaid) are left to dynamic imports, so they load only on
+        // the pages that render them.
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: "vendor-tanstack",
+              test: /[\\/]node_modules[\\/]@tanstack[\\/](history|query-core|react-query|react-router|router-core|store|react-store)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: true,
     port: Number(process.env.PORT || process.env.UI_DEV_PORT || 5713),

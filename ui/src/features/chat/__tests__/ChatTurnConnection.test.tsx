@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { TraceStep, TurnConnection } from "@/types/agentChat";
 
-import { QUIET_AFTER_MS, TurnActivity, connectionNote, currentActivity } from "../ChatTrace";
+import { TurnActivity, connectionNote } from "../ChatTrace";
+import { QUIET_AFTER_MS, currentActivity } from "../traceActivity";
 
 afterEach(cleanup);
 
