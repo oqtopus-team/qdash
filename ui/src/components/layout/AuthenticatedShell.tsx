@@ -1,5 +1,3 @@
-"use client";
-
 import { AppLink } from "@/components/ui/AppLink";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
@@ -22,12 +20,11 @@ import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 
-interface AppLayoutProps {
+interface AuthenticatedShellProps {
   children: React.ReactNode;
 }
 
-// Pages that should not show sidebar and navbar
-const PUBLIC_PATHS = ["/login"];
+// Pages a signed-in user without project membership can still open.
 const PROJECT_OPTIONAL_PATH_PREFIXES = ["/admin", "/settings"];
 
 function ProjectAccessState() {
@@ -83,31 +80,28 @@ function AppMain({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AppLayout({ children }: AppLayoutProps) {
+/**
+ * The app chrome around every signed-in page: sidebar, navbar, mobile tab bar, the agent dock
+ * and chat providers, the project-access state, and the forced password change. The `_auth`
+ * route layout renders it; public pages such as login never mount it.
+ */
+export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const navigate = useNavigate();
   const { user, username } = useAuth();
   const { currentProject, projectId, loading: projectLoading, projects } = useProject();
-  const isPublicPage = PUBLIC_PATHS.includes(pathname);
   const isProjectOptionalPage = PROJECT_OPTIONAL_PATH_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix),
   );
-  const shouldRequireProject = !isPublicPage && !isProjectOptionalPage;
   const hasProjectAccess = projects.length > 0 && currentProject !== null;
-  const showProjectAccessState = shouldRequireProject && !projectLoading && !hasProjectAccess;
+  const showProjectAccessState = !isProjectOptionalPage && !projectLoading && !hasProjectAccess;
 
   useEffect(() => {
-    if (!isPublicPage && user?.must_change_password && pathname !== "/settings") {
+    if (user?.must_change_password && pathname !== "/settings") {
       void navigate({ href: "/settings", replace: true });
     }
-  }, [isPublicPage, pathname, navigate, user?.must_change_password]);
+  }, [pathname, navigate, user?.must_change_password]);
 
-  // Public pages (login, etc.) - render without sidebar/navbar
-  if (isPublicPage) {
-    return <>{children}</>;
-  }
-
-  // Authenticated pages - render with sidebar and navbar
   return (
     <SidebarProvider>
       <AgentChatSessionProvider

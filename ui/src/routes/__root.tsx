@@ -1,7 +1,7 @@
 import { Navigate, Outlet, createRootRouteWithContext } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { NotFoundPage } from "@/components/layout/NotFoundPage";
 import { RouteErrorPage } from "@/components/layout/RouteErrorPage";
 import { TopProgressBar } from "@/components/layout/TopProgressBar";
@@ -23,15 +23,20 @@ function RootLayout() {
   return (
     <Providers queryClient={queryClient}>
       <TopProgressBar />
-      <AppLayout>
-        <Outlet />
-      </AppLayout>
+      <Outlet />
     </Providers>
   );
 }
 
-/** An unknown URL is a 404 for a signed-in user; anyone else is sent to sign in first. */
+/**
+ * An unknown URL is a 404 for a signed-in user, inside the app chrome; anyone else is sent to
+ * sign in first. No `_auth` page matched, so the root renders the chrome around the 404 itself.
+ */
 function RootNotFound() {
   if (!getAccessToken()) return <Navigate to="/login" replace />;
-  return <NotFoundPage />;
+  return (
+    <AuthenticatedShell>
+      <NotFoundPage />
+    </AuthenticatedShell>
+  );
 }

@@ -7,7 +7,7 @@ export const Route = createFileRoute("/_auth/chat/")({
   component: ChatPage,
 });
 
-// Sessions come from AgentChatSessionProvider in AppLayout, shared with the
+// Sessions come from AgentChatSessionProvider in AuthenticatedShell, shared with the
 // in-app sidebar and floating window.
 function ChatPage() {
   return (
