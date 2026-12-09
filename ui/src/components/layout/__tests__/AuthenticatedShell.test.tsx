@@ -1,16 +1,28 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 /** The URL the layout is rendered at. */
 let currentUrl = "/workflow/new";
 
+const LAB = { project_id: "p1", name: "Lab" };
+const session = vi.hoisted(() => ({
+  systemRole: "user",
+  mustChangePassword: false,
+  projects: [] as Array<{ project_id: string; name: string }>,
+}));
+
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    user: { username: "tester", system_role: "user" },
+    user: {
+      username: "tester",
+      system_role: session.systemRole,
+      must_change_password: session.mustChangePassword,
+    },
     logout: vi.fn(),
   }),
 }));
@@ -18,8 +30,8 @@ vi.mock("@/contexts/AuthContext", () => ({
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     canEdit: true,
-    currentProject: { project_id: "p1", name: "Lab" },
-    projects: [{ project_id: "p1", name: "Lab" }],
+    currentProject: session.projects[0] ?? null,
+    projects: session.projects,
     loading: false,
     switchProject: vi.fn(),
   }),
@@ -59,29 +71,25 @@ vi.mock("@/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
 
 function renderLayout() {
   return renderWithRouter(
-    <AppLayout>
+    <AuthenticatedShell>
       <div data-testid="page">Page</div>
-    </AppLayout>,
+    </AuthenticatedShell>,
     { url: currentUrl },
   );
 }
 
-describe("AppLayout navigation chrome", () => {
-  afterEach(() => {
-    cleanup();
-    currentUrl = "/workflow/new";
-  });
+beforeEach(() => {
+  session.systemRole = "user";
+  session.mustChangePassword = false;
+  session.projects = [LAB];
+});
 
-  it("renders no navigation chrome on the login page", () => {
-    currentUrl = "/login";
-    renderLayout();
+afterEach(() => {
+  cleanup();
+  currentUrl = "/workflow/new";
+});
 
-    expect(screen.getByTestId("page")).toBeTruthy();
-    expect(screen.queryByRole("navigation")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
-    expect(document.querySelector("main")).toBeNull();
-  });
-
+describe("AuthenticatedShell navigation chrome", () => {
   it("keeps the desktop rail and adds the tab bar after main in the content column", () => {
     const { container } = renderLayout();
 
@@ -237,9 +245,8 @@ describe("AppLayout navigation chrome", () => {
   });
 });
 
-describe("AppLayout room for the Ask Agent tab", () => {
+describe("AuthenticatedShell room for the Ask Agent tab", () => {
   afterEach(() => {
-    cleanup();
     mockAgentTabShown.mockReturnValue(true);
   });
 
@@ -254,5 +261,66 @@ describe("AppLayout room for the Ask Agent tab", () => {
     renderLayout();
     const main = document.querySelector("main")!;
     expect(main.style.getPropertyValue("--agent-tab-inset")).toBe("");
+  });
+});
+
+describe("AuthenticatedShell project access", () => {
+  it("replaces a project page with the no-access state for a user without a project", async () => {
+    session.projects = [];
+    const { container } = renderLayout();
+
+    expect(screen.queryByTestId("page")).toBeNull();
+    expect(screen.getByRole("heading", { name: "No project access" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(screen.queryByRole("link", { name: "Open Admin" })).toBeNull();
+    // The chrome stays, so the user can still reach Settings from the navigation.
+    const main = container.querySelector("main");
+    expect(main).not.toBeNull();
+    await expectNoA11yViolations(main!);
+  });
+
+  it("offers the admin page to a system administrator without a project", () => {
+    session.projects = [];
+    session.systemRole = "admin";
+    renderLayout();
+
+    expect(screen.getByRole("link", { name: "Open Admin" })).toHaveAttribute("href", "/admin");
+  });
+
+  it.each(["/admin", "/settings"])("opens %s without a project", (url) => {
+    session.projects = [];
+    currentUrl = url;
+    renderLayout();
+
+    expect(screen.getByTestId("page")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "No project access" })).toBeNull();
+  });
+});
+
+describe("AuthenticatedShell forced password change", () => {
+  it("sends a user who must change the password to the settings page", () => {
+    session.mustChangePassword = true;
+    const { navigate } = renderLayout();
+
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/settings", replace: true }),
+    );
+  });
+
+  it("leaves the user on the settings page while the change is pending", () => {
+    session.mustChangePassword = true;
+    currentUrl = "/settings";
+    const { navigate } = renderLayout();
+
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("leaves a user with a current password where they are", () => {
+    const { navigate } = renderLayout();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

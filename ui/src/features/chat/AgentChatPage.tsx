@@ -114,8 +114,8 @@ export function AgentChatPage() {
   const hasMessages = Boolean(activeSession && activeSession.messages.length > 0);
 
   return (
-    // Fill the area AppLayout leaves under the navbar; on phones that excludes the tab bar,
-    // which a fixed viewport height would push the composer under.
+    // Fill the area AuthenticatedShell leaves under the navbar; on phones that excludes the tab
+    // bar, which a fixed viewport height would push the composer under.
     <div className="relative flex h-full bg-base-100 overflow-hidden">
       {showSidebar && (
         <>

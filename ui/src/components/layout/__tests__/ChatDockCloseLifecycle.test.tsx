@@ -3,13 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import { renderWithRouter } from "@/test/router";
 
 /*
- * The production composition of the in-app chat: the real AppLayout with its real
+ * The production composition of the in-app chat: the real AuthenticatedShell with its real
  * AgentChatSessionProvider, ChatDockProvider, ChatNotifier, AgentDockSidebar, MiniChatWindow,
  * DockedChatPanel, and ChatThread. Only the route, the signed-in user, the navigation chrome,
  * and the network are stubbed. Closing a surface with its X must hide it and nothing else.
@@ -195,10 +195,10 @@ function renderApp() {
   return renderWithRouter(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <AppLayout>
+        <AuthenticatedShell>
           <Probe />
           <div data-testid="page">Page</div>
-        </AppLayout>
+        </AuthenticatedShell>
       </QueryClientProvider>
     </StrictMode>,
     { url: "/execution" },

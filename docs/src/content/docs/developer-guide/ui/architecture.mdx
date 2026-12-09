@@ -42,10 +42,13 @@ ID and passes its paths down. Two kinds of lower-level import remain allowed:
 
 ## Route and Layout Model
 
-`routes/__root.tsx` renders the providers, the app layout, and the error and not-found pages.
+`routes/__root.tsx` renders the providers and the error and not-found pages.
 `routes/_public/` holds login; `routes/_auth/` holds authenticated pages. Their `beforeLoad`
 guards redirect by the presence of the access token, but backend authorization remains
-authoritative. Every page runs in the browser: Caddy serves `index.html` for any page path and
+authoritative. The `_auth` layout wraps its pages in `AuthenticatedShell`
+(`ui/src/components/layout/AuthenticatedShell.tsx`): the sidebar, navbar, agent dock, chat
+providers, the no-project-access state, and the forced password change. The `_public` layout
+renders its pages without that shell. Every page runs in the browser: Caddy serves `index.html` for any page path and
 sends `/api` directly to FastAPI, including chat streams. Deployment settings come from
 `/runtime-config.js` through `ui/src/lib/runtimeConfig.ts`, not from build-time variables.
 
