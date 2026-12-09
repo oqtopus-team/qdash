@@ -29,7 +29,8 @@ import {
   runTimingLabel,
   triggerLabel,
 } from "./evaluationDisplay";
-import { lastRunsPage, runsPage, runsPageParams } from "./evaluationRunsPaging";
+import { lastRunsPage, runsPage } from "./evaluationRunsPaging";
+import { evaluationRunsListParams } from "./evaluationsPrefetch";
 import { ExecutionDiagnosesList } from "./ExecutionDiagnosesList";
 
 const EMPTY_TASKS: TaskInfo[] = [];
@@ -277,11 +278,7 @@ export function EvaluationRunsPageContent() {
     );
 
   const params = useMemo(
-    () => ({
-      chip_id: chipId || undefined,
-      task: taskName || undefined,
-      ...runsPageParams(page),
-    }),
+    () => evaluationRunsListParams(chipId, taskName, page),
     [chipId, taskName, page],
   );
   const {

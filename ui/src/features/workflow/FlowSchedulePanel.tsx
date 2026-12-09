@@ -14,13 +14,9 @@ import { dateToDateInput, formatDateTime } from "@/lib/utils/datetime";
 import { sortSchedulesByNextRun } from "@/lib/utils/flowSchedules";
 
 import type { ScheduleFlowRequest, FlowScheduleSummary } from "@/schemas";
+import { flowSchedulesQueryOptions } from "@/features/workflow/workflowQueries";
 
-import {
-  scheduleFlow,
-  listFlowSchedules,
-  deleteFlowSchedule,
-  updateFlowSchedule,
-} from "@/client/flow/flow";
+import { scheduleFlow, deleteFlowSchedule, updateFlowSchedule } from "@/client/flow/flow";
 
 interface FlowSchedulePanelProps {
   flowName: string;
@@ -80,8 +76,7 @@ export function FlowSchedulePanel({ flowName, archived = false }: FlowSchedulePa
 
   // Fetch schedules for this flow
   const { data: schedulesData, isLoading } = useQuery({
-    queryKey: ["flow-schedules", flowName],
-    queryFn: () => listFlowSchedules(flowName),
+    ...flowSchedulesQueryOptions(flowName),
     refetchInterval: 10000, // Refresh every 10 seconds
   });
 

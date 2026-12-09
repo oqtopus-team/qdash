@@ -5,8 +5,8 @@ import { CalendarClock, Clock, ExternalLink } from "lucide-react";
 
 import type { FlowScheduleSummary } from "@/schemas";
 
-import { listAllFlowSchedules } from "@/client/flow/flow";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { allFlowSchedulesQueryOptions } from "@/features/workflow/workflowQueries";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { sortSchedulesByNextRun } from "@/lib/utils/flowSchedules";
 
@@ -80,8 +80,7 @@ function SectionShell({
  */
 export function FlowSchedulesSection() {
   const { data, isLoading, error } = useQuery({
-    queryKey: ["flow-schedules"],
-    queryFn: () => listAllFlowSchedules(),
+    ...allFlowSchedulesQueryOptions(),
     refetchInterval: 10000,
   });
 

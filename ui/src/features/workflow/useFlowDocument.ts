@@ -7,8 +7,9 @@ import type { GetFlowResponse, SaveFlowRequest } from "@/schemas";
 
 import { useGetCurrentUser } from "@/client/auth/auth";
 import { useListChips } from "@/client/chip/chip";
-import { getFlow, getListFlowsQueryKey, saveFlow } from "@/client/flow/flow";
+import { getListFlowsQueryKey, saveFlow } from "@/client/flow/flow";
 import type { JourneyContext } from "@/features/first-calibration/useFirstCalibrationJourney";
+import { flowQueryOptions } from "@/features/workflow/workflowQueries";
 import {
   flowPropertiesSchema,
   type FlowPropertiesFormData,
@@ -166,11 +167,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
   // The properties as last loaded or saved, the baseline of `arePropertiesDirty`.
   const [savedProperties, setSavedProperties] = useState<FlowPropertiesFormInput>(EMPTY_PROPERTIES);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["flow", name],
-    queryFn: () => getFlow(name as string),
-    enabled: Boolean(name),
-  });
+  const { data, isLoading, error } = useQuery(flowQueryOptions(name));
   const flow = name ? data?.data : undefined;
 
   // The signed-in user, read when a workflow loads without a saved username.

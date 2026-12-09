@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   prefetchLoaderDeps,
+  prefetchLoaderDepsOn,
   prefetchProjectId,
   startPagePrefetch,
   type PagePrefetch,
@@ -56,6 +57,19 @@ describe("prefetchLoaderDeps", () => {
       searchStr: "?chip=64Q&project=p1",
     });
     expect(prefetchLoaderDeps({ search: {} })).toEqual({ searchStr: "" });
+  });
+});
+
+describe("prefetchLoaderDepsOn", () => {
+  it("keys the loader by the project and the named params only", () => {
+    const deps = prefetchLoaderDepsOn("chip");
+    expect(deps({ search: { chip: "64Q", project: "p1", aview: "cdf" } })).toEqual({
+      searchStr: "?project=p1&chip=64Q",
+    });
+    expect(deps({ search: { aview: "cdf" } })).toEqual({ searchStr: "" });
+    expect(prefetchLoaderDepsOn()({ search: { project: "p1", start: "x" } })).toEqual({
+      searchStr: "?project=p1",
+    });
   });
 });
 
