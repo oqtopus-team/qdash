@@ -24,9 +24,16 @@ default_backend: qubex
 # declares a `mux_mapping` parameter also receives the chip's MUX mapping.
 # When qubex or fake omits `adapter`, it uses the adapter shown below.
 #
+# Optional `options` holds deployment-level defaults that reach the backend as
+# `backend_options` in its session config. A run's own `backend_options`
+# override them key by key (top-level keys only).
+#
 #   my_backend:
 #     description: "Lab backend"
 #     adapter: "my_lab.backend:MyBackend"
+#     options:
+#       rack: "B"
+#       shots_cap: 1024
 #     tasks:
 #       One Qubit:
 #         - CheckRabi

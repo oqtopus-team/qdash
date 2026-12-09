@@ -35,8 +35,11 @@ class CalibConfig:
         configuration_mode: Control layout for the session. ``None`` leaves the
             choice to the backend; ``ExecutionRuntime`` fills in the backend's
             ``default_configuration_mode()`` so its workers inherit one value.
-        backend_options: Backend-specific session settings, passed to the
-            backend unchanged as ``backend_options`` in its session config
+        backend_options: Backend-specific session settings. They reach the
+            backend as ``backend_options`` in its session config, merged over
+            the backend's deployment-level ``options`` in
+            ``config/app/backend.yaml``; top-level keys here override those
+            defaults
         task_parameters: Task-scoped run parameters, input overrides, and
             ``update_calibration_parameters`` in the canonical form of
             :mod:`qdash.workflow.engine.task_parameters`
