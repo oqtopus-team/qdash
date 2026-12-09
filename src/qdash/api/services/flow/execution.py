@@ -10,14 +10,17 @@ from qdash.api.lib.errors import ConflictError, ExternalDependencyError
 from qdash.api.services.flow.prefect_gateway import PrefectGateway, SystemDeployment
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
+    ExecutionResourceScope,
     resolve_execution_resource_scope,
     resolve_workflow_resource_scope,
 )
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository import MongoExecutionRepository
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash.repository.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
@@ -25,7 +28,6 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from qdash.api.services.flow.types import CalibrationRunNote, FlowRunContext
-    from qdash.common.execution_resources import ExecutionResourceScope
     from qdash.repository import MongoExecutionLockRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -359,7 +361,17 @@ def _resource_scope(
     """The hardware a run claims: the whole chip for a workflow, else its targets' scope."""
     if workflow:
         return resolve_workflow_resource_scope(chip_id)
-    return resolve_execution_resource_scope(chip_id, parameters, project_id=project_id)
+    normalized_chip_id = chip_id.strip()
+    try:
+        # The project scopes the chip lookup that yields its topology's MUX mapping.
+        mux_mapping = (
+            resolve_chip_mux_mapping(project_id, normalized_chip_id)
+            if project_id != "" and normalized_chip_id != ""
+            else MuxMapping.legacy()
+        )
+    except MuxMappingError:
+        return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
+    return resolve_execution_resource_scope(chip_id, parameters, mux_mapping=mux_mapping)
 
 
 def _flow_run_url(public_url: str, flow_run_id: str) -> str:

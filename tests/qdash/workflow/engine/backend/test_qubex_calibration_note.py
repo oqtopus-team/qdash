@@ -32,7 +32,7 @@ def test_update_note_keeps_base_and_transition_labels(
         ),
     )
     monkeypatch.setattr(
-        "qdash.common.domain.qubit.qid_to_label_from_chip",
+        "qdash.workflow.engine.backend.qubex.labels.qid_to_label_from_chip",
         lambda *_args, **_kwargs: "Q00",
     )
 

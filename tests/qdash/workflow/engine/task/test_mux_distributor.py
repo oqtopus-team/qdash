@@ -70,7 +70,7 @@ def test_unpinned_mapping_fails_before_fanout_without_a_chip_lookup() -> None:
 
     with (
         patch(
-            "qdash.common.mux_mapping.resolve_chip_mux_mapping",
+            "qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups({2: ["40", "41"]}),
         ) as resolve,
         patch.object(distributor, "_distribute_to_qid") as distribute_to_qid,
@@ -89,7 +89,7 @@ def test_pinned_mapping_ignores_a_changed_chip_topology() -> None:
     distributor = _distributor(pinned)
 
     with patch(
-        "qdash.common.mux_mapping.resolve_chip_mux_mapping",
+        "qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping",
         return_value=MuxMapping.from_groups({2: ["40", "41", "42", "43"]}),
     ) as resolve:
         assert _fanout(distributor, "40") == ["41"]
@@ -152,7 +152,7 @@ def test_execution_mapping_reaches_the_distributor_without_a_chip_lookup() -> No
     )
     distributor = context.executor._mux_distributor
 
-    with patch("qdash.common.mux_mapping.resolve_chip_mux_mapping") as resolve:
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping") as resolve:
         assert _fanout(distributor, "12") == ["3"]
 
     resolve.assert_not_called()
@@ -250,7 +250,7 @@ def test_unpinned_mux_task_fails_before_running_without_a_chip_lookup() -> None:
 
     with (
         patch(
-            "qdash.common.mux_mapping.resolve_chip_mux_mapping",
+            "qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping",
             return_value=MuxMapping.legacy(),
         ) as resolve,
         pytest.raises(MuxMappingError, match="no pinned MUX mapping"),
@@ -270,7 +270,7 @@ def test_unpinned_execution_still_runs_tasks_that_do_not_fan_out(task_type: str)
     executor = _executor(None)
     task = _ProbeTask("SystemProbe", task_type, is_mux_level=False)
 
-    with patch("qdash.common.mux_mapping.resolve_chip_mux_mapping") as resolve:
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping") as resolve:
         _, result = _execute(executor, task, "0")
 
     assert result.success
@@ -282,7 +282,7 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
     executor = _executor(MuxMapping.legacy())
     task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
 
-    with patch("qdash.common.mux_mapping.resolve_chip_mux_mapping") as resolve:
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping") as resolve:
         _, result = _execute(executor, task, "4")
 
     assert result.success
@@ -310,7 +310,7 @@ def test_unpinned_mux_batch_fails_before_batch_run_without_a_chip_lookup() -> No
 
     with (
         patch(
-            "qdash.common.mux_mapping.resolve_chip_mux_mapping",
+            "qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping",
             return_value=MuxMapping.legacy(),
         ) as resolve,
         pytest.raises(MuxMappingError, match="no pinned MUX mapping"),
@@ -335,7 +335,7 @@ def test_unpinned_execution_still_runs_batches_that_do_not_fan_out(task_type: st
     executor = _executor(None)
     task = _ProbeTask("BatchProbe", task_type, is_mux_level=False)
 
-    with patch("qdash.common.mux_mapping.resolve_chip_mux_mapping") as resolve:
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping") as resolve:
         _, results = _execute_batch(executor, task, ["0", "4"])
 
     assert all(result.success for result in results.values())
@@ -348,7 +348,7 @@ def test_pinned_mux_batch_runs_once_and_postprocesses_each_qid() -> None:
     executor = _executor(mapping)
     task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
 
-    with patch("qdash.common.mux_mapping.resolve_chip_mux_mapping") as resolve:
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping") as resolve:
         _, results = _execute_batch(executor, task, ["12", "3"])
 
     assert all(result.success for result in results.values())

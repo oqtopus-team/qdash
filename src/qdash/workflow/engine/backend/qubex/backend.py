@@ -10,11 +10,11 @@ from typing_extensions import override
 from qdash.common.mux_mapping import (
     MuxMapping,
     check_qubex_mux_mapping,
-    resolve_chip_mux_mapping,
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.task import TaskTypes
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash.workflow.engine.backend.base import BaseBackend
 from qdash.workflow.engine.backend.qubex.params_overlay import (
     QubexParamsOverlay,
@@ -387,7 +387,7 @@ class QubexBackend(BaseBackend):
         # We keep only entries that belong to the qid that was just calibrated.
         # Note: qid is numeric (e.g. "16") but keys use label format (e.g. "Q16").
         if qid is not None:
-            from qdash.common.domain.qubit import qid_to_label_from_chip
+            from qdash.workflow.engine.backend.qubex.labels import qid_to_label_from_chip
 
             label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
 

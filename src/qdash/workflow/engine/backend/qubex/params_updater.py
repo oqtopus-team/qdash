@@ -87,7 +87,7 @@ class QubexParamsUpdater(YamlParamsUpdater):
         chip_id = cast("str | None", config.get("chip_id")) or self._chip_id
         if project_id and chip_id is not None and chip_id != "":
             try:
-                from qdash.common.domain.qubit import qid_to_label_from_chip
+                from qdash.workflow.engine.backend.qubex.labels import qid_to_label_from_chip
 
                 return qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
             except Exception:

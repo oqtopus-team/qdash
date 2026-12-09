@@ -16,7 +16,6 @@ from ruamel.yaml.comments import CommentedMap
 
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.units import convert_param_value_for_yaml
-from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -480,12 +479,10 @@ class YamlParamsUpdater:
 
     @staticmethod
     def _extract_value(param: Any) -> float | int | str | None:
-        if isinstance(param, ParameterModel):
-            return YamlParamsUpdater._coerce_value(param.value)
-
         if isinstance(param, dict) and "value" in param:
             return YamlParamsUpdater._coerce_value(param.get("value"))
 
+        # Parameter models expose ``value`` as an attribute; bare values pass through.
         value = getattr(param, "value", param)
         return YamlParamsUpdater._coerce_value(value)
 
@@ -502,12 +499,7 @@ class YamlParamsUpdater:
 
     @staticmethod
     def _param_unit(param: Any) -> str | None:
-        if isinstance(param, ParameterModel):
-            unit: Any = param.unit
-        elif isinstance(param, dict):
-            unit = param.get("unit")
-        else:
-            unit = getattr(param, "unit", None)
+        unit: Any = param.get("unit") if isinstance(param, dict) else getattr(param, "unit", None)
         return unit if isinstance(unit, str) and unit.strip() else None
 
     @staticmethod

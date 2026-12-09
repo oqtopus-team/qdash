@@ -264,3 +264,90 @@ def test_api_services_do_not_swallow_http_exception() -> None:
         "body and replaces the intended status code. Add `except HTTPException: raise` or "
         "`except AppError: raise` before the broad handler:\n" + "\n".join(violations)
     )
+
+
+# `qdash.common` is the bottom layer shared by the API and the workflow worker. It must not
+# reach into persistence, the datamodel, or a runtime-only dependency (Qubex runs only in the
+# worker, Plotly only in the API), so neither service has to install the other's stack.
+_COMMON_FORBIDDEN_IMPORTS = (
+    "qdash.dbmodel",
+    "qdash.repository",
+    "qdash.datamodel",
+    "qubex",
+    "plotly",
+)
+
+
+def _module_package(path: Path) -> str:
+    """Dotted package a file under ``src/`` resolves its relative imports against."""
+    parts = path.relative_to(REPO_ROOT / "src").with_suffix("").parts
+    return ".".join(parts[:-1])
+
+
+def _imported_modules(tree: ast.AST, package: str) -> Iterator[tuple[int, str]]:
+    """Yield every absolute module an import names, with relative imports resolved.
+
+    ``from X import name`` yields both ``X`` and ``X.name`` so that importing a
+    subpackage by name (``from qdash import dbmodel``) is checked like a module.
+    """
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield node.lineno, alias.name
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0:
+                base = node.module or ""
+            else:
+                package_parts = package.split(".")
+                anchor = package_parts[: len(package_parts) - (node.level - 1)]
+                base = ".".join([*anchor, *([node.module] if node.module is not None else [])])
+            yield node.lineno, base
+            for alias in node.names:
+                if alias.name != "*":
+                    yield node.lineno, f"{base}.{alias.name}"
+
+
+def _forbidden_common_imports(source: str, package: str) -> list[tuple[int, str]]:
+    return [
+        (line, module)
+        for line, module in _imported_modules(ast.parse(source), package)
+        if any(
+            module == forbidden or module.startswith(f"{forbidden}.")
+            for forbidden in _COMMON_FORBIDDEN_IMPORTS
+        )
+    ]
+
+
+def test_common_layer_does_not_import_upper_layers() -> None:
+    """`qdash.common` imports, lazy and type-only ones included, stay below its consumers."""
+    common = REPO_ROOT / "src/qdash/common"
+    violations = [
+        f"{_relative(path)}:{line}: {module}"
+        for path in sorted(common.rglob("*.py"))
+        for line, module in _forbidden_common_imports(
+            path.read_text(encoding="utf-8"), _module_package(path)
+        )
+    ]
+
+    assert not violations, (
+        "qdash.common must stay importable without the database, datamodel, Qubex or Plotly. "
+        "Move the code to the layer that owns the dependency (repository, workflow or api) "
+        "or pass the data in:\n" + "\n".join(violations)
+    )
+
+
+def test_common_layer_guard_resolves_package_and_relative_imports() -> None:
+    package = _module_package(REPO_ROOT / "src/qdash/common/config/loader.py")
+
+    assert package == "qdash.common.config"
+    assert _forbidden_common_imports("from qdash import dbmodel\n", package) == [
+        (1, "qdash.dbmodel")
+    ]
+    assert _forbidden_common_imports(
+        "from ...repository import MongoChipRepository\n", package
+    ) == [(1, "qdash.repository"), (1, "qdash.repository.MongoChipRepository")]
+    assert _forbidden_common_imports(
+        "from ..repository import MongoChipRepository\n",
+        _module_package(REPO_ROOT / "src/qdash/common/mux_mapping.py"),
+    ) == [(1, "qdash.repository"), (1, "qdash.repository.MongoChipRepository")]
+    assert _forbidden_common_imports("from . import foo\nfrom .. import units\n", package) == []

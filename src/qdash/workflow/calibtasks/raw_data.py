@@ -1,14 +1,24 @@
-"""Serializable raw-data artifacts produced by calibration tasks."""
+"""Serializable raw-data artifacts produced by calibration tasks.
+
+The artifacts are Qubex ``DataModel`` subclasses, so the worker that runs
+Qubex owns them. The repository saver only needs ``save_netcdf``; plain arrays
+are wrapped here before they reach it.
+"""
 
 from __future__ import annotations
 
 import pickle
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
 from pydantic import Field
 from qubex.core import DataModel
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from qdash.repository.protocols import NetCDFArtifact
 
 
 class ArrayRawData(DataModel):
@@ -66,3 +76,13 @@ class StateClassifierRawData(DataModel):
     def load_classifier(self) -> Any:
         """Restore the Qubex ``StateClassifier`` exactly as ``StateClassifier.load`` does."""
         return pickle.loads(self.classifier_bytes())  # noqa: S301
+
+
+def to_netcdf_artifacts(raw_data: Iterable[Any]) -> list[NetCDFArtifact]:
+    """Keep NetCDF-savable artifacts and wrap anything else as an ``ArrayRawData`` array."""
+    return [
+        data
+        if callable(getattr(data, "save_netcdf", None))
+        else ArrayRawData(data=np.asarray(data))
+        for data in raw_data
+    ]

@@ -15,6 +15,7 @@ from qdash.repository.protocols.calibration import (
     CalibDataSaver,
     CalibrationNoteRepository,
     CouplingCalibrationRepository,
+    NetCDFArtifact,
     QubitCalibrationRepository,
 )
 from qdash.repository.protocols.chip import ChipHistoryRepository, ChipRepository
@@ -36,6 +37,7 @@ __all__ = [
     "ExecutionCounterRepository",
     "ExecutionLockRepository",
     "ExecutionRepository",
+    "NetCDFArtifact",
     "QubitCalibrationRepository",
     "TaskRepository",
     "TaskResultHistoryRepository",

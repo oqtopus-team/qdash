@@ -252,7 +252,7 @@ class _RecordingStageSession:
     @property
     def mux_mapping(self) -> Any:
         """The created chip's topology mapping, resolved as ExecutionRuntime does."""
-        from qdash.common.mux_mapping import resolve_chip_mux_mapping
+        from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
         return resolve_chip_mux_mapping(self.project_id, self.chip_id)
 
