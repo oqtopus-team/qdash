@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { Eye, RefreshCw } from "lucide-react";
 import { useGetTaskEvaluationPrompts } from "@/client/task/task";

@@ -1,5 +1,3 @@
-"use client";
-
 import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 
 import { Lock, ZoomIn } from "lucide-react";

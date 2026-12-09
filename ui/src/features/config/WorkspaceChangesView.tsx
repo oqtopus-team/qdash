@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { useMemo, useState } from "react";
 

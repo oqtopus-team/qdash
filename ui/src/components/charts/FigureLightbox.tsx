@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { TransformWrapper, TransformComponent, useControls } from "react-zoom-pan-pinch";

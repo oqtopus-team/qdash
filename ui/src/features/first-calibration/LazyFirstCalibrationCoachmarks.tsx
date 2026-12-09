@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 
 import { useFirstCalibrationJourney } from "./useFirstCalibrationJourney";

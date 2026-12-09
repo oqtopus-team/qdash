@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import type { FileContents, FileDiffOptions } from "@pierre/diffs";
 import { MultiFileDiff } from "@pierre/diffs/react";

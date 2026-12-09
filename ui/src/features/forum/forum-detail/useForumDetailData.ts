@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 
 import { useListChips } from "@/client/chip/chip";

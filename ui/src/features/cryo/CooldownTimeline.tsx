@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 
 import { formatDate, formatDateTime } from "@/lib/utils/datetime";

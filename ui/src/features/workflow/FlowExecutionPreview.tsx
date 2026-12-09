@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useId, useState } from "react";
 
 import { Pause, Play } from "lucide-react";

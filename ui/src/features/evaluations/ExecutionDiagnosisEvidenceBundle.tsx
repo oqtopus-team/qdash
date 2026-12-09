@@ -1,5 +1,3 @@
-"use client";
-
 import { Copy, Download } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { useState } from "react";

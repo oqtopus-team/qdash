@@ -1,5 +1,3 @@
-"use client";
-
 import { AppLink } from "@/components/ui/AppLink";
 import type { ReactNode } from "react";
 import { ExternalLink, FlaskConical, LocateFixed, PanelTop } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import { AppLink } from "@/components/ui/AppLink";
 
 import React, {

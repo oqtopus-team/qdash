@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useCallback, useMemo, useReducer, useState } from "react";
 import type React from "react";
 import { Markdown, type ControlsConfig } from "@pierre/words/react";

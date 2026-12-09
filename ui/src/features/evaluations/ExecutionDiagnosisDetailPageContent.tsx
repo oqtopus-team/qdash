@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot, ExternalLink, XCircle } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { useNavigate } from "@tanstack/react-router";

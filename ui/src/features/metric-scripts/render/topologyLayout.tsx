@@ -1,5 +1,3 @@
-"use client";
-
 import { type KeyboardEvent, useMemo } from "react";
 
 import { topologyGridDimensions } from "@/features/dashboards/panels/useElementSize";

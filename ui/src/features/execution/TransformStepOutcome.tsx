@@ -1,5 +1,3 @@
-"use client";
-
 import { transformRecordOf, transformSummary } from "@/lib/transformStep";
 
 interface TransformStepOutcomeProps {

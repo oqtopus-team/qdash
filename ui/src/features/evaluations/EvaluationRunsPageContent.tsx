@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowLeftRight, ChevronRight, RefreshCw, X, XCircle } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { useEffect, useMemo, useState } from "react";

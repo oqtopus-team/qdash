@@ -1,5 +1,3 @@
-"use client";
-
 import type { ProjectListItem } from "@/schemas";
 
 import { formatDate } from "@/lib/utils/datetime";

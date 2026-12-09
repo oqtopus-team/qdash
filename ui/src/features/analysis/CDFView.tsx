@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useEffect, useCallback } from "react";
 
 import type { PlotData } from "plotly.js";

@@ -1,5 +1,3 @@
-"use client";
-
 import { X } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";

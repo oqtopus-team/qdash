@@ -1,5 +1,3 @@
-"use client";
-
 import { MessageSquare, MessagesSquare, Plus } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 

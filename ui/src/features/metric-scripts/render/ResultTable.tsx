@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 
 import { ArrowDown, ArrowUp, ChevronsUpDown, Copy } from "lucide-react";

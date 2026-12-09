@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef } from "react";
 import { buildHeaders } from "@/lib/agentChat/sseUtils";
 import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";

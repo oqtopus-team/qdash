@@ -1,5 +1,3 @@
-"use client";
-
 import { BookMarked, Braces, LayoutGrid, Workflow } from "lucide-react";
 
 import { useListDashboards } from "@/client/dashboard/dashboard";

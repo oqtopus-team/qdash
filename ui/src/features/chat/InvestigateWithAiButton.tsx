@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot } from "lucide-react";
 
 import { useOptionalChatDock, type InvestigationSurface } from "@/contexts/ChatDockContext";

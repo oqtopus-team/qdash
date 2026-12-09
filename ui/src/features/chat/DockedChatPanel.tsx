@@ -1,5 +1,3 @@
-"use client";
-
 import { useNavigate } from "@tanstack/react-router";
 import { Maximize2, SquarePen, X } from "lucide-react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";

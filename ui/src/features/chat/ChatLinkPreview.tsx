@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { useGetExecution } from "@/client/execution/execution";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useGetCouplingTaskHistory } from "@/client/task-result/task-result";
 import { TargetTaskHistoryModal } from "@/features/chip/modals/TargetTaskHistoryModal";
 

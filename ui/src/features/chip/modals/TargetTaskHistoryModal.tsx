@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useState, useMemo, useCallback } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { ChevronRight, History, FileText, GitBranch } from "lucide-react";

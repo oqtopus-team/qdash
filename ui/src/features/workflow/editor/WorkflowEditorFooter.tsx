@@ -1,5 +1,3 @@
-"use client";
-
 import type { ExecutionResponseDetail } from "@/schemas";
 import { Command as CommandIcon, Lock, Pencil, Terminal, WrapText, X } from "lucide-react";
 

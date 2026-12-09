@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 
 import { getListForumLabelsQueryKey, useListForumLabels } from "@/client/forum/forum";

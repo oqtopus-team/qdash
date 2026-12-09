@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 import { ArrowDown, ChevronDown, ExternalLink, GitBranch, GitPullRequestArrow } from "lucide-react";

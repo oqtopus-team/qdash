@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowLeft, Pencil } from "lucide-react";
 
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";

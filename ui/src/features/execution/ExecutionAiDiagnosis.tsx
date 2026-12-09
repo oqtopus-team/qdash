@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot, FileText, MessageSquare } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { Fragment, useState } from "react";

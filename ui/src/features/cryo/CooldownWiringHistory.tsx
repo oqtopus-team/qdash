@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { Markdown } from "@tanstack/markdown/react";
 import { useQueryClient } from "@tanstack/react-query";

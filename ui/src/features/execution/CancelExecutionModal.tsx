@@ -1,5 +1,3 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 export interface CancelExecutionModalProps {

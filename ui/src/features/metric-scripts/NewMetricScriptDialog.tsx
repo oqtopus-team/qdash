@@ -1,5 +1,3 @@
-"use client";
-
 import { type FormEvent, useId, useState } from "react";
 
 import { useNavigate } from "@tanstack/react-router";

@@ -1,5 +1,3 @@
-"use client";
-
 import React, { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   AlertTriangle,

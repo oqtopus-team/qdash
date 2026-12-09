@@ -1,5 +1,3 @@
-"use client";
-
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./Dialog";
 
 interface ImagePreviewDialogProps {

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useCallback, useMemo } from "react";
 import { Copy, Check } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";

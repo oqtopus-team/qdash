@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Image as ImageIcon, Tag } from "lucide-react";

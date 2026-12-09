@@ -1,5 +1,3 @@
-"use client";
-
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 
 import { PanelMessage } from "./PanelStates";

@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { GripHorizontal, Minus, PanelRight, SquarePen, X } from "lucide-react";
 import { lazyComponent } from "@/lib/lazyComponent";

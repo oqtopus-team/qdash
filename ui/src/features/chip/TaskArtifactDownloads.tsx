@@ -1,5 +1,3 @@
-"use client";
-
 import { ChartNoAxesCombined, Download, Eye, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { type KeyboardEvent, memo, useId } from "react";
 
 import {

@@ -1,5 +1,3 @@
-"use client";
-
 import { useNavigate } from "@tanstack/react-router";
 import { useState, useRef } from "react";
 import { CheckCircle, AlertTriangle, Clock, HelpCircle, GitBranch } from "lucide-react";

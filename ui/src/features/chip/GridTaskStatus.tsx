@@ -1,5 +1,3 @@
-"use client";
-
 import { LoaderCircle, Minimize } from "lucide-react";
 
 function requestErrorMessage(error: unknown): string | null {

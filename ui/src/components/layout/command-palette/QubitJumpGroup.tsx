@@ -1,5 +1,3 @@
-"use client";
-
 import { Atom } from "lucide-react";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 

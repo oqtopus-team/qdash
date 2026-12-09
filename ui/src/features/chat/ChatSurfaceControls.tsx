@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { FlaskConical, History, MessageSquare } from "lucide-react";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";

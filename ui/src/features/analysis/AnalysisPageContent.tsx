@@ -1,5 +1,3 @@
-"use client";
-
 import { useListChips } from "@/client/chip/chip";
 import { CDFView } from "@/features/analysis/CDFView";
 import { CorrelationView } from "@/features/analysis/CorrelationView";

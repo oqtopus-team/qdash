@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 

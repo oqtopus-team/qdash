@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 
 import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";

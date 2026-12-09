@@ -1,5 +1,3 @@
-"use client";
-
 import { twMerge } from "tailwind-merge";
 import type { SessionRun } from "@/contexts/AgentChatSessionContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";

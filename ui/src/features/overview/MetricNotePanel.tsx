@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { useNavigate, useRouter } from "@tanstack/react-router";

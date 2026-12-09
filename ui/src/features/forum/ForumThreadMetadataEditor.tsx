@@ -1,5 +1,3 @@
-"use client";
-
 import { CalendarDays, Crosshair, Tag, UserRound } from "lucide-react";
 
 import { SelectedLabel } from "@/components/ui/SelectedLabel";

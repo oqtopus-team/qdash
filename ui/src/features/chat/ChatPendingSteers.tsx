@@ -1,5 +1,3 @@
-"use client";
-
 import { Clock, CornerDownRight, X } from "lucide-react";
 import {
   canCheckSteer,

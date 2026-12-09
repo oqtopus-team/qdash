@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useMemo, useRef } from "react";
 
 import { MessageSquare, StickyNote } from "lucide-react";

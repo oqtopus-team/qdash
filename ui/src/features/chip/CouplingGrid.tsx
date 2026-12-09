@@ -1,5 +1,3 @@
-"use client";
-
 import { ArrowRightLeft, Check } from "lucide-react";
 import { useState, useMemo, useRef, useCallback, type CSSProperties } from "react";
 

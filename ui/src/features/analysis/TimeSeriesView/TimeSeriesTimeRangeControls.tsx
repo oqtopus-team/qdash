@@ -1,5 +1,3 @@
-"use client";
-
 import { DateTimePicker } from "@/components/ui/DateTimePicker";
 import type { TimeRangeState } from "@/types/analysis";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 
 import { AppLink } from "@/components/ui/AppLink";

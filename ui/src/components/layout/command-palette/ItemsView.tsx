@@ -1,5 +1,3 @@
-"use client";
-
 import { MessagesSquare, Play, Target } from "lucide-react";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useEffect, useState } from "react";

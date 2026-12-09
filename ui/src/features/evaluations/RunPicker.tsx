@@ -1,5 +1,3 @@
-"use client";
-
 import { useListEvaluationRuns } from "@/client/evaluation/evaluation";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { EvaluationRunSummary } from "@/schemas";

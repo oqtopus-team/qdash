@@ -1,5 +1,3 @@
-"use client";
-
 import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { History } from "lucide-react";

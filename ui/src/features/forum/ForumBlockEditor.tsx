@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, type MutableRefObject } from "react";
 
 import "@blocknote/core/fonts/inter.css";

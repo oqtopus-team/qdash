@@ -1,5 +1,3 @@
-"use client";
-
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useListChips } from "@/client/chip/chip";

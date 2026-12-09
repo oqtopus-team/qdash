@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { useNavigate } from "@tanstack/react-router";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";

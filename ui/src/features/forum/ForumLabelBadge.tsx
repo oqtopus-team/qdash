@@ -1,5 +1,3 @@
-"use client";
-
 import type { CSSProperties } from "react";
 
 import { getForumLabel, NEUTRAL_FORUM_LABEL_COLOR, type ForumLabelDefinition } from "./categories";

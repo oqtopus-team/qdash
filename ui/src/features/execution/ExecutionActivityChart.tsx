@@ -1,5 +1,3 @@
-"use client";
-
 import { type KeyboardEvent, useCallback, useMemo, useRef, useState } from "react";
 
 import { useGetExecutionActivity } from "@/client/execution/execution";

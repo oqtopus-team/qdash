@@ -1,5 +1,3 @@
-"use client";
-
 import React, { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 import { readStoredSteers } from "@/lib/agentChat/agentSteerStore";
 import { readStoredTurns } from "@/lib/agentChat/agentTurnStore";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, X } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useSyncExternalStore } from "react";
 
 import { useGetAgentConfig } from "@/client/agent/agent";

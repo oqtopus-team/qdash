@@ -1,5 +1,3 @@
-"use client";
-
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RotateCcw, Square, XCircle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";

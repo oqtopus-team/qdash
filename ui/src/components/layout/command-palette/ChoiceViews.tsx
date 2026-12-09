@@ -1,5 +1,3 @@
-"use client";
-
 import { Check, FolderKanban, Palette } from "lucide-react";
 
 import { CommandGroup, CommandItem } from "@/components/ui/Command";

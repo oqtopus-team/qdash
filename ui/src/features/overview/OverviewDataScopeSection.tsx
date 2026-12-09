@@ -1,5 +1,3 @@
-"use client";
-
 import type { CooldownResponse } from "@/schemas";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { CooldownSelector } from "@/components/selectors/CooldownSelector";

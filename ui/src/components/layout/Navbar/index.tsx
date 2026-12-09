@@ -1,5 +1,3 @@
-"use client";
-
 import { ChevronDown, Folder, FolderLock } from "lucide-react";
 import { Suspense } from "react";
 

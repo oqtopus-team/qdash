@@ -1,5 +1,3 @@
-"use client";
-
 import { CircleStop } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";

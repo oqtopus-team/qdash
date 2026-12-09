@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { Maximize2, X } from "lucide-react";
 import { Component, type ReactNode, useCallback, useState } from "react";

@@ -1,5 +1,3 @@
-"use client";
-
 import type { Ref } from "react";
 
 import { CircleAlert, Plus, RotateCcw, Save } from "lucide-react";

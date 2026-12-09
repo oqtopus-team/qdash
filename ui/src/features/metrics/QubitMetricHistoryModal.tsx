@@ -1,5 +1,3 @@
-"use client";
-
 import { useGetQubitMetricHistory } from "@/client/metrics/metrics";
 
 import type { MetricHistoryItem } from "./MetricHistoryView";

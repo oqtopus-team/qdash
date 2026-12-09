@@ -1,5 +1,3 @@
-"use client";
-
 import type { MetricInfo } from "@/schemas";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 
