@@ -5,7 +5,7 @@
  * toolbar take a workspace instead of importing its client directly.
  */
 
-import type { AxiosResponse } from "axios";
+import { type AxiosResponse, isAxiosError } from "axios";
 
 import {
   getFileContent,
@@ -107,6 +107,27 @@ export const workspaceQueryKeys = {
       : (["fileWorkspace", workspace.key, "content", path] as const),
   gitStatus: (workspace: FileWorkspace) => ["fileWorkspace", workspace.key, "gitStatus"] as const,
 };
+
+/** How often the git status of a reachable workspace is polled. */
+export const GIT_STATUS_POLL_MS = 10_000;
+
+const MAX_WORKSPACE_RETRIES = 3;
+
+/**
+ * A client error (4xx) a repeat of the same request will get again, such as the
+ * 404 of a workspace that is not configured. Timeouts (408) and rate limits (429)
+ * can pass, so they do not count.
+ */
+export function isPermanentWorkspaceError(error: unknown): boolean {
+  if (!isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** Query `retry` for workspace reads: retry transient failures, never permanent ones. */
+export function retryWorkspaceQuery(failureCount: number, error: unknown): boolean {
+  return !isPermanentWorkspaceError(error) && failureCount < MAX_WORKSPACE_RETRIES;
+}
 
 /**
  * Workspace path of an image a Markdown file references, such as

@@ -6,7 +6,10 @@ import { useToast } from "@/components/ui/Toast";
 import {
   type FileWorkspace,
   type GitPushResult,
+  GIT_STATUS_POLL_MS,
   type GitWorkspaceStatus,
+  isPermanentWorkspaceError,
+  retryWorkspaceQuery,
   workspaceQueryKeys,
 } from "@/lib/fileWorkspace";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -30,7 +33,11 @@ export function useGitWorkspace(workspace: FileWorkspace, options?: { onPulled?:
   const statusQuery = useQuery<GitWorkspaceStatus>({
     queryKey: workspaceQueryKeys.gitStatus(workspace),
     queryFn: workspace.getGitStatus,
-    refetchInterval: 10_000,
+    retry: retryWorkspaceQuery,
+    // A workspace that answers 404 (not configured) stays so: stop polling until a
+    // pull, push, or other invalidation refetches it successfully.
+    refetchInterval: (query) =>
+      isPermanentWorkspaceError(query.state.error) ? false : GIT_STATUS_POLL_MS,
   });
 
   const invalidateWorkspace = useCallback(() => {
