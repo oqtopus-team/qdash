@@ -1,7 +1,5 @@
 from typing import ClassVar
 
-import numpy as np
-import plotly.graph_objects as go
 from qubex.analysis.util import calc_2q_gate_coherence_limit
 from typing_extensions import override
 
@@ -18,6 +16,7 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
+from qdash.workflow.calibtasks.qubex.benchmark._coherence_limit import make_gate_time_sweep_figure
 
 
 class Check2QGateCoherenceLimit(QubexTask):
@@ -97,85 +96,22 @@ class Check2QGateCoherenceLimit(QubexTask):
         result = run_result.raw_result
         self.output_parameters["two_qubit_gate_coherence_limit"].value = result["fidelity"]
         output_parameters = self.attach_execution_id(execution_id)
-        fig = self._make_gate_time_sweep_figure(
+        control_t1_ns = result["control_t1_ns"]
+        control_t2_ns = result["control_t2_ns"]
+        target_t1_ns = result["target_t1_ns"]
+        target_t2_ns = result["target_t2_ns"]
+        fig = make_gate_time_sweep_figure(
             gate_time=result["gate_time"],
             fidelity=result["fidelity"],
-            control_t1_ns=result["control_t1_ns"],
-            control_t2_ns=result["control_t2_ns"],
-            target_t1_ns=result["target_t1_ns"],
-            target_t2_ns=result["target_t2_ns"],
-            qid=qid,
-        )
-        return PostProcessResult(output_parameters=output_parameters, figures=[fig])
-
-    def _make_gate_time_sweep_figure(
-        self,
-        gate_time: float,
-        fidelity: float,
-        control_t1_ns: float,
-        control_t2_ns: float,
-        target_t1_ns: float,
-        target_t2_ns: float,
-        qid: str,
-    ) -> go.Figure:
-        """Create a gate time sweep figure showing coherence limit vs gate duration."""
-        sweep_half_range = gate_time * 2
-        gt_min = max(1, gate_time - sweep_half_range)
-        gt_max = gate_time + sweep_half_range
-        gate_times = np.linspace(gt_min, gt_max, 200)
-        fidelities = [
-            calc_2q_gate_coherence_limit(
+            coherence_limit=lambda gt: calc_2q_gate_coherence_limit(
                 gate_time=gt,
                 t1=(control_t1_ns, target_t1_ns),
                 t2=(control_t2_ns, target_t2_ns),
-            )["fidelity"]
-            for gt in gate_times
-        ]
-
-        fig = go.Figure()
-        fig.add_trace(
-            go.Scatter(
-                x=gate_times,
-                y=fidelities,
-                mode="lines",
-                name="Coherence Limit",
-                line={"color": "steelblue", "width": 2},
-            )
-        )
-        fig.add_trace(
-            go.Scatter(
-                x=[gate_time],
-                y=[fidelity],
-                mode="markers",
-                name=f"Current ({gate_time:.0f} ns)",
-                marker={"color": "red", "size": 10, "symbol": "diamond"},
-            )
-        )
-        fig.add_vline(
-            x=gate_time,
-            line_dash="dash",
-            line_color="gray",
-            line_width=1,
-        )
-        fig.add_hline(
-            y=fidelity,
-            line_dash="dash",
-            line_color="gray",
-            line_width=1,
-            annotation_text=f"{fidelity:.6f}",
-            annotation_position="top right",
-        )
-
-        fig.update_layout(
+            )["fidelity"],
             title=(
                 f"2Q Gate Coherence Limit - {qid}"
                 f" (Ctrl T1={control_t1_ns / 1000:.1f} μs, T2={control_t2_ns / 1000:.1f} μs,"
                 f" Tgt T1={target_t1_ns / 1000:.1f} μs, T2={target_t2_ns / 1000:.1f} μs)"
             ),
-            xaxis_title="Gate Time (ns)",
-            yaxis_title="Fidelity",
-            showlegend=True,
-            width=600,
-            height=400,
         )
-        return fig
+        return PostProcessResult(output_parameters=output_parameters, figures=[fig])

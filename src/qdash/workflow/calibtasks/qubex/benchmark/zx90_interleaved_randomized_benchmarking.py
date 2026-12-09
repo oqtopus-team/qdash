@@ -19,13 +19,13 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.benchmark._irb_common import InterleavedRBTask
 
 
-class ZX90InterleavedRandomizedBenchmarking(QubexTask):
+class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
     """Task to perform ZX90 interleaved randomized benchmarking."""
 
     name: str = "ZX90InterleavedRandomizedBenchmarking"
@@ -136,15 +136,13 @@ class ZX90InterleavedRandomizedBenchmarking(QubexTask):
         label = "-".join(
             [exp.get_qubit_label(int(q)) for q in qid.split("-")]
         )  # e.g., "0-1" → "Q00-Q01"
-        result = run_result.raw_result
-        self.output_parameters["zx90_gate_fidelity"].value = result[label]["gate_fidelity"]
-        self.output_parameters["zx90_gate_fidelity"].error = result[label]["gate_fidelity_err"]
-        self.output_parameters["zx90_depolarizing_rate"].value = result[label]["rb_fit_result"][
-            "depolarizing_rate"
-        ]
-        output_parameters = self.attach_execution_id(execution_id)
-        figures = [result[label]["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        return self._postprocess_interleaved_rb(
+            execution_id,
+            run_result,
+            label,
+            fidelity_name="zx90_gate_fidelity",
+            depolarizing_rate_name="zx90_depolarizing_rate",
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -157,17 +155,13 @@ class ZX90InterleavedRandomizedBenchmarking(QubexTask):
         }
         x180 = {control: exp.drag_pi_pulse[control]}
         zx90 = {label: exp.zx90(control, target, x180=x180, **self._resolved_zx90_kwargs())}
-        result = exp.interleaved_randomized_benchmarking(
-            targets=label,
+        return self._run_interleaved_rb(
+            backend,
+            exp,
+            qid,
+            label,
             interleaved_clifford="ZX90",
             interleaved_waveform=zx90,
-            zx90=zx90,
             x90=x90,
-            n_trials=self.run_parameters["n_trials"].get_value(),
-            save_image=False,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            zx90=zx90,
         )
-        self.save_calibration(backend)
-        r2 = result[label]["rb_fit_result"]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})

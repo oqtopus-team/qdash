@@ -19,13 +19,13 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.benchmark._irb_common import RBTask
 
 
-class RandomizedBenchmarking(QubexTask):
+class RandomizedBenchmarking(RBTask):
     """Task to perform randomized benchmarking."""
 
     name: str = "RandomizedBenchmarking"
@@ -107,16 +107,12 @@ class RandomizedBenchmarking(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
+        self._apply_readout_amplitude(exp, label)
         x90 = {label: exp.drag_hpi_pulse[label]}
         result = exp.randomized_benchmarking(
             targets=label,
             x90=x90,
-            n_trials=self.run_parameters["n_trials"].get_value(),
-            save_image=False,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            **self._rb_sampling_kwargs(),
         )
         self.save_calibration(backend)
         r2 = result[label]["r2"]
