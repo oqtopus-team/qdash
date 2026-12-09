@@ -22,9 +22,9 @@ from qdash.common.mux_mapping import (
     check_qubex_mux_mapping,
     qubex_mux_mapping_errors,
 )
-from qdash.workflow.engine.backend.factory import create_backend
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.qubex import QubexBackend
 
 # Same qubits as the legacy layout, but MUX 0 and MUX 1 swap members.
 SWAPPED_MEMBERSHIP = {0: [4, 5, 6, 7], 1: [0, 1, 2, 3]}
@@ -171,7 +171,7 @@ def test_backend_resolves_the_chip_mapping_before_building_the_experiment(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
+            "qdash.workflow.backends.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS, topology_id="custom"),
         ) as resolve,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -188,12 +188,10 @@ def test_backend_resolves_an_explicit_topology_id(experiment: MagicMock) -> None
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_topology_mux_mapping",
+            "qdash.workflow.backends.qubex.backend.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as resolve,
-        patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping"
-        ) as chip_lookup,
+        patch("qdash.workflow.backends.qubex.backend.resolve_chip_mux_mapping") as chip_lookup,
         pytest.raises(MuxMappingError),
     ):
         backend.get_instance()
@@ -212,7 +210,7 @@ def test_backend_treats_an_empty_topology_id_as_absent(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
+            "qdash.workflow.backends.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as chip_lookup,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -285,7 +283,7 @@ def test_configure_all_checks_the_layout_before_building_its_experiment(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_topology_mux_mapping",
+            "qdash.workflow.backends.qubex.backend.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         pytest.raises(MuxMappingError),
@@ -378,7 +376,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
+            "qdash.workflow.backends.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         patch.object(QubexBackend, "save_note") as save_note,

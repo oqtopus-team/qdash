@@ -6,7 +6,7 @@ from qdash.common.domain.qubit import qid_to_label
 from qdash.workflow.calibtasks.base import BaseTask, RunResult
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.fake import FakeBackend
+    from qdash.workflow.backends.fake import FakeBackend
 
 
 class FakeTask(BaseTask):

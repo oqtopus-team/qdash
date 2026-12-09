@@ -54,7 +54,7 @@ from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 # Place the default tone just above the resonator spectroscopy range so that
 # resonators do not distort the captured pulse: 11.0 GHz (high band), 7.0 GHz (low band).

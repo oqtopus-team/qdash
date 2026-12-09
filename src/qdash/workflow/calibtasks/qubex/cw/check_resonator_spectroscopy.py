@@ -43,7 +43,7 @@ from qdash.workflow.logging_config import run_logger
 if TYPE_CHECKING:
     import plotly.graph_objs as go
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 logger = logging.getLogger(__name__)
 

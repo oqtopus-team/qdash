@@ -25,6 +25,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
     TaskWarning,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -43,7 +44,6 @@ from qdash.workflow.calibtasks.qubex.quel3_workarounds import (
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

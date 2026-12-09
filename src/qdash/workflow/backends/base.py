@@ -85,7 +85,7 @@ class BaseBackend(ABC):
         """Run just before a task measures; a backend may refuse the run by raising.
 
         Only the fake backend overrides it, for opt-in validation faults
-        (``qdash.workflow.engine.backend.fake.faults``); hardware backends do nothing here.
+        (``qdash.workflow.backends.fake.faults``); hardware backends do nothing here.
         """
 
     def capture_progress(

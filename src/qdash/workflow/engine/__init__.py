@@ -31,10 +31,11 @@ The engine is organized into layers:
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Backend Abstraction** (backend/)
-   - BaseBackend: Abstract interface for hardware
-   - QubexBackend: Real hardware via qubex library
-   - FakeBackend: Simulation for testing
+6. **Backend Abstraction** (``qdash.workflow.backends``)
+   - Lives outside the engine; the engine depends only on ``BaseBackend``
+     and the backend factory
+   - QubexBackend (real hardware) and FakeBackend (simulation) load through
+     the same ``backend.yaml`` adapters as custom backends
 
 Component Relationships
 -----------------------

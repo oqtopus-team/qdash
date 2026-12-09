@@ -164,6 +164,45 @@ def test_workflow_does_not_import_api() -> None:
     )
 
 
+def test_workflow_backends_do_not_import_calibtasks() -> None:
+    """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
+
+    The engine and the calibration tasks both depend on the backend contract; a backend
+    that reached into the tasks would make the layers circular.
+    """
+    violations = sorted(
+        _import_counts(["src/qdash/workflow/backends"], ["qdash.workflow.calibtasks"])
+    )
+
+    assert not violations, (
+        "Backends must not import calibration tasks. Move what both need into "
+        "`qdash.workflow.backends`, `qdash.common` or `qdash.datamodel`:\n" + "\n".join(violations)
+    )
+
+
+# Concrete backends the engine may name. Lower an entry when you remove an import and
+# delete it at zero; never raise one.
+_ENGINE_CONCRETE_BACKEND_IMPORTS = (
+    "qdash.workflow.backends.qubex",
+    "qdash.workflow.backends.fake",
+)
+_ENGINE_CONCRETE_BACKEND_BASELINE: dict[str, int] = {
+    "src/qdash/workflow/engine/scheduler/wiring.py": 1,
+}
+
+
+def test_engine_does_not_grow_concrete_backend_imports() -> None:
+    """The engine reaches backends through `BaseBackend` and the registry, not by class."""
+    counts = _import_counts(["src/qdash/workflow/engine"], _ENGINE_CONCRETE_BACKEND_IMPORTS)
+    violations = _ratchet_violations(counts, _ENGINE_CONCRETE_BACKEND_BASELINE)
+
+    assert not violations, (
+        "The workflow engine must not import a concrete backend. Depend on `BaseBackend` "
+        "and add a hook there, or build the backend through `qdash.workflow.backends`:\n"
+        + "\n".join(violations)
+    )
+
+
 # `qdash.common` is the bottom layer; persistence, schemas and heavy libraries sit above it.
 _COMMON_FORBIDDEN_IMPORTS = (
     "qdash.dbmodel",

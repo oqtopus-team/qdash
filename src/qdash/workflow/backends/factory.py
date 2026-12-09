@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
-from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
-from qdash.workflow.engine.backend.registry import build_backend
+from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.workflow.backends.registry import build_backend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -72,9 +72,9 @@ def create_backend(
 ) -> BaseBackend:
     """Create the backend registered as ``backend``.
 
-    ``backend`` names a built-in backend (``qubex`` or ``fake``) or a plugin
-    from :mod:`qdash.workflow.engine.backend.registry`. ``mux_mapping`` is the
-    chip's MUX membership. The Qubex backend rejects a mapping it cannot drive
-    (see ``QubexBackend.ensure_mux_mapping_compatible``); other backends ignore it.
+    ``backend`` names a backend from :mod:`qdash.workflow.backends.registry`.
+    ``mux_mapping`` is the chip's MUX membership, passed to backends that
+    declare a ``mux_mapping`` parameter. The Qubex backend rejects a mapping it
+    cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``).
     """
     return build_backend(backend, config, mux_mapping=mux_mapping)

@@ -14,7 +14,7 @@ from qdash.common.config.params_updater import (
     _load_param_file_map,
     resolve_param_yaml_file_names,
 )
-from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
 
 
 class TestParamsUpdaterNoneHandling:
@@ -225,7 +225,7 @@ data:
         updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
         with patch(
-            "qdash.workflow.engine.backend.qubex.labels._get_chip_size",
+            "qdash.workflow.backends.qubex.labels._get_chip_size",
             return_value=144,
         ):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
@@ -241,7 +241,7 @@ data:
         updater = QubexParamsUpdater(backend, chip_id="chip-1")
 
         with patch(
-            "qdash.workflow.engine.backend.qubex.labels.qid_to_label_from_chip",
+            "qdash.workflow.backends.qubex.labels.qid_to_label_from_chip",
             side_effect=LookupError("chip metadata unavailable"),
         ):
             assert updater._resolve_qubit_label("0") is None
@@ -277,14 +277,14 @@ data:
         ):
             updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
-        with patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144):
+        with patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144):
             verified = updater.verify("47", {"control_amplitude": {"value": 0.25}})
 
         assert verified == {"custom_amplitude.yaml", "mirrored_amplitude.yaml"}
 
         (params_dir / "mirrored_amplitude.yaml").write_text("data:\n  Q047: 0.5\n")
         with (
-            patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144),
+            patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144),
             pytest.raises(ValueError, match="Backend verification failed"),
         ):
             updater.verify("47", {"control_amplitude": {"value": 0.25}})
@@ -306,7 +306,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
         updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
-        with patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144):
+        with patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144):
             updated_files = updater.update(
                 "47",
                 {
@@ -377,7 +377,7 @@ data:
         ):
             updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
-        with patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144):
+        with patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
 
         assert updated_files == {"custom_amplitude.yaml", "mirrored_amplitude.yaml"}
@@ -405,7 +405,7 @@ data:
         ):
             updater = QubexParamsUpdater(backend, chip_id="144Qv1")
 
-        with patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144):
+        with patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
 
         assert updated_files == set()
@@ -447,7 +447,7 @@ data:
 
     def test_fake_backend_uses_yaml_params_updater(self, tmp_path):
         """Fake backend should support params YAML updates for local verification."""
-        from qdash.workflow.engine.backend.fake import FakeBackend
+        from qdash.workflow.backends.fake import FakeBackend
 
         params_dir = tmp_path / "params"
         params_dir.mkdir()
@@ -464,7 +464,7 @@ data:
         updater = backend.create_params_updater(chip_id="144Qv1")
         assert updater is not None
 
-        with patch("qdash.workflow.engine.backend.qubex.labels._get_chip_size", return_value=144):
+        with patch("qdash.workflow.backends.qubex.labels._get_chip_size", return_value=144):
             updated_files = updater.update("47", {"control_amplitude": {"value": 0.25}})
 
         assert updated_files == {"control_amplitude.yaml"}

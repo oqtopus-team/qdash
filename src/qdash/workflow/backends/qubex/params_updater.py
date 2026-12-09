@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, cast
 from typing_extensions import override
 
 from qdash.common.config.params_updater import YamlParamsUpdater
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.workflow.backends.base import BaseBackend
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ class QubexParamsUpdater(YamlParamsUpdater):
 
     def _real_params_dir(self) -> Path | None:
         # Imported lazily: the Qubex backend module creates this updater.
-        from qdash.workflow.engine.backend.qubex.backend import QubexBackend
+        from qdash.workflow.backends.qubex.backend import QubexBackend
 
         if isinstance(self._backend, QubexBackend):
             return self._backend.params_dir
@@ -87,7 +87,7 @@ class QubexParamsUpdater(YamlParamsUpdater):
         chip_id = cast("str | None", config.get("chip_id")) or self._chip_id
         if project_id and chip_id is not None and chip_id != "":
             try:
-                from qdash.workflow.engine.backend.qubex.labels import qid_to_label_from_chip
+                from qdash.workflow.backends.qubex.labels import qid_to_label_from_chip
 
                 return qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
             except Exception:

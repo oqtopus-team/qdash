@@ -31,7 +31,7 @@ from qdash.workflow.calibtasks.qubex.base import (
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 logger = logging.getLogger(__name__)
 

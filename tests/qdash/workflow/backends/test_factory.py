@@ -5,12 +5,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qdash.workflow.engine.backend.base import BackendSessionConfig
-from qdash.workflow.engine.backend.factory import create_backend_for_execution
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.base import BackendSessionConfig
+from qdash.workflow.backends.factory import create_backend_for_execution
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.engine.config import CalibConfig
 
-FACTORY = "qdash.workflow.engine.backend.factory.create_backend"
+FACTORY = "qdash.workflow.backends.factory.create_backend"
 
 
 def _config(

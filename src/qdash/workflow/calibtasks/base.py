@@ -15,8 +15,8 @@ from qdash.datamodel.task import (
     TaskTypes,
     compatible_value_type,
 )
+from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
-from qdash.workflow.engine.backend.base import BaseBackend
 
 __all__ = [
     "BaseTask",

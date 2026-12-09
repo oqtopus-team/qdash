@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from qdash.workflow.engine.backend.qubex.progress import (
+from qdash.workflow.backends.qubex.progress import (
     ReportingTqdm,
     capture_qubex_progress,
 )
@@ -98,9 +98,7 @@ def test_capture_qubex_progress_includes_phase_count_bounds() -> None:
 def test_overall_eta_uses_elapsed_time_across_sweeps_and_resets_per_task(monkeypatch) -> None:
     """Whole-search ETA survives phase boundaries and includes time between sweeps."""
     clock = [100.0]
-    monkeypatch.setattr(
-        "qdash.workflow.engine.backend.qubex.progress.time.monotonic", lambda: clock[0]
-    )
+    monkeypatch.setattr("qdash.workflow.backends.qubex.progress.time.monotonic", lambda: clock[0])
     events: list[TaskProgress] = []
     with capture_qubex_progress(events.append, plan=ProgressPlan(3, 3)):
         with ReportingTqdm(total=2, disable=True, file=StringIO()) as bar:

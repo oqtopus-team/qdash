@@ -30,7 +30,7 @@ from qdash.repository.agent_candidate_apply import (
     parameter_matches,
 )
 from qdash.repository.initialize import initialize_repository
-from qdash.workflow.engine.backend import create_backend
+from qdash.workflow.backends import create_backend
 from qdash.workflow.service._internal.runtime import read_flow_run_id_from_context
 
 if TYPE_CHECKING:

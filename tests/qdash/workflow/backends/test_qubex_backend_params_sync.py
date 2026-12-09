@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import MagicMock
 
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.qubex import QubexBackend
 
 
 class FakeQubitRepo:

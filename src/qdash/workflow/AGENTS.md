@@ -1,6 +1,6 @@
 # QDash Workflow
 
-This package holds the Prefect workflow engine and calibration tasks. Follow the
+This package holds the Prefect workflow engine, calibration tasks, and backends. Follow the
 repository-root `AGENTS.md` for shared policies, checks, and commits. Read
 [engine architecture](../../../docs/src/content/docs/developer-guide/workflow/engine-architecture.mdx),
 [parameter resolution](../../../docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx), and
@@ -27,9 +27,17 @@ the engine.
   units only at the backend boundary.
 - Keep hardware calls in the run phase and publication policy in the engine.
 
+## Backends
+
+- `backends/` holds `BaseBackend`, the registry, and the `qubex` and `fake` backends. The engine
+  and `calibtasks/` depend on it; it never imports `calibtasks/`, and the engine does not add
+  imports of a concrete backend (`tests/infra/test_architecture_boundaries.py`).
+- Every backend loads through an `adapter` in `config/app/backend.yaml`; keep the `qubex` and
+  `fake` entries equal to `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
+
 ## Tests
 
-- The fake backend in `engine/backend/fake/fake_qubex/` is split by domain (measurement,
+- The fake backend in `backends/fake/fake_qubex/` is split by domain (measurement,
   calibration, characterization, two-qubit, simulation). Add fake behavior to the module that
   owns its domain, and keep each module under its line limit.
 - Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`

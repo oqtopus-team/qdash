@@ -4,8 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.qubex import QubexBackend
 
 
 @pytest.mark.parametrize("backend_type", [FakeBackend, QubexBackend])

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.calibtasks.fake.fake_bring_up import FakeBringUp
-from qdash.workflow.engine.backend.fake import FakeBackend
 
 
 def test_bring_up_publishes_the_simulated_device_parameters() -> None:

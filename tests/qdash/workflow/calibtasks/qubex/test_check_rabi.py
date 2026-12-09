@@ -15,7 +15,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi import CheckRab
 from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 def test_check_rabi_uses_r2_threshold_0_6() -> None:

@@ -154,12 +154,17 @@ reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and 
 ## Add a backend
 
 QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
-enabled. `qubex` and `fake` are built in. To add a backend without changing QDash or packaging a
-distribution, put its implementation in a module the workflow worker can import, for example
-through `PYTHONPATH`, and point an `adapter` at it under the backend's name:
+enabled. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
+under its name. To add a backend without changing QDash or packaging a distribution, put its
+implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
+point an `adapter` at it the same way:
 
 ```yaml
 backends:
+  qubex:
+    adapter: "qdash.workflow.backends.qubex:QubexBackend"
+  fake:
+    adapter: "qdash.workflow.backends.fake:FakeBackend"
   my_backend:
     description: "Lab backend"
     adapter: "my_lab.backend:MyBackend"
@@ -167,17 +172,22 @@ backends:
 
 The adapter names either a concrete `BaseBackend` subclass or a factory function.
 `create_backend` calls it with the session config mapping, the `BackendSessionConfig` keys plus
-any backend-specific keys, and rejects a result that is not a `BaseBackend` instance. Only the
-Qubex backend receives the MUX mapping. Tests and code that embed QDash can call
-`register_backend(name, target)` from `qdash.workflow.engine.backend` instead.
+any backend-specific keys, and rejects a result that is not a `BaseBackend` instance. A target
+that declares a `mux_mapping` parameter, as `QubexBackend` does, also receives the chip's MUX
+mapping as `mux_mapping=`; other targets are called with the config alone. Tests and code that
+embed QDash can call `register_backend(name, target)` from `qdash.workflow.backends` instead.
 
-The registry in `engine/backend/registry.py` enforces these rules:
+The registry in `backends/registry.py` enforces these rules:
 
 - A backend name is a lowercase identifier, such as `my_backend`.
 - An adapter is `<module.path>:<AttributeName>`, and both sides are dotted Python identifiers.
-- The built-in names `qubex` and `fake` take no `adapter`; setting one makes every backend lookup
-  fail.
-- An `adapter` and a `register_backend` call that claim the same name also fail every lookup.
+- `qubex` and `fake` use the adapters shown above when their entry omits `adapter` or
+  `backend.yaml` does not exist. An `adapter` on either name replaces that default and passes the
+  same contract checks.
+- `register_backend` cannot claim `qubex` or `fake`. An `adapter` and a `register_backend` call
+  that claim the same name fail every lookup.
+- When the Qubex adapter cannot import `qubex`, creating the backend raises an `ImportError` that
+  asks whether `qubex` is installed.
 - `available_backends()` reads `backend.yaml` without importing any adapter. An adapter module is
   imported when its backend is created, so a module that fails to import affects only that
   backend.
@@ -207,31 +217,35 @@ write Qubex params YAML through `QubexParamsUpdater`. Test connection and suppor
 
 The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
 fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
-in the matching `FakeExperiment` mixin under `engine/backend/fake/fake_qubex/`, reusing Qubex
+in the matching `FakeExperiment` mixin under `backends/fake/fake_qubex/`, reusing Qubex
 analysis. Single-qubit pulses are in `calibration.py`; cross-resonance, two-qubit gates, and Bell
 states in `cross_resonance.py`, `two_qubit.py`, and `bell_state.py`; measurement, sweeps, and
 tomography in `measurement.py`, `sweep.py`, and `tomography.py`; and the remaining experiments in
 `benchmarking.py` and `characterization.py`. `simulation.py` assembles `FakeExperiment`, with
 device topology in `topology.py` and session stubs in `session.py`.
 Fake fault injection is opt-in, scoped, and expires; its rules are covered by
-`tests/qdash/workflow/engine/backend/test_fake_faults.py`.
+`tests/qdash/workflow/backends/test_fake_faults.py`.
 
 ## Source and Tests
 
-Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
-`src/qdash/workflow/service/_internal/`. The engine never imports the service layer:
-`ExecutionRunner` takes a `GitHubConfigSource` protocol or a `github_pull_fn` callback, and
-`ExecutionRuntime` passes its own pull policy as that callback.
+Runtime code lives under `src/qdash/workflow/engine/`, backends under
+`src/qdash/workflow/backends/`, and run policy under `src/qdash/workflow/service/_internal/`.
+The engine and the calibration tasks depend on `backends/`, and `backends/` never imports
+`calibtasks/`. The engine reaches backends through `BaseBackend` and the registry; its one
+remaining import of a concrete backend, Qubex paths in `engine/scheduler/wiring.py`, is a ratchet
+baseline in `tests/infra/test_architecture_boundaries.py`, which enforces both rules. The engine
+never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` protocol or a
+`github_pull_fn` callback, and `ExecutionRuntime` passes its own pull policy as that callback.
 
 | Path | Contents |
 | --- | --- |
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
-| `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
-| `engine/backend/registry.py` | Built-in backends, `backend.yaml` adapters, and their contract checks |
-| `engine/backend/base.py` | `BaseBackend` contract and lifecycle hooks |
-| `engine/backend/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
-| `engine/backend/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
+| `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, and their contract checks |
+| `backends/base.py` | `BaseBackend` contract and lifecycle hooks |
+| `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
+| `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
 | `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
 | `engine/progress.py` | Task progress plans and backend progress capture |
 | `engine/task/executor.py`, `task/input_resolver.py` | `TaskExecutor` and `TaskInputResolver` |

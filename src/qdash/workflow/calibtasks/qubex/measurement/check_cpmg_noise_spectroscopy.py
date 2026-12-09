@@ -30,7 +30,7 @@ from qdash.workflow.calibtasks.qubex.base import (
 if TYPE_CHECKING:
     import plotly.graph_objects as go
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 CPMG_PATTERNS = ("++++", "+--+", "+-+-")
