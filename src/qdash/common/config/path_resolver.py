@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import keyword
 import os
 from pathlib import Path
 
@@ -68,6 +69,34 @@ def resolve_custom_calibtasks_path() -> Path | None:
     never reads the workflow task sources.
     """
     return _first_existing_env_path("CALIB_TASKS_PATH", "CALTASKS_PATH")
+
+
+CALIB_TASKS_EXTRA_PATHS_ENV = "CALIB_TASKS_EXTRA_PATHS"
+
+
+def resolve_extra_calibtasks_paths() -> tuple[Path, ...]:
+    """Return the custom task directories ``CALIB_TASKS_EXTRA_PATHS`` lists, in order.
+
+    The value is an ``os.pathsep``-separated list (``:`` on Linux and macOS). Each
+    directory mirrors the built-in layout, ``<backend>/**/*.py``, and adds to the built-in
+    tasks instead of replacing them. Empty entries are skipped and repeated directories are
+    kept once, at their first position. Directories that do not exist are returned too, so
+    callers can report them; they contribute no tasks.
+    """
+    value = os.getenv(CALIB_TASKS_EXTRA_PATHS_ENV, "")
+    entries = (entry.strip() for entry in value.split(os.pathsep))
+    paths = (Path(entry).expanduser().resolve() for entry in entries if entry)
+    return tuple(dict.fromkeys(paths))
+
+
+def is_extension_module_name(name: str) -> bool:
+    """Return whether a custom task directory loads a backend, package, or module of this name.
+
+    The workflow imports, and the API catalog parses, only entries whose name (a module's
+    without ``.py``) is a public Python identifier: hidden entries, names that start with
+    ``_``, keywords, and names such as ``my-tasks`` are skipped by both.
+    """
+    return name.isidentifier() and not keyword.iskeyword(name) and not name.startswith("_")
 
 
 def resolve_workflow_path(container_path: Path, relative_path: str) -> Path:

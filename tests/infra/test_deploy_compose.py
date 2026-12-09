@@ -108,6 +108,24 @@ def test_saved_user_flows_share_one_volume(deploy_compose: dict[str, Any]) -> No
     assert all(mounts == {shared} for mounts in sources.values()), sources
 
 
+def test_services_run_only_the_built_in_tasks_by_default(
+    deploy_compose: dict[str, Any],
+) -> None:
+    """Custom tasks are opt-in: CALIB_TASKS_EXTRA_PATHS is empty and no task mount is active."""
+    services = deploy_compose["services"]
+    task_targets = {
+        "/app/plugins/calibtasks",
+        "/app/qdash/workflow/calibtasks",
+        "/app/source/qdash/workflow/calibtasks",
+    }
+    for name in ("api", "user-flow-worker"):
+        environment = services[name]["environment"]
+        assert environment["CALIB_TASKS_EXTRA_PATHS"] == "", name
+        assert "CALIB_TASKS_PATH" not in environment, name
+        targets = {volume["target"] for volume in services[name].get("volumes", [])}
+        assert not targets & task_targets, name
+
+
 def test_core_stack_starts_without_the_agent_profile() -> None:
     services = render()["services"]
     assert not {"agent-runtime", "agent-runtime-auth", "agent-exec", "tunnel"} & set(services)

@@ -31,7 +31,9 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   parsing rules and the declarations under `src/qdash/workflow/calibtasks/` in step. The API
   serves built-in tasks from the generated `lib/task_catalog/builtin_task_catalog.json` and
   never reads `calibtasks/` at runtime; it parses sources only from a custom
-  `CALIB_TASKS_PATH`. Regenerate the manifest with `task generate-task-catalog`.
+  `CALIB_TASKS_PATH` (full replacement) and from `CALIB_TASKS_EXTRA_PATHS` directories, which
+  `lib/task_catalog/overlay.py` layers over the base tasks with the workflow loader's rules.
+  Regenerate the manifest with `task generate-task-catalog`.
 - Store and return physical quantities in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx); convert only at boundaries.
 

@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, Final
 from qdash.api.lib.confined_tree import ConfinedTree
 from qdash.api.lib.task_catalog.constants import ConstantCollector, default_import_roots
 from qdash.api.lib.task_catalog.extraction import extract_tasks_from_source
+from qdash.common.config.path_resolver import is_extension_module_name
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
     from qdash.api.lib.confined_tree import TreeEntry
     from qdash.api.schemas.task_file import TaskInfo
@@ -46,6 +47,7 @@ def discover_tasks(
     base_path: Path,
     directory: Path,
     collector: ConstantCollector | None = None,
+    include: Callable[[str, bool], bool] | None = None,
 ) -> TaskDiscovery:
     """Return the tasks declared by the Python files under ``directory``.
 
@@ -58,12 +60,15 @@ def discover_tasks(
     collector : ConstantCollector | None
         Constant resolver to share across calls. Defaults to one whose import
         roots are ``base_path`` followed by ``default_import_roots()``.
+    include : Callable[[str, bool], bool] | None
+        Filter for walked entries, called with the name and whether it is a
+        directory. Defaults to ``is_task_entry``.
 
     """
     collector = collector or task_constant_collector(base_path)
     tasks_by_file: list[tuple[tuple[str, ...], list[TaskInfo]]] = []
     discovery = TaskDiscovery()
-    for entry in iter_python_files(base_path, directory):
+    for entry in iter_python_files(base_path, directory, include):
         if entry.parts[-1] == "__init__.py":
             continue
         relative = Path(*entry.parts)
@@ -88,11 +93,16 @@ def task_constant_collector(base_path: Path) -> ConstantCollector:
     return ConstantCollector(import_roots=(base_path, *default_import_roots()))
 
 
-def iter_python_files(base_path: Path, directory: Path) -> Generator[TreeEntry, None, None]:
+def iter_python_files(
+    base_path: Path,
+    directory: Path,
+    include: Callable[[str, bool], bool] | None = None,
+) -> Generator[TreeEntry, None, None]:
     """Yield the Python files under ``directory`` opened for reading.
 
     Each entry carries the descriptor that was checked, valid until the
     iteration advances. Entries that cannot be read are skipped and logged.
+    ``include`` filters walked entries and defaults to ``is_task_entry``.
     """
     try:
         tree = open_task_tree(base_path, directory)
@@ -100,7 +110,7 @@ def iter_python_files(base_path: Path, directory: Path) -> Generator[TreeEntry, 
         logger.warning("Cannot open task directory %s: %s", directory, exc)
         return
     with tree:
-        for entry in tree.walk(include=is_task_entry, skip_unreadable=True):
+        for entry in tree.walk(include=include or is_task_entry, skip_unreadable=True):
             if not entry.is_dir:
                 yield entry
 
@@ -131,6 +141,18 @@ def is_task_entry(name: str, is_dir: bool) -> bool:
     if name.startswith(".") or name == "__pycache__":
         return False
     return is_dir or name.endswith(".py")
+
+
+def is_extension_task_entry(name: str, is_dir: bool) -> bool:
+    """Return whether the workflow imports this entry of a ``CALIB_TASKS_EXTRA_PATHS`` directory.
+
+    Directories and module stems must be public Python identifiers, as in
+    ``qdash.workflow.calibtasks.extensions``; ``_private.py``, ``_helpers/`` and
+    ``my-task.py`` are skipped.
+    """
+    if is_dir:
+        return is_extension_module_name(name)
+    return name.endswith(".py") and is_extension_module_name(name.removesuffix(".py"))
 
 
 def read_task_source(entry: TreeEntry, relative_path: str) -> str | None:

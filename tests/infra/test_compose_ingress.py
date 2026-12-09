@@ -460,6 +460,33 @@ def test_api_reads_task_sources_only_from_a_custom_directory(
     assert (api_environment["CALIB_TASKS_PATH"], api_environment["CALTASKS_PATH"]) == expected
 
 
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (
+            {"CALIB_TASKS_EXTRA_PATHS": "/app/plugins/calibtasks:/app/plugins/more"},
+            "/app/plugins/calibtasks:/app/plugins/more",
+        ),
+        ({}, ""),
+    ],
+    ids=["set", "default"],
+)
+def test_api_and_worker_read_the_same_extra_task_paths(
+    tmp_path: Path, settings: dict[str, str], expected: str
+) -> None:
+    """Custom task directories add to the built-in tasks without replacing their mounts."""
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    services = render(tmp_path, env)["services"]
+
+    for name, targets in CALIBTASKS_TARGETS.items():
+        assert environment(services[name])["CALIB_TASKS_EXTRA_PATHS"] == expected, name
+        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert {target: sources.get(target) for target in targets} == dict.fromkeys(
+            targets, str(REPO_ROOT / "src/qdash/workflow/calibtasks")
+        ), name
+    assert environment(services["api"])["CALIB_TASKS_PATH"] == ""
+
+
 SDK_SERVICES = ("api", "user-flow-worker")
 
 

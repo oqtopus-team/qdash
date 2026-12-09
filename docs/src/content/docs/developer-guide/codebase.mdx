@@ -96,11 +96,14 @@ Important mounted paths:
   `qdash` namespace package without a mount point inside `src/qdash`
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
+- `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as
+  `/app/plugins/calibtasks`, that the worker and the API add to the built-in tasks; see
+  [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package)
 - `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the worker and
-  `/app/source/qdash/workflow/calibtasks` in the API; Compose still accepts the earlier
-  `CALIBTASKS_PATH`. The API serves built-in task metadata from
-  `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` and parses task sources only when
-  `CALIB_TASKS_PATH` names a custom directory
+  `/app/source/qdash/workflow/calibtasks` in the API is the legacy mode that replaces the built-in
+  tasks; Compose still accepts the earlier `CALIBTASKS_PATH`. The API serves built-in task metadata
+  from `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` and parses task sources only from
+  the directories these two settings name
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
 `config/domain`, and `config/agent`.

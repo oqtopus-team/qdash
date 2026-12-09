@@ -14,6 +14,9 @@ the engine.
   through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
   parameter specs as literal declarations or recognized helper calls. Moving them behind an
   unrecognized factory silently drops them from the catalog.
+- Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
+  `calibtasks/extensions.py`; keep its override and naming rules in step with
+  `src/qdash/api/lib/task_catalog/overlay.py`.
 - Run `task generate-task-catalog` after editing declarations and review
   `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from

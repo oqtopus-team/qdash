@@ -13,6 +13,9 @@ x-workflow-environment: &workflow-environment
   <<: *mongo-credentials
   PREFECT_API_URL: http://prefect-server:4200/api
   DEFAULT_BACKEND: ${DEFAULT_BACKEND:-qubex}
+  # Container directories of custom calibration tasks, ':'-separated, added to the built-in
+  # tasks in the API and the worker (for example /app/plugins/calibtasks, mounted below).
+  CALIB_TASKS_EXTRA_PATHS: ${CALIB_TASKS_EXTRA_PATHS:-}
 # agent-exec and metric-runner: no network, read-only root, root only to drop to per-user uids.
 x-isolated-runner: &isolated-runner
   restart: always
@@ -116,6 +119,9 @@ services:
       - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
+      # Custom calibration tasks added to the built-in ones (also in api); set
+      # CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
+      # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
@@ -145,6 +151,9 @@ services:
       # only from a custom CALIB_TASKS_PATH, through this mount (see environment below).
       - ./src/qdash:/app/source/qdash:ro
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
+      # Custom calibration tasks the catalog lists next to the built-in ones (also in
+      # user-flow-worker); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
+      # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
     # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto. No --reload:
     # its file watcher restarts workers and costs CPU; restart the service to load new code.
     command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level ${API_LOG_LEVEL:-info}"]
