@@ -150,11 +150,12 @@ describe("TaskWorkbench run availability", () => {
     fireEvent.change(field, { target: { value: "abc" } });
     fireEvent.click(screen.getByRole("button", { name: "Run task" }));
 
-    await waitFor(() =>
-      expect(mocks.toast.error).toHaveBeenCalledWith("Fix normalization_reference before running"),
-    );
+    // The toast fires synchronously from onInvalid, but the error state renders on a later commit.
+    await waitFor(() => {
+      expect(mocks.toast.error).toHaveBeenCalledWith("Fix normalization_reference before running");
+      expect(field).toHaveAttribute("aria-invalid", "true");
+    });
     expect(screen.getByText("Normalization context").closest("details")).toHaveAttribute("open");
-    expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toHaveFocus();
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(mocks.post).not.toHaveBeenCalled();
