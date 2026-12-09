@@ -8,7 +8,7 @@ import type { TaskInfo } from "@/schemas";
 import { QubitDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 import { useGetChip } from "@/client/chip/chip";
-import { useListTaskInfo, useGetTaskFileSettings } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { QubitTaskCard } from "@/features/qubit/QubitTaskCard";
 import { QubitTimeSeriesView } from "@/features/qubit/QubitTimeSeriesView";
 import { TaskHistoryViewer } from "@/features/qubit/TaskHistoryViewer";
@@ -45,14 +45,7 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
 
   const { data: chipData, isLoading: isChipLoading } = useGetChip(chipId);
 
-  // Get task file settings to determine default backend
-  const { data: taskFileSettings, isLoading: isSettingsLoading } = useGetTaskFileSettings();
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-
-  // Get task list from task-files API
-  const { data: taskInfoData, isLoading: isTaskInfoLoading } = useListTaskInfo({
-    backend: defaultBackend,
-  });
+  const { taskInfoData, isLoading: isTaskInfoLoading } = useDefaultBackendTaskInfo();
 
   // Update selected chip if different from URL
   useEffect(() => {
@@ -74,7 +67,7 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
   }, [selectedTask, filteredTasks, setSelectedTask]);
 
   // Show skeleton during initial loading
-  if (isChipLoading || isSettingsLoading || isTaskInfoLoading) {
+  if (isChipLoading || isTaskInfoLoading) {
     return <QubitDetailPageSkeleton />;
   }
 

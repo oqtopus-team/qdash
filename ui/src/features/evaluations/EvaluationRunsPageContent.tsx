@@ -3,7 +3,7 @@ import { AppLink } from "@/components/ui/AppLink";
 import { useEffect, useMemo, useState } from "react";
 
 import { useListEvaluationRuns } from "@/client/evaluation/evaluation";
-import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -247,9 +247,7 @@ interface CompareSelection {
 
 /** Evaluation runs of the project, newest first, filtered by chip and task. */
 export function EvaluationRunsPageContent() {
-  const { data: taskFileSettings } = useGetTaskFileSettings();
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-  const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
+  const { taskInfoData } = useDefaultBackendTaskInfo();
   const { projectId } = useProject();
   const { scope, chipId, taskName, page, setScope, setChipId, setTaskName, setPage } =
     useEvaluationRunsUrlState();

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 
 import { useListExecutions } from "@/client/execution/execution";
-import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
+import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { useListTaskResults } from "@/client/task-result/task-result";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
@@ -301,9 +301,7 @@ export function TaskResultsPageContent() {
   const navigate = useNavigate();
   const pathname = useLocation({ select: (location) => location.pathname });
   const searchParams = useSearchParams();
-  const { data: taskFileSettings } = useGetTaskFileSettings();
-  const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
-  const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
+  const { taskInfoData } = useDefaultBackendTaskInfo();
   const filters = useMemo(() => readTaskResultFilters(searchParams), [searchParams]);
   const [draftFilters, setDraftFilters] = useState<TaskResultFilters>(filters);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
