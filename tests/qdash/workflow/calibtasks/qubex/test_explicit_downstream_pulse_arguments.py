@@ -9,10 +9,10 @@ import pytest
 
 from qdash.datamodel.task import InputParameterModel
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randoized_benchmarking import (
+from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
 )
-from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
+from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_hpi_pulse import CheckHPIPulse

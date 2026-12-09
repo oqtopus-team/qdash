@@ -13,13 +13,13 @@ from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchm
 from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchmarking_v2 import (
     X90InterleavedRandomizedBenchmarkingV2,
 )
-from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randoized_benchmarking import (
+from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
 )
 from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking_v2 import (
     X180InterleavedRandomizedBenchmarkingV2,
 )
-from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
+from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
 from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking_v2 import (

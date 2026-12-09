@@ -11025,7 +11025,7 @@
         "class_name": "X180InterleavedRandomizedBenchmarking",
         "description": "Task to perform X180 interleaved randomized benchmarking.",
         "documentation": null,
-        "file_path": "benchmark/x180_interleaved_randoized_benchmarking.py",
+        "file_path": "benchmark/x180_interleaved_randomized_benchmarking.py",
         "input_parameters": {
           "control_amplitude": {
             "default_value": null,
@@ -11882,7 +11882,7 @@
           ],
           "when_to_use": "Run it after CreateZX90 and CheckZX90 to benchmark the two-qubit gate."
         },
-        "file_path": "benchmark/zx90_interleaved_randoized_benchmarking.py",
+        "file_path": "benchmark/zx90_interleaved_randomized_benchmarking.py",
         "input_parameters": {
           "cancel_amplitude": {
             "default_value": null,

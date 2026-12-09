@@ -18,13 +18,13 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
-    QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.benchmark._irb_common import InterleavedRBTask
 
 
-class X180InterleavedRandomizedBenchmarking(QubexTask):
+class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
     """Task to perform X180 interleaved randomized benchmarking."""
 
     name: str = "X180InterleavedRandomizedBenchmarking"
@@ -74,34 +74,27 @@ class X180InterleavedRandomizedBenchmarking(QubexTask):
     ) -> PostProcessResult:
         self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        result = run_result.raw_result
-        self.output_parameters["x180_gate_fidelity"].value = result[label]["gate_fidelity"]
-        self.output_parameters["x180_gate_fidelity"].error = result[label]["gate_fidelity_err"]
-        self.output_parameters["x180_depolarizing_rate"].value = result[label]["rb_fit_result"][
-            "depolarizing_rate"
-        ]
-        output_parameters = self.attach_execution_id(execution_id)
-        figures = [result[label]["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        return self._postprocess_interleaved_rb(
+            execution_id,
+            run_result,
+            label,
+            fidelity_name="x180_gate_fidelity",
+            depolarizing_rate_name="x180_depolarizing_rate",
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
+        self._apply_readout_amplitude(exp, label)
         x90 = {label: exp.drag_hpi_pulse[label]}
         x180 = {label: exp.drag_pi_pulse[label]}
-        result = exp.interleaved_randomized_benchmarking(
-            targets=label,
+        return self._run_interleaved_rb(
+            backend,
+            exp,
+            qid,
+            label,
             interleaved_clifford="X180",
             interleaved_waveform=x180,
             x90=x90,
-            n_trials=self.run_parameters["n_trials"].get_value(),
-            save_image=False,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
         )
-        self.save_calibration(backend)
-        r2 = result[label]["rb_fit_result"]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})

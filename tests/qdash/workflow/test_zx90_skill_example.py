@@ -34,7 +34,7 @@ from qubex.experiment.services.calibration_service import CalibrationService
 
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
+from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
 from qdash.workflow.calibtasks.qubex.two_qubit.check_bell_state import CheckBellState
