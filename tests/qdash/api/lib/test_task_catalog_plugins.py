@@ -1,0 +1,215 @@
+"""Plugin task module sources are located without importing the plugin or its parents."""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import sys
+import textwrap
+from importlib.metadata import EntryPoint, EntryPoints
+from typing import TYPE_CHECKING
+
+import pytest
+
+from qdash.api.lib.task_catalog import discover_tasks, plugins
+from qdash.api.lib.task_catalog.plugins import (
+    ENTRY_POINT_GROUP,
+    PluginTaskSource,
+    plugin_backends,
+    plugin_task_sources,
+    resolve_module_source,
+)
+from qdash.common.config.backend import clear_cache
+from qdash.common.config.loader import ConfigLoader
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
+PREFIX = "qdash_catalog_plugin_probe"
+
+
+class PluginEnv:
+    """A private ``backend.yaml``, import root, and entry point list for one test."""
+
+    def __init__(self, root: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.root = root
+        self.config_dir = config_dir
+        self._monkeypatch = monkeypatch
+
+    def write(self, relative: str, source: str = "") -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(source), encoding="utf-8")
+        importlib.invalidate_caches()
+        return path
+
+    def backend_yaml(self, content: str) -> None:
+        (self.config_dir / "backend.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
+        clear_cache()
+
+    def entry_points(self, specs: list[tuple[str, str]]) -> None:
+        self._monkeypatch.setattr(plugins, "entry_points", entry_points_from(specs))
+
+
+def entry_points_from(specs: list[tuple[str, str]]) -> Callable[..., EntryPoints]:
+    """Stand in for ``importlib.metadata.entry_points`` with ``(name, value)`` pairs."""
+    discovered = EntryPoints(
+        EntryPoint(name=name, value=value, group=ENTRY_POINT_GROUP) for name, value in specs
+    )
+
+    def select(*, group: str, name: str | None = None) -> EntryPoints:
+        if name is None:
+            return discovered.select(group=group)
+        return discovered.select(group=group, name=name)
+
+    return select
+
+
+@pytest.fixture
+def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[PluginEnv]:
+    config_dir = tmp_path / "config"
+    root = tmp_path / "site-packages"
+    (config_dir / "app").mkdir(parents=True)
+    root.mkdir()
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.syspath_prepend(str(root))
+    monkeypatch.setattr(plugins, "entry_points", entry_points_from([]))
+    clear_cache()
+    yield PluginEnv(root, config_dir / "app", monkeypatch)
+    clear_cache()
+
+
+def test_package_resolves_to_its_directory(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py")
+
+    assert resolve_module_source(f"{PREFIX}.tasks") == [(plugin_env.root / PREFIX / "tasks", None)]
+    assert resolve_module_source(PREFIX) == [(plugin_env.root / PREFIX, None)]
+
+
+def test_module_resolves_to_its_file(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/tasks.py")
+    plugin_env.write(f"{PREFIX}_single.py")
+
+    assert resolve_module_source(f"{PREFIX}.tasks") == [(plugin_env.root / PREFIX, "tasks.py")]
+    assert resolve_module_source(f"{PREFIX}_single") == [(plugin_env.root, f"{PREFIX}_single.py")]
+
+
+def test_regular_package_wins_over_a_module_of_the_same_name(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/tasks.py")
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py")
+
+    assert resolve_module_source(f"{PREFIX}.tasks") == [(plugin_env.root / PREFIX / "tasks", None)]
+
+
+def test_namespace_package_resolves_to_its_directory(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}_ns/lab/tasks.py")
+
+    assert resolve_module_source(f"{PREFIX}_ns.lab") == [
+        (plugin_env.root / f"{PREFIX}_ns" / "lab", None)
+    ]
+
+
+def test_resolution_runs_no_plugin_or_parent_package_code(plugin_env: PluginEnv) -> None:
+    failing = "import qibo\nraise RuntimeError('plugin code must not run')\n"
+    plugin_env.write(f"{PREFIX}/__init__.py", failing)
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py", failing)
+    plugin_env.write(f"{PREFIX}/tasks/probe.py", failing + "class Probe:\n    name = 'Probe'\n")
+
+    [(directory, module_file)] = resolve_module_source(f"{PREFIX}.tasks")
+    tasks = discover_tasks(directory, directory).tasks
+
+    assert module_file is None
+    assert [task.name for task in tasks] == ["Probe"]
+    assert not [name for name in sys.modules if name.startswith(PREFIX)]
+    assert "qibo" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    "module",
+    [f"{PREFIX}_missing", f"{PREFIX}.missing", f"{PREFIX}.plain.child", "sys", "math"],
+)
+def test_module_without_a_python_source_does_not_resolve(
+    plugin_env: PluginEnv, module: str
+) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/plain.py")
+
+    assert resolve_module_source(module) == []
+
+
+def test_sources_follow_task_modules_then_entry_points(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/configured.py")
+    plugin_env.write(f"{PREFIX}/entry/__init__.py")
+    plugin_env.backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {PREFIX}.configured
+        """
+    )
+    plugin_env.entry_points([("lab", f"{PREFIX}.entry"), ("other", f"{PREFIX}.configured")])
+
+    assert plugin_task_sources("lab") == [
+        PluginTaskSource(
+            "lab", f"{PREFIX}.configured", "task module", plugin_env.root / PREFIX, "configured.py"
+        ),
+        PluginTaskSource(
+            "lab",
+            f"{PREFIX}.entry",
+            f"{ENTRY_POINT_GROUP} entry point",
+            plugin_env.root / PREFIX / "entry",
+        ),
+    ]
+    assert plugin_backends() == {"lab", "other"}
+
+
+def test_invalid_and_missing_sources_are_skipped_with_a_warning(
+    plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugin_env.write(f"{PREFIX}_ok.py")
+    plugin_env.backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - not a module
+              - {PREFIX}_absent
+              - {PREFIX}_ok
+          broken:
+            task_modules:
+              - {PREFIX}_absent
+        """
+    )
+    plugin_env.entry_points([("lab", f"{PREFIX}_ok:register")])
+
+    with caplog.at_level(logging.WARNING, logger=plugins.__name__):
+        sources = plugin_task_sources("lab")
+
+    assert [source.module for source in sources] == [f"{PREFIX}_ok"]
+    messages = caplog.text
+    assert "not a module" in messages
+    assert f"{PREFIX}_absent" in messages
+    assert f"{PREFIX}_ok:register" in messages
+    assert plugin_backends() == {"lab"}
+
+
+@pytest.mark.parametrize("value", ["not a module", f"{PREFIX}_ok:register", "", "1bad.name"])
+def test_malformed_entry_point_is_skipped_without_failing_discovery(
+    plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture, value: str
+) -> None:
+    plugin_env.write(f"{PREFIX}_ok.py")
+    plugin_env.entry_points([("bad", value), ("lab", f"{PREFIX}_ok")])
+
+    with caplog.at_level(logging.WARNING, logger=plugins.__name__):
+        backends = plugin_backends()
+        sources = plugin_task_sources("bad")
+
+    assert backends == {"lab"}
+    assert sources == []
+    assert f"Skipping backend 'bad' {ENTRY_POINT_GROUP} entry point {value!r}" in caplog.text
