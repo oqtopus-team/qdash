@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from pymongo.errors import DuplicateKeyError
 from typing_extensions import override
 
 from qdash.api.lib.errors import AppError, OperationFailedError
@@ -26,6 +25,7 @@ from qdash.api.services.orchestration import (
     SystemDeployment,
     SystemDeploymentUnavailable,
 )
+from qdash.repository.flow import DuplicateFlowError
 
 if TYPE_CHECKING:
     from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
@@ -1325,7 +1325,7 @@ async def test_create_only_save_reports_a_concurrent_metadata_insert_as_conflict
     """A unique-index violation on insert is a 409, before anything is deployed."""
     monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
-    repo.create_failure = DuplicateKeyError("E11000 duplicate key")
+    repo.create_failure = DuplicateFlowError("my_flow")
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
 

@@ -8,6 +8,7 @@ import logging
 from typing import Any
 
 from qdash.datamodel.qubit import QubitModel
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.qubit import QubitDocument
 
 logger = logging.getLogger(__name__)
@@ -190,6 +191,49 @@ class MongoQubitCalibrationRepository:
             query = {"username": username, "chip_id": chip_id, "qid": qid}
         doc = QubitDocument.find_one(query).run()
         return dict(doc.data) if doc is not None else {}
+
+    def upsert_parameters(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qid: str,
+        user_id: str | None,
+        username: str,
+        parameters: dict[str, Any],
+    ) -> bool:
+        """Merge ``parameters`` into the project's qubit, creating the qubit when missing.
+
+        Returns True when the qubit row was created. Unlike ``update_calib_data`` this writes
+        no history snapshot and does not require the chip to exist, as a seed import needs.
+        """
+        doc = QubitDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "qid": qid}
+        ).run()
+        if doc is None:
+            QubitDocument(
+                project_id=project_id,
+                user_id=user_id,
+                username=username,
+                chip_id=chip_id,
+                qid=qid,
+                status="active",
+                data=parameters,
+                system_info=SystemInfoModel(),
+            ).insert()
+            return True
+        doc.user_id = user_id
+        doc.data = QubitDocument.merge_calib_data(doc.data, parameters)
+        doc.system_info.update_time()
+        doc.save()
+        return False
+
+    def get_calibration_data_by_chip(
+        self, *, project_id: str, chip_id: str
+    ) -> dict[str, dict[str, Any]]:
+        """The calibration data of every stored qubit of the chip, keyed by qid."""
+        docs = QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
+        return {doc.qid: dict(doc.data or {}) for doc in docs}
 
     def _to_model(self, doc: QubitDocument, project_id: str | None) -> QubitModel:
         """Convert a document to a domain model.

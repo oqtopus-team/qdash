@@ -27,14 +27,14 @@ from qdash.common.units.metrics import (
     resolve_metric_storage_unit,
 )
 from qdash.common.utils.datetime import local_now, now, to_datetime
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from io import BytesIO
 
     from qdash.common.units import Unit
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ def _parse_date_range(
     return start_dt, end_dt
 
 
-def _get_task_timestamp(task_doc: TaskResultHistoryDocument) -> datetime:
+def _get_task_timestamp(task_doc: TaskResultHistoryRecord) -> datetime:
     """Get the best available timestamp for a task history document."""
     return task_doc.start_at or task_doc.end_at or task_doc.system_info.created_at
 

@@ -1,10 +1,20 @@
 """Flow repository implementation."""
 
-from typing import Any
+from typing import Any, TypeAlias
+
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.flow import FlowDocument
 from qdash.dbmodel.lookups import user_id_for_username
+
+# The stored flow this repository returns and accepts. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+FlowRecord: TypeAlias = FlowDocument
+
+
+class DuplicateFlowError(Exception):
+    """The project already stores a flow with this name (its unique index rejected the write)."""
 
 
 class MongoFlowRepository:
@@ -155,6 +165,9 @@ class MongoFlowRepository:
 
         Returns:
             Created FlowDocument
+
+        Raises:
+            DuplicateFlowError: The project already stores a flow with this name.
         """
         flow_doc = FlowDocument(
             project_id=project_id,
@@ -172,7 +185,10 @@ class MongoFlowRepository:
             tags=tags,
             folder=folder,
         )
-        flow_doc.insert()
+        try:
+            flow_doc.insert()
+        except DuplicateKeyError as exc:
+            raise DuplicateFlowError(name) from exc
         return flow_doc
 
     def update_flow(

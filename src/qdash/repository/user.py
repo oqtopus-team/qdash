@@ -5,11 +5,15 @@ data access operations.
 """
 
 import logging
-from typing import Any
+from typing import Any, TypeAlias
 
 from qdash.dbmodel.user import UserDocument
 
 logger = logging.getLogger(__name__)
+
+# The stored user account this repository returns and accepts. Services name it through this
+# alias so they depend on the repository's contract, not on the persistence model.
+UserRecord: TypeAlias = UserDocument
 
 
 class MongoUserRepository:

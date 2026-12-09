@@ -23,10 +23,11 @@ from qdash.api.schemas.cooldown_wiring_event import (
 )
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.cooldown import CooldownDocument
-    from qdash.dbmodel.cooldown_wiring_event import CooldownWiringEventDocument
-    from qdash.repository.cooldown import MongoCooldownRepository
-    from qdash.repository.cooldown_wiring_event import MongoCooldownWiringEventRepository
+    from qdash.repository.cooldown import CooldownRecord, MongoCooldownRepository
+    from qdash.repository.cooldown_wiring_event import (
+        CooldownWiringEventRecord,
+        MongoCooldownWiringEventRepository,
+    )
 
 
 class CooldownWiringEventService:
@@ -81,14 +82,14 @@ class CooldownWiringEventService:
 
     # ---------- internal ----------
 
-    def _load_cooldown_for_snapshot(self, *, project_id: str, cooldown_id: str) -> CooldownDocument:
+    def _load_cooldown_for_snapshot(self, *, project_id: str, cooldown_id: str) -> CooldownRecord:
         doc = self._cooldowns.get(project_id=project_id, cooldown_id=cooldown_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="Cooldown not found")
         return doc
 
     @staticmethod
-    def _to_response(doc: CooldownWiringEventDocument) -> CooldownWiringEventResponse:
+    def _to_response(doc: CooldownWiringEventRecord) -> CooldownWiringEventResponse:
         return CooldownWiringEventResponse(
             id=str(doc.id),
             cooldown_id=doc.cooldown_id,

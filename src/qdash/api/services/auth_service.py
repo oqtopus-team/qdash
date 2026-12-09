@@ -13,7 +13,7 @@ from qdash.api.lib.auth import get_password_hash, get_user, verify_password
 from qdash.api.lib.auth_cache import invalidate_user_auth_cache
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole, generate_user_id
-from qdash.dbmodel.user import UserDocument
+from qdash.repository.user import UserRecord
 
 if TYPE_CHECKING:
     from qdash.api.schemas.auth import (
@@ -82,7 +82,7 @@ class AuthService:
         self,
         user_data: UserCreate,
         admin_username: str,
-    ) -> tuple[UserDocument, str, str | None]:
+    ) -> tuple[UserRecord, str, str | None]:
         """Register a new user account.
 
         Parameters
@@ -94,7 +94,7 @@ class AuthService:
 
         Returns
         -------
-        tuple[UserDocument, str, str | None]
+        tuple[UserRecord, str, str | None]
             The created user document, access token, and generated password if any.
 
         Raises
@@ -122,7 +122,7 @@ class AuthService:
         access_token = secrets.token_urlsafe(32)
         system_role = _get_system_role_for_user(user_data.username)
 
-        user = UserDocument(
+        user = UserRecord(
             user_id=generate_user_id(),
             username=user_data.username,
             hashed_password=hashed_password,
@@ -139,12 +139,12 @@ class AuthService:
 
         return user, access_token, initial_password
 
-    def onboard_user(self, user: UserDocument) -> None:
+    def onboard_user(self, user: UserRecord) -> None:
         """Create a default project for a newly registered user.
 
         Parameters
         ----------
-        user : UserDocument
+        user : UserRecord
             The newly created user document.
 
         Raises
@@ -229,7 +229,7 @@ class AuthService:
         self,
         username: str,
         profile_data: UserProfileUpdate,
-    ) -> UserDocument:
+    ) -> UserRecord:
         """Update profile fields owned by the current user."""
         user_doc = self._user_repo.find_by_username(username)
         if user_doc is None:

@@ -58,6 +58,7 @@ from qdash.repository.tag import MongoTagRepository
 from qdash.repository.task import MongoTaskRepository
 from qdash.repository.task_definition import MongoTaskDefinitionRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 from qdash.repository.user import MongoUserRepository
 from qdash.repository.user_avatar import MongoUserAvatarRepository
 
@@ -105,6 +106,7 @@ __all__ = [
     "MongoTaskDefinitionRepository",
     "MongoTaskRepository",
     "MongoTaskResultHistoryRepository",
+    "MongoTaskResultRecordRepository",
     "MongoUserAvatarRepository",
     "MongoUserRepository",
     "NetCDFArtifact",

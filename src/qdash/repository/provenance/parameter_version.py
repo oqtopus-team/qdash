@@ -139,6 +139,14 @@ class MongoParameterVersionRepository:
         doc.insert()
         return doc
 
+    def invalidate_current(self, *, project_id: str, parameter_name: str, qid: str) -> None:
+        """End the validity of the parameter's current version, if it has one."""
+        ParameterVersionDocument.invalidate_current(
+            project_id=project_id,
+            parameter_name=parameter_name,
+            qid=qid,
+        )
+
     def get_current(
         self,
         project_id: str,
@@ -320,6 +328,28 @@ class MongoParameterVersionRepository:
                     "task_id": task_id,
                 }
             ).run()
+        )
+
+    def get_recent_by_task_name(
+        self,
+        *,
+        project_id: str,
+        qid: str,
+        task_name: str,
+        limit: int,
+    ) -> list[ParameterVersionDocument]:
+        """The newest ``limit`` versions of a qubit or coupling written by ``task_name``."""
+        return list(
+            ParameterVersionDocument.find(
+                {
+                    "project_id": project_id,
+                    "qid": qid,
+                    "task_name": task_name,
+                }
+            )
+            .sort([("valid_from", SortDirection.DESCENDING)])
+            .limit(limit)
+            .run()
         )
 
     def count(self, project_id: str) -> int:

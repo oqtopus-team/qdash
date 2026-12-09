@@ -13,20 +13,20 @@ from qdash.api.schemas.cryostat import (
     ListCryostatsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.dbmodel.cryostat import CryostatDocument
+from qdash.repository.cryostat import CryostatRecord
 
 if TYPE_CHECKING:
     from qdash.repository.cryostat import MongoCryostatRepository
 
 
 class CryostatService:
-    """CRUD operations for CryostatDocument."""
+    """CRUD operations for cryostats."""
 
     def __init__(self, cryostat_repository: MongoCryostatRepository) -> None:
         self._repo = cryostat_repository
 
     @staticmethod
-    def _to_response(doc: CryostatDocument) -> CryostatResponse:
+    def _to_response(doc: CryostatRecord) -> CryostatResponse:
         return CryostatResponse(
             cryo_id=doc.cryo_id,
             name=doc.name,
@@ -53,7 +53,7 @@ class CryostatService:
         existing = self._repo.get(project_id=project_id, cryo_id=body.cryo_id)
         if existing is not None:
             raise HTTPException(status_code=409, detail=f"Cryostat {body.cryo_id} already exists")
-        doc = CryostatDocument(
+        doc = CryostatRecord(
             project_id=project_id,
             cryo_id=body.cryo_id,
             name=body.name,

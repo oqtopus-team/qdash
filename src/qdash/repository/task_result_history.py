@@ -6,7 +6,7 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
 from pydantic import BaseModel, Field
 
@@ -36,6 +36,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 ProjectionT = TypeVar("ProjectionT")
+
+# The stored task result this repository returns. Services name it through this alias so they
+# depend on the repository's contract, not on the persistence model.
+TaskResultHistoryRecord: TypeAlias = TaskResultHistoryDocument
 
 
 class TaskResultListRow(BaseModel):

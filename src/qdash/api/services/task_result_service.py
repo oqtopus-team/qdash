@@ -37,13 +37,14 @@ from qdash.common.utils.datetime import (
     start_of_day,
 )
 from qdash.datamodel.task import ParameterModel
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from qdash.common.units import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
-    from qdash.repository.task_result_history import TaskResultListRow
+    from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,8 @@ def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> Paramete
     )
 
 
-def _document_to_task_result(doc: TaskResultHistoryDocument) -> TaskResult:
-    """Convert a TaskResultHistoryDocument to a TaskResult schema."""
+def _document_to_task_result(doc: TaskResultHistoryRecord) -> TaskResult:
+    """Convert a stored task result to a TaskResult schema."""
     return TaskResult(
         task_id=doc.task_id,
         execution_id=doc.execution_id,
@@ -100,9 +101,13 @@ class TaskResultService:
         self,
         chip_repository: ChipRepository,
         task_result_repository: TaskResultHistoryRepository,
+        task_result_record_repository: MongoTaskResultRecordRepository | None = None,
     ) -> None:
         self._chip_repo = chip_repository
         self._task_result_repo = task_result_repository
+        self._task_result_records = (
+            task_result_record_repository or MongoTaskResultRecordRepository()
+        )
 
     def list_task_results(
         self,
@@ -127,8 +132,6 @@ class TaskResultService:
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
         """
-        from qdash.repository.task_result_history import TaskResultListRow
-
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
             query["status"] = status
@@ -156,34 +159,18 @@ class TaskResultService:
         if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
-        # task_id breaks start_at ties so pages never overlap; the sort matches the
-        # (project_id[, chip_id], start_at, task_id) indexes, so MongoDB walks one and stops at
-        # the limit instead of sorting every match in memory.
-        rows = (
-            TaskResultHistoryDocument.find(query)
-            .sort([("start_at", SortDirection.DESCENDING), ("task_id", SortDirection.ASCENDING)])
-            .skip(skip)
-            .limit(limit)
-            .project(TaskResultListRow)
-            .run()
-        )
+        rows = self._task_result_records.list_rows(query, skip=skip, limit=limit)
 
         count_query = {key: value for key, value in query.items() if key != "status"}
-        status_docs = TaskResultHistoryDocument.aggregate(
-            [
-                {"$match": count_query},
-                {"$group": {"_id": "$status", "count": {"$sum": 1}}},
-            ]
-        ).run()
+        counts_by_status = self._task_result_records.count_by_status(count_query)
         status_counts: dict[str, int] = {}
         # The status counts cover every match of the other filters, so the total is read
         # from them rather than counted again: all of them, or the stored status filtered on.
         total = 0
-        for row in status_docs:
-            count = int(row.get("count") or 0)
-            key = str(row.get("_id") or "unknown")
+        for stored_status, count in counts_by_status.items():
+            key = str(stored_status or "unknown")
             status_counts[key] = status_counts.get(key, 0) + count
-            if "status" not in query or row.get("_id") == query["status"]:
+            if "status" not in query or stored_status == query["status"]:
                 total += count
 
         return TaskResultListResponse(
@@ -216,12 +203,11 @@ class TaskResultService:
         )
 
     @staticmethod
-    def find_task_result(project_id: str, task_id: str) -> TaskResultHistoryDocument | None:
+    def find_task_result(project_id: str, task_id: str) -> TaskResultHistoryRecord | None:
         """Return one task result of the project, or None when it does not exist."""
-
-        return TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": task_id}
-        ).run()
+        return MongoTaskResultHistoryRepository().find_by_task_id(
+            project_id=project_id, task_id=task_id
+        )
 
     def set_excluded(
         self,
@@ -232,22 +218,20 @@ class TaskResultService:
         reason: str,
         user_id: str,
         username: str,
-    ) -> TaskResultHistoryDocument | None:
+    ) -> TaskResultHistoryRecord | None:
         """Record whether a task result is excluded from metrics aggregations.
 
         The reason is kept only while the result is excluded. Returns the updated result,
         or None when the project has no such task result.
         """
-        doc = self.find_task_result(project_id, task_id)
-        if doc is None:
-            return None
-        doc.excluded = excluded
-        doc.excluded_reason = reason if excluded else ""
-        doc.excluded_by_user_id = user_id
-        doc.excluded_by = username
-        doc.excluded_at = now()
-        doc.save()
-        return doc
+        return self._task_result_records.set_excluded(
+            project_id=project_id,
+            task_id=task_id,
+            excluded=excluded,
+            reason=reason,
+            user_id=user_id,
+            username=username,
+        )
 
     def get_latest_results(
         self,
@@ -349,7 +333,7 @@ class TaskResultService:
             qids = self._get_historical_entity_ids(project_id, chip_id, entity_type, date)
 
         task_results = self._organize_by_qid(
-            self._find_latest_in_window(
+            self._task_result_records.find_latest_in_window(
                 project_id=project_id,
                 chip_id=chip_id,
                 task=task,
@@ -372,52 +356,6 @@ class TaskResultService:
                 )
 
         return LatestTaskResultResponse(task_name=task, result=results)
-
-    @staticmethod
-    def _find_latest_in_window(
-        *,
-        project_id: str,
-        chip_id: str,
-        task: str,
-        qids: list[str],
-        start_time: datetime,
-        end_time: datetime,
-    ) -> list[TaskResultHistoryDocument]:
-        """Return the latest result per qid that started in ``[start_time, end_time)``.
-
-        Collapses to one row per qid inside MongoDB, like
-        ``find_latest_by_chip_and_qids``, so a busy day does not ship every repetition of
-        the task to the API only to drop all but the newest.
-        """
-
-        pipeline: list[dict[str, Any]] = [
-            {
-                "$match": {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "name": task,
-                    "qid": {"$in": qids},
-                    "start_at": {"$gte": start_time, "$lt": end_time},
-                }
-            },
-            # task_id breaks end_at ties so the same row wins on every request.
-            {"$sort": {"qid": 1, "end_at": -1, "task_id": 1}},
-            {"$group": {"_id": "$qid", "doc": {"$first": "$$ROOT"}}},
-            {"$replaceRoot": {"newRoot": "$doc"}},
-            # Coerce legacy null values so historical dirty rows still parse.
-            {
-                "$set": {
-                    "upstream_id": {"$ifNull": ["$upstream_id", ""]},
-                    "message": {"$ifNull": ["$message", ""]},
-                    "warnings": {"$ifNull": ["$warnings", []]},
-                }
-            },
-        ]
-        return list(
-            TaskResultHistoryDocument.aggregate(
-                pipeline, projection_model=TaskResultHistoryDocument
-            ).run()
-        )
 
     def get_history(
         self,
@@ -575,10 +513,10 @@ class TaskResultService:
 
     @staticmethod
     def _organize_by_qid(
-        results: list[TaskResultHistoryDocument],
-    ) -> dict[str, TaskResultHistoryDocument]:
+        results: list[TaskResultHistoryRecord],
+    ) -> dict[str, TaskResultHistoryRecord]:
         """Organize results by qid, keeping only the first (most recent) per qid."""
-        task_results: dict[str, TaskResultHistoryDocument] = {}
+        task_results: dict[str, TaskResultHistoryRecord] = {}
         for result in results:
             if result.qid not in task_results:
                 task_results[result.qid] = result

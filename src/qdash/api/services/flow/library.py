@@ -6,8 +6,6 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
-from pymongo.errors import DuplicateKeyError
-
 from qdash.api.lib.errors import (
     ConflictError,
     ExternalDependencyError,
@@ -36,6 +34,7 @@ from qdash.api.services.flow.validation import (
 )
 from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
 from qdash.common.user_flows import user_flow_logical_path
+from qdash.repository.flow import DuplicateFlowError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,8 +42,8 @@ if TYPE_CHECKING:
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.api.services.flow.save_lock import FlowSaveLock
     from qdash.api.services.orchestration import DeploymentRegistrar
-    from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
+    from qdash.repository.flow import FlowRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -221,7 +220,7 @@ class FlowLibrary:
         project_id: str,
         folder: str | None,
         file_path: str,
-    ) -> FlowDocument:
+    ) -> FlowRecord:
         """Store a new flow with its source and no deployment yet; the name is claimed here."""
         try:
             return self._flow_repo.create_flow(
@@ -239,7 +238,7 @@ class FlowLibrary:
                 folder=folder or "",
                 code=request.code,
             )
-        except DuplicateKeyError as exc:
+        except DuplicateFlowError as exc:
             # Another writer created the flow after the lookup.
             logger.exception("Flow '%s' was created concurrently", request.name)
             raise _flow_exists(request.name) from exc
@@ -247,7 +246,7 @@ class FlowLibrary:
             raise _metadata_save_failed(request.name) from exc
 
     def _store_source(
-        self, flow: FlowDocument, *, code: str, flow_function_name: str, file_path: str
+        self, flow: FlowRecord, *, code: str, flow_function_name: str, file_path: str
     ) -> None:
         """Store the source a replacement deployment will pull, before it is registered."""
         try:
@@ -415,7 +414,7 @@ class FlowLibrary:
             message=f"Flow '{name}' {action} successfully",
         )
 
-    def _roll_back_archive(self, flow: FlowDocument, *, was_archived: bool) -> bool:
+    def _roll_back_archive(self, flow: FlowRecord, *, was_archived: bool) -> bool:
         """Undo an archive this request recorded; return whether the state is as it was.
 
         A flow that was already archived stays archived. A failed rollback is logged and the
