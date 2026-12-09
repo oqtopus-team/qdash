@@ -1,6 +1,5 @@
 import { Type, type Static, type TSchema } from "typebox";
 
-// See ui-tool.ts for why this path resolves in the image too.
 import { UI_COMPONENT_TYPES, type UiSpec } from "@oqtopus-team/agent-ui-spec";
 
 /**

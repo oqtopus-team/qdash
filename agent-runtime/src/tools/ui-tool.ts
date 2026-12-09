@@ -1,10 +1,9 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTool } from "@earendil-works/pi-durable";
 
-// The catalog, validation and fallback text are shared with the chat, which
-// validates the stored spec again before rendering it. The Dockerfile copies
-// this file into the image. Its imports resolve from the root workspace's
-// node_modules, so the root package.json declares them, not this package.
+// The catalog, validation and fallback text are shared with the chat through the
+// @oqtopus-team/agent-ui-spec workspace package; the chat validates the stored
+// spec again before rendering it.
 import {
   UI_BLOCK_VERSION,
   UI_SPEC_LIMITS,

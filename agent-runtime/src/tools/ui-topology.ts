@@ -1,4 +1,3 @@
-// See ui-tool.ts for why this path resolves in the image too.
 import { UI_SPEC_LIMITS } from "@oqtopus-team/agent-ui-spec";
 
 /**
