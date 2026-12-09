@@ -213,8 +213,27 @@ branches in the engine:
 | `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply | `None`, so no params files are written |
 | `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
 
-`QubexBackend` validates the MUX layout and saves the calibration note in
-`prepare_for_execution`. `QubexBackend` and `FakeBackend` both accept `qubex` and `fake` tasks and
+Class-level hooks describe a backend before any instance exists. The workflow reads them from
+`backend_class(name)` in `backends/registry.py`, which returns the registered class, or
+`BaseBackend` for a factory or an unknown name:
+
+| Class hook | Called by | Default |
+| --- | --- | --- |
+| `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before anything is reserved | `False`; any valid mapping is accepted |
+| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`; loading wiring raises `FileNotFoundError` |
+| `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment`, and through `synced_config_layout()` `GitHubIntegration` and the GitHub pull and push tasks | `None` and `False`; GitHub sync is skipped. A backend that declares a layout but returns `False` also skips sync |
+| `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
+| `task_configuration_mode(task_name)` | Single-task runs | `None` |
+
+`CalibConfig.backend_options` reaches the backend unchanged as `backend_options` in its session
+config. `BaseTask.supports_batch_run()` is false for a `batch_run` decorated with
+`batch_run_stub`, so a backend's task base class marks its placeholder that way.
+
+`QubexBackend` requires a MUX layout Qubex can drive, declares the wiring file and configuration
+repository under the Qubex config directory, reads `QUBEX_CONFIGURATION_MODE` as its default
+layout, and maps the chevron checks to their layouts. `FakeBackend` declares the same wiring file
+and default layout but does not sync configuration. `QubexBackend` validates the MUX layout and
+saves the calibration note in `prepare_for_execution`. `QubexBackend` and `FakeBackend` both accept `qubex` and `fake` tasks and
 write Qubex params YAML through `QubexParamsUpdater`. Test connection and supported operations.
 
 ## Keep the fake backend in step with qubex
@@ -235,9 +254,9 @@ Fake fault injection is opt-in, scoped, and expires; its rules are covered by
 Runtime code lives under `src/qdash/workflow/engine/`, backends under
 `src/qdash/workflow/backends/`, and run policy under `src/qdash/workflow/service/_internal/`.
 The engine and the calibration tasks depend on `backends/`, and `backends/` never imports
-`calibtasks/`. The engine reaches backends through `BaseBackend` and the registry; its one
-remaining import of a concrete backend, Qubex paths in `engine/scheduler/wiring.py`, is a ratchet
-baseline in `tests/infra/test_architecture_boundaries.py`, which enforces both rules. The engine
+`calibtasks/`. The engine, service, and worker packages reach backends through `BaseBackend`, `BaseTask`, and the
+registry, and never import a concrete backend or its tasks;
+`tests/infra/test_architecture_boundaries.py` enforces both rules. The engine
 never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` protocol or a
 `github_pull_fn` callback, and `ExecutionRuntime` passes its own pull policy as that callback.
 
@@ -246,7 +265,7 @@ never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` 
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
-| `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, and their contract checks |
+| `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
 | `backends/base.py` | `BaseBackend` contract and lifecycle hooks |
 | `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
 | `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |

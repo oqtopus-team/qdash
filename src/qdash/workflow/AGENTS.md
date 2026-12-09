@@ -30,8 +30,10 @@ the engine.
 ## Backends
 
 - `backends/` holds `BaseBackend`, the registry, and the `qubex` and `fake` backends. The engine
-  and `calibtasks/` depend on it; it never imports `calibtasks/`, and the engine does not add
-  imports of a concrete backend (`tests/infra/test_architecture_boundaries.py`).
+  and `calibtasks/` depend on it; it never imports `calibtasks/`, and `engine/`, `service/`, and
+  `worker/` never import a concrete backend or its tasks
+  (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
+  `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - Every backend loads through an `adapter` in `config/app/backend.yaml`; keep the `qubex` and
   `fake` entries equal to `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
 

@@ -15,7 +15,12 @@ from qdash.common.mux_mapping import (
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.task import TaskTypes
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.backends.base import BaseBackend
+from qdash.workflow.backends.base import BaseBackend, ConfigRepositoryLayout
+from qdash.workflow.backends.qubex.configuration_mode import (
+    TASK_CONFIGURATION_MODES,
+    env_configuration_mode,
+    session_configuration_mode,
+)
 from qdash.workflow.backends.qubex.params_overlay import (
     QubexParamsOverlay,
     prepare_qubex_params_overlay,
@@ -42,6 +47,37 @@ class QubexBackend(BaseBackend):
     name: str = "qubex"
     # Fake tasks run on Qubex-compatible sessions and persist their outputs the same way.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "fake")
+    requires_mux_mapping: ClassVar[bool] = True
+
+    @override
+    @classmethod
+    def validate_mux_mapping(cls, mapping: MuxMapping) -> None:
+        """Reject a MUX layout that Qubex would drive differently than QDash schedules."""
+        check_qubex_mux_mapping(mapping)
+
+    @override
+    @classmethod
+    def default_wiring_config_path(cls, chip_id: str) -> Path:
+        """The chip's ``wiring.yaml`` in the Qubex configuration directory."""
+        return get_qubex_paths().wiring_yaml(chip_id)
+
+    @override
+    @classmethod
+    def config_repository_layout(cls) -> ConfigRepositoryLayout:
+        """The Qubex configuration directory, a checkout of the configuration repository."""
+        return get_qubex_paths()
+
+    @override
+    @classmethod
+    def default_configuration_mode(cls) -> str | None:
+        """The layout ``QUBEX_CONFIGURATION_MODE`` sets for the deployment."""
+        return env_configuration_mode()
+
+    @override
+    @classmethod
+    def task_configuration_mode(cls, task_name: str) -> str | None:
+        """The chevron checks need the layout that drives their transition."""
+        return TASK_CONFIGURATION_MODES.get(task_name)
 
     @override
     def capture_progress(
@@ -223,6 +259,10 @@ class QubexBackend(BaseBackend):
                 config_dir, params_dir, chip_id=chip_id, qubits=qubits, muxes=muxes
             )
             self._params_dir = Path(params_dir)
+            configuration_mode = session_configuration_mode(self._config)
+            layout_kwargs: dict[str, Any] = (
+                {"configuration_mode": configuration_mode} if configuration_mode is not None else {}
+            )
             self._params_overlay = overlay
             try:
                 self._exp = Experiment(
@@ -236,11 +276,7 @@ class QubexBackend(BaseBackend):
                     calib_note_path=self._config.get(
                         "note_path", str(qubex_paths.default_calib_note_path)
                     ),
-                    **(
-                        {"configuration_mode": self._config["configuration_mode"]}
-                        if "configuration_mode" in self._config
-                        else {}
-                    ),
+                    **layout_kwargs,
                 )
                 self._exp.connect()
             except BaseException:

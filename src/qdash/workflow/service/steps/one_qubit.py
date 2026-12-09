@@ -148,7 +148,9 @@ class _OneQubitStep(CalibrationStep):
 
     @staticmethod
     def _target_qids(session: ExecutionRuntime, targets: Target) -> list[str]:
-        return targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+        return targets.to_qids(
+            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+        )
 
     def _execute_manual(
         self, session: ExecutionRuntime, candidates: list[str], plan: StepCalls

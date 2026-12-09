@@ -85,7 +85,9 @@ class ConfigureAll(CalibrationStep):
             return list(self.mux_ids)
         if isinstance(targets, MuxTargets):
             return list(targets.mux_ids)
-        qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+        qids = targets.to_qids(
+            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+        )
         mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
         if standalone_qids:
             # Boxes are configured per MUX; a standalone qubit has no MUX to configure.

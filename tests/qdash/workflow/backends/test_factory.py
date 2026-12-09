@@ -61,6 +61,20 @@ def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.Monkey
     session = factory.call_args.kwargs["config"]
     assert "muxes" not in session
     assert "configuration_mode" not in session
+    assert "backend_options" not in session
+
+
+def test_backend_options_reach_the_session_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    factory = MagicMock(return_value=MagicMock(name="backend"))
+    monkeypatch.setattr(FACTORY, factory)
+    config = _config("custom")
+    config.backend_options = {"rack": "B", "shots_cap": 1024}
+
+    create_backend_for_execution(config, "manager-1")
+
+    session = factory.call_args.kwargs["config"]
+    assert session["backend_options"] == {"rack": "B", "shots_cap": 1024}
+    assert session["backend_options"] is not config.backend_options
 
 
 def test_backend_is_prepared_before_it_is_returned(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,7 +120,11 @@ def test_backend_session_config_keys_resolve_at_runtime() -> None:
         set(hints)
         == BackendSessionConfig.__required_keys__ | BackendSessionConfig.__optional_keys__
     )
-    assert BackendSessionConfig.__optional_keys__ == {"muxes", "configuration_mode"}
+    assert BackendSessionConfig.__optional_keys__ == {
+        "muxes",
+        "configuration_mode",
+        "backend_options",
+    }
     assert BackendSessionConfig.__required_keys__ == {
         "task_type",
         "username",

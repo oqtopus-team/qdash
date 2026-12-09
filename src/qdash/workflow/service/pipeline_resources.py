@@ -25,6 +25,7 @@ def plan_pipeline_resources(
     muxes: list[int] | None = None,
     *,
     mux_mapping: MuxMapping | None = None,
+    backend_name: str | None = None,
 ) -> ExecutionResourceScope:
     """Union known step targets; unknown steps conservatively reserve the chip.
 
@@ -34,6 +35,8 @@ def plan_pipeline_resources(
 
     ``mux_mapping`` is the chip's MUX membership; without it the legacy
     ``qid // 4`` mapping applies. Targets outside the mapping reserve the chip.
+    ``backend_name`` selects the wiring file MUX targets resolve through; the
+    default backend if None.
     """
     from qdash.common.mux_mapping import MuxMappingError
 
@@ -51,7 +54,7 @@ def plan_pipeline_resources(
     )
 
     try:
-        qids = targets.to_qids(chip_id, mux_mapping=mux_mapping)
+        qids = targets.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
     except MuxMappingError:
         return ExecutionResourceScope(chip_id, exclusive=True)
     scope = scope_of({"qids": qids})

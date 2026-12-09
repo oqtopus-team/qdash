@@ -166,6 +166,7 @@ class CRScheduler:
         project_id: str | None = None,
         chip_repo: ChipRepository | None = None,
         mux_mapping: MuxMapping | None = None,
+        backend_name: str | None = None,
     ) -> None:
         """Initialize CR scheduler.
 
@@ -173,17 +174,20 @@ class CRScheduler:
             username: Username for chip data access
             chip_id: Chip ID
             wiring_config_path: Path to wiring.yaml configuration file.
-                If None, uses the default QubexPaths wiring path.
+                If None, uses the wiring file ``backend_name`` declares.
             chip_repo: Repository for chip data access.
                 If None, uses MongoChipRepository.
             mux_mapping: MUX membership resolved from the chip topology. If None,
                 it is resolved from the chip's ``topology_id``.
+            backend_name: Backend whose wiring file applies when
+                ``wiring_config_path`` is None; the default backend if None.
 
         """
         self.username = username
         self.chip_id = chip_id
         self.project_id = project_id
         self.wiring_config_path = wiring_config_path
+        self.backend_name = backend_name
         self._chip_repo = chip_repo
         self._chip: ChipModel | None = None
         self._wiring_config: list[dict[str, Any]] | None = None
@@ -286,7 +290,9 @@ class CRScheduler:
     def _load_wiring_config(self) -> list[dict[str, Any]]:
         """Load wiring configuration from YAML file (cached per instance)."""
         if self._wiring_config is None:
-            self._wiring_config = load_wiring_config(self.chip_id, self.wiring_config_path)
+            self._wiring_config = load_wiring_config(
+                self.chip_id, self.wiring_config_path, backend_name=self.backend_name
+            )
         return self._wiring_config
 
     def _load_mux_wiring(self) -> list[dict[str, Any]]:

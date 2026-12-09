@@ -8,25 +8,34 @@ from git import Repo
 from git.exc import GitCommandError
 from prefect import get_run_logger, task
 
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
+
+def _default_target_dir() -> Path:
+    """The default backend's configuration repository checkout."""
+    from qdash.workflow.backends.registry import backend_class
+
+    layout = backend_class().synced_config_layout()
+    if layout is None:
+        raise RuntimeError("The default backend does not sync configuration with GitHub")
+    return layout.config_base
 
 
 @task(task_run_name="Pull GitHub")
-def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
+def pull_github(target_dir: str | Path | None = None) -> str:
     """Update configuration files from the remote repository.
 
     Args:
     ----
         target_dir: The directory where configuration files will be updated.
-                   Defaults to "config" in the current working directory.
+                   Defaults to the default backend's configuration repository checkout.
 
     Raises:
     ------
-        RuntimeError: If required environment variables are missing or if there are
-                     issues with cloning/updating the repository.
+        RuntimeError: If required environment variables are missing, the default
+                     backend syncs no configuration, or there are issues with
+                     cloning/updating the repository.
 
     """
-    target_dir = Path(target_dir)
+    target_dir = Path(target_dir) if target_dir is not None else _default_target_dir()
     temp_dir = None
     logger = get_run_logger()
     repo_url = os.getenv("CONFIG_REPO_URL", "")

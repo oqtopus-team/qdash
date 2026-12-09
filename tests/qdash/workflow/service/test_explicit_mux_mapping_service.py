@@ -72,7 +72,7 @@ def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
 def test_all_mux_targets_use_topology_mux_ids() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         return []
 
@@ -87,7 +87,10 @@ def test_all_mux_targets_use_topology_mux_ids() -> None:
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
+    service = cast(
+        "ExecutionRuntime",
+        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+    )
 
     mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))
 
@@ -97,7 +100,10 @@ def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
 def test_qubit_targets_outside_the_topology_fail() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
+    service = cast(
+        "ExecutionRuntime",
+        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+    )
 
     with pytest.raises(MuxMappingError):
         ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))

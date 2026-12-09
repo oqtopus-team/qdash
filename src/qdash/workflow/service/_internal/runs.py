@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
@@ -229,8 +230,7 @@ def run_single_task(
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
-    chevron_layout = {"CheckEFChevron": "ge-ef-cr", "CheckFHChevron": "ge-ef-fh"}
-    mode = chevron_layout.get(task_name) if settings.backend_name == "qubex" else None
+    mode = backend_class(settings.backend_name).task_configuration_mode(task_name)
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 

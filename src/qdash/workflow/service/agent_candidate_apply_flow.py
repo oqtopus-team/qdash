@@ -233,7 +233,7 @@ def _require_stored(commit: AgentCandidateCommitRecord, chip_id: str, when: str)
 
 
 def _github_preflight(
-    commit: AgentCandidateCommitRecord, project_id: str
+    commit: AgentCandidateCommitRecord, project_id: str, backend_name: str
 ) -> tuple[GitHubIntegration, str]:
     """Check credentials and pull the latest backend config before any file is written."""
     from qdash.workflow.service.github import GitHubIntegration
@@ -245,6 +245,7 @@ def _github_preflight(
         commit.chip_id,
         commit.execution_id,
         project_id=project_id,
+        backend_name=backend_name,
     )
     base_git_commit = integration.pull_config()
     if base_git_commit is None or base_git_commit == "":
@@ -341,7 +342,7 @@ def _write_and_publish(
     integration: GitHubIntegration | None = None
     base_git_commit: str | None = None
     if push_to_github:
-        integration, base_git_commit = _github_preflight(commit, attempt.project_id)
+        integration, base_git_commit = _github_preflight(commit, attempt.project_id, backend_name)
 
     progress.updater = _create_params_updater(commit, attempt.project_id, backend_name)
     target_files, changed_files = _write_backend_files(

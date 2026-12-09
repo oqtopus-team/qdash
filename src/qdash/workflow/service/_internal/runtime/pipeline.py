@@ -20,6 +20,7 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
 )
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import RUN
 
 if TYPE_CHECKING:
@@ -182,13 +183,12 @@ def run_pipeline(
 
     try:
         # An unusable configured topology stops here: no hardware from a guess.
-        # A qubex layout Qubex cannot drive is rejected before reserving hardware.
-        mux_mapping = (
-            runtime._topology.qubex_mux_mapping()
-            if runtime.backend_name == "qubex"
-            else runtime.mux_mapping
+        # A layout the backend cannot drive is rejected before reserving hardware.
+        mux_mapping = runtime.mux_mapping
+        backend_class(runtime.backend_name).validate_mux_mapping(mux_mapping)
+        qids = targets.to_qids(
+            runtime.chip_id, mux_mapping=mux_mapping, backend_name=runtime.backend_name
         )
-        qids = targets.to_qids(runtime.chip_id, mux_mapping=mux_mapping)
         # Validate pipeline dependencies, step ids and filter references
         pipeline = StepSequence(steps)
         # Manual rounds are checked against the chip before anything is
@@ -211,7 +211,13 @@ def run_pipeline(
         runtime.run_execution_ids = []
         pipeline_note = {**(base_settings.note or {}), "calibration_plan": plan, **identity}
         runtime._acquire_resource_scope(
-            plan_pipeline_resources(runtime.chip_id, targets, steps, mux_mapping=mux_mapping)
+            plan_pipeline_resources(
+                runtime.chip_id,
+                targets,
+                steps,
+                mux_mapping=mux_mapping,
+                backend_name=runtime.backend_name,
+            )
         )
         run_logger.info("Starting calibration pipeline with %s steps", len(pipeline))
 
