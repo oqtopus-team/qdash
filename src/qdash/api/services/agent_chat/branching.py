@@ -20,13 +20,12 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.services.agent_chat import store
 from qdash.api.services.agent_chat.removal import settle_store
 from qdash.api.services.agent_chat.serialization import to_response
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import AgentChatBranchOrigin, AgentChatSessionDocument
+from qdash.repository.agent_chat_session import AgentChatBranchOrigin, AgentChatSessionRecord
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_chat_session import (
@@ -78,7 +77,7 @@ ForkRuntime = Callable[[str, str | None, str, str], Awaitable[ForkedBranch]]
 class _BegunBranch:
     """The target session a branch request works on, and whether its source is gone."""
 
-    doc: AgentChatSessionDocument
+    doc: AgentChatSessionRecord
     source_missing: bool = False
 
 
@@ -190,7 +189,7 @@ def begin_branch(
                 detail=f"Session {target_id} already exists",
             )
         timestamp = now()
-        doc = AgentChatSessionDocument(
+        doc = AgentChatSessionRecord(
             username=username,
             session_id=target_id,
             title=source.title,
@@ -210,11 +209,9 @@ def begin_branch(
             created_at=timestamp,
             updated_at=timestamp,
         )
-        try:
-            doc.insert()
+        if store.sessions.insert(doc):
             return _BegunBranch(doc)
-        except DuplicateKeyError:
-            existing = store.find_session(username, target_id, pending=True)
+        existing = store.find_session(username, target_id, pending=True)
     if existing is None or not _same_branch(existing, source, request.entry_id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -225,7 +222,7 @@ def begin_branch(
     return _BegunBranch(_claim(existing, operation_id))
 
 
-def _claim(doc: AgentChatSessionDocument, operation_id: str) -> AgentChatSessionDocument:
+def _claim(doc: AgentChatSessionRecord, operation_id: str) -> AgentChatSessionRecord:
     claimed = try_claim(doc, operation_id)
     if claimed is None:
         raise HTTPException(
@@ -235,110 +232,54 @@ def _claim(doc: AgentChatSessionDocument, operation_id: str) -> AgentChatSession
     return claimed
 
 
-def try_claim(doc: AgentChatSessionDocument, operation_id: str) -> AgentChatSessionDocument | None:
+def try_claim(doc: AgentChatSessionRecord, operation_id: str) -> AgentChatSessionRecord | None:
     """Take a pending branch over from a request whose lease is over; None while it runs."""
     timestamp = now()
-    result = store.sessions_collection().update_one(
-        {
-            "_id": doc.id,
-            "branch.status": "pending",
-            **store.LIVE,
-            "$or": [
-                {"branch.lease_expires_at": None},
-                {"branch.lease_expires_at": {"$lte": timestamp}},
-            ],
-        },
-        {
-            "$set": {
-                "branch.operation_id": operation_id,
-                "branch.lease_expires_at": timestamp + BRANCH_LEASE,
-            }
-        },
+    claimed = store.sessions.claim_pending_branch(
+        doc, operation_id, at=timestamp, lease_expires_at=timestamp + BRANCH_LEASE
     )
-    return store.reload(doc.id) if result.matched_count else None
+    return store.reload(doc) if claimed else None
 
 
-async def _release_lease(target: AgentChatSessionDocument, operation_id: str) -> None:
+async def _release_lease(target: AgentChatSessionRecord, operation_id: str) -> None:
     """Let a retry take the pending branch over at once (best effort)."""
-
-    def release() -> None:
-        store.sessions_collection().update_one(
-            {"_id": target.id, "branch.status": "pending", "branch.operation_id": operation_id},
-            {"$set": {"branch.lease_expires_at": None}},
-        )
-
     try:
-        await asyncio.to_thread(release)
+        await asyncio.to_thread(store.sessions.release_branch_lease, target, operation_id)
     except Exception:
         logger.warning("Could not release branch %s for a retry", target.session_id, exc_info=True)
 
 
 def finish_branch(
-    target: AgentChatSessionDocument, forked: ForkedBranch, operation_id: str
-) -> AgentChatSessionDocument:
+    target: AgentChatSessionRecord, forked: ForkedBranch, operation_id: str
+) -> AgentChatSessionRecord:
     """Make the pending branch ready, only while this request still holds it."""
-    result = store.sessions_collection().update_one(
-        {
-            "_id": target.id,
-            "branch.status": "pending",
-            "branch.operation_id": operation_id,
-            **store.LIVE,
-        },
-        {
-            "$set": {
-                "conversation_id": forked.conversation_id,
-                "branch.status": "ready",
-                "branch.operation_id": None,
-                "branch.lease_expires_at": None,
-                "updated_at": now(),
-            }
-        },
+    finished = store.sessions.finish_pending_branch(
+        target, operation_id, conversation_id=forked.conversation_id
     )
-    if result.matched_count == 0:
+    if not finished:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This branch was taken over or removed while it was created; try again",
         )
-    return store.reload(target.id)
+    return store.reload(target)
 
 
 async def abandon_branch(
-    target: AgentChatSessionDocument, operation_id: str, release_store: ReleaseStore
+    target: AgentChatSessionRecord, operation_id: str, release_store: ReleaseStore
 ) -> None:
     """Remove a pending branch this request holds, and its store if nothing else uses it."""
-
-    def tombstone() -> bool:
-        result = store.sessions_collection().update_one(
-            {
-                "_id": target.id,
-                "branch.status": "pending",
-                "branch.operation_id": operation_id,
-                **store.LIVE,
-            },
-            {"$set": {"deleted_at": now()}},
-        )
-        return bool(result.matched_count)
-
-    if await asyncio.to_thread(tombstone):
+    if await asyncio.to_thread(store.sessions.tombstone_pending_branch, target, operation_id):
         await settle_store(target.username, store.store_of(target), release_store)
 
 
-def expired_pending(username: str) -> list[AgentChatSessionDocument]:
+def expired_pending(username: str) -> list[AgentChatSessionRecord]:
     """Pending branches whose request lease is over."""
-    return store.find_limited(
-        {
-            "username": username,
-            "branch.status": "pending",
-            **store.LIVE,
-            "$or": [
-                {"branch.lease_expires_at": None},
-                {"branch.lease_expires_at": {"$lte": now()}},
-            ],
-        }
+    return store.sessions.list_expired_pending_branches(
+        username, at=now(), limit=store.RECLAIM_LIMIT
     )
 
 
-def _requested_as(doc: AgentChatSessionDocument, source_session_id: str, entry_id: str) -> bool:
+def _requested_as(doc: AgentChatSessionRecord, source_session_id: str, entry_id: str) -> bool:
     """Whether ``doc`` was branched by a request for ``source_session_id`` at ``entry_id``."""
     return (
         doc.branch is not None
@@ -348,7 +289,7 @@ def _requested_as(doc: AgentChatSessionDocument, source_session_id: str, entry_i
 
 
 def _same_branch(
-    doc: AgentChatSessionDocument, source: AgentChatSessionDocument, entry_id: str
+    doc: AgentChatSessionRecord, source: AgentChatSessionRecord, entry_id: str
 ) -> bool:
     """Whether ``doc`` is the branch of ``source`` at ``entry_id``, in the source's store."""
     return (

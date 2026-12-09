@@ -564,3 +564,15 @@ def test_average_metric_without_target_units_keeps_every_bucket() -> None:
     average, _ = _average_with_buckets([_bucket_doc([-0.2], "GHz"), _bucket_doc([-0.4], "s")], None)
 
     assert average["value"] == pytest.approx(-0.3)
+
+
+def test_list_by_task_ids_stays_in_the_project(init_db) -> None:
+    _insert_task_result_row(_seq=1)
+    _insert_task_result_row(_seq=2)
+    _insert_task_result_row(_seq=3, project_id="proj-2")
+
+    docs = MongoTaskResultHistoryRepository().list_by_task_ids(
+        project_id="proj-1", task_ids=["task-1", "task-3"]
+    )
+
+    assert [doc.task_id for doc in docs] == ["task-1"]

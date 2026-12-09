@@ -42,18 +42,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
-
 from qdash.api.services.agent_intervention.notifications import (
     DELIVERY_LEASE,
     delivery_backoff,
     short_error,
 )
-from qdash.api.services.agent_intervention.records import intervention_collection
+from qdash.api.services.agent_intervention.records import interventions
 from qdash.api.services.agent_intervention.slack import REASON_LABELS
 from qdash.api.services.forum import (
-    LIVE_LABEL_FILTER,
     ensure_default_categories,
     ensure_default_labels,
     next_thread_number,
@@ -64,16 +60,24 @@ from qdash.datamodel.agent_session import (
     AgentForumThreadStatus,
     model_label,
 )
-from qdash.dbmodel.agent_session import AgentInterventionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument, ForumPostDocument
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
+from qdash.repository.forum import ForumPostRecord, MongoForumPostRepository
+from qdash.repository.forum_taxonomy import MongoForumCategoryRepository, MongoForumLabelRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from qdash.repository.agent_intervention import (
+        AgentInterventionRecord,
+        MongoAgentInterventionRepository,
+    )
+
 logger = logging.getLogger(__name__)
+
+# ``_existing_thread`` is a static method a test replaces, so the post repository it reads
+# through is the module's, not the service's.
+_posts = MongoForumPostRepository()
 
 # The system author of QDash-generated Forum content; the Forum UI shows it as the bot.
 AGENT_THREAD_AUTHOR = "qdash"
@@ -192,34 +196,38 @@ class AgentInterventionForumService:
                 "Agent intervention %s: Forum thread bookkeeping failed", intervention_id
             )
 
+    def __init__(
+        self,
+        *,
+        category_repository: MongoForumCategoryRepository | None = None,
+        label_repository: MongoForumLabelRepository | None = None,
+        execution_repository: MongoExecutionHistoryRepository | None = None,
+        task_result_repository: MongoTaskResultHistoryRepository | None = None,
+        intervention_repository: MongoAgentInterventionRepository | None = None,
+    ) -> None:
+        """Read the project's Forum taxonomy and cited evidence through these repositories."""
+        self._interventions = intervention_repository or interventions
+        self._categories = category_repository or MongoForumCategoryRepository()
+        self._label_repository = label_repository or MongoForumLabelRepository()
+        self._executions = execution_repository or MongoExecutionHistoryRepository()
+        self._task_results = task_result_repository or MongoTaskResultHistoryRepository()
+
     def _ensure(self, intervention_id: str) -> None:
         timestamp = now()
-        leased = intervention_collection().find_one_and_update(
-            {"intervention_id": intervention_id, **self._due_filter(timestamp)},
-            {
-                "$set": {
-                    "forum_thread.status": AgentForumThreadStatus.CREATING.value,
-                    "forum_thread.lease_until": timestamp + DELIVERY_LEASE,
-                    "forum_thread.last_attempt_at": timestamp,
-                },
-                "$inc": {"forum_thread.attempts": 1},
-            },
-            return_document=ReturnDocument.AFTER,
-        )
-        if leased is None:
-            return
         # The claim fences this attempt's outcome: see ``_finish``.
-        attempts = int(leased["forum_thread"]["attempts"])
-        doc = AgentInterventionDocument.find_one({"intervention_id": intervention_id}).run()
+        attempts = self._interventions.lease_forum_thread(
+            intervention_id, at=timestamp, lease_until=timestamp + DELIVERY_LEASE
+        )
+        if attempts is None:
+            return
+        doc = self._interventions.find(intervention_id)
         if doc is None or doc.forum_thread is None:
             return
         state = doc.forum_thread
         if state.post_id is not None and state.post_id != "":
             # A crash after the link was stored but before the attempt was finished.
             self._finish(
-                intervention_id,
-                attempts,
-                {"forum_thread.status": AgentForumThreadStatus.CREATED.value},
+                intervention_id, attempts, {"status": AgentForumThreadStatus.CREATED.value}
             )
             return
         try:
@@ -229,9 +237,9 @@ class AgentInterventionForumService:
                 intervention_id,
                 attempts,
                 {
-                    "forum_thread.status": AgentForumThreadStatus.PENDING.value,
-                    "forum_thread.last_error": short_error(exc),
-                    "forum_thread.next_attempt_at": now() + delivery_backoff(attempts),
+                    "status": AgentForumThreadStatus.PENDING.value,
+                    "last_error": short_error(exc),
+                    "next_attempt_at": now() + delivery_backoff(attempts),
                 },
             )
             logger.warning(
@@ -245,50 +253,26 @@ class AgentInterventionForumService:
             intervention_id,
             attempts,
             {
-                "forum_thread.status": AgentForumThreadStatus.CREATED.value,
-                "forum_thread.post_id": str(post.id),
-                "forum_thread.number": post.number,
-                "forum_thread.created_at": post.system_info.created_at,
-                "forum_thread.last_error": "",
-                "forum_thread.next_attempt_at": None,
+                "status": AgentForumThreadStatus.CREATED.value,
+                "post_id": str(post.id),
+                "number": post.number,
+                "created_at": post.system_info.created_at,
+                "last_error": "",
+                "next_attempt_at": None,
             },
         )
 
-    @staticmethod
-    def _due_filter(timestamp: datetime) -> dict[str, Any]:
-        return {
-            "$or": [
-                {
-                    "forum_thread.status": AgentForumThreadStatus.PENDING.value,
-                    "$or": [
-                        {"forum_thread.next_attempt_at": None},
-                        {"forum_thread.next_attempt_at": {"$lte": timestamp}},
-                    ],
-                },
-                {
-                    "forum_thread.status": AgentForumThreadStatus.CREATING.value,
-                    "forum_thread.lease_until": {"$lt": timestamp},
-                },
-            ]
-        }
-
     def _finish(self, intervention_id: str, attempts: int, fields: dict[str, Any]) -> None:
         """Record an attempt's outcome while its claim, attempt number *attempts*, stands.
+
+        ``fields`` are named as in ``forum_thread`` (``status``, not ``forum_thread.status``).
 
         A newer attempt claims the record only after this attempt's lease expired; it
         increments ``attempts``, and from then on this attempt's outcome is dropped, so it
         cannot replace a newer result or release a newer lease. A thread this attempt
         inserted is not lost: the next attempt finds it by its intervention id.
         """
-        result = intervention_collection().update_one(
-            {
-                "intervention_id": intervention_id,
-                "forum_thread.status": AgentForumThreadStatus.CREATING.value,
-                "forum_thread.attempts": attempts,
-            },
-            {"$set": {**fields, "forum_thread.lease_until": None}},
-        )
-        if result.matched_count == 0:
+        if not self._interventions.finish_forum_thread(intervention_id, attempts, fields):
             logger.warning(
                 "Agent intervention %s: Forum thread attempt %d lost its lease; "
                 "its outcome was not recorded",
@@ -297,13 +281,11 @@ class AgentInterventionForumService:
             )
 
     @staticmethod
-    def _existing_thread(doc: AgentInterventionDocument) -> ForumPostDocument | None:
+    def _existing_thread(doc: AgentInterventionRecord) -> ForumPostRecord | None:
         """The thread an earlier attempt inserted, archived or not."""
-        return ForumPostDocument.find_one(
-            {"project_id": doc.project_id, "agent_intervention_id": doc.intervention_id}
-        ).run()
+        return _posts.find_agent_thread(doc.project_id, doc.intervention_id)
 
-    def _insert_thread(self, doc: AgentInterventionDocument) -> ForumPostDocument:
+    def _insert_thread(self, doc: AgentInterventionRecord) -> ForumPostRecord:
         chip_id, target_type, target_id = normalize_forum_target(
             chip_id=doc.chip_id,
             target_type=self._target_type(doc.qids[0]) if len(doc.qids) == 1 else None,
@@ -311,7 +293,7 @@ class AgentInterventionForumService:
         )
         category = self._category(doc.project_id, target_type)
         evidence = self._evidence(doc)
-        post = ForumPostDocument(
+        post = ForumPostRecord(
             project_id=doc.project_id,
             number=next_thread_number(doc.project_id),
             category=category,
@@ -328,26 +310,14 @@ class AgentInterventionForumService:
             agent_intervention_id=doc.intervention_id,
             agent_session_id=doc.session_id,
         )
-        try:
-            post.insert()
-        except DuplicateKeyError:
-            # Another attempt inserted the thread first; record that one.
-            existing = self._existing_thread(doc)
-            if existing is None:
-                raise
-            return existing
-        return post
+        # When another attempt inserted the thread first, that one is recorded.
+        return _posts.insert_agent_thread(post)
 
     # ------------------------------------------------------------------ sweep
 
     def sweep(self, *, limit: int = 20) -> int:
         """Attempt every due thread; used by the API's background sweeper."""
-        timestamp = now()
-        docs = AgentInterventionDocument.find(
-            self._due_filter(timestamp),
-            sort=[("forum_thread.next_attempt_at", SortDirection.ASCENDING)],
-            limit=limit,
-        ).run()
+        docs = self._interventions.list_due_forum_threads(at=now(), limit=limit)
         for doc in docs:
             self.ensure_thread(doc.intervention_id)
         return len(docs)
@@ -368,16 +338,7 @@ class AgentInterventionForumService:
         ensure_default_categories(project_id)
         active: list[str] = [
             str(category.key)
-            for category in ForumCategoryDocument.find(
-                {"project_id": project_id, "is_archived": False}
-            )
-            .sort(
-                [
-                    ("sort_order", SortDirection.ASCENDING),
-                    ("system_info.created_at", SortDirection.ASCENDING),
-                ]
-            )
-            .to_list()
+            for category in self._categories.list_ordered(project_id, include_archived=False)
         ]
         preferred: list[str] = (
             [target_type] if target_type is not None and target_type != "" else []
@@ -389,26 +350,21 @@ class AgentInterventionForumService:
             raise RuntimeError("The project has no active Forum category")
         return active[0]
 
-    @staticmethod
-    def _labels(project_id: str) -> list[str]:
+    def _labels(self, project_id: str) -> list[str]:
         """The agent labels that are live in the project; a deleted one is left off."""
         # Insert-only, so a deleted or renamed default stays as the project left it.
         ensure_default_labels(project_id)
         live = {
             label.key
-            for label in ForumLabelDocument.find(
-                {
-                    "project_id": project_id,
-                    "key": {"$in": list(AGENT_THREAD_LABELS)},
-                    **LIVE_LABEL_FILTER,
-                }
-            ).to_list()
+            for label in self._label_repository.list_live_by_keys(
+                project_id, list(AGENT_THREAD_LABELS)
+            )
         }
         return [key for key in AGENT_THREAD_LABELS if key in live]
 
     # ------------------------------------------------------------------ content
 
-    def _evidence(self, doc: AgentInterventionDocument) -> _Evidence:
+    def _evidence(self, doc: AgentInterventionRecord) -> _Evidence:
         """The intervention's task results and executions that exist in its project now."""
         task_ids = [a.task_id for a in doc.attempts if a.task_id is not None and a.task_id != ""]
         execution_ids = [
@@ -419,9 +375,9 @@ class AgentInterventionForumService:
         tasks = (
             {
                 task.task_id
-                for task in TaskResultHistoryDocument.find(
-                    {"project_id": doc.project_id, "task_id": {"$in": task_ids}}
-                ).to_list()
+                for task in self._task_results.list_by_task_ids(
+                    project_id=doc.project_id, task_ids=task_ids
+                )
             }
             if task_ids
             else set()
@@ -429,9 +385,9 @@ class AgentInterventionForumService:
         executions = (
             {
                 execution.execution_id: execution.chip_id
-                for execution in ExecutionHistoryDocument.find(
-                    {"project_id": doc.project_id, "execution_id": {"$in": execution_ids}}
-                ).to_list()
+                for execution in self._executions.list_by_ids(
+                    project_id=doc.project_id, execution_ids=execution_ids
+                )
             }
             if execution_ids
             else {}
@@ -440,7 +396,7 @@ class AgentInterventionForumService:
         return _Evidence(tasks=tasks, executions=executions, about_task_id=about)
 
     @staticmethod
-    def title(doc: AgentInterventionDocument) -> str:
+    def title(doc: AgentInterventionRecord) -> str:
         """A plain-text title naming the agent, the chip and targets, and the question."""
         targets = ", ".join(doc.qids[:4]) + (" ..." if len(doc.qids) > 4 else "")
         scope = " ".join(part for part in (doc.chip_id, targets) if part)
@@ -448,7 +404,7 @@ class AgentInterventionForumService:
         return _bounded(f"Agent question ({scope}): {question}", MAX_TITLE_CHARS)
 
     @staticmethod
-    def content(doc: AgentInterventionDocument, evidence: _Evidence) -> str:
+    def content(doc: AgentInterventionRecord, evidence: _Evidence) -> str:
         """The thread body as Markdown of at most ``MAX_CONTENT_CHARS``; agent text is escaped.
 
         The attribution, with the intervention link, and the details, with the session
@@ -570,7 +526,7 @@ class AgentInterventionForumService:
 
     @staticmethod
     def _evidence_entries(
-        doc: AgentInterventionDocument, evidence: _Evidence, project: str
+        doc: AgentInterventionRecord, evidence: _Evidence, project: str
     ) -> list[str]:
         """One Markdown list entry per cited attempt (up to ``MAX_ATTEMPTS_SHOWN``)."""
         entries: list[str] = []

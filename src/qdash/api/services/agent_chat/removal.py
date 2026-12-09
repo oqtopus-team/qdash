@@ -20,11 +20,9 @@ from fastapi import HTTPException, status
 
 from qdash.api.services.agent_chat import store
 from qdash.api.services.agent_chat.runtime_target import RuntimeTarget
-from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 
 if TYPE_CHECKING:
-    from bson import ObjectId
+    from qdash.repository.agent_chat_session import AgentChatSessionRecord
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +37,13 @@ ReleaseStore = Callable[[str, str, list[tuple[str, RuntimeTarget]]], Awaitable[b
 StopChat = Callable[[str, RuntimeTarget], Awaitable[StopOutcome]]
 
 
-def tombstone_session(username: str, session_id: str) -> AgentChatSessionDocument:
+def tombstone_session(username: str, session_id: str) -> AgentChatSessionRecord:
     """Hide a visible session as deleted, or find one deleted before whose store is kept."""
     doc = store.find_session(username, session_id)
     if doc is not None:
-        store.sessions_collection().update_one(
-            {"_id": doc.id, **store.LIVE}, {"$set": {"deleted_at": now()}}
-        )
+        store.sessions.tombstone(doc)
         return doc
-    kept = store.find_one({"username": username, "session_id": session_id, **store.TOMBSTONE})
+    kept = store.sessions.find_tombstone(username, session_id)
     if kept is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -56,7 +52,7 @@ def tombstone_session(username: str, session_id: str) -> AgentChatSessionDocumen
     return kept
 
 
-async def stop_deleted(doc: AgentChatSessionDocument, stop_chat: StopChat) -> None:
+async def stop_deleted(doc: AgentChatSessionRecord, stop_chat: StopChat) -> None:
     """Stop exactly this deleted chat's turn; keep it findable while that is unconfirmed.
 
     Also work the runtime's store kept for it from before a restart: no
@@ -68,11 +64,7 @@ async def stop_deleted(doc: AgentChatSessionDocument, stop_chat: StopChat) -> No
     outcome = await stop_chat(
         doc.session_id, RuntimeTarget(store_id, doc.conversation_id, generation)
     )
-    await asyncio.to_thread(
-        store.sessions_collection().update_one,
-        {"_id": doc.id, **store.TOMBSTONE},
-        {"$set": {"stop_pending": outcome == "unknown"}},
-    )
+    await asyncio.to_thread(store.sessions.set_stop_pending, doc, pending=outcome == "unknown")
 
 
 async def settle_store(username: str, store_id: str, release_store: ReleaseStore) -> bool:
@@ -84,27 +76,26 @@ async def settle_store(username: str, store_id: str, release_store: ReleaseStore
     (see ``agent_chat.store``); a request that cannot get it leaves the
     store to the one that holds it and reports it unsettled.
     """
-    tombstones = {**store.store_users(username, store_id), **store.TOMBSTONE}
     operation = uuid.uuid4().hex
     if not await asyncio.to_thread(store.acquire_teardown, username, store_id, operation):
         logger.info("Store %s of %s is being torn down by another request", store_id, username)
         return False
 
     def deleted_chats() -> (
-        tuple[str, list[ObjectId | None], list[tuple[str, RuntimeTarget]]] | None
+        tuple[str, list[AgentChatSessionRecord], list[tuple[str, RuntimeTarget]]] | None
     ):
-        docs = AgentChatSessionDocument.find(tombstones).to_list()
+        docs = store.sessions.list_store_tombstones(username, store_id)
         if store.store_live(username, store_id):
             # A concurrent deletion may mark the last live session after this check.
             # Keep its tombstone so that a failed runtime removal remains retryable,
             # and keep a chat whose turn was not confirmed stopped, to stop it later.
-            settled = [doc.id for doc in docs if not doc.stop_pending]
-            store.sessions_collection().delete_many({**tombstones, "_id": {"$in": settled}})
+            settled = [doc for doc in docs if not doc.stop_pending]
+            store.sessions.delete_store_tombstones(username, store_id, settled)
             return None
         generation = store.store_generation(username, store_id)
         return (
             generation,
-            [doc.id for doc in docs],
+            docs,
             [
                 (doc.session_id, RuntimeTarget(store_id, doc.conversation_id, generation))
                 for doc in docs
@@ -113,9 +104,7 @@ async def settle_store(username: str, store_id: str, release_store: ReleaseStore
         )
 
     try:
-        remaining = await asyncio.to_thread(
-            lambda: AgentChatSessionDocument.find_one(tombstones).run() is not None
-        )
+        remaining = await asyncio.to_thread(store.sessions.has_store_tombstone, username, store_id)
         if not remaining:
             # An earlier teardown removed the store and its tombstones: nothing is
             # left to remove, and a store of the same name now is a new chat's.
@@ -133,7 +122,7 @@ async def settle_store(username: str, store_id: str, release_store: ReleaseStore
         def forget() -> None:
             # Only what this teardown read: a call that outlived its lease must
             # not forget the tombstones or the generation of a chat created again.
-            store.sessions_collection().delete_many({**tombstones, "_id": {"$in": read}})
+            store.sessions.delete_store_tombstones(username, store_id, read)
             store.forget_generation(username, store_id, generation)
 
         await asyncio.to_thread(forget)
@@ -142,11 +131,11 @@ async def settle_store(username: str, store_id: str, release_store: ReleaseStore
         await asyncio.to_thread(store.release_teardown, username, store_id, operation)
 
 
-def unstopped(username: str) -> list[AgentChatSessionDocument]:
+def unstopped(username: str) -> list[AgentChatSessionRecord]:
     """Deleted chats whose turn was not confirmed stopped."""
-    return store.find_limited({"username": username, **store.TOMBSTONE, "stop_pending": True})
+    return store.sessions.list_tombstones(username, limit=store.RECLAIM_LIMIT, stop_pending=True)
 
 
 def tombstoned_stores(username: str) -> list[str]:
-    docs = store.find_limited({"username": username, **store.TOMBSTONE})
+    docs = store.sessions.list_tombstones(username, limit=store.RECLAIM_LIMIT)
     return list(dict.fromkeys(store.store_of(doc) for doc in docs))

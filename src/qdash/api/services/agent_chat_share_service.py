@@ -8,7 +8,7 @@ runtime: tool steps and their output, workspace files, figure paths, interactive
 attachments, and every store, conversation, entry or turn identifier.
 
 A chat is not bound to one project, but each of its turns is admitted in one
-(``AgentChatTurnDocument``). A chat whose recorded turns, those inherited from the chats
+(a recorded chat turn). A chat whose recorded turns, those inherited from the chats
 it was branched from included, ran in another project is not shared, so a snapshot never carries one project's answers to the members of another.
 Messages without a recorded turn (saved before turns were recorded) cannot be checked;
 the owner reviews them before sharing.
@@ -22,7 +22,6 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, Literal
 
-from pymongo.errors import DuplicateKeyError
 from starlette import status
 from starlette.exceptions import HTTPException
 
@@ -37,22 +36,26 @@ from qdash.api.schemas.agent_chat_session import (
 from qdash.api.schemas.success import SuccessResponse
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
-from qdash.dbmodel.agent_chat_share import (
-    AgentChatShareBlock,
-    AgentChatShareDocument,
-    AgentChatShareMessage,
+from qdash.repository.agent_chat_session import (
+    AgentChatSessionRecord,
+    MongoAgentChatSessionRepository,
 )
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
+from qdash.repository.agent_chat_share import (
+    AgentChatShareBlock,
+    AgentChatShareMessage,
+    AgentChatShareRecord,
+    MongoAgentChatShareRepository,
+)
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
-    from qdash.dbmodel.agent_chat_session import AgentChatMessage
+    from qdash.repository.agent_chat_session import AgentChatMessage
 
 SHARE_NOT_FOUND = "Shared chat not found"
 ERROR_PREFIX = "Error: "
 # Session lookups match the chat service: a deleted chat or a pending branch is not shared.
-_VISIBLE: dict[str, Any] = {"branch.status": {"$ne": "pending"}, "deleted_at": None}
+_sessions = MongoAgentChatSessionRepository()
+_shares = MongoAgentChatShareRepository()
 
 
 def _answer_blocks(content: str) -> dict[str, Any] | None:
@@ -172,7 +175,7 @@ def _to_message_schema(message: AgentChatShareMessage) -> AgentChatShareMessageS
     )
 
 
-def _to_summary(doc: AgentChatShareDocument) -> AgentChatShareSummary:
+def _to_summary(doc: AgentChatShareRecord) -> AgentChatShareSummary:
     return AgentChatShareSummary(
         share_id=doc.share_id,
         project_id=doc.project_id,
@@ -187,7 +190,7 @@ def _to_summary(doc: AgentChatShareDocument) -> AgentChatShareSummary:
 _MAX_LINEAGE = 64
 
 
-def _lineage(chat: AgentChatSessionDocument) -> tuple[list[str], bool]:
+def _lineage(chat: AgentChatSessionRecord) -> tuple[list[str], bool]:
     """The chat's session and those of the chats it was branched from, nearest first.
 
     A branch copies the messages of its source up to the answer it was branched at,
@@ -206,9 +209,7 @@ def _lineage(chat: AgentChatSessionDocument) -> tuple[list[str], bool]:
         if source_id in sessions or len(sessions) >= _MAX_LINEAGE:
             return sessions, False
         sessions.append(source_id)
-        source = AgentChatSessionDocument.find_one(
-            {"username": chat.username, "session_id": source_id}
-        ).run()
+        source = _sessions.find(chat.username, source_id)
         # A source is created before any branch of it; stored times are rounded to the
         # millisecond, so a tie also counts as a later chat that took the ID.
         if source is None or source.created_at >= origin.created_at:
@@ -217,7 +218,7 @@ def _lineage(chat: AgentChatSessionDocument) -> tuple[list[str], bool]:
     return sessions, True
 
 
-def _turn_projects(chat: AgentChatSessionDocument, request_ids: list[str]) -> set[str]:
+def _turn_projects(chat: AgentChatSessionRecord, request_ids: list[str]) -> set[str]:
     """The projects the chat's recorded turns, its inherited ones included, ran in.
 
     A turn is identified by its user, session and request ID, so while the lineage is
@@ -230,22 +231,17 @@ def _turn_projects(chat: AgentChatSessionDocument, request_ids: list[str]) -> se
     one with another project's answers.
     """
     sessions, complete = _lineage(chat)
-    query: dict[str, Any] = {"username": chat.username, "request_id": {"$in": request_ids}}
-    if complete:
-        query["session_id"] = {"$in": sessions}
-    turns = AgentChatTurnDocument.find(query).to_list()
-    return {turn.project_id for turn in turns}
+    return _sessions.turn_projects(
+        chat.username, request_ids, session_ids=sessions if complete else None
+    )
 
 
 class AgentChatShareService:
     """Share, read, update and stop sharing chat snapshots in a project."""
 
     @staticmethod
-    def _require_chat(username: str, session_id: str) -> AgentChatSessionDocument:
-        doc = AgentChatSessionDocument.find_one(
-            {"username": username, "session_id": session_id},
-            _VISIBLE,
-        ).run()
+    def _require_chat(username: str, session_id: str) -> AgentChatSessionRecord:
+        doc = _sessions.find_session(username, session_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -256,27 +252,19 @@ class AgentChatShareService:
     @staticmethod
     def _find_for_chat(
         project_id: str, username: str, session_id: str
-    ) -> AgentChatShareDocument | None:
-        return AgentChatShareDocument.find_one(
-            {
-                "project_id": project_id,
-                "owner_username": username,
-                "source_session_id": session_id,
-            }
-        ).run()
+    ) -> AgentChatShareRecord | None:
+        return _shares.find_for_chat(project_id, username, session_id)
 
     @staticmethod
-    def _require_share(ctx: ProjectContext, share_id: str) -> AgentChatShareDocument:
+    def _require_share(ctx: ProjectContext, share_id: str) -> AgentChatShareRecord:
         """A share of the caller's project; another project's share is reported as missing."""
-        doc = AgentChatShareDocument.find_one(
-            {"share_id": share_id, "project_id": ctx.project_id}
-        ).run()
+        doc = _shares.find(share_id, project_id=ctx.project_id)
         if doc is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SHARE_NOT_FOUND)
         return doc
 
     @staticmethod
-    def _check_shareable(chat: AgentChatSessionDocument, project_id: str) -> None:
+    def _check_shareable(chat: AgentChatSessionRecord, project_id: str) -> None:
         """Refuse a chat that is running, empty, or has turns from another project."""
         if chat.turn is not None and chat.turn.status == "running":
             raise HTTPException(
@@ -312,7 +300,7 @@ class AgentChatShareService:
                 ),
             )
 
-    def _require_still_visible(self, chat: AgentChatSessionDocument, *, username: str) -> None:
+    def _require_still_visible(self, chat: AgentChatSessionRecord, *, username: str) -> None:
         """After writing a snapshot, remove it again if its chat was deleted meanwhile.
 
         Deleting a chat first hides it (a tombstone, ``deleted_at`` set) and only then
@@ -322,8 +310,7 @@ class AgentChatShareService:
         pending or gone, the snapshots are removed here. A deletion that hides the chat
         after this read removes them itself.
         """
-        still_visible = AgentChatSessionDocument.find_one({"_id": chat.id, **_VISIBLE}).run()
-        if still_visible is not None:
+        if _sessions.is_visible(chat):
             return
         self.delete_for_chat(username=username, session_id=chat.session_id)
         raise HTTPException(
@@ -357,7 +344,7 @@ class AgentChatShareService:
         }
         existing = self._find_for_chat(ctx.project_id, username, session_id)
         if existing is None:
-            doc = AgentChatShareDocument(
+            doc = AgentChatShareRecord(
                 project_id=ctx.project_id,
                 owner_username=username,
                 owner_user_id=ctx.user.user_id,
@@ -367,24 +354,13 @@ class AgentChatShareService:
                 created_at=taken_at,
                 snapshot_at=taken_at,
             )
-            try:
-                doc.insert()
-            except DuplicateKeyError:
-                # Another request shared the same chat first; replace its snapshot instead.
-                pass
-            else:
+            # When another request shared the same chat first, its snapshot is replaced below.
+            if _shares.insert(doc):
                 self._require_still_visible(chat, username=username)
                 # Answer with the stored copy, so its timestamps read as they will later.
                 stored = self._find_for_chat(ctx.project_id, username, session_id)
                 return _to_summary(stored or doc)
-        AgentChatShareDocument.get_collection().update_one(
-            {
-                "project_id": ctx.project_id,
-                "owner_username": username,
-                "source_session_id": session_id,
-            },
-            {"$set": changes},
-        )
+        _shares.update_for_chat(ctx.project_id, username, session_id, changes)
         self._require_still_visible(chat, username=username)
         updated = self._find_for_chat(ctx.project_id, username, session_id)
         if updated is None:
@@ -419,14 +395,10 @@ class AgentChatShareService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only the chat's owner or a project owner can stop sharing this chat",
             )
-        AgentChatShareDocument.get_collection().delete_one(
-            {"share_id": doc.share_id, "project_id": ctx.project_id}
-        )
+        _shares.delete(doc.share_id, project_id=ctx.project_id)
         return SuccessResponse(message="Stopped sharing the chat")
 
     @staticmethod
     def delete_for_chat(*, username: str, session_id: str) -> None:
         """Remove every snapshot of a chat its owner deleted, in every project."""
-        AgentChatShareDocument.get_collection().delete_many(
-            {"owner_username": username, "source_session_id": session_id}
-        )
+        _shares.delete_for_chat(username, session_id)

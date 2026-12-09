@@ -138,3 +138,16 @@ def test_find_sorts_only_when_asked(init_db: Any) -> None:
         "e-b",
         "e-c",
     ]
+
+
+def test_find_on_chip_requires_the_chip_and_the_project(init_db: Any) -> None:
+    _execution("e-1", "completed")
+    _execution("e-2", "completed", project_id="proj-2")
+    repo = MongoExecutionHistoryRepository()
+
+    found = repo.find_on_chip("proj-1", "chip-1", "e-1")
+
+    assert found is not None
+    assert found.execution_id == "e-1"
+    assert repo.find_on_chip("proj-1", "chip-2", "e-1") is None
+    assert repo.find_on_chip("proj-1", "chip-1", "e-2") is None

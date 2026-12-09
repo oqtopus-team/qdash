@@ -32,21 +32,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Literal
 
 from qdash.api.schemas.execution_group import ExecutionAgentSessionLink
 from qdash.common.utils.datetime import now
-from qdash.datamodel.agent_session import (
-    AgentActionDecision,
-    AgentActionType,
-    AgentSessionStatus,
-    model_label,
+from qdash.datamodel.agent_session import AgentSessionStatus, model_label
+from qdash.repository.agent_execution_link import (
+    AgentActionLinkProjection,
+    AgentSessionInfoProjection,
+    ExecutionLinkProjection,
+    MongoAgentExecutionLinkRepository,
 )
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from qdash.repository.execution_history import ExecutionHistoryRecord
 
 AGENT_SESSION_TAG_PREFIX = "agent-session:"
 OPEN_EXECUTION_STATUSES = frozenset({"running", "scheduled", "cancelling"})
@@ -56,45 +57,7 @@ ENDED_SESSION_STATUSES = frozenset(
     {AgentSessionStatus.COMPLETED, AgentSessionStatus.CANCELLED, AgentSessionStatus.EXPIRED}
 )
 
-
-class AgentSessionInfoProjection(TypedDict):
-    """An agent session projected to ``_SESSION_FIELDS``."""
-
-    session_id: str
-    status: str
-    created_at: NotRequired[datetime | None]
-    expires_at: NotRequired[datetime | None]
-    created_by: NotRequired[str | None]
-    # The stored ``AgentModelIdentity`` as a raw dict.
-    model: NotRequired[dict[str, Any] | None]
-    calibration_session_id: NotRequired[str | None]
-    calibration_admission: NotRequired[str | None]
-
-
-class AgentActionLinkProjection(TypedDict):
-    """An agent action projected to ``_ACTION_FIELDS``."""
-
-    action_id: str
-    session_id: str
-    operation_id: NotRequired[str | None]
-    execution_id: NotRequired[str | None]
-    created_at: NotRequired[datetime | None]
-    state_version_before: NotRequired[int | None]
-
-
-class ExecutionLinkNoteProjection(TypedDict, total=False):
-    """The note field of an execution a link resolves through."""
-
-    flow_run_id: str | None
-
-
-class ExecutionLinkProjection(TypedDict):
-    """An execution projected to the fields a link resolves and reports."""
-
-    execution_id: str
-    note: NotRequired[ExecutionLinkNoteProjection | None]
-    status: NotRequired[str | None]
-    start_at: NotRequired[datetime | None]
+_links_repository = MongoAgentExecutionLinkRepository()
 
 
 def utc(value: datetime | None) -> datetime | None:
@@ -161,14 +124,6 @@ class ChipLinks:
     unlinked: dict[str, UnlinkedAction] = field(default_factory=dict)
 
 
-def _measurement_query(project_id: str) -> dict[str, str]:
-    return {
-        "project_id": project_id,
-        "action_type": AgentActionType.RUN_TASK.value,
-        "decision": AgentActionDecision.AUTHORIZED.value,
-    }
-
-
 def _execution_keys(
     actions: Iterable[AgentActionLinkProjection],
 ) -> tuple[list[str], list[str]]:
@@ -191,21 +146,8 @@ def _find_executions(
     """
     if not operation_ids and not execution_ids:
         return {}
-    found = list(
-        cast(
-            "Iterable[ExecutionLinkProjection]",
-            ExecutionHistoryDocument.get_collection().find(
-                {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "$or": [
-                        {"note.flow_run_id": {"$in": operation_ids}},
-                        {"execution_id": {"$in": operation_ids + execution_ids}},
-                    ],
-                },
-                {"_id": 0, "execution_id": 1, "note.flow_run_id": 1, "status": 1, "start_at": 1},
-            ),
-        )
+    found = _links_repository.list_chip_executions(
+        project_id, chip_id, operation_ids, execution_ids
     )
     # A stable order, so a flow run id shared by two records always resolves to the same one.
     found.sort(
@@ -279,30 +221,6 @@ def _assign(
         links.by_session.setdefault(link.session_id, []).append(link)
 
 
-_ACTION_FIELDS = {
-    "_id": 0,
-    "action_id": 1,
-    "session_id": 1,
-    "operation_id": 1,
-    "execution_id": 1,
-    "created_at": 1,
-    "state_version_before": 1,
-}
-
-
-_SESSION_FIELDS = {
-    "session_id": 1,
-    "created_at": 1,
-    "status": 1,
-    "expires_at": 1,
-    "created_by": 1,
-    "model": 1,
-    # The calibration session an admitted session belongs to, for the grouped list.
-    "calibration_session_id": 1,
-    "calibration_admission": 1,
-}
-
-
 def _linked(link: ExecutionLink, session: AgentSessionInfoProjection) -> ExecutionAgentSessionLink:
     """The verified link of an execution an action of ``session`` dispatched."""
     return ExecutionAgentSessionLink(
@@ -345,32 +263,14 @@ def resolve_chip_links(project_id: str, chip_id: str) -> ChipLinks:
     sessions and their measurements, not with its other executions.
     """
     links = ChipLinks()
-    sessions = cast(
-        "Iterable[AgentSessionInfoProjection]",
-        AgentSessionDocument.get_collection().find(
-            {"project_id": project_id, "chip_id": chip_id}, {"_id": 0, **_SESSION_FIELDS}
-        ),
-    )
-    for doc in sessions:
+    for doc in _links_repository.list_chip_sessions(project_id, chip_id):
         created = utc(doc.get("created_at"))
         if created is not None:
             links.session_created[str(doc["session_id"])] = created
             links.session_info[str(doc["session_id"])] = doc
     if not links.session_created:
         return links
-    actions = list(
-        cast(
-            "Iterable[AgentActionLinkProjection]",
-            AgentActionDocument.get_collection().find(
-                {
-                    **_measurement_query(project_id),
-                    "session_id": {"$in": sorted(links.session_created)},
-                    "$or": [{"operation_id": {"$ne": None}}, {"execution_id": {"$ne": None}}],
-                },
-                _ACTION_FIELDS,
-            ),
-        )
-    )
+    actions = _links_repository.list_dispatching_actions(project_id, sorted(links.session_created))
     actions.sort(key=_action_order)
     operation_ids, execution_ids = _execution_keys(actions)
     _assign(actions, _find_executions(project_id, chip_id, operation_ids, execution_ids), links)
@@ -383,14 +283,7 @@ def keys_on_other_chips(project_id: str, chip_id: str, keys: Iterable[str]) -> s
     if not wanted:
         return set()
     found: set[str] = set()
-    for doc in ExecutionHistoryDocument.get_collection().find(
-        {
-            "project_id": project_id,
-            "chip_id": {"$ne": chip_id},
-            "$or": [{"note.flow_run_id": {"$in": wanted}}, {"execution_id": {"$in": wanted}}],
-        },
-        {"_id": 0, "execution_id": 1, "note.flow_run_id": 1},
-    ):
+    for doc in _links_repository.list_executions_elsewhere(project_id, chip_id, wanted):
         found.add(str(doc["execution_id"]))
         flow_run_id = (doc.get("note") or {}).get("flow_run_id")
         if isinstance(flow_run_id, str):
@@ -399,7 +292,7 @@ def keys_on_other_chips(project_id: str, chip_id: str, keys: Iterable[str]) -> s
 
 
 def link_for_execution(
-    project_id: str, execution: ExecutionHistoryDocument
+    project_id: str, execution: ExecutionHistoryRecord
 ) -> ExecutionAgentSessionLink | None:
     """The agent session an execution belongs to, or the session its tag names, or None.
 
@@ -408,34 +301,12 @@ def link_for_execution(
     """
     flow_run_id = (execution.note or {}).get("flow_run_id")
     keys = [execution.execution_id] + ([flow_run_id] if isinstance(flow_run_id, str) else [])
-    candidates = list(
-        cast(
-            "Iterable[AgentActionLinkProjection]",
-            AgentActionDocument.get_collection().find(
-                {
-                    **_measurement_query(project_id),
-                    "$or": [
-                        {"operation_id": {"$in": keys}},
-                        {"execution_id": execution.execution_id},
-                    ],
-                },
-                _ACTION_FIELDS,
-            ),
-        )
+    candidates = _links_repository.list_actions_naming(
+        project_id, operation_ids=keys, execution_id=execution.execution_id
     )
     if candidates:
         session_ids = sorted({str(a["session_id"]) for a in candidates})
-        found_sessions = cast(
-            "Iterable[AgentSessionInfoProjection]",
-            AgentSessionDocument.get_collection().find(
-                {
-                    "project_id": project_id,
-                    "chip_id": execution.chip_id,
-                    "session_id": {"$in": session_ids},
-                },
-                {"_id": 0, **_SESSION_FIELDS},
-            ),
-        )
+        found_sessions = _links_repository.list_sessions(project_id, execution.chip_id, session_ids)
         sessions = {str(doc["session_id"]): doc for doc in found_sessions}
         same_chip = sorted(
             (a for a in candidates if str(a["session_id"]) in sessions), key=_action_order
@@ -458,16 +329,13 @@ def link_for_execution(
     session_id = tagged[len(AGENT_SESSION_TAG_PREFIX) :]
     if not session_id:
         return None
-    session = AgentSessionDocument.get_collection().find_one(
-        {"project_id": project_id, "session_id": session_id},
-        {"_id": 0, "status": 1, "expires_at": 1},
-    )
+    session = _links_repository.find_session_status(project_id, session_id)
     return ExecutionAgentSessionLink(
         session_id=session_id,
         linked=False,
         status=(
             effective_session_status(
-                AgentSessionStatus(cast("str", session["status"])), session.get("expires_at")
+                AgentSessionStatus(session["status"]), session.get("expires_at")
             )
             if session is not None
             else None

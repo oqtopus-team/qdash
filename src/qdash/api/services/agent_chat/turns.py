@@ -8,18 +8,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from qdash.api.services.agent_chat.store import (
-    VISIBLE,
-    WRITE_ATTEMPTS,
-    at_revision,
-    sessions_collection,
-)
+from qdash.api.services.agent_chat.store import WRITE_ATTEMPTS, find_session, sessions
 from qdash.api.services.chat_transcript import interrupted_content, transcript_digest
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import (
+from qdash.repository.agent_chat_session import (
     AgentChatMessage,
     AgentChatServerTurn,
-    AgentChatSessionDocument,
     TurnStatus,
 )
 
@@ -70,9 +64,7 @@ def claim_turn(
     for example after the API restarted) it is replaced.
     """
     for _ in range(WRITE_ATTEMPTS):
-        doc = AgentChatSessionDocument.find_one(
-            {"username": username, "session_id": session_id, **VISIBLE}
-        ).run()
+        doc = find_session(username, session_id)
         if doc is None:
             return "gone"
         if doc.turn is not None and doc.turn.request_id == request_id:
@@ -106,11 +98,7 @@ def claim_turn(
         }
         if user_message is not None and doc.title == "New Chat" and user_message.content:
             changes["title"] = user_message.content[:50]
-        result = sessions_collection().update_one(
-            {"_id": doc.id, **VISIBLE, **at_revision(doc.revision)},
-            {"$set": changes, "$inc": {"revision": 1}},
-        )
-        if result.matched_count:
+        if sessions.update_visible(doc, changes, revision=doc.revision):
             return "claimed"
     return "conflict"
 
@@ -125,9 +113,7 @@ class RecordedTurn:
 
 def recorded_turn(username: str, session_id: str, request_id: str) -> RecordedTurn | None:
     """Turn ``request_id`` when it is the chat's recorded turn, with its messages."""
-    doc = AgentChatSessionDocument.find_one(
-        {"username": username, "session_id": session_id, **VISIBLE}
-    ).run()
+    doc = find_session(username, session_id)
     if doc is None or doc.turn is None or doc.turn.request_id != request_id:
         return None
     bounds = run_bounds(doc.messages, request_id)
@@ -165,9 +151,7 @@ def write_turn(
     errors, so the caller can try again.
     """
     for _ in range(WRITE_ATTEMPTS):
-        doc = AgentChatSessionDocument.find_one(
-            {"username": username, "session_id": session_id, **VISIBLE}
-        ).run()
+        doc = find_session(username, session_id)
         if doc is None or doc.turn is None or doc.turn.request_id != request_id:
             return TurnWrite("gone", [])
         bounds = run_bounds(doc.messages, request_id)
@@ -183,32 +167,14 @@ def write_turn(
         }
         if status != "running":
             changes.update({"turn.status": status, "turn.ended_at": timestamp, "turn.error": error})
-        result = sessions_collection().update_one(
-            {
-                "_id": doc.id,
-                **VISIBLE,
-                **at_revision(doc.revision),
-                "turn.request_id": request_id,
-                "turn.status": "running",
-            },
-            {"$set": changes, "$inc": {"revision": 1}},
-        )
-        if result.matched_count:
+        if sessions.update_visible(doc, changes, revision=doc.revision, running_turn=request_id):
             return TurnWrite("saved", run)
     raise RuntimeError(f"Could not write turn {request_id}: the chat kept changing")
 
 
 def request_turn_stop(username: str, session_id: str, turn_request_id: str | None) -> None:
     """Note that the user stopped the running recorded turn, so it ends as stopped."""
-    query: dict[str, Any] = {
-        "username": username,
-        "session_id": session_id,
-        **VISIBLE,
-        "turn.status": "running",
-    }
-    if turn_request_id is not None:
-        query["turn.request_id"] = turn_request_id
-    sessions_collection().update_one(query, {"$set": {"turn.stop_requested": True}})
+    sessions.request_turn_stop(username, session_id, turn_request_id)
 
 
 def turn_stop_requested(username: str, session_id: str, request_id: str) -> bool:

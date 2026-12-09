@@ -12,22 +12,17 @@ from __future__ import annotations
 import logging
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from pymongo import ReturnDocument
-
-from qdash.api.services.agent_intervention.records import (
-    intervention_collection,
-    reload_intervention,
-)
+from qdash.api.services.agent_intervention.records import interventions, reload_intervention
 from qdash.api.services.agent_session_gate import given
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentNotificationStatus
-from qdash.dbmodel.agent_session import AgentInterventionDocument
-from qdash.dbmodel.project import ProjectDocument
+from qdash.repository.project import MongoProjectRepository
 
 if TYPE_CHECKING:
     from qdash.api.services.agent_intervention.slack import AgentInterventionSlackNotifier
+    from qdash.repository.agent_intervention import MongoAgentInterventionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +62,17 @@ def short_error(exc: BaseException) -> str:
 class InterventionSlackDelivery:
     """Deliver interventions to the agent channel and record every attempt on them."""
 
-    def __init__(self, notifier: AgentInterventionSlackNotifier) -> None:
+    def __init__(
+        self,
+        notifier: AgentInterventionSlackNotifier,
+        project_repository: MongoProjectRepository | None = None,
+        *,
+        intervention_repository: MongoAgentInterventionRepository | None = None,
+    ) -> None:
         """Post through ``notifier``; its settings decide whether delivery is enabled."""
         self._notifier = notifier
+        self._projects = project_repository or MongoProjectRepository()
+        self._interventions = intervention_repository or interventions
 
     def deliver(self, intervention_id: str, *, explicit: bool = False) -> None:
         """Send the Slack root message once, recording every attempt. Never raises.
@@ -88,77 +91,41 @@ class InterventionSlackDelivery:
     def _deliver(self, intervention_id: str, *, explicit: bool) -> None:
         timestamp = now()
         if not self._notifier.is_enabled():
-            intervention_collection().update_one(
-                {
-                    "intervention_id": intervention_id,
-                    "notification.status": {"$in": ["pending", "failed"]},
-                },
-                {"$set": {"notification.status": AgentNotificationStatus.DISABLED.value}},
-            )
+            self._interventions.disable_notification(intervention_id)
             return
-        due: list[dict[str, Any]] = [
-            {"notification.status": "sending", "notification.lease_until": {"$lt": timestamp}},
-        ]
-        if explicit:
-            due.append({"notification.status": {"$in": ["pending", "failed", "disabled"]}})
-        else:
-            due.append(
-                {
-                    "notification.status": "pending",
-                    "$or": [
-                        {"notification.next_attempt_at": None},
-                        {"notification.next_attempt_at": {"$lte": timestamp}},
-                    ],
-                }
-            )
-        leased = intervention_collection().find_one_and_update(
-            {"intervention_id": intervention_id, "$or": due},
-            {
-                "$set": {
-                    "notification.status": AgentNotificationStatus.SENDING.value,
-                    "notification.lease_until": timestamp + DELIVERY_LEASE,
-                    "notification.last_attempt_at": timestamp,
-                },
-                "$inc": {"notification.attempts": 1},
-            },
-            return_document=ReturnDocument.AFTER,
+        leased = self._interventions.lease_notification(
+            intervention_id,
+            at=timestamp,
+            lease_until=timestamp + DELIVERY_LEASE,
+            explicit=explicit,
         )
-        if leased is None:
+        if not leased:
             return
-        doc = reload_intervention(intervention_id)
+        doc = reload_intervention(intervention_id, self._interventions)
         if given(doc.notification.message_ts):
-            intervention_collection().update_one(
-                {"intervention_id": intervention_id},
-                {
-                    "$set": {
-                        "notification.status": AgentNotificationStatus.SENT.value,
-                        "notification.lease_until": None,
-                    }
-                },
+            self._interventions.set_notification(
+                intervention_id,
+                {"status": AgentNotificationStatus.SENT.value, "lease_until": None},
             )
             return
-        project = ProjectDocument.find_by_id(doc.project_id)
+        project = self._projects.find_by_id(doc.project_id)
         project_name = project.name if project is not None else doc.project_id
         try:
             channel_id, message_ts = self._notifier.post_root(doc, project_name=project_name)
         except Exception as exc:
             attempts = doc.notification.attempts
             exhausted = explicit or attempts >= MAX_AUTOMATIC_DELIVERY_ATTEMPTS
-            intervention_collection().update_one(
-                {"intervention_id": intervention_id},
+            self._interventions.set_notification(
+                intervention_id,
                 {
-                    "$set": {
-                        "notification.status": (
-                            AgentNotificationStatus.FAILED.value
-                            if exhausted
-                            else AgentNotificationStatus.PENDING.value
-                        ),
-                        "notification.last_error": short_error(exc),
-                        "notification.lease_until": None,
-                        "notification.next_attempt_at": (
-                            None if exhausted else now() + delivery_backoff(attempts)
-                        ),
-                    }
+                    "status": (
+                        AgentNotificationStatus.FAILED.value
+                        if exhausted
+                        else AgentNotificationStatus.PENDING.value
+                    ),
+                    "last_error": short_error(exc),
+                    "lease_until": None,
+                    "next_attempt_at": None if exhausted else now() + delivery_backoff(attempts),
                 },
             )
             logger.warning(
@@ -168,18 +135,16 @@ class InterventionSlackDelivery:
                 short_error(exc),
             )
             return
-        intervention_collection().update_one(
-            {"intervention_id": intervention_id},
+        self._interventions.set_notification(
+            intervention_id,
             {
-                "$set": {
-                    "notification.status": AgentNotificationStatus.SENT.value,
-                    "notification.channel_id": channel_id,
-                    "notification.message_ts": message_ts,
-                    "notification.sent_at": now(),
-                    "notification.last_error": "",
-                    "notification.lease_until": None,
-                    "notification.next_attempt_at": None,
-                }
+                "status": AgentNotificationStatus.SENT.value,
+                "channel_id": channel_id,
+                "message_ts": message_ts,
+                "sent_at": now(),
+                "last_error": "",
+                "lease_until": None,
+                "next_attempt_at": None,
             },
         )
 
@@ -187,25 +152,7 @@ class InterventionSlackDelivery:
         """Attempt every delivery that is due; returns how many were attempted."""
         if not self._notifier.is_enabled():
             return 0
-        timestamp = now()
-        docs = AgentInterventionDocument.find(
-            {
-                "$or": [
-                    {
-                        "notification.status": "pending",
-                        "$or": [
-                            {"notification.next_attempt_at": None},
-                            {"notification.next_attempt_at": {"$lte": timestamp}},
-                        ],
-                    },
-                    {
-                        "notification.status": "sending",
-                        "notification.lease_until": {"$lt": timestamp},
-                    },
-                ]
-            },
-            limit=limit,
-        ).run()
+        docs = self._interventions.list_due_notifications(at=now(), limit=limit)
         for doc in docs:
             self.deliver(doc.intervention_id)
         return len(docs)
@@ -215,7 +162,7 @@ class InterventionSlackDelivery:
         try:
             if not self._notifier.is_enabled():
                 return
-            doc = reload_intervention(intervention_id)
+            doc = reload_intervention(intervention_id, self._interventions)
             if doc.notification.status != AgentNotificationStatus.SENT:
                 # The root message, when it is sent, shows the current status.
                 return
@@ -227,10 +174,7 @@ class InterventionSlackDelivery:
                 logger.warning(
                     "Agent intervention %s: Slack reply failed: %s", intervention_id, error
                 )
-            intervention_collection().update_one(
-                {"intervention_id": intervention_id},
-                {"$set": {"notification.last_reply_error": error}},
-            )
+            self._interventions.set_notification(intervention_id, {"last_reply_error": error})
         except Exception:
             logger.exception(
                 "Agent intervention %s: Slack reply bookkeeping failed", intervention_id

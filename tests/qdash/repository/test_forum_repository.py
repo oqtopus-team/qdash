@@ -111,3 +111,33 @@ def test_ensure_root_thread_number_assigns_once(init_db: Any) -> None:
     assert stored is not None
     assert stored.number == 2
     assert repo.ensure_root_thread_number(root) == 2
+
+
+def test_insert_agent_thread_returns_the_thread_inserted_first(init_db: Any) -> None:
+    repo = MongoForumPostRepository()
+    first = ForumPostDocument(
+        project_id=PROJECT_ID,
+        category="other",
+        username="qdash",
+        content="first",
+        agent_intervention_id="int-1",
+        agent_session_id="s-1",
+    )
+    assert repo.insert_agent_thread(first) is first
+
+    again = repo.insert_agent_thread(
+        ForumPostDocument(
+            project_id=PROJECT_ID,
+            category="other",
+            username="qdash",
+            content="second",
+            agent_intervention_id="int-1",
+            agent_session_id="s-1",
+        )
+    )
+
+    assert again.id == first.id
+    found = repo.find_agent_thread(PROJECT_ID, "int-1")
+    assert found is not None
+    assert found.id == first.id
+    assert repo.find_agent_thread("other-project", "int-1") is None

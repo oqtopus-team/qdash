@@ -95,6 +95,32 @@ class MongoForumPostRepository:
         """Insert a new post."""
         post.insert()
 
+    def find_agent_thread(self, project_id: str, intervention_id: str) -> ForumPostDocument | None:
+        """The thread opened for an agent intervention, archived or deleted or not."""
+        return ForumPostDocument.find_one(
+            {"project_id": project_id, "agent_intervention_id": intervention_id}
+        ).run()
+
+    def insert_agent_thread(self, post: ForumPostDocument) -> ForumPostDocument:
+        """Insert an agent intervention's thread, or return the one inserted first.
+
+        The intervention's thread is unique; when another attempt inserted it first, that
+        thread is returned. Re-raises the duplicate-key error when no thread of the
+        intervention is found, so a collision on another unique field is not hidden.
+        """
+        try:
+            post.insert()
+        except DuplicateKeyError:
+            existing = (
+                self.find_agent_thread(post.project_id, post.agent_intervention_id)
+                if post.agent_intervention_id is not None
+                else None
+            )
+            if existing is None:
+                raise
+            return existing
+        return post
+
     def save(self, post: ForumPostDocument) -> None:
         """Replace a stored post with *post*."""
         post.save()

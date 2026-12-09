@@ -199,3 +199,14 @@ def test_insert_chat_turn_or_stored_returns_the_first_admission(init_db: Any) ->
     assert first.planner_model == "openai/a"
     assert again.planner_model == "openai/a"
     assert repo.find_chat_turn(username="alice", session_id="s-1", request_id="r-2") is None
+
+
+def test_list_runs_by_ids_stays_in_the_project(init_db: Any) -> None:
+    repo = MongoEvaluationRepository()
+    repo.insert_run(_run("evr_a"))
+    repo.insert_run(_run("evr_b"))
+    repo.insert_run(_run("evr_x", project_id="proj-2"))
+
+    runs = repo.list_runs_by_ids(project_id="proj-1", run_ids=["evr_a", "evr_x"])
+
+    assert [run.run_id for run in runs] == ["evr_a"]
