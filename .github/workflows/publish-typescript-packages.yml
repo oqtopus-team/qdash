@@ -5,13 +5,15 @@ name: Publish TypeScript packages
 # version after the client, and both pi packages derive their versions from it, so a
 # QDash vX.Y.Z tag releases all of them as X.Y.Z. The client job also uploads a
 # qdash-client-release record, and publish-qdash-client.yml publishes the PyPI client
-# from it when this run completes. The paths therefore include the Python client.
+# from it when this run completes. The paths therefore include the Python client, the
+# Python SDK, and qdash-cli.
 on:
   pull_request:
     branches: [develop]
     paths:
       - "clients/python/**"
       - "sdks/python/**"
+      - "cli/**"
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "sdks/testdata/**"
@@ -34,6 +36,7 @@ on:
     paths:
       - "clients/python/**"
       - "sdks/python/**"
+      - "cli/**"
       - "clients/typescript/**"
       - "sdks/typescript/**"
       - "sdks/testdata/**"

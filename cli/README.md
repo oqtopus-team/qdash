@@ -91,6 +91,14 @@ uvx --no-cache --from ./cli qdash --help
 
 `--frozen` uses `cli/uv.lock` as committed. After changing dependencies in `cli/pyproject.toml`, run `uv lock --project cli` and commit the lockfile. Without `--no-cache`, `uvx` may reuse an earlier build of the same version.
 
+### Release
+
+`qdash-cli` takes its version from Git with `hatch-vcs`, like `qdash-client` and `qdash-sdk`: a `vX.Y.Z` tag releases it as `X.Y.Z`, and a build outside a tagged checkout without metadata reports `0.0.0`. The `publish-qdash-client.yml` workflow builds and tests it with the other two Python packages and publishes it to PyPI after `qdash-sdk`, at the same version. Changes under `cli/` trigger that release pipeline. To check a build locally:
+
+```sh
+SETUPTOOLS_SCM_PRETEND_VERSION=0.1.0b1 uv build --project cli --out-dir /tmp/qdash-cli-dist
+```
+
 The package has four layers; each imports only the layers listed before it:
 
 | Package | Contents |

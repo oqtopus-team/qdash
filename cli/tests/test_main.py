@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import importlib
+from importlib.metadata import PackageNotFoundError, version
+
 import pytest
 
+import qdash_cli
 from qdash_cli import __version__
 
 COMMANDS = ("init", "doctor", "up", "down", "status", "logs", "ls", "backup", "upgrade")
@@ -11,6 +15,22 @@ COMMANDS = ("init", "doctor", "up", "down", "status", "logs", "ls", "backup", "u
 def test_version(harness, flag):
     assert harness(flag) == 0
     assert harness.out.strip() == f"qdash-cli {__version__}"
+
+
+def test_version_comes_from_distribution_metadata():
+    assert __version__ == version("qdash-cli")
+
+
+def test_version_falls_back_without_distribution_metadata(monkeypatch):
+    def missing(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr("importlib.metadata.version", missing)
+    try:
+        assert importlib.reload(qdash_cli).__version__ == "0.0.0"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(qdash_cli)
 
 
 def test_help_lists_every_command(harness):

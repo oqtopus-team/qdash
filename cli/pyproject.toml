@@ -1,6 +1,6 @@
 [project]
 name = "qdash-cli"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Set up and operate a QDash installation from prebuilt images"
 readme = "README.md"
 license = "Apache-2.0"
@@ -27,8 +27,23 @@ qdash = "qdash_cli.main:entrypoint"
 qdash-cli = "qdash_cli.main:entrypoint"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+# The same version source as qdash-client and qdash-sdk, so one release carries one
+# version; the release workflow sets SETUPTOOLS_SCM_PRETEND_VERSION.
+[tool.hatch.version]
+source = "vcs"
+tag-pattern = "^v(?P<version>\\d+\\.\\d+\\.\\d+)$"
+fallback-version = "0.0.0"
+
+[tool.hatch.version.raw-options]
+root = ".."
+version_scheme = "no-guess-dev"
+local_scheme = "no-local-version"
+
+[tool.hatch.version.raw-options.scm.git]
+describe_command = "git describe --dirty --tags --long --match v[0-9]*"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/qdash_cli"]
