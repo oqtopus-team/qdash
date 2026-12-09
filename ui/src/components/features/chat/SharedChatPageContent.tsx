@@ -17,7 +17,7 @@ import {
 } from "@/components/features/agent-session/useLinkedProject";
 import { ChatMarkdown } from "@/components/features/chat/ChatMarkdown";
 import { UserMessage } from "@/components/features/chat/ChatMessages";
-import { ChatPlotlyChart } from "@/components/features/chat/ChatPlotlyChart";
+import { ExpandablePlotlyChart } from "@/components/charts/ExpandablePlotlyChart";
 import { ChatUiBlock } from "@/components/features/chat/ChatUiBlock";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
@@ -58,7 +58,7 @@ function SharedAnswer({ message }: { message: AgentChatShareMessageSchema }) {
               key={i}
               className="my-3 overflow-hidden rounded-[var(--radius-box)] border border-base-300/60"
             >
-              <ChatPlotlyChart data={chart.data} layout={chart.layout ?? {}} />
+              <ExpandablePlotlyChart data={chart.data} layout={chart.layout ?? {}} />
             </div>
           );
         }

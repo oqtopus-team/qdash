@@ -6,6 +6,7 @@ import { ChevronRight, GitBranch, History, FileText } from "lucide-react";
 
 import { useGetExecution } from "@/client/execution/execution";
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskResultFigure } from "@/components/features/task-results/TaskResultFigure";
 import {
   ExecutionHistoryModalContent,
   type ExecutionHistoryMobileTab,
@@ -391,7 +392,7 @@ export function TargetMetricHistoryModal({
             className="h-full w-auto object-contain"
           />
         ) : selectedTask.task_id ? (
-          <TaskFigure
+          <TaskResultFigure
             taskId={selectedTask.task_id}
             qid={qid}
             className="h-full w-auto object-contain"

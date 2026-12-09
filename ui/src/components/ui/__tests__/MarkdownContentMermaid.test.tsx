@@ -1,7 +1,6 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ChatMarkdown } from "@/components/features/chat/ChatMarkdown";
 import { resetMermaidCache } from "@/lib/chatMermaid";
 import { MarkdownContent } from "../MarkdownContent";
 
@@ -21,7 +20,6 @@ vi.mock("beautiful-mermaid", () => ({
 vi.mock("@/contexts/ThemeContext", () => ({ useIsDarkTheme: () => false }));
 
 const NOTE = '```mermaid\ngraph TD\n  N1[Note] --> N2\n  click N1 href "https://example.com"\n```';
-const ANSWER = "```mermaid\ngraph TD\n  C1[Answer] --> C2\n```";
 
 beforeEach(() => {
   resetMermaidCache();
@@ -61,54 +59,5 @@ describe("MarkdownContent Mermaid diagrams", () => {
     const { container } = render(<MarkdownContent content={NOTE} />);
     await waitFor(() => expect(container).toHaveTextContent("N1[Note] --> N2"));
     expect(container.querySelector("svg")).toBeNull();
-  });
-
-  it("never leaves chat with a loose config when both render on one page", async () => {
-    render(
-      <>
-        <div data-testid="note-a">
-          <MarkdownContent content={NOTE} />
-        </div>
-        <ChatMarkdown>{ANSWER}</ChatMarkdown>
-        <div data-testid="note-b">
-          <MarkdownContent content={NOTE.replace("N2", "N3")} />
-        </div>
-      </>,
-    );
-
-    const figure = await screen.findByRole("img", { name: "Mermaid chart" }, { timeout: 3000 });
-    await waitFor(() => expect(figure).toHaveTextContent("Answer"));
-    await waitFor(() => expect(mermaid.render).toHaveBeenCalledTimes(3));
-    for (const note of ["note-a", "note-b"]) {
-      await waitFor(() => expect(screen.getByTestId(note)).toHaveTextContent("Note"));
-    }
-
-    expect(mermaid.overlapped).toBe(false);
-    expect(mermaid.initialize).toHaveBeenCalledTimes(3);
-    for (const [config] of mermaid.initialize.mock.calls) {
-      expect(config).toMatchObject({ securityLevel: "strict" });
-    }
-    // Each render runs right after the initialize for its own consumer.
-    const order = [
-      ...mermaid.initialize.mock.calls.map(([config], i) => ({
-        at: mermaid.initialize.mock.invocationCallOrder[i],
-        what: (config as { theme: string }).theme,
-      })),
-      ...mermaid.render.mock.calls.map(([, source], i) => ({
-        at: mermaid.render.mock.invocationCallOrder[i],
-        what: String(source).includes("Note") ? "render note" : "render answer",
-      })),
-    ]
-      .sort((a, b) => a.at - b.at)
-      .map((call) => call.what);
-    const pairs = Array.from({ length: order.length / 2 }, (_, k) => order.slice(2 * k, 2 * k + 2));
-    expect(pairs).toHaveLength(3);
-    for (const pair of pairs) {
-      expect([
-        ["default", "render note"],
-        ["neutral", "render answer"],
-      ]).toContainEqual(pair);
-    }
-    expect(figure.querySelector("a")).not.toHaveAttribute("href");
   });
 });

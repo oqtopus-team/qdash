@@ -13,7 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import type { TraceStep } from "@/types/agentChat";
-import { CodeBlock } from "@/components/features/chat/CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 
 /**
  * What a tool step shows under its row: the workspace tools (bash, read,

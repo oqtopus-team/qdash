@@ -6,7 +6,7 @@ import { endTool, startTool, toPersistedTrace } from "@/lib/agentChat/agentChatS
 import type { TraceStep } from "@/types/agentChat";
 import { AssistantMessage } from "../ChatMessages";
 
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({ ChatPlotlyChart: () => null }));
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({ ExpandablePlotlyChart: () => null }));
 
 const saveBlob = vi.hoisted(() => vi.fn<(blob: Blob, filename: string) => void>());
 vi.mock("@/lib/utils/download", () => ({ saveBlob }));

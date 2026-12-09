@@ -17,6 +17,7 @@ interface CodeBlockProps {
   caret?: boolean;
 }
 
+/** A highlighted code block with a language or title header and a copy button. */
 export function CodeBlock({
   language,
   children,

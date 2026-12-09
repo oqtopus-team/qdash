@@ -56,7 +56,9 @@ vi.mock("@xyflow/react", () => {
   };
 });
 
-vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/task-results/TaskResultFigure", () => ({
+  TaskResultFigure: () => null,
+}));
 
 function entity(id: string, name: string, version = 1, latest?: number): LineageNodeResponse {
   return {

@@ -13,7 +13,7 @@ import { GridFullscreenButton } from "@/components/ui/GridFullscreenButton";
 import { GridZoomControls } from "@/components/ui/GridZoomControls";
 import { LockedGridScroller } from "@/components/ui/LockedGridScroller";
 import { ViewSwitch, type ViewSwitchItem } from "@/components/ui/ViewSwitch";
-import type { GridRegion, GridViewMode } from "@/hooks/useGridViewState";
+import type { GridRegion, GridViewMode } from "@/types/gridView";
 
 const GRID_VIEW_ITEMS: readonly ViewSwitchItem<GridViewMode>[] = [
   {

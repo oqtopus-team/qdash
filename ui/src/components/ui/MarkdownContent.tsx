@@ -10,12 +10,12 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { ImageIcon, BarChart3, Code2 } from "lucide-react";
-import { CodeBlock } from "@/components/features/chat/CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 import { renderMermaid } from "@/lib/chatMermaid";
 import { createHeadingSlugger, markdownOptions } from "@/lib/markdown";
 
-const ChatPlotlyChart = lazyComponent(async () => ({
-  default: (await import("@/components/features/chat/ChatPlotlyChart")).ChatPlotlyChart,
+const ExpandablePlotlyChart = lazyComponent(async () => ({
+  default: (await import("@/components/charts/ExpandablePlotlyChart")).ExpandablePlotlyChart,
 }));
 
 /**
@@ -220,7 +220,7 @@ const markdownComponents = {
     if (lang === "mermaid") return <MermaidDiagram code={codeString} />;
     if (lang === "json") {
       const plotly = tryParsePlotlyJson(codeString);
-      if (plotly) return <ChatPlotlyChart data={plotly.data} layout={plotly.layout} />;
+      if (plotly) return <ExpandablePlotlyChart data={plotly.data} layout={plotly.layout} />;
     }
     return <CodeBlock language={lang}>{codeString}</CodeBlock>;
   },

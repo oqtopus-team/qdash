@@ -38,15 +38,19 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/hooks/useManualOverrides", () => ({
   useManualOverrides: () => ({}),
 }));
+// Probes exposing the props the modal passes, as the lightbox flow lives in TaskFigure.
 vi.mock("@/components/charts/TaskFigure", () => ({
-  // Probe exposing the props the modal passes, as the lightbox flow lives in TaskFigure.
-  TaskFigure: (props: { path?: string; jsonFigurePath?: string; taskId?: string }) => (
+  TaskFigure: (props: { path?: string; jsonFigurePath?: string }) => (
     <div
       data-testid="static-figure"
       data-path={props.path ?? ""}
       data-json-path={props.jsonFigurePath ?? ""}
-      data-task-id={props.taskId ?? ""}
     />
+  ),
+}));
+vi.mock("@/components/features/task-results/TaskResultFigure", () => ({
+  TaskResultFigure: (props: { taskId: string }) => (
+    <div data-testid="static-figure" data-path="" data-task-id={props.taskId} />
   ),
 }));
 vi.mock("@/components/features/chip/TaskArtifactDownloads", () => ({

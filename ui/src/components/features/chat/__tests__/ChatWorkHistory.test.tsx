@@ -6,7 +6,7 @@ import type { ChatTrace } from "@/types/agentChat";
 import { AssistantMessage } from "../ChatMessages";
 import { ChatTraceSummary } from "../ChatTrace";
 
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({ ChatPlotlyChart: () => null }));
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({ ExpandablePlotlyChart: () => null }));
 vi.mock("@/client/execution/execution", () => ({ useGetExecution: () => ({ data: undefined }) }));
 
 // Whether the thread follows its bottom; the tests move the user away and back.

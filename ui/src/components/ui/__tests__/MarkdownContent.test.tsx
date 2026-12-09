@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MarkdownContent } from "../MarkdownContent";
 
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({
-  ChatPlotlyChart: ({ data }: { data: unknown[] }) => (
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({
+  ExpandablePlotlyChart: ({ data }: { data: unknown[] }) => (
     <div data-testid="plotly-chart">{data.length} traces</div>
   ),
 }));
-vi.mock("@/components/features/chat/CodeBlock", () => ({
+vi.mock("@/components/ui/CodeBlock", () => ({
   CodeBlock: ({ language, children }: { language: string; children: string }) => (
     <div data-testid="code-block" data-language={language}>
       {children}

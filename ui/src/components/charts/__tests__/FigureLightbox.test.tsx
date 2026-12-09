@@ -21,9 +21,6 @@ vi.mock("@/components/charts/PlotlyRenderer", () => ({
     );
   },
 }));
-vi.mock("@/client/task/task", () => ({
-  useGetTaskResult: () => ({ data: undefined, isLoading: false, error: null }),
-}));
 
 const jsonUrl = (path: string) => `/api/executions/figure?path=${encodeURIComponent(path)}`;
 
