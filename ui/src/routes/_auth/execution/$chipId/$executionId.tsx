@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { ExecutionDetailClient } from "@/components/features/execution/ExecutionClient";
+import { ExecutionDetailClient } from "@/features/execution/ExecutionClient";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/execution/$chipId/$executionId")({

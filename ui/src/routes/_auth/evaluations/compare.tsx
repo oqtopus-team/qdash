@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { EvaluationComparePageContent } from "@/components/features/evaluations/EvaluationComparePageContent";
+import { EvaluationComparePageContent } from "@/features/evaluations/EvaluationComparePageContent";
 
 export const Route = createFileRoute("/_auth/evaluations/compare")({
   component: EvaluationComparePage,

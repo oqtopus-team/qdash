@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ExecutionDiagnosisDetailPageContent } from "@/components/features/evaluations/ExecutionDiagnosisDetailPageContent";
+import { ExecutionDiagnosisDetailPageContent } from "@/features/evaluations/ExecutionDiagnosisDetailPageContent";
 
 export const Route = createFileRoute("/_auth/evaluations/executions/$evaluationId")({
   component: ExecutionDiagnosisPage,

@@ -16,8 +16,10 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
   portal, dismissal, or positioning behavior.
 - Build multi-field forms with React Hook Form and a Zod schema through
   `@hookform/resolvers/zod`. Mirror the backend schema's limits, such as lengths and ranges.
-- Keep routes in `src/routes/` thin. Decompose a feature under `src/components/features/<feature>/`:
+- Keep routes in `src/routes/` thin. Decompose a feature under `src/features/<feature>/`:
   data and interaction logic in hooks, sections in subcomponents, and a `*PageContent` entry.
+- Keep `src/components/` for shared cross-app UI (`ui/`, `charts/`, `selectors/`, `layout/`).
+  Primitives and charts never import from `src/features/`.
 - Derive values from props, URL state, or query data during render; do not mirror them into
   `useState` and resync with `useEffect`.
 

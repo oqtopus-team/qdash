@@ -24,7 +24,7 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({ runs: mocks.runs, detachedTurns: mocks.detachedTurns }),
 }));
-vi.mock("@/components/features/chat/DockedChatPanel", () => ({
+vi.mock("@/features/chat/DockedChatPanel", () => ({
   DockedChatPanel: () => <div data-testid="docked-chat" />,
 }));
 

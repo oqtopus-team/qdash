@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useGetManualEdits } from "@/client/calibration/calibration";
-import type { ParameterOverride } from "@/components/features/metrics/ParametersTable";
+import type { ParameterOverride } from "@/features/metrics/ParametersTable";
 import { formatDateTimeCompact } from "@/lib/utils/datetime";
 
 /**

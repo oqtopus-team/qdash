@@ -3,10 +3,7 @@
 import { useMemo } from "react";
 
 import { getListForumLabelsQueryKey, useListForumLabels } from "@/client/forum/forum";
-import {
-  toForumLabelDefinition,
-  type ForumLabelDefinition,
-} from "@/components/features/forum/categories";
+import { toForumLabelDefinition, type ForumLabelDefinition } from "@/features/forum/categories";
 import { useProject } from "@/contexts/ProjectContext";
 
 /** Load the current project's forum labels, cached separately per project. */

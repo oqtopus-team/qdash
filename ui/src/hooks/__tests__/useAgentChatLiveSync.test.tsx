@@ -11,7 +11,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { chatStatus } from "@/components/features/chat/ChatTurnStatus";
+import { chatStatus } from "@/features/chat/ChatTurnStatus";
 import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,

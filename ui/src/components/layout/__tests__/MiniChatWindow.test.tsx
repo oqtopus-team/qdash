@@ -9,8 +9,8 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({ runs: {}, activeSession: null }),
 }));
-vi.mock("@/components/features/chat/ChatThread", () => ({ ChatThread: () => null }));
-vi.mock("@/components/features/chat/ChatSurfaceControls", () => ({
+vi.mock("@/features/chat/ChatThread", () => ({ ChatThread: () => null }));
+vi.mock("@/features/chat/ChatSurfaceControls", () => ({
   RecentChatsMenu: () => null,
   SurfaceButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <button onClick={onClick}>{label}</button>

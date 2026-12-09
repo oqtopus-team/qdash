@@ -67,19 +67,19 @@ matchesAny(finding["secret"], [
       && finding["secret"] == "changed-password"
     )
     || (
-      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/components/features/admin/__tests__/EditUserModal\.test\.tsx$"""])
+      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/features/admin/__tests__/EditUserModal\.test\.tsx$"""])
       && finding["secret"] == "temporary-secret"
     )
     || (
-      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/components/features/settings/PasswordChangeCard/PasswordChangeCard\.test\.tsx$"""])
+      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/features/settings/PasswordChangeCard/PasswordChangeCard\.test\.tsx$"""])
       && matchesAny(finding["secret"], [r"""^(current|next-password)$"""])
     )
     || (
-      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/components/features/auth/LoginPageContent\.tsx$"""])
+      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/features/auth/LoginPageContent\.tsx$"""])
       && finding["secret"] == "Show password"
     )
     || (
-      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/components/features/settings/PasswordChangeCard/index\.tsx$"""])
+      matchesAny(attributes[?"path"].orValue(""), [r"""^ui/src/features/settings/PasswordChangeCard/index\.tsx$"""])
       && finding["secret"] == "new-password"
     )
   )

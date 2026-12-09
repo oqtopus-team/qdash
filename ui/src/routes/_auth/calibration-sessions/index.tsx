@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { CalibrationSessionListPageContent } from "@/components/features/calibration-session/CalibrationSessionListPageContent";
+import { CalibrationSessionListPageContent } from "@/features/calibration-session/CalibrationSessionListPageContent";
 
 export const Route = createFileRoute("/_auth/calibration-sessions/")({
   component: CalibrationSessionsPage,

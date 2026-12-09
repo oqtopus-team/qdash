@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 import { PageContainer } from "@/components/ui/PageContainer";
-import { TaskResultDetailPage } from "@/components/features/task-results/TaskResultDetailPage";
+import { TaskResultDetailPage } from "@/features/task-results/TaskResultDetailPage";
 import { TaskResultDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/task-results/$taskId")({

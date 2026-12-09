@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
 
-import { AnalysisPageContent } from "@/components/features/analysis/AnalysisPageContent";
+import { AnalysisPageContent } from "@/features/analysis/AnalysisPageContent";
 import { AnalysisPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/analysis")({

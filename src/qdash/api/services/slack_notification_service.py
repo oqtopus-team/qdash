@@ -20,7 +20,7 @@ MAX_EXCERPT_CHARS = 200
 MENTION_PATTERN = re.compile(r"@qdash\b", re.IGNORECASE)
 
 # Forum workflow status labels and badge colours; keep in sync with the
-# status badges in ui/src/components/features/forum/categories.tsx and the
+# status badges in ui/src/features/forum/categories.tsx and the
 # light-theme palette in ui/src/app/globals.css.
 _STATUS_STYLES: dict[str, tuple[str, str]] = {
     "open": ("Open", "#3a5ccc"),

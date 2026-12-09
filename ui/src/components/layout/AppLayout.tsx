@@ -12,10 +12,10 @@ import { AGENT_TAB_WIDTH, AgentDockSidebar, useAgentTabShown } from "./AgentDock
 import { MiniChatWindow } from "./MiniChatWindow";
 import { MobileTabBar } from "./MobileTabBar";
 
-import { ChatNotifier } from "@/components/features/chat/ChatNotifier";
+import { ChatNotifier } from "@/features/chat/ChatNotifier";
 
-import { FirstCalibrationBanner } from "@/components/features/first-calibration/FirstCalibrationBanner";
-import { LazyFirstCalibrationCoachmarks } from "@/components/features/first-calibration/LazyFirstCalibrationCoachmarks";
+import { FirstCalibrationBanner } from "@/features/first-calibration/FirstCalibrationBanner";
+import { LazyFirstCalibrationCoachmarks } from "@/features/first-calibration/LazyFirstCalibrationCoachmarks";
 import { SidebarProvider } from "@/contexts/SidebarContext";
 import { ChatDockProvider } from "@/contexts/ChatDockContext";
 import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";

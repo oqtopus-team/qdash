@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Suspense } from "react";
-import { AgentChatPage } from "@/components/features/chat/AgentChatPage";
+import { AgentChatPage } from "@/features/chat/AgentChatPage";
 import { ChatPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 
 export const Route = createFileRoute("/_auth/chat/")({

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { EvaluationRunDetailPageContent } from "@/components/features/evaluations/EvaluationRunDetailPageContent";
+import { EvaluationRunDetailPageContent } from "@/features/evaluations/EvaluationRunDetailPageContent";
 
 export const Route = createFileRoute("/_auth/evaluations/$runId")({
   component: EvaluationRunPage,

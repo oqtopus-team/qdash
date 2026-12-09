@@ -11,9 +11,10 @@ project data and permissions.
 | Location under `ui/src/` | Owns |
 | --- | --- |
 | `routes/` | Thin TanStack Router file routes; `routeTree.gen.ts` is generated from them |
-| `components/features/` | Feature behavior and `*PageContent` components |
+| `features/` | Feature behavior and `*PageContent` components, one folder per feature |
 | `components/ui/` | Shared primitives |
 | `components/charts/` | Charts |
+| `components/selectors/` | Shared selection controls, such as chip, task, and date selectors |
 | `components/layout/` | Navigation and global layout |
 | `contexts/` | Cross-route state |
 | `hooks/url-state/` | Shareable filters through `nuqs` |
@@ -21,9 +22,11 @@ project data and permissions.
 
 ## Dependency Direction
 
-Features build on primitives and charts, never the reverse. Code in `components/ui/` and
-`components/charts/`, including its tests, does not import from `components/features/`; an
-oxlint `no-restricted-imports` override in `ui/.oxlintrc.json` enforces this. When a feature
+Features build on primitives and charts, never the reverse. `components/` holds only UI shared
+across the app. Code in `components/ui/` and `components/charts/`, including its tests, does not
+import from `features/`; an oxlint `no-restricted-imports` override in `ui/.oxlintrc.json`
+enforces this, and `tests/infra/test_architecture_boundaries.py` fails when a primitive or chart
+adds a feature import. When a feature
 component becomes useful to a primitive, move it down, as `CodeBlock` and
 `ExpandablePlotlyChart` were.
 
@@ -84,8 +87,8 @@ When upgrading the generator, update `ui/package.json` and `GLYPH_AVATAR_VERSION
 ## Trace an Existing Page
 
 For a first change, open `ui/src/routes/_auth/chip/index.tsx`, then
-`ui/src/components/features/chip/ChipPageContent.tsx`. Its project/chip behavior is covered by
-`ui/src/components/features/chip/__tests__/ChipPageContent.projectChip.test.tsx`.
+`ui/src/features/chip/ChipPageContent.tsx`. Its project/chip behavior is covered by
+`ui/src/features/chip/__tests__/ChipPageContent.projectChip.test.tsx`.
 Change the feature component and its focused test; leave the route as a thin entrypoint.
 
 ## Add a Page

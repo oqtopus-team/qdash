@@ -66,10 +66,10 @@ vi.mock("@/components/layout/Sidebar", () => ({ Sidebar: () => null }));
 vi.mock("@/components/layout/MobileTabBar", () => ({
   MobileTabBar: () => null,
 }));
-vi.mock("@/components/features/first-calibration/FirstCalibrationBanner", () => ({
+vi.mock("@/features/first-calibration/FirstCalibrationBanner", () => ({
   FirstCalibrationBanner: () => null,
 }));
-vi.mock("@/components/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
+vi.mock("@/features/first-calibration/LazyFirstCalibrationCoachmarks", () => ({
   LazyFirstCalibrationCoachmarks: () => null,
 }));
 
@@ -115,8 +115,8 @@ let listed: Array<Record<string, unknown>>;
 // whole chat module graph (slow on a busy machine).
 beforeAll(async () => {
   await Promise.all([
-    import("@/components/features/chat/DockedChatPanel"),
-    import("@/components/features/chat/ChatThread"),
+    import("@/features/chat/DockedChatPanel"),
+    import("@/features/chat/ChatThread"),
   ]);
 }, 60_000);
 
