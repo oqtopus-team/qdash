@@ -214,7 +214,7 @@ created by other launch APIs follow the [automatic closing rules](/developer-gui
 
 Existing `chip.calibrate(targets, steps, ...)` and `chip.calibrate(pipeline)` remain available
 and return their existing asynchronous handles. For a stored `Pipeline` from
-`qdash.sdk.pipeline`, keep its name, tags, and defaults on that object; passing authoring
+`qdash.sdk.pipeline`, keep its name, tags, and defaults on that object; passing those
 arguments alongside it raises `TypeError`. These older handles keep their existing failure-result
 behavior; `CalibrationSession.run()` raises on an unsuccessful run.
 

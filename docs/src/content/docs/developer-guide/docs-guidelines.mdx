@@ -44,6 +44,9 @@ Link to generated APIs or source schemas instead of maintaining a second copy.
 - Give every page a one-sentence `description` in its frontmatter. It shows under the title and
   in `llms.txt`, so summarize what the page covers instead of repeating the opening sentence.
 - Use short sentences, active voice, and one term for each concept.
+- Do not use the word "authoring" in titles, headings, file names, or prose. Use a plain verb
+  (writing, creating) or a short noun (Plugins, Workflow Quickstart). Keep it only in an
+  external tool's own output or an existing code identifier, such as `_authoring.py`.
 - Show one useful example. Keep prerequisites and failure recovery next to the relevant step.
 - Use headings for questions readers need answered, without numbered prefixes.
 - Remove manual contents, summaries, roadmaps, empty checklists, and generic advice.
@@ -96,7 +99,7 @@ task check-docs-links
 ```
 
 `task check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
-MDX, and link checks), `docs:lint` (the authoring findings of every `.mdx` page), and
+MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.mdx` page), and
 `docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page in the built site.
 
 After Mermaid changes, also run `task check-docs-mermaid`; the build alone does not parse diagrams.

@@ -148,7 +148,7 @@ See [the usage examples](/reference/clients/python/#run-a-task-from-the-workbenc
 
 ## Metric scripts and dashboards
 
-`Script` and `Dashboard` are authoring objects; save them through the client. Script source is
+`Script` and `Dashboard` are editable definitions; save them through the client. Script source is
 text written for the worker's `qdash_metrics` API, not code imported by the SDK. A saved script
 handle binds its revision, and dashboard panels pin that revision. Updates send expected revisions
 or versions so concurrent edits fail with `QDashConflictError`.
@@ -174,10 +174,10 @@ requires neither Prefect nor a database. Worker adapters in `service/definitions
 shared targets and steps into runtime executors. Runtime custom steps remain worker-only.
 Docker Compose mounts the shared sources for API, deployment, and workflow services.
 
-`docs/oas/openapi.json` remains the source for generated API resources and wire authoring
+`docs/oas/openapi.json` remains the source for generated API resources and wire request
 models. Fern generates `_generated/`; `types.py` exposes response types.
 `_generated/_authoring.py` preserves request-schema constraints for the compatibility pipeline
-API. Shared authoring definitions serialize to spec version 3; the server validates that wire
+API. Shared calibration definitions serialize to spec version 3; the server validates that wire
 spec and rejects older versions. Tests compare shared definitions against server validation and verify isolated SDK wheels.
 Response models tolerate extra fields for compatibility with server additions.
 
@@ -204,7 +204,7 @@ common release pipeline. Usage examples live in the [Python client reference](/r
 | --- | --- |
 | `sdks/python/src/qdash/sdk/_session.py` | Client and connection ownership |
 | `sdks/python/src/qdash/sdk/_calibration_session.py` | Objective lifecycle and recorded-run dispatch/wait |
-| `sdks/python/src/qdash/calibration/` | Shared authoring definitions and results |
+| `sdks/python/src/qdash/calibration/` | Shared calibration definitions and results |
 | `sdks/python/src/qdash/sdk/_config.py` | Environment and profile settings |
 | `sdks/python/src/qdash/sdk/_cli.py` | Configuration initialization CLI |
 | `sdks/python/src/qdash/sdk/_http.py` | Authentication, HTTP configuration, error translation |
