@@ -47,7 +47,7 @@ def test_check_qubit_spectroscopy_outputs_uplifted_coarse_control_amplitude_and_
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.analysis."
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (marked_fig, freq_result),
     )
@@ -87,7 +87,7 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.analysis."
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (marked_fig, freq_result),
     )
@@ -113,7 +113,7 @@ def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:
 
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.analysis."
         "estimate_and_mark_qubit_figure",
         estimate,
     )
@@ -468,7 +468,7 @@ def _postprocess_f01(
     )
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(
-        "qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy."
+        "qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.analysis."
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (go.Figure(raw_fig), freq_result),
     )

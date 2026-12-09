@@ -7,6 +7,7 @@ import pytest
 
 from qdash.datamodel.task import InputParameterModel as ParameterModel
 from qdash.workflow.calibtasks.base import RunResult
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude import fit as control_amplitude_fit
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import (
     CheckControlAmplitude,
     retry_amplitudes,
@@ -344,7 +345,7 @@ def test_a_passing_raw_fit_beats_a_better_detrended_fit_at_the_sweep_edge(monkey
     exp = _ScriptedExperiment([{**GOOD_FIT, "r2": 0.70}])
     task = _amplitude_task(monkeypatch, exp)
     detrended = (0.90, high - 0.001, 0.012, 0.06, go.Figure())
-    monkeypatch.setattr(task, "_detrended_fit", lambda *_args: detrended)
+    monkeypatch.setattr(control_amplitude_fit, "detrended_fit", lambda *_args: detrended)
 
     raw, result = _run_and_postprocess(task)
 
@@ -362,7 +363,9 @@ def test_a_failing_detrended_fit_is_kept_over_a_worse_failing_raw_fit(monkeypatc
     task = _amplitude_task(monkeypatch, exp)
     task.run_parameters["retry_power_offsets_db"].value = []
     monkeypatch.setattr(
-        task, "_detrended_fit", lambda *_args: (0.90, high - 0.001, 0.012, 0.06, go.Figure())
+        control_amplitude_fit,
+        "detrended_fit",
+        lambda *_args: (0.90, high - 0.001, 0.012, 0.06, go.Figure()),
     )
 
     raw, _ = _run_and_postprocess(task)

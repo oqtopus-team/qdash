@@ -9,7 +9,8 @@ import pytest
 from typing_extensions import override
 
 from qdash.analysis.spectroscopy import MultiPowerMappingResult, QubitMappingOutcome
-from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping, mapping_readout_retry
+from qdash.workflow.calibtasks.qubex.cw._mapping import readout_retry as mapping_readout_retry
+from qdash.workflow.calibtasks.qubex.cw._mapping import results as mapping_results
 from tests.qdash.workflow.calibtasks.qubex.test_check_resonator_qubit_mapping import (
     FakeExperiment,
     _install_fake_multiplexing,
@@ -59,15 +60,13 @@ def test_noisy_column_is_retried_alone_and_recovered_qubit_publishes_lower_power
     task, backend = _make_task(monkeypatch, exp)
     monkeypatch.setattr(mapping_readout_retry, "run_logger", lambda fallback: fallback)
     figure_candidates: list[Any] = []
-    create_figure = check_resonator_qubit_mapping.create_mapping_grid_figure
+    create_figure = mapping_results.create_mapping_grid_figure
 
     def recording_figure(*args: Any, **kwargs: Any) -> Any:
         figure_candidates.append(args[4])
         return create_figure(*args, **kwargs)
 
-    monkeypatch.setattr(
-        check_resonator_qubit_mapping, "create_mapping_grid_figure", recording_figure
-    )
+    monkeypatch.setattr(mapping_results, "create_mapping_grid_figure", recording_figure)
 
     with caplog.at_level("INFO", logger=mapping_readout_retry.logger.name):
         run_result = task.run(backend, "0")

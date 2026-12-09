@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -117,6 +117,34 @@ def stored_number(data: Mapping[str, Any], *names: str) -> float | None:
         if math.isfinite(number):
             return number
     return None
+
+
+def read_stored_readouts(
+    mux_qids: list[str], stored_calibration: Callable[[str], Mapping[str, Any]]
+) -> list[StoredReadout]:
+    """Return the readout settings stored on each MUX qubit that has any, in slot order."""
+    readouts: list[StoredReadout] = []
+    for member in mux_qids:
+        data = stored_calibration(member)
+        readout = StoredReadout(
+            qid=member,
+            readout_frequency=stored_number(data, "readout_frequency", "resonator_frequency"),
+            readout_amplitude=stored_number(data, "readout_amplitude"),
+            optimal_power=stored_number(data, "optimal_power"),
+        )
+        if readout.readout_frequency is None and readout.readout_amplitude is None:
+            continue
+        readouts.append(readout)
+    return readouts
+
+
+def parse_mux_readouts(text: str, mux_qids: list[str]) -> list[StoredReadout]:
+    """Parse a recorded ``resonator_candidates`` value that may list only MUX qubits."""
+    readouts = parse_stored_readouts(text)
+    outside = [readout.qid for readout in readouts if readout.qid not in mux_qids]
+    if outside:
+        raise ValueError(f"resonator_candidates lists qids {outside} outside MUX qubits {mux_qids}")
+    return readouts
 
 
 def apply_readout_override(
@@ -252,3 +280,14 @@ def assign_readout_groups(
             ]
         )
     return readout_groups
+
+
+def describe_readout_groups(groups: ReadoutGroups) -> str:
+    """Log text naming each group's candidates and their capture channels."""
+    return " | ".join(
+        ", ".join(
+            f"C{candidate.candidate_index} on {readout.resonator_label}"
+            for candidate, readout in group
+        )
+        for group in groups
+    )

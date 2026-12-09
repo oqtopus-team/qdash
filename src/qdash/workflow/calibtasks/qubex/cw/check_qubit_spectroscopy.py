@@ -1,8 +1,6 @@
 import copy
 import logging
 import math
-from collections.abc import Callable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -12,7 +10,6 @@ from typing_extensions import override
 from qdash.analysis.spectroscopy import (
     EstimateQubitFrequencyConfig,
     compute_coarse_control_amplitude,
-    estimate_and_mark_qubit_figure,
     mark_coarse_control_amplitude,
 )
 from qdash.common.units import Unit
@@ -40,6 +37,15 @@ from qdash.workflow.calibtasks.qubex.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
+from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.analysis import (
+    LOW_QUALITY_LEVEL,
+    estimate_f01,
+)
+from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.sweep import (
+    SpectroscopyInputs,
+    auto_frequency_range,
+    sweep_bounds,
+)
 from qdash.workflow.calibtasks.qubex.quel3_workarounds import (
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
@@ -52,45 +58,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL = 1024.0
-# An f01 peak at or below this quality level is reported as a low-quality result.
-LOW_QUALITY_LEVEL = 2
-
-
-def _snap_grid_index(index: float) -> float:
-    """Absorb binary floating-point error in a grid index, keeping real offsets.
-
-    ``4.8 / 0.005`` evaluates to 959.999..., which a bare floor would widen by
-    one step, while ``4.805000001 / 0.005`` is a genuine offset above a grid
-    point that must still ceil to the next step.
-    """
-    nearest = round(index)
-    if math.isclose(index, nearest, rel_tol=1e-12, abs_tol=1e-12):
-        return float(nearest)
-    return index
-
-
-def _sweep_bounds(sweep_of: Callable[[], Any]) -> tuple[float, float] | None:
-    """The first and last frequency of a sweep, or None when there is no usable one."""
-    try:
-        freq_range = sweep_of()
-        if freq_range is None:
-            return None
-        sweep = np.asarray(freq_range, dtype=float).ravel()
-    except (TypeError, ValueError):
-        return None
-    if sweep.size == 0:
-        return None
-    return float(sweep[0]), float(sweep[-1])
-
-
-@dataclass(frozen=True)
-class _SpectroscopyInputs:
-    """One qubit's resolved calibration inputs for a multiplexed batch."""
-
-    readout_frequency: float
-    readout_amplitude: float
-    window_min: float | None
-    window_max: float | None
 
 
 class CheckQubitSpectroscopy(QubexTask):
@@ -220,7 +187,7 @@ class CheckQubitSpectroscopy(QubexTask):
         self._resolved_frequency_ranges: dict[str, tuple[float, float, float]] = {}
         # Per-qid inputs and input errors of a multiplexed batch, which resolves
         # each qubit's inputs itself instead of sharing input_parameters.
-        self._batch_qubit_inputs: dict[str, _SpectroscopyInputs] = {}
+        self._batch_qubit_inputs: dict[str, SpectroscopyInputs] = {}
         self._batch_input_errors: dict[str, str] = {}
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
@@ -267,57 +234,13 @@ class CheckQubitSpectroscopy(QubexTask):
         result = run_result.raw_result
         raw_fig = cast("go.Figure", result[label]["fig"])
 
-        # Estimate qubit frequency and create marked figure
-        estimated_frequency = 0.0
-        estimated_anharmonicity: float | None = None
-        estimated_repr_db: float | None = None
-        estimated_quality_level: int | None = None
-        marked_fig = None
-        try:
-            marked_fig, freq_result = estimate_and_mark_qubit_figure(
-                raw_fig, self._analysis_config, retry_with_trim=self._retry_with_trim
-            )
-
-            if freq_result.f01 is not None:
-                estimated_frequency = freq_result.f01.frequency
-                estimated_repr_db = freq_result.f01.repr_db
-                estimated_quality_level = freq_result.f01.quality_level
-                quality_level = freq_result.f01.quality_level
-
-                # The run logger forwards these to the Prefect UI
-                if quality_level <= 2:
-                    run_logger(logger).warning(
-                        f"Low quality qubit frequency for qid={qid}: "
-                        f"f01={estimated_frequency:.6f} GHz (quality_level={quality_level}/5)"
-                    )
-                else:
-                    run_logger(logger).info(
-                        f"Estimated qubit frequency for qid={qid}: "
-                        f"f01={estimated_frequency:.6f} GHz (quality_level={quality_level}/5)"
-                    )
-
-                if freq_result.f12 is not None:
-                    run_logger(logger).info(
-                        f"Estimated f12 frequency for qid={qid}: "
-                        f"{freq_result.f12.frequency:.6f} GHz"
-                    )
-                    # The second peak is the two-photon f02/2 line: α = 2 * (f02/2 - f01)
-                    estimated_anharmonicity = freq_result.anharmonicity
-                    if estimated_anharmonicity is not None:
-                        run_logger(logger).info(
-                            f"Estimated anharmonicity for qid={qid}: "
-                            f"{estimated_anharmonicity:.6f} GHz ({estimated_anharmonicity * 1000:.1f} MHz)"
-                        )
-            else:
-                run_logger(logger).warning(
-                    f"Failed to detect qubit frequency for qid={qid}: no f01 peak found"
-                )
-        except Exception:
-            logger.warning(
-                "Failed to estimate qubit frequency for qid=%s",
-                qid,
-                exc_info=True,
-            )
+        estimate = estimate_f01(
+            raw_fig, self._analysis_config, retry_with_trim=self._retry_with_trim, qid=qid
+        )
+        marked_fig = estimate.marked_fig
+        estimated_frequency = estimate.frequency
+        estimated_repr_db = estimate.repr_db
+        estimated_quality_level = estimate.quality_level
 
         # Return the marked figure first (annotated frequencies are the most
         # useful for review), then the raw figure.
@@ -400,14 +323,14 @@ class CheckQubitSpectroscopy(QubexTask):
         """
         resolved = self._resolved_frequency_ranges.get(qid)
         if resolved is None:
-            explicit = _sweep_bounds(self._frequency_range)
+            explicit = sweep_bounds(self._frequency_range)
             if explicit is not None:
                 return explicit
         low, high = self._window_inputs(qid)
         if low is not None and high is not None and high > low:
             return low, high
         # A sweep resolved from the control box alone; None when Qubex chose it.
-        return _sweep_bounds(lambda: self._frequency_range_for(qid))
+        return sweep_bounds(lambda: self._frequency_range_for(qid))
 
     def _window_inputs(self, qid: str) -> tuple[float | None, float | None]:
         """The qubit frequency window inputs of ``qid``: its own in a multiplexed batch."""
@@ -468,31 +391,11 @@ class CheckQubitSpectroscopy(QubexTask):
 
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        resolved_range = self._auto_frequency_range(exp, label, *self._window_inputs(qid))
+        resolved_range = auto_frequency_range(exp, label, *self._window_inputs(qid))
 
         self._auto_resolved_frequency_range = True
         self._resolved_frequency_ranges[qid] = resolved_range
         parameter.value = resolved_range
-
-    @staticmethod
-    def _auto_frequency_range(
-        exp: Any, label: str, win_min: float | None, win_max: float | None
-    ) -> tuple[float, float, float]:
-        """The control box's default sweep, narrowed to the window snapped to its grid."""
-        box = exp.ctx.experiment_system.get_control_box_for_qubit(label)
-        box_start, box_stop, box_step = (
-            float(v) for v in box.traits.default_control_frequency_range
-        )
-
-        resolved_range = (box_start, box_stop, box_step)
-        if win_min is not None and win_max is not None and win_max > win_min and box_step > 0:
-            start_index = math.floor(_snap_grid_index(win_min / box_step))
-            stop_index = math.ceil(_snap_grid_index(win_max / box_step))
-            snapped_start = round(start_index * box_step, 6)
-            snapped_stop = round(stop_index * box_step, 6)
-            if snapped_stop > snapped_start + box_step:
-                resolved_range = (snapped_start, snapped_stop, box_step)
-        return resolved_range
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -617,14 +520,14 @@ class CheckQubitSpectroscopy(QubexTask):
             self._batch_input_errors[qid] = f"CheckQubitSpectroscopy inputs for {label}: {error}"
             run_logger(logger).error(self._batch_input_errors[qid])
 
-    def _batch_inputs(self, backend: QubexBackend, qid: str) -> _SpectroscopyInputs:
+    def _batch_inputs(self, backend: QubexBackend, qid: str) -> SpectroscopyInputs:
         values = resolve_batch_inputs(
             self.__class__.input_spec,
             backend,
             qid,
             from_snapshot=self.input_parameters_from_snapshot,
         )
-        return _SpectroscopyInputs(
+        return SpectroscopyInputs(
             readout_frequency=required(values, "readout_frequency"),
             readout_amplitude=required(values, "readout_amplitude"),
             window_min=values["qubit_frequency_window_min"],
@@ -632,7 +535,7 @@ class CheckQubitSpectroscopy(QubexTask):
         )
 
     def _batch_frequency_range(
-        self, exp: Any, qid: str, label: str, inputs: _SpectroscopyInputs
+        self, exp: Any, qid: str, label: str, inputs: SpectroscopyInputs
     ) -> Any:
         """``qid``'s sweep: an explicit override, else its window snapped to the box grid.
 
@@ -642,6 +545,6 @@ class CheckQubitSpectroscopy(QubexTask):
         explicit = self.run_parameters["frequency_range"]
         if explicit.value is not None and not self._auto_resolved_frequency_range:
             return explicit.get_value()
-        resolved = self._auto_frequency_range(exp, label, inputs.window_min, inputs.window_max)
+        resolved = auto_frequency_range(exp, label, inputs.window_min, inputs.window_max)
         self._resolved_frequency_ranges[qid] = resolved
         return np.arange(*resolved)
