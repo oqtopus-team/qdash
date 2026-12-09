@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import datetime
 
-    from qdash.datamodel.task import TaskWarning
+    from qdash.plugin_sdk import TaskWarning
 
 VALIDATION_ERROR = "PostprocessValidationError"
 DETAIL_LIMIT = 200

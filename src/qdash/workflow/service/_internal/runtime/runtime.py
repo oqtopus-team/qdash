@@ -42,12 +42,12 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.datamodel.task_settings import TaskSettingsDict
+    from qdash.plugin_sdk import BaseBackend
     from qdash.repository import MongoExecutionRepository
     from qdash.repository.protocols import (
         ExecutionCounterRepository,
         ExecutionLockRepository,
     )
-    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.runner import (
         BatchTaskRunResults,

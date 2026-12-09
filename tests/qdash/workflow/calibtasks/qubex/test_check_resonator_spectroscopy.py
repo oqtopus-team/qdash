@@ -5,7 +5,7 @@ import plotly.graph_objs as go
 import pytest
 
 from qdash.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
     _guess_sorted_slots_for_partial_mux,

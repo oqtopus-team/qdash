@@ -526,7 +526,7 @@ def test_cross_resonance_catalog_groups_control_and_target_rabi_inputs() -> None
 DOCUMENTED_TASK_SOURCE = '''
 from typing import ClassVar
 
-from qdash.datamodel.task import TaskDocumentation
+from qdash.plugin_sdk import TaskDocumentation
 
 
 class DocumentedTask:

@@ -17,7 +17,7 @@ import math
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.common.units.convert import convert_unit
-from qdash.common.units.types import FREQUENCY_UNITS, TIME_UNITS, Unit, parse_unit
+from qdash.plugin_sdk import FREQUENCY_UNITS, TIME_UNITS, Unit, parse_unit
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

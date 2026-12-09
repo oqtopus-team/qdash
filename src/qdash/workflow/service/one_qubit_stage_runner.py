@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
     """Task name -> whether the task implements ``batch_run`` on this backend."""
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
     ensure_backend_tasks_loaded(backend_name)

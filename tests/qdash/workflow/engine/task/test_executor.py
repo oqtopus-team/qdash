@@ -8,16 +8,17 @@ import plotly.graph_objects as go
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.task import (
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     ParameterModel,
-    QubitTaskModel,
+    PostProcessResult,
+    PreProcessResult,
     RunParameterModel,
-    TaskStatusModel,
+    RunResult,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
@@ -1770,7 +1771,7 @@ class TestPostprocessResultParity:
         mode: str,
         validation_error: str | None,
     ) -> None:
-        from qdash.datamodel.task import TaskWarning
+        from qdash.plugin_sdk import TaskWarning
 
         warning = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
         task = self._task(

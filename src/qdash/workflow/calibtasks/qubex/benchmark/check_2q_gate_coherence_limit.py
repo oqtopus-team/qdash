@@ -3,17 +3,16 @@ from typing import ClassVar
 from qubex.analysis.util import calc_2q_gate_coherence_limit
 from typing_extensions import override
 
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
-    TaskDocumentation,
-)
-from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
+    TaskDocumentation,
+    inputs,
+    outputs,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.benchmark._coherence_limit import make_gate_time_sweep_figure

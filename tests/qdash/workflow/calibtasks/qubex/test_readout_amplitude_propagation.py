@@ -1,6 +1,6 @@
 import pytest
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import CheckControlAmplitude
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron import (

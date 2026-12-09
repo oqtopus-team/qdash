@@ -10,7 +10,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.task import RunParameterModel
+from qdash.plugin_sdk import RunParameterModel
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse import check_adaptive_chevron
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron import (
     CheckAdaptiveChevron,

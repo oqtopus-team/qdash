@@ -14,8 +14,7 @@ from typing import Any, NamedTuple
 from qubex.experiment.experiment_constants import HPI_RAMPTIME, PI_RAMPTIME
 from qubex.experiment.models.rabi_param import RabiParam
 
-from qdash.datamodel.parameter_spec import ParameterDef
-from qdash.datamodel.task import InputParameterModel, InputParameterSpec
+from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterDef
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 

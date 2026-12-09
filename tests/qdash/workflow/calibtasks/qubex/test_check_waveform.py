@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import plotly.graph_objects as go
 
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_waveform import CheckWaveform
 
 

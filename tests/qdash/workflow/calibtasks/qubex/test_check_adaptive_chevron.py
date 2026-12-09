@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Any, cast
 import plotly.graph_objects as go
 import pytest
 
-from qdash.datamodel.task import InputParameterModel as ParameterModel
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import InputParameterModel as ParameterModel
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse._adaptive_chevron import (
     target_amplitude_scale_bounds,
 )

@@ -224,9 +224,8 @@ reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and 
 QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
 enabled. The contract ships in the `qdash-plugin-sdk` package (`sdks/plugin-python/`) as
 `qdash.plugin_sdk`, with `BaseTask`, the parameter specs, the result types, and `Unit`. It depends
-only on Pydantic, so a plugin imports it without the QDash server. The server modules that held
-these classes, such as `qdash.workflow.backends.base` and `qdash.workflow.calibtasks.base`,
-re-export the same objects. The package README describes how to write and register a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
+only on Pydantic, so a plugin imports it without the QDash server. QDash's own backends and tasks
+import the same classes from `qdash.plugin_sdk`. The package README describes how to write and register a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
 under its name. To add a backend without changing QDash or packaging a distribution, put its
 implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
 point an `adapter` at it the same way:
@@ -338,7 +337,6 @@ never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` 
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
 | `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
-| `backends/base.py` | Re-exports the `BaseBackend` contract from `qdash.plugin_sdk.backend` |
 | `backends/calibration_data.py` | `MongoCalibrationDataProvider`, the stored-calibration reader bound to each execution's backend |
 | `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
 | `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |

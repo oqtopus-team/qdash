@@ -19,15 +19,18 @@ from qdash.analysis.spectroscopy import (
     ResonatorQubitMappingResult,
 )
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
+    ProgressPlan,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import QubexTask
@@ -56,7 +59,6 @@ from qdash.workflow.calibtasks.qubex.cw._mapping.settings import (
     validated_settings,
 )
 from qdash.workflow.calibtasks.qubex.cw._mapping.windows import estimate_mapped_windows
-from qdash.workflow.engine.progress import ProgressPlan
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

@@ -11,10 +11,10 @@ from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.lib.task_catalog import plugins
 from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash_qibocal.backend import QibocalBackend
 
 TASKS_DIR = Path(__file__).resolve().parents[1] / "src" / "qdash_qibocal" / "tasks"

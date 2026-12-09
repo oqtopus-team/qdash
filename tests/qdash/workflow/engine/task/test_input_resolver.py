@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock
 
-from qdash.datamodel.task import InputParameterModel, RunParameterModel
+from qdash.plugin_sdk import InputParameterModel, RunParameterModel
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from tests.qdash.workflow.engine.task.test_executor import MockTask
 

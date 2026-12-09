@@ -10,8 +10,7 @@ import plotly.graph_objects as go
 import pytest
 import qubex.contrib
 
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.base import BaseTask, RunResult
+from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
 from qdash.workflow.calibtasks.qubex.measurement.check_spin_lock_spectroscopy import (
     CheckSpinLockSpectroscopy,
     SpinLockSpectroscopyData,

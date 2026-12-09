@@ -7,10 +7,9 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.task import InputParameterModel as ParameterModel
-from qdash.datamodel.task import InputParameterSpec
-from qdash.datamodel.task import ParameterModel as BaseParameterModel
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import InputParameterModel as ParameterModel
+from qdash.plugin_sdk import InputParameterSpec, RunResult
+from qdash.plugin_sdk import ParameterModel as BaseParameterModel
 from qdash.workflow.calibtasks.qubex.base import (
     EF_RABI_CONTEXT_PARAMETERS,
     RABI_CONTEXT_PARAMETERS,

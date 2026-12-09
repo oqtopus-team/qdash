@@ -25,8 +25,8 @@ from qdash.api.schemas.calibration_pipeline import PipelineProblem
 from qdash.api.services.catalog_task_run import matches_parameter_type, run_override_parts
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.calibration_pipeline import STEP_CATALOG, ConfigureAllStep, step_calls
-from qdash.datamodel.task import compatible_value_type
 from qdash.datamodel.task_settings import UPDATE_CALIBRATION_PARAMETERS
+from qdash.plugin_sdk import compatible_value_type
 
 if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo

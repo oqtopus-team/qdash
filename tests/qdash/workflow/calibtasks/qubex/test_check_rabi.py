@@ -9,8 +9,7 @@ import pytest
 from qubex.analysis.fit_result import FitResult, FitStatus
 
 import qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi as check_rabi_module
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi import CheckRabi
 from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
 

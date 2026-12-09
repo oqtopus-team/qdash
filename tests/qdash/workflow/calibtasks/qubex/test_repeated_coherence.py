@@ -9,7 +9,7 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse._repeated_coherence import (
     make_fluctuation_figure,
     mean_and_std,

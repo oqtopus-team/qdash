@@ -23,9 +23,8 @@ from qdash.workflow.engine.task.types import PostprocessValidationError, truncat
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.plugin_sdk import BaseBackend, RunResult
     from qdash.repository import FilesystemCalibDataSaver
-    from qdash.workflow.backends.base import BaseBackend
-    from qdash.workflow.calibtasks.results import RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.backend_saver import BackendSaver
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder

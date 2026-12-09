@@ -11,14 +11,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qdash.common.config.backend import get_tasks
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.templates.fake_backend import FAKE_CALIBRATION_TASKS
 
 FAKE_CALIBRATION_TASK_NAMES = [call.name for call in FAKE_CALIBRATION_TASKS]
 
 if TYPE_CHECKING:
-    from qdash.datamodel.task import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec
 
 # Tasks the fake package implements itself; everything else must be the qubex class.
 FAKE_ONLY_TASKS = {"FakeBringUp"}

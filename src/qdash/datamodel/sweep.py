@@ -19,7 +19,7 @@ from qdash.calibration.sweep import (
     range,  # noqa: A004 - public sweep.range helper
     values,
 )
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     SWEEP_OVERRIDE_VALUE_TYPES,
     SWEEP_VALUE_TYPES,
     compatible_value_type,

@@ -23,10 +23,10 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
 )
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageMode, RunTriageStatus
-from qdash.datamodel.task import TaskWarning
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.run import RunDocument
+from qdash.plugin_sdk import TaskWarning
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, VALIDATION_TRACE
 from tests.qdash.api.services.test_run_triage_service import (
     FakeChat,

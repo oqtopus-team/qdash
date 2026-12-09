@@ -8,16 +8,16 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from qdash.plugin_sdk import ProgressPlan
 from qdash.workflow.backends.qubex.progress import (
     ReportingTqdm,
     capture_qubex_progress,
 )
-from qdash.workflow.engine.progress import ProgressPlan
 
 if TYPE_CHECKING:
     from types import ModuleType
 
-    from qdash.workflow.engine.progress import TaskProgress
+    from qdash.plugin_sdk import TaskProgress
 
 
 def _service_tqdm(service: ModuleType) -> type[ReportingTqdm]:

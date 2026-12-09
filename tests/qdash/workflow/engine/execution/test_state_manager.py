@@ -2,7 +2,8 @@
 
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import CalibDataModel, ParameterModel
+from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.execution.models import ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,

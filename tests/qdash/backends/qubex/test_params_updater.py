@@ -9,7 +9,7 @@ from ruamel.yaml import YAML
 
 from qdash.backends.qubex.params_updater import YamlParamsUpdater
 from qdash.common.config.params_updater import ParamsApplyRecord
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
 
 
 @pytest.fixture

@@ -18,7 +18,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING, Final
 
-from qdash.common.units import Unit
+from qdash.plugin_sdk import Unit
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -5,8 +5,8 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.datamodel.task import InputParameterModel as ParameterModel
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import InputParameterModel as ParameterModel
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude import fit as control_amplitude_fit
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import (
     CheckControlAmplitude,

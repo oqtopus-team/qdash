@@ -2,7 +2,8 @@
 
 import pytest
 
-from qdash.datamodel.task import ParameterModel, TaskStatusModel
+from qdash.datamodel.task import TaskStatusModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 
@@ -102,7 +103,7 @@ class TestTaskStatusTransitions:
 
     def test_start_task_clears_warnings_of_an_earlier_attempt(self):
         """A new attempt starts without the warnings of the previous one."""
-        from qdash.datamodel.task import TaskWarning
+        from qdash.plugin_sdk import TaskWarning
 
         tsm = TaskStateManager(qids=["0"])
         task = tsm._ensure_task_exists("CheckRabi", "qubit", "0")

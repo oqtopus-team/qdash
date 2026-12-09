@@ -3,7 +3,7 @@ import math
 import pytest
 
 from qdash.backends.qubex.units import convert_param_value_for_yaml, to_qubex_base
-from qdash.common.units import Unit
+from qdash.plugin_sdk import Unit
 
 GREEK_MU_US = "μs"
 MICRO_SIGN_US = "µs"

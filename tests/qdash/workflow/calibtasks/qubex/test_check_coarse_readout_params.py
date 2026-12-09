@@ -14,7 +14,8 @@ from qubex.contrib.experiment.readout_parameters_characterization import (
     characterize_coarse_readout_parameters,
 )
 
-from qdash.datamodel.task import InputParameterModel, TaskStatusModel
+from qdash.datamodel.task import TaskStatusModel
+from qdash.plugin_sdk import InputParameterModel, ProgressPlan, TaskProgress
 from qdash.workflow.backends.qubex.progress import (
     ReportingTqdm,
     capture_qubex_progress,
@@ -23,7 +24,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_coarse_readout_param
     CheckCoarseReadoutParams,
 )
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi import CheckRabi
-from qdash.workflow.engine.progress import ProgressPlan, TaskProgress, resolve_progress_plan
+from qdash.workflow.engine.progress import resolve_progress_plan
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 

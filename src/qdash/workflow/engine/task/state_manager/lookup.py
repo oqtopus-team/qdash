@@ -14,8 +14,8 @@ from qdash.datamodel.task import (
     QubitTaskModel,
     SystemTaskModel,
     TaskResultModel,
-    TaskTypes,
 )
+from qdash.plugin_sdk import TaskTypes
 
 
 def find_task(

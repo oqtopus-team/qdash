@@ -39,7 +39,7 @@ def route_qubex_tasks_to_fake_backend() -> None:
     """
     import qdash.workflow.calibtasks.qubex  # noqa: F401
     from qdash.common.config.backend import get_tasks
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
 
     qubex_registry = BaseTask.registry.get("qubex", {})
     fake_registry = BaseTask.registry.setdefault("fake", {})

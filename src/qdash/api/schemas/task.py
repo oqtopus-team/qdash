@@ -15,11 +15,7 @@ from pydantic import (
 from qdash.api.schemas.flow import CALIBRATION_SESSION_FIELD, IDEMPOTENCY_KEY_FIELD
 from qdash.datamodel.evaluation import EvaluationExampleModel
 from qdash.datamodel.field_types import ElapsedTime
-from qdash.datamodel.task import (
-    TaskResultInputParameter,
-    TaskResultOutputParameter,
-    TaskWarning,
-)
+from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.datamodel.task_settings import (
     LEGACY_UPDATE_CALIBRATION_PARAMETERS,
@@ -27,6 +23,7 @@ from qdash.datamodel.task_settings import (
     UPDATE_CALIBRATION_PARAMETERS,
     resolve_update_calibration_parameters_alias,
 )
+from qdash.plugin_sdk import TaskWarning
 
 logger = logging.getLogger(__name__)
 

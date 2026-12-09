@@ -86,7 +86,7 @@ def validate_task_names(task_parameters: Mapping[str, Any], backend_name: str) -
 
     Settings under a misspelled task name would otherwise never reach a task.
     """
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
     ensure_backend_tasks_loaded(backend_name)
@@ -180,7 +180,7 @@ def resolve_task_instance_params(
         ValueError: If a setting names a parameter the task does not declare in
             the matching spec, or a value does not fit its declared type.
     """
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
     ensure_backend_tasks_loaded(backend_name)

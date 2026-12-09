@@ -8,8 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.units import Unit  # noqa: TC001 - Pydantic resolves this runtime annotation
 from qdash.common.units.metrics import resolve_metric_storage_unit
+from qdash.plugin_sdk import Unit  # noqa: TC001 - Pydantic resolves this runtime annotation
 
 
 class EvaluationConfig(BaseModel):

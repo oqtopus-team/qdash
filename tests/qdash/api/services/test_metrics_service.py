@@ -10,9 +10,9 @@ import pytest
 from qdash.api.lib.errors import AppError
 from qdash.api.services.metrics_service import MetricsService, _parse_date_range
 from qdash.common.config.metrics import load_metrics_config
-from qdash.common.units import Unit
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import Unit
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 

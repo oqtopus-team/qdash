@@ -38,8 +38,8 @@ from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Final
 
 from qdash.common.config.backend import load_backend_config
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends.registry import is_dotted_identifier
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.calibtasks.extensions import TASK_LOAD_LOCK, load_custom_tasks
 
 if TYPE_CHECKING:

@@ -12,7 +12,7 @@ from qdash.api.services.run_triage_gate import (
     TriageReason,
     evaluate_triage_gate,
 )
-from qdash.datamodel.task import TaskWarning
+from qdash.plugin_sdk import TaskWarning
 
 T0 = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
 

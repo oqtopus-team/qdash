@@ -19,7 +19,7 @@ from qdash.workflow.calibtasks.qubex._runtime.validation import finite_value_err
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.datamodel.task import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec
     from qdash.workflow.backends.qubex import QubexBackend
 
 

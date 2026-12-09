@@ -4,20 +4,18 @@ from typing import ClassVar, cast, get_args
 from qubex.typing import ConfigurationMode
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.backends.qubex.params_overlay import prepare_qubex_params_overlay
 from qdash.workflow.backends.qubex.paths import get_qubex_paths
-from qdash.workflow.calibtasks.base import (
-    PostProcessResult,
-    RunResult,
-)
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.logging_config import run_logger
 

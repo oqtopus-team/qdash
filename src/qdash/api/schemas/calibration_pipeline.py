@@ -14,11 +14,11 @@ from qdash.api.schemas.flow import (
 )
 from qdash.datamodel.calibration_pipeline import PipelineStepKind  # noqa: TC001 - pydantic field
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - pydantic field
-from qdash.datamodel.task import TaskDocumentation  # noqa: TC001 - pydantic field type
 from qdash.datamodel.task_call import (  # noqa: TC001 - pydantic field types
     OnFailure,
     TaskCall,
 )
+from qdash.plugin_sdk import TaskDocumentation  # noqa: TC001 - pydantic field type
 
 _SPEC_EXAMPLE: dict[str, Any] = {
     "spec_version": 3,

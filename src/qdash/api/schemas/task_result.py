@@ -6,13 +6,9 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.field_types import ElapsedTime
-from qdash.datamodel.task import (
-    ParameterModel,
-    TaskResultInputParameter,
-    TaskResultOutputParameter,
-    TaskWarning,
-)
+from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.plugin_sdk import ParameterModel, TaskWarning
 
 _INVOCATION = "Planned step and call this result executed; null for older results."
 _WARNINGS = "Borderline quality warnings the task reported; empty for clean or older results."

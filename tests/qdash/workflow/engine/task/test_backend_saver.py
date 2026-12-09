@@ -4,10 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qdash.datamodel.task import (
-    OutputParameterSpec,
-    ParameterModel,
-)
+from qdash.plugin_sdk import OutputParameterSpec, ParameterModel
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
 

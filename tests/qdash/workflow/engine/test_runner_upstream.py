@@ -14,9 +14,10 @@ import pytest
 
 import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the MUX-level qubex tasks
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
-from qdash.datamodel.task import CalibDataModel, TaskTypes
+from qdash.datamodel.task import CalibDataModel
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.plugin_sdk import TaskTypes
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import DistributedRun, ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager

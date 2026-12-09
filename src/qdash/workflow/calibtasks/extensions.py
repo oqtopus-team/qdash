@@ -54,7 +54,7 @@ from qdash.common.config.path_resolver import (
     is_extension_module_name,
     resolve_extra_calibtasks_paths,
 )
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.plugin_sdk import BaseTask
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Sequence

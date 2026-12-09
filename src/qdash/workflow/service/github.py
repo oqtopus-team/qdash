@@ -21,7 +21,7 @@ from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 if TYPE_CHECKING:
-    from qdash.workflow.backends.base import ConfigRepositoryLayout
+    from qdash.plugin_sdk import ConfigRepositoryLayout
 
 
 class ConfigFileType(Enum):

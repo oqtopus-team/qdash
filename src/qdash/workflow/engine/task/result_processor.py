@@ -8,7 +8,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
 
 logger = logging.getLogger(__name__)
 

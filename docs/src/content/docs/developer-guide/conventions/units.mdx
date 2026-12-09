@@ -34,11 +34,12 @@ registry entry.
 
 ## Unit vocabulary
 
-`src/qdash/common/units/` owns the vocabulary and conversions:
+`qdash.plugin_sdk` owns the vocabulary, and `src/qdash/common/units/` owns the server-side
+conversions:
 
-- `Unit` in `types.py` lists every stored label; `parse_unit()` also accepts `us` and `µs`
-  as `μs`.
-- `convert_unit()` in `convert.py` converts through one shared `pint` registry. It raises
+- `Unit` in `sdks/plugin-python/src/qdash/plugin_sdk/units.py` lists every stored label;
+  `parse_unit()` also accepts `us` and `µs` as `μs`.
+- `convert_unit()` in `src/qdash/common/units/convert.py` converts through one shared `pint` registry. It raises
   `ValueError` across dimensions, and `dB` converts only to itself.
 - `metrics.py` provides the metric helpers `resolve_metric_storage_unit()`,
   `can_convert_metric_unit()`, `convert_metric_value()`, and `metric_value_in_unit()`. They

@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.calibtasks.results import RunResult
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.engine.task.postprocess_policy import R2_PASSED, evaluate_r2
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 

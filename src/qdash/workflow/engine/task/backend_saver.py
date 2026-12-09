@@ -14,11 +14,12 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.datamodel.task import OutputParameterSpec, TaskResultOutputParameter
+from qdash.datamodel.task import TaskResultOutputParameter
+from qdash.plugin_sdk import OutputParameterSpec
 
 if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol

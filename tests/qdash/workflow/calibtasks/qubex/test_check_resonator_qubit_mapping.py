@@ -945,8 +945,8 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
 
 def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, step_calls
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-    from qdash.workflow.calibtasks.base import BaseTask
     from qdash.workflow.engine.task_parameters import (
         normalize_task_settings,
         validate_task_settings,

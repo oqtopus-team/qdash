@@ -11,7 +11,8 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.task import QubitTaskModel, RunParameterModel, TaskStatusModel
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+from qdash.plugin_sdk import RunParameterModel
 from qdash.workflow.calibtasks.qubex._runtime import batch_inputs
 from qdash.workflow.calibtasks.qubex.cw import check_qubit_spectroscopy
 from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy import (

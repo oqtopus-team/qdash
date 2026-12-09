@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from tqdm.auto import tqdm as tqdm_base
 
-from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter, TaskProgress
+from qdash.plugin_sdk import ProgressPlan, ProgressReporter, TaskProgress
 
 if TYPE_CHECKING:
     from collections.abc import Generator

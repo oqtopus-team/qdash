@@ -10,11 +10,10 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.task import (
     BaseTaskResultModel,
     CalibDataModel,
-    ParameterModel,
     TaskResultModel,
     TaskStatusModel,
-    TaskTypes,
 )
+from qdash.plugin_sdk import ParameterModel, TaskTypes
 from qdash.workflow.engine.task.state_manager import data as data_ops
 from qdash.workflow.engine.task.state_manager import lookup
 

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from qdash.datamodel.task import InputParameterSpec, ParameterModel, RunParameterModel
+from qdash.plugin_sdk import InputParameterSpec, ParameterModel, RunParameterModel
 from qdash.workflow.engine.task.snapshot_parameters import (
     apply_run_overrides,
     ensure_snapshot_inputs_compatible,

@@ -17,9 +17,9 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
+from qdash.plugin_sdk import PostProcessResult, PreProcessResult, RunResult
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
-from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 

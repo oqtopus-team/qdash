@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from qdash.common.config.metrics import load_metrics_config, metric_storage_units
-from qdash.common.units import Unit
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
@@ -15,6 +14,7 @@ from qdash.common.units.metrics import (
     metric_value_in_unit,
     resolve_metric_storage_unit,
 )
+from qdash.plugin_sdk import Unit
 
 
 @pytest.mark.parametrize(

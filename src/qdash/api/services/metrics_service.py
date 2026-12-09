@@ -32,7 +32,7 @@ from qdash.repository.types import SortDirection
 if TYPE_CHECKING:
     from io import BytesIO
 
-    from qdash.common.units import Unit
+    from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
     from qdash.repository.task_result_history import TaskResultHistoryRecord
 

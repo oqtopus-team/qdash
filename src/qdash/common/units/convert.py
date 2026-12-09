@@ -7,7 +7,7 @@ from typing import Any, Final
 
 import pint
 
-from qdash.common.units.types import FREQUENCY_UNITS, TIME_UNITS, Unit
+from qdash.plugin_sdk import FREQUENCY_UNITS, TIME_UNITS, Unit
 
 ureg: Any = pint.UnitRegistry()
 """Shared registry; QDash count units are separate dimensions so they never convert to time."""

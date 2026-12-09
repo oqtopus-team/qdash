@@ -24,13 +24,13 @@ from qdash.datamodel.execution_triage import (
 )
 from qdash.datamodel.run_triage import RunTriageStatus
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import TaskWarning
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution_triage import ExecutionTriageDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import TaskWarning
 from qdash.repository.execution_triage import MongoExecutionTriageRepository
 from tests.qdash.api.routers.test_calibration_sessions import CHIP, lab  # noqa: F401 - fixture
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, VALIDATION_TRACE

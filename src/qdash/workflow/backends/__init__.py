@@ -5,8 +5,9 @@ allowing the same workflow code to run on real hardware or simulation.
 
 Components
 ----------
-BaseBackend
-    Abstract base class defining the backend interface.
+BaseBackend (``qdash.plugin_sdk``)
+    Abstract base class defining the backend interface; import it from
+    ``qdash.plugin_sdk``, not from this package.
     All backends must implement connect(), disconnect(), is_connected,
     version() and get_instance(). Optional hooks with no-op defaults:
     - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
@@ -105,11 +106,6 @@ Adding a New Backend
    parameter also receives the chip's MUX mapping.
 """
 
-from qdash.workflow.backends.base import (
-    BackendSessionConfig,
-    BaseBackend,
-    ConfigRepositoryLayout,
-)
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.registry import (
@@ -123,9 +119,6 @@ from qdash.workflow.backends.registry import (
 __all__ = [
     "BackendFactory",
     "BackendRegistrationError",
-    "BackendSessionConfig",
-    "BaseBackend",
-    "ConfigRepositoryLayout",
     "FakeBackend",
     "available_backends",
     "backend_class",

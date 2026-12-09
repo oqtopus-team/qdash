@@ -18,7 +18,7 @@ from qdash.repository import (
 if TYPE_CHECKING:
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel
-    from qdash.workflow.engine.progress import TaskProgress
+    from qdash.plugin_sdk import TaskProgress
     from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 
 logger = logging.getLogger(__name__)

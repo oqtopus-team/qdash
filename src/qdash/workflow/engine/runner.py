@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from prefect import get_run_logger
 
 from qdash.common.mux_mapping import canonical_qid
-from qdash.datamodel.task import TaskTypes
+from qdash.plugin_sdk import TaskTypes
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.context import TaskContext
@@ -37,8 +37,7 @@ if TYPE_CHECKING:
 
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.workflow.backends.base import BaseBackend
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.engine.config import CalibConfig
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 

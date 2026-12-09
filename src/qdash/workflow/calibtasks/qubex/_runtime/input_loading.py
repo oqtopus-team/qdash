@@ -7,8 +7,7 @@ calibration documents and passes them in as role-keyed data sources.
 from collections.abc import Mapping
 from typing import Any
 
-from qdash.common.units import Unit
-from qdash.datamodel.task import InputParameterModel, InputParameterSpec, ParameterModel
+from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterModel, Unit
 from qdash.workflow.calibtasks.qubex._runtime.input_units import stored_input_in_declared_unit
 
 RoleDataSources = dict[str, list[dict[str, Any]]]

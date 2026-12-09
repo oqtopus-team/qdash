@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.factory import (
     build_session_config,

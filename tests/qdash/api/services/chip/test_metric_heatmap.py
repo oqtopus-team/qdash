@@ -6,7 +6,7 @@ import pytest
 
 from qdash.api.services.chip import ChipService
 from qdash.common.config.metrics import load_metrics_config
-from qdash.common.units import Unit
+from qdash.plugin_sdk import Unit
 
 
 @pytest.mark.parametrize(

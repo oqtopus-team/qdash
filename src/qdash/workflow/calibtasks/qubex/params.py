@@ -12,8 +12,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import ParameterDef
+from qdash.plugin_sdk import ParameterDef, Unit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

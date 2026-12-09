@@ -294,8 +294,8 @@ def test_characterization_calls_carry_their_acquisition_settings() -> None:
 
 
 def test_characterization_task_parameters_match_task_specs() -> None:
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-    from qdash.workflow.calibtasks.base import BaseTask
     from qdash.workflow.engine.task_parameters import (
         normalize_task_settings,
         validate_task_settings,

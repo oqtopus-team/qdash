@@ -22,18 +22,16 @@ from qdash.analysis.spectroscopy import (
     peak_positions_from_assignment_order,
     remove_known_false_spikes_from_figure,
 )
-from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
-from qdash.datamodel.parameter_spec import outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
-    RunParameterSpec,
-    TaskDocumentation,
-)
-from qdash.workflow.calibtasks.base import (
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
+    TaskDocumentation,
+    Unit,
+    outputs,
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround

@@ -12,8 +12,8 @@ import pytest
 from qdash.api.services.flow.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.backend import get_tasks
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances, is_mux_task
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.engine.task_parameters import normalize_task_settings, validate_task_settings
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,

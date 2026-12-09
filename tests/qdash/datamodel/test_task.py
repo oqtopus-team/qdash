@@ -3,15 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from qdash.datamodel.task import (
+from qdash.datamodel.task import QubitTaskModel, validate_task_result_input_parameters
+from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
-    QubitTaskModel,
     RunParameterModel,
     RunParameterSpec,
-    validate_task_result_input_parameters,
 )
 
 

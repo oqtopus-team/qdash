@@ -66,7 +66,7 @@ FidelityValidationError
     Raised when fidelity value exceeds 100%.
 """
 
-from qdash.datamodel.task import TaskType, TaskTypes
+from qdash.plugin_sdk import TaskType, TaskTypes
 from qdash.workflow.engine.task.context import TaskContext
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder

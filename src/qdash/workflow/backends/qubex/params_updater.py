@@ -12,7 +12,7 @@ from qdash.backends.qubex.params_updater import YamlParamsUpdater
 from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
 
 logger = logging.getLogger(__name__)
 

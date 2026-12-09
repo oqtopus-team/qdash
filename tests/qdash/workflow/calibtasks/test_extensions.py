@@ -14,8 +14,8 @@ import pytest
 
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.backend import get_tasks
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.calibtasks.extensions import (
     EXTENSION_PACKAGE_PREFIX,
     extension_package_name,
@@ -321,7 +321,7 @@ def test_new_backend_directory_creates_its_registry(tmp_path: Path) -> None:
         tmp_path / "labsim" / "probe.py",
         textwrap.dedent(
             """
-            from qdash.workflow.calibtasks.base import BaseTask
+            from qdash.plugin_sdk import BaseTask
 
 
             class LabSimProbe(BaseTask):
@@ -353,7 +353,8 @@ def test_ensuring_a_backend_loads_its_extra_paths(tmp_path: Path) -> None:
     """Workers see custom tasks from the environment once they ask for the backend."""
     write(tmp_path / "qubex" / "auto.py", task_source("AutoLoaded", "AutoLoaded"))
     script = (
-        "from qdash.workflow.calibtasks import BaseTask, ensure_backend_tasks_loaded\n"
+        "from qdash.plugin_sdk import BaseTask\n"
+        "from qdash.workflow.calibtasks import ensure_backend_tasks_loaded\n"
         "ensure_backend_tasks_loaded('qubex')\n"
         "print(BaseTask.registry['qubex']['AutoLoaded'].__module__)\n"
     )

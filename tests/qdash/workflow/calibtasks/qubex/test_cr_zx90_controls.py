@@ -21,7 +21,7 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.models.result import Result
 from typing_extensions import override
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex._runtime.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
@@ -32,8 +32,8 @@ from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.plugin_sdk import PostProcessResult
     from qdash.workflow.backends.qubex import QubexBackend
-    from qdash.workflow.calibtasks.results import PostProcessResult
 
 LABEL = "Q00-Q01"
 

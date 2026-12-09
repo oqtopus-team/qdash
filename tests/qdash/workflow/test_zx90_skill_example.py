@@ -33,7 +33,7 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.services.calibration_service import CalibrationService
 
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
@@ -47,8 +47,8 @@ from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import NOTE_TIMESTAMP
 from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
+    from qdash.plugin_sdk import PostProcessResult
     from qdash.workflow.backends.qubex import QubexBackend
-    from qdash.workflow.calibtasks.results import PostProcessResult
 
 SKILL = (
     Path(__file__).resolve().parents[3]

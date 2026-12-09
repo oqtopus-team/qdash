@@ -19,7 +19,7 @@ from qdash.workflow.backends.registry import resource_wiring_path
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
 
 
 class RuntimeTopology:
@@ -99,7 +99,7 @@ class RuntimeTopology:
         Raises:
             MuxMappingError: A target is not defined in the chip topology.
         """
-        from qdash.workflow.calibtasks.base import BaseTask
+        from qdash.plugin_sdk import BaseTask
         from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
         ensure_backend_tasks_loaded(backend_name)

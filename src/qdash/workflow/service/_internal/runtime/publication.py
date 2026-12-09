@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
@@ -124,12 +124,8 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
         return
 
     try:
-        from qdash.datamodel.task import (
-            CalibDataModel,
-            ParameterModel,
-            TaskResultOutputParameterModel,
-            TaskTypes,
-        )
+        from qdash.datamodel.task import CalibDataModel, TaskResultOutputParameterModel
+        from qdash.plugin_sdk import ParameterModel, TaskTypes
         from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
         docs = MongoTaskResultHistoryRepository().list_by_execution(

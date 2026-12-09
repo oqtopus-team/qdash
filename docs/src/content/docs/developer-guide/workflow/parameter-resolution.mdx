@@ -21,12 +21,11 @@ effective input and run values.
 Qubex tasks declare calibration inputs and outputs from the registry in
 `src/qdash/workflow/calibtasks/qubex/params.py`. Each `ParameterDef` there fixes one
 parameter's storage unit, value type, and description, so tasks do not repeat them.
-`inputs(...)` and `outputs(...)` from `qdash.datamodel.parameter_spec` build the same
+`inputs(...)` and `outputs(...)` from `qdash.plugin_sdk` build the same
 `input_spec` and `output_spec` dicts a task could write by hand:
 
 ```python
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import InputParameterSpec
+from qdash.plugin_sdk import InputParameterSpec, inputs, outputs
 from qdash.workflow.calibtasks.qubex import params
 
 input_spec = inputs(
@@ -167,9 +166,10 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](/develop
 
 ## Implementation files
 
-- `src/qdash/workflow/calibtasks/base.py`, `calibtasks/qubex/base.py`,
-  `calibtasks/qubex/params.py`, and `calibtasks/qubex/_runtime/input_units.py`
-- `src/qdash/datamodel/parameter_spec.py` and `src/qdash/api/lib/task_catalog/parameters.py`
+- `sdks/plugin-python/src/qdash/plugin_sdk/task.py`,
+  `src/qdash/workflow/calibtasks/qubex/base.py`, `calibtasks/qubex/params.py`, and `calibtasks/qubex/_runtime/input_units.py`
+- `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` and
+  `src/qdash/api/lib/task_catalog/parameters.py`
 - `src/qdash/workflow/engine/task_parameters.py`
 - `src/qdash/workflow/engine/task/snapshot_loader.py`, `input_resolver.py`, `executor.py`, and
   `backend_saver.py`
