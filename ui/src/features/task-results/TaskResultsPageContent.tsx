@@ -41,42 +41,23 @@ import {
   compactId,
   statusBadgeClass,
 } from "@/features/task-results/TaskResultPreviewSidebar";
+import {
+  TASK_RESULTS_PAGE_SIZE,
+  TASK_RESULTS_STALE_TIME_MS,
+  readTaskResultFilters,
+  readTaskResultsSkip,
+  taskResultsListParams,
+  type SearchParamReader,
+  type TaskResultFilters,
+} from "@/features/task-results/taskResultsQuery";
 
-const PAGE_SIZE = 50;
 const STATUS_TABS = ["all", "failed", "running", "completed", "cancelled"] as const;
 const EMPTY_TASKS: TaskInfo[] = [];
-
-type FilterState = {
-  status: string;
-  chipId: string;
-  taskName: string;
-  qid: string;
-  executionId: string;
-  username: string;
-  message: string;
-};
-
-type SearchParamReader = {
-  get(name: string): string | null;
-  toString(): string;
-};
 
 type ExecutionOption = {
   value: string;
   label: string;
 };
-
-function readFilters(searchParams: SearchParamReader): FilterState {
-  return {
-    status: searchParams.get("status") || "all",
-    chipId: searchParams.get("chip_id") || "",
-    taskName: searchParams.get("task_name") || "",
-    qid: searchParams.get("qid") || "",
-    executionId: searchParams.get("execution_id") || "",
-    username: searchParams.get("username") || "",
-    message: searchParams.get("message_contains") || "",
-  };
-}
 
 function isFailureStatus(status: string): boolean {
   return status === "failed";
@@ -91,7 +72,7 @@ function executionOptionLabel(execution: ExecutionResponseSummary): string {
 
 function updateParamsFromFilters(
   searchParams: SearchParamReader,
-  filters: FilterState,
+  filters: TaskResultFilters,
   skip: number,
 ): URLSearchParams {
   const next = new URLSearchParams(searchParams.toString());
@@ -309,8 +290,8 @@ function FilterField({
   );
 }
 
-function filtersEqual(a: FilterState, b: FilterState): boolean {
-  return (Object.keys(a) as Array<keyof FilterState>).every(
+function filtersEqual(a: TaskResultFilters, b: TaskResultFilters): boolean {
+  return (Object.keys(a) as Array<keyof TaskResultFilters>).every(
     (key) => a[key].trim() === b[key].trim(),
   );
 }
@@ -325,13 +306,13 @@ export function TaskResultsPageContent() {
   const { data: taskFileSettings } = useGetTaskFileSettings();
   const defaultBackend = taskFileSettings?.data?.default_backend || "qubex";
   const { data: taskInfoData } = useListTaskInfo({ backend: defaultBackend });
-  const filters = useMemo(() => readFilters(searchParams), [searchParams]);
-  const [draftFilters, setDraftFilters] = useState<FilterState>(filters);
+  const filters = useMemo(() => readTaskResultFilters(searchParams), [searchParams]);
+  const [draftFilters, setDraftFilters] = useState<TaskResultFilters>(filters);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [showMoreFilters, setShowMoreFilters] = useState(
     () => !!filters.qid || !!filters.message || !!filters.username,
   );
-  const skip = Number(searchParams.get("skip") || 0);
+  const skip = readTaskResultsSkip(searchParams);
   const tasks = taskInfoData?.data?.tasks ?? EMPTY_TASKS;
 
   useEffect(() => {
@@ -339,17 +320,7 @@ export function TaskResultsPageContent() {
   }, [filters]);
 
   const params: ListTaskResultsParams = useMemo(
-    () => ({
-      status: filters.status === "all" ? undefined : filters.status,
-      chip_id: filters.chipId || undefined,
-      task_name: filters.taskName || undefined,
-      qid: filters.qid || undefined,
-      execution_id: filters.executionId || undefined,
-      username: filters.username || undefined,
-      message_contains: filters.message || undefined,
-      skip,
-      limit: PAGE_SIZE,
-    }),
+    () => taskResultsListParams(filters, skip),
     [filters, skip],
   );
 
@@ -361,7 +332,7 @@ export function TaskResultsPageContent() {
     errorUpdateCount,
     refetch,
   } = useListTaskResults(params, {
-    query: { staleTime: 15_000 },
+    query: { staleTime: TASK_RESULTS_STALE_TIME_MS },
   });
   // The query key carries every filter and the page, so another scope never shows this data. A
   // failed background refetch keeps the last data of the same scope on screen.
@@ -370,10 +341,10 @@ export function TaskResultsPageContent() {
   // Retrying a failed first load puts the query back to pending; keep the error in place with
   // its retry disabled rather than swapping it for the initial loading spinner.
   const retryingFirstLoad = isLoading && errorUpdateCount > 0;
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const currentPage = Math.floor(skip / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / TASK_RESULTS_PAGE_SIZE));
+  const currentPage = Math.floor(skip / TASK_RESULTS_PAGE_SIZE) + 1;
 
-  const navigateWithFilters = (nextFilters: FilterState, nextSkip = 0) => {
+  const navigateWithFilters = (nextFilters: TaskResultFilters, nextSkip = 0) => {
     const next = updateParamsFromFilters(searchParams, nextFilters, nextSkip);
     void navigate({ href: `${pathname}${next.toString() ? `?${next.toString()}` : ""}` });
     setDraftFilters(nextFilters);
@@ -655,7 +626,9 @@ export function TaskResultsPageContent() {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 disabled={skip === 0}
-                onClick={() => navigateWithFilters(filters, Math.max(0, skip - PAGE_SIZE))}
+                onClick={() =>
+                  navigateWithFilters(filters, Math.max(0, skip - TASK_RESULTS_PAGE_SIZE))
+                }
               >
                 Previous
               </button>
@@ -666,7 +639,7 @@ export function TaskResultsPageContent() {
                 type="button"
                 className="btn btn-sm btn-ghost"
                 disabled={currentPage >= totalPages}
-                onClick={() => navigateWithFilters(filters, skip + PAGE_SIZE)}
+                onClick={() => navigateWithFilters(filters, skip + TASK_RESULTS_PAGE_SIZE)}
               >
                 Next
               </button>

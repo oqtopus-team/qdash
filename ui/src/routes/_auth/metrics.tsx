@@ -3,8 +3,12 @@ import { Suspense } from "react";
 
 import { MetricsPageContent } from "@/features/metrics/MetricsPageContent";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
+import { prefetchMetricsPage } from "@/features/metrics/metricsPrefetch";
+import { prefetchLoaderDeps, startPagePrefetch } from "@/lib/router/prefetch";
 
 export const Route = createFileRoute("/_auth/metrics")({
+  loaderDeps: prefetchLoaderDeps,
+  loader: ({ context, deps }) => startPagePrefetch(context.queryClient, deps, prefetchMetricsPage),
   component: MetricsPage,
 });
 

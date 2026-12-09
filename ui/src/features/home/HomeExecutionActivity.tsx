@@ -4,10 +4,7 @@ import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { History } from "lucide-react";
 
-import {
-  getGetExecutionActivityQueryKey,
-  useGetExecutionActivity,
-} from "@/client/execution/execution";
+import { useGetExecutionActivity } from "@/client/execution/execution";
 import { ActivityBlockStack } from "@/features/execution/ActivityBlockStack";
 import {
   activityBlockScale,
@@ -25,10 +22,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";
-import { DEFAULT_TIMEZONE } from "@/lib/utils/datetime";
 
-/** Home shows a fixed month; the Execution page offers other windows. */
-export const HOME_ACTIVITY_DAYS = 30;
+import { HOME_ACTIVITY_DAYS, HOME_STALE_TIME_MS, homeActivityRequest } from "./homeQueries";
+
 /** Home is a glance, so a column is shorter than the Execution page's 20 blocks. */
 const MAX_BLOCKS = 12;
 /** Shortest grid, so a quiet month still reads as a grid of small blocks. */
@@ -44,19 +40,15 @@ const EXECUTION_HREF = "/execution";
 export function HomeExecutionActivity() {
   const blockStyle = activityBlockStyler(chartTheme(useIsDarkTheme()));
   const { projectId } = useProject();
-  const params = { days: HOME_ACTIVITY_DAYS, timezone: DEFAULT_TIMEZONE };
-  // The request has no chip, so only the project header tells projects apart. Key the cache by
-  // project and pin the header to that key's project: switching projects invalidates every
-  // query before this one unmounts, and that refetch must not store the new project's counts
-  // under the old project's key.
-  const { data, isLoading, isError } = useGetExecutionActivity(params, {
+  const activity = homeActivityRequest(projectId);
+  const { data, isLoading, isError } = useGetExecutionActivity(activity.params, {
     query: {
-      queryKey: [...getGetExecutionActivityQueryKey(params), projectId],
+      queryKey: activity.queryKey,
       enabled: Boolean(projectId),
-      staleTime: 30_000,
+      staleTime: HOME_STALE_TIME_MS.activity,
       refetchInterval: 60_000,
     },
-    request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
+    request: activity.request,
   });
   const buckets = useMemo(() => data?.data?.buckets ?? [], [data]);
 
