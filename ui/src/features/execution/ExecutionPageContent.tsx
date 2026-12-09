@@ -28,7 +28,7 @@ import {
   type SessionReturnContext,
   executionDetailHref,
 } from "@/lib/executionArea";
-import { DEFAULT_TIMEZONE, formatDateTime } from "@/lib/utils/datetime";
+import { formatDateTime } from "@/lib/utils/datetime";
 
 import { AgentSessionGroupRow } from "./AgentSessionGroupRow";
 import {
@@ -37,11 +37,7 @@ import {
   calibrationRowKey,
 } from "./CalibrationSessionGroupRow";
 import { pluralize } from "./agentSessionDisplay";
-import {
-  type ActivityWindow,
-  DEFAULT_ACTIVITY_WINDOW,
-  ExecutionActivityChart,
-} from "./ExecutionActivityChart";
+import { ExecutionActivityChart } from "./ExecutionActivityChart";
 import { ExecutionAgentSessionNotice } from "./ExecutionAgentSessionNotice";
 import { ExecutionViewSwitch } from "./ExecutionAreaNav";
 import { ExecutionCalibrationNotice } from "./ExecutionCalibrationContext";
@@ -51,6 +47,14 @@ import {
   getStatusBorderStyle,
   getStatusIcon,
 } from "./ExecutionListCard";
+import {
+  type ActivityWindow,
+  DEFAULT_ACTIVITY_WINDOW,
+  EXECUTION_LIST_PAGE_SIZE,
+  executionListParams,
+  executionListRequest,
+  sortChipsByInstalledAt,
+} from "./executionListQueries";
 
 import type { ExecutionResponseSummary } from "@/schemas";
 
@@ -179,8 +183,6 @@ export function ExecutionPageContent() {
   const pendingFocusRestore = useRef<string | null>(null);
   const executionListHeading = useRef<HTMLHeadingElement>(null);
 
-  const itemsPerPage = 20;
-
   // Use custom hook for date navigation (unused but kept for potential future use)
   useDateNavigation(selectedChip || "", selectedDate, changeDate);
 
@@ -188,14 +190,10 @@ export function ExecutionPageContent() {
   const { data: chipsData } = useListChips();
 
   // Memoize sorted chips to avoid recalculating on every render
-  const sortedChips = useMemo(() => {
-    if (!chipsData?.data?.chips) return [];
-    return [...chipsData.data.chips].sort((a, b) => {
-      const dateA = a.installed_at ? new Date(a.installed_at).getTime() : 0;
-      const dateB = b.installed_at ? new Date(b.installed_at).getTime() : 0;
-      return dateB - dateA;
-    });
-  }, [chipsData?.data?.chips]);
+  const sortedChips = useMemo(
+    () => sortChipsByInstalledAt(chipsData?.data?.chips ?? []),
+    [chipsData?.data?.chips],
+  );
 
   // Set when a project switch cleared the chip: the old chip's day and page go with it.
   const projectSwitched = useRef(false);
@@ -211,14 +209,8 @@ export function ExecutionPageContent() {
     }
   }, [selectedChip, sortedChips, setSelectedChip, resetForProject]);
 
-  const listParams = {
-    chip_id: selectedChip || "",
-    skip: (currentPage - 1) * itemsPerPage,
-    limit: itemsPerPage,
-    // A picked day is filtered on the server, so every run of that day is reachable,
-    // not only those on the first page. The day follows the UI's display time zone.
-    ...(selectedDate === "latest" ? {} : { date: selectedDate, timezone: DEFAULT_TIMEZONE }),
-  };
+  const listParams = executionListParams(selectedChip || "", selectedDate, currentPage);
+  const listRequest = executionListRequest(listParams, projectId);
 
   // The list is read only for a chip of the open project. Around a project switch, or on Back
   // to another project's entry, the chip and the project briefly disagree; asking then would
@@ -226,28 +218,27 @@ export function ExecutionPageContent() {
   const chipsLoaded = !!chipsData?.data?.chips;
   const chipInProject = !!selectedChip && sortedChips.some((chip) => chip.chip_id === selectedChip);
 
-  // Fetch execution summary list by chip_id; like the grouped list, the key and header pin the
-  // project the page shows, so a refetch during a project switch stays in its own project.
+  // The route loader prefetches whichever list the URL selects under these same keys.
   const flatList = useListExecutions(listParams, {
     query: {
-      queryKey: [...getListExecutionsQueryKey(listParams), projectId],
+      queryKey: listRequest.flatQueryKey,
       refetchInterval: (query) =>
         executionListPollInterval(
           (query.state.data?.data.executions ?? []).map((execution) => execution.status),
         ),
       enabled: chipInProject && !groupSessions && projectId !== null,
     },
-    request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
+    request: listRequest.request,
   });
-  // Rows with each agent session grouped; the key and header pin the project the page shows.
+  // Rows with each agent session grouped.
   const groupedList = useListExecutionGroups(listParams, {
     query: {
-      queryKey: [...getListExecutionGroupsQueryKey(listParams), projectId],
+      queryKey: listRequest.groupedQueryKey,
       refetchInterval: (query) =>
         executionListPollInterval(groupedExecutionStatuses(query.state.data?.data.items ?? [])),
       enabled: chipInProject && groupSessions && projectId !== null,
     },
-    request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
+    request: listRequest.request,
   });
   const activeList = groupSessions ? groupedList : flatList;
   const { isError } = activeList;
@@ -262,7 +253,7 @@ export function ExecutionPageContent() {
   // The total is read only from the answer for this page's own request.
   useEffect(() => {
     if (listTotal == null) return;
-    const lastPage = Math.max(1, Math.ceil(listTotal / itemsPerPage));
+    const lastPage = Math.max(1, Math.ceil(listTotal / EXECUTION_LIST_PAGE_SIZE));
     if (currentPage > lastPage) void setPage(lastPage, { replace: true });
   }, [currentPage, listTotal, setPage]);
 
@@ -482,10 +473,11 @@ export function ExecutionPageContent() {
   const pageRows = groupSessions
     ? (groupData?.items.length ?? 0)
     : (executionData?.data?.executions.length ?? 0);
-  const hasMorePages = pageRows >= itemsPerPage;
+  const hasMorePages = pageRows >= EXECUTION_LIST_PAGE_SIZE;
 
   const total = listTotal;
-  const totalPages = total != null ? Math.max(1, Math.ceil(total / itemsPerPage)) : undefined;
+  const totalPages =
+    total != null ? Math.max(1, Math.ceil(total / EXECUTION_LIST_PAGE_SIZE)) : undefined;
   const shouldShowPagination = currentPage > 1 || hasMorePages || (totalPages ?? 1) > 1;
 
   return (
