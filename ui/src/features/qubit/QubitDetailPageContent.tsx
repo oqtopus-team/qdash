@@ -20,7 +20,7 @@ import { TaskSelector } from "@/components/selectors/TaskSelector";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
-import { useChipUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useQubitDetailUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import { dateToDateTimeLocal, toIsoSeconds } from "@/lib/utils/datetime";
 
 /**
@@ -36,7 +36,7 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
     setSelectedTask,
     setQubitViewMode,
     isInitialized,
-  } = useChipUrlState();
+  } = useQubitDetailUrlState();
 
   const viewMode = qubitViewMode as "dashboard" | "timeseries" | "history";
   const setViewMode = setQubitViewMode;

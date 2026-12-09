@@ -1,9 +1,9 @@
 import { act, cleanup, screen } from "@testing-library/react";
-import { withNuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChipPageContent } from "@/features/chip/ChipPageContent";
-import { renderWithRouter } from "@/test/router";
+import { CHIP_SEARCH_DEFAULTS, chipSearchSchema } from "@/hooks/url-state";
+import { renderAtRoute, type UrlUpdate } from "@/test/router";
 
 type Chip = {
   chip_id: string;
@@ -120,23 +120,28 @@ const PROJECT_2_CHIPS: Chip[] = [
   { chip_id: "newest", installed_at: "2026-06-01T00:00:00Z" },
 ];
 
-let urlUpdates: UrlUpdateEvent[] = [];
+let urlUpdates: UrlUpdate[] = [];
 
-function renderPage(searchParams: string) {
+async function renderPage(searchParams: string) {
   const tree = () => <ChipPageContent />;
-  const wrapper = withNuqsTestingAdapter({
-    searchParams,
-    hasMemory: true,
-    onUrlUpdate: (event) => urlUpdates.push(event),
+  const view = await renderAtRoute(tree(), {
+    url: `/chip?${searchParams}`,
+    path: "/chip/",
+    validateSearch: chipSearchSchema,
+    searchDefaults: CHIP_SEARCH_DEFAULTS,
   });
-  const view = renderWithRouter(tree(), { url: `/chip?${searchParams}`, wrapper });
+  urlUpdates = view.urlUpdates;
   return { rerender: () => view.rerender(tree()) };
 }
 
-/** The chip param of the last URL update, or undefined when the page wrote none. */
-function lastChipWritten(): string | null | undefined {
+/** A param of the last URL update, or undefined when the page wrote none. */
+function lastParamWritten(name: string): string | null | undefined {
   const last = urlUpdates[urlUpdates.length - 1];
-  return last ? last.searchParams.get("chip") : undefined;
+  return last ? new URLSearchParams(last.searchStr).get(name) : undefined;
+}
+
+function wroteParam(name: string, accept: (value: string | null) => boolean): boolean {
+  return urlUpdates.some((update) => accept(new URLSearchParams(update.searchStr).get(name)));
 }
 
 function requestedChips(requests: { chipId: string; enabled: boolean }[]): string[] {
@@ -167,19 +172,19 @@ describe("ChipPageContent chip of the current project", () => {
   });
 
   it("keeps a deep link to a chip of the project and loads it", async () => {
-    renderPage("project=project-2&chip=older&date=20261101");
+    await renderPage("project=project-2&chip=older&date=20261101");
     await flush();
-    expect(urlUpdates.some((event) => event.searchParams.has("chip"))).toBe(false);
+    expect(wroteParam("chip", (value) => value !== null)).toBe(false);
     expect(screen.getByTestId("page-chip").textContent).toBe("older");
     expect(requestedChips(mocks.chipRequests)).toEqual(expect.arrayContaining(["older"]));
   });
 
   it("replaces a chip the project does not have with its most recent chip, never asking for the old one", async () => {
-    renderPage("project=project-2&chip=from-project-1&view=2q");
+    await renderPage("project=project-2&chip=from-project-1&view=2q");
     await flush();
-    expect(lastChipWritten()).toBe("newest");
+    expect(lastParamWritten("chip")).toBe("newest");
     // Only the chip param changes; other filters stay.
-    expect(urlUpdates[urlUpdates.length - 1]?.searchParams.get("view")).toBe("2q");
+    expect(lastParamWritten("view")).toBe("2q");
     expect(screen.getByTestId("page-chip").textContent).toBe("newest");
     expect(requestedChips(mocks.chipRequests)).not.toContain("from-project-1");
     expect(requestedChips(mocks.muxRequests)).not.toContain("from-project-1");
@@ -190,16 +195,16 @@ describe("ChipPageContent chip of the current project", () => {
 
   it("drops the chip param in a project without chips", async () => {
     mocks.chips = [];
-    renderPage("project=project-2&chip=from-project-1");
+    await renderPage("project=project-2&chip=from-project-1");
     await flush();
-    expect(lastChipWritten()).toBeNull();
+    expect(lastParamWritten("chip")).toBeNull();
     expect(requestedChips(mocks.chipRequests)).toEqual([]);
   });
 
   it("asks for a chip id both projects use only after the new project's list holds it", async () => {
     // Right after the switch the list of project 2 has not answered.
     mocks.chips = undefined;
-    const page = renderPage("project=project-2&chip=shared");
+    const page = await renderPage("project=project-2&chip=shared");
     await flush();
     expect(requestedChips(mocks.chipRequests)).toEqual([]);
     expect(urlUpdates).toEqual([]);
@@ -208,12 +213,12 @@ describe("ChipPageContent chip of the current project", () => {
     page.rerender();
     await flush();
     expect(requestedChips(mocks.chipRequests)).toEqual(expect.arrayContaining(["shared"]));
-    expect(urlUpdates.some((event) => event.searchParams.has("chip"))).toBe(false);
+    expect(wroteParam("chip", (value) => value !== null)).toBe(false);
   });
 
   it("keeps a chip just created while the list refetches", async () => {
     mocks.chipsFetching = true;
-    const page = renderPage("project=project-2&chip=created");
+    const page = await renderPage("project=project-2&chip=created");
     await flush();
     expect(urlUpdates).toEqual([]);
     expect(requestedChips(mocks.chipRequests)).toEqual([]);
@@ -228,7 +233,7 @@ describe("ChipPageContent chip of the current project", () => {
 
   it("leaves the chip alone while Back restores another project's entry", async () => {
     // The URL already names project 1 again; the list on screen is still project 2's.
-    renderPage("project=project-1&chip=from-project-1");
+    await renderPage("project=project-1&chip=from-project-1");
     await flush();
     expect(urlUpdates).toEqual([]);
     expect(requestedChips(mocks.chipRequests)).toEqual([]);
@@ -236,15 +241,15 @@ describe("ChipPageContent chip of the current project", () => {
 
   it("does not write the Chip page URL while the guide leaves for the editor", async () => {
     mocks.leavingForGuide = true;
-    renderPage("project=project-2");
+    await renderPage("project=project-2");
     await flush();
     expect(urlUpdates).toEqual([]);
   });
 
   it("selects the most recent chip when the URL names none", async () => {
-    renderPage("project=project-2");
+    await renderPage("project=project-2");
     await flush();
-    expect(lastChipWritten()).toBe("newest");
+    expect(lastParamWritten("chip")).toBe("newest");
   });
 });
 
@@ -272,30 +277,24 @@ describe("ChipPageContent task of the 1q view", () => {
     cleanup();
   });
 
-  /** The task param of the last URL update, or undefined when the page wrote none. */
-  function lastTaskWritten(): string | null | undefined {
-    const last = urlUpdates[urlUpdates.length - 1];
-    return last ? last.searchParams.get("task") : undefined;
-  }
-
   it("replaces a coupling task left from the 2q view with CheckRabi", async () => {
-    renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
+    await renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
     await flush();
     // CheckRabi is the URL default, so the task param is removed.
-    expect(lastTaskWritten()).toBeNull();
+    expect(lastParamWritten("task")).toBeNull();
   });
 
   it("falls back to the first qubit task when CheckRabi is not listed", async () => {
     mocks.tasks = [{ name: "CheckT1", task_type: "qubit" }, ...COUPLING_TASKS];
-    renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
+    await renderPage("project=project-2&chip=newest&view=mux&task=CheckBellState");
     await flush();
-    expect(lastTaskWritten()).toBe("CheckT1");
+    expect(lastParamWritten("task")).toBe("CheckT1");
   });
 
   it("keeps a qubit task that is valid for the 1q view", async () => {
-    renderPage("project=project-2&chip=newest&view=mux&task=CheckT1");
+    await renderPage("project=project-2&chip=newest&view=mux&task=CheckT1");
     await flush();
-    expect(urlUpdates.some((event) => event.searchParams.get("task") !== "CheckT1")).toBe(false);
+    expect(wroteParam("task", (value) => value !== "CheckT1")).toBe(false);
   });
 });
 
@@ -317,14 +316,14 @@ describe("ChipPageContent MUX summary", () => {
   });
 
   it("does not fetch MUXes for the qubit view and shows the grid without them", async () => {
-    renderPage("project=project-2&chip=newest&view=1q");
+    await renderPage("project=project-2&chip=newest&view=1q");
     await flush();
     expect(requestedChips(mocks.muxRequests)).toEqual([]);
     expect(screen.getByTestId("qubit-grid")).toBeTruthy();
   });
 
   it("fetches MUXes only for the MUX view", async () => {
-    renderPage("project=project-2&chip=newest&view=mux");
+    await renderPage("project=project-2&chip=newest&view=mux");
     await flush();
     expect(requestedChips(mocks.muxRequests)).toEqual(expect.arrayContaining(["newest"]));
     expect(screen.queryByTestId("qubit-grid")).toBeNull();

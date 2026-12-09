@@ -84,7 +84,6 @@ export function MetricsPageContent() {
     setSelectionMode,
     setMetricType,
     setSelectedMetric,
-    isInitialized,
     setStartDate,
     setEndDate,
     setQuickRange,
@@ -205,17 +204,17 @@ export function MetricsPageContent() {
 
   // Save current metric selection to localStorage when it changes
   useEffect(() => {
-    if (!isInitialized || isConfigLoading) return;
+    if (isConfigLoading) return;
     if (metricType === "qubit" && qubitMetrics.some((m) => m.key === selectedMetric)) {
       saveToLocalStorage(STORAGE_KEY_QUBIT, selectedMetric);
     } else if (metricType === "coupling" && couplingMetrics.some((m) => m.key === selectedMetric)) {
       saveToLocalStorage(STORAGE_KEY_COUPLING, selectedMetric);
     }
-  }, [selectedMetric, metricType, qubitMetrics, couplingMetrics, isInitialized, isConfigLoading]);
+  }, [selectedMetric, metricType, qubitMetrics, couplingMetrics, isConfigLoading]);
 
   // Restore metric from localStorage when metric type changes and current metric is invalid
   useEffect(() => {
-    if (!isInitialized || isConfigLoading) return;
+    if (isConfigLoading) return;
     const metrics = metricType === "qubit" ? qubitMetrics : couplingMetrics;
     if (metrics.length === 0) return;
     if (metrics.some((m) => m.key === selectedMetricRef.current)) return;
@@ -224,14 +223,7 @@ export function MetricsPageContent() {
       metricType === "qubit" ? "t1" : (couplingMetrics[0]?.key ?? "zx90_gate_fidelity");
     const saved = getFromLocalStorage(key);
     setSelectedMetric(saved && metrics.some((m) => m.key === saved) ? saved : defaultMetric);
-  }, [
-    metricType,
-    qubitMetrics,
-    couplingMetrics,
-    isInitialized,
-    isConfigLoading,
-    setSelectedMetric,
-  ]);
+  }, [metricType, qubitMetrics, couplingMetrics, isConfigLoading, setSelectedMetric]);
 
   const metricOptions: MetricOption[] = useMemo(
     () =>

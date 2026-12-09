@@ -22,7 +22,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useMetricsUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useOverviewUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import {
   getStoredColorRanges,
   setStoredColorRanges,
@@ -50,7 +50,7 @@ const FALLBACK_COLORS = ["#440154", "#31688e", "#35b779", "#fde724"];
 export function OverviewPageContent() {
   const { user } = useAuth();
   const { projectId } = useProject();
-  const { selectedChip, selectionMode, setSelectedChip, setSelectionMode } = useMetricsUrlState();
+  const { selectedChip, selectionMode, setSelectedChip, setSelectionMode } = useOverviewUrlState();
 
   const { startDate, endDate, setStartDate, setEndDate, setQuickRange, hasUrlRange } =
     useRangeModeUrlState();
