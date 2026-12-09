@@ -27,6 +27,28 @@ A request whose `app` time exceeds `QDASH_SLOW_REQUEST_MS` (default `500`) logs 
 turns the warning off. Streamed responses such as SSE are timed to their first byte, so a long
 stream is not reported as slow.
 
+## OpenTelemetry
+
+FastAPI's built-in OpenTelemetry support exports a server span per request, child spans for
+dependencies, the endpoint, and serialization, and the `http.server.request.duration` metric.
+It stays off unless the OpenTelemetry SDK is installed and configured, so `Server-Timing` and
+the logs above are the default view.
+
+To export over OTLP, install the `otel` extra of `qdash-api` and set the environment of the
+API process:
+
+```bash
+uv sync --package qdash-api --extra otel
+export FASTAPI_OTEL_AUTO_CONFIGURE=true
+export OTEL_SERVICE_NAME=qdash-api
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+FastAPI then adds OTLP exporters for traces, metrics, and logs at startup. It supports only the
+`http/protobuf` protocol; set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, or
+`OTEL_LOGS_EXPORTER` to `none` to skip a signal. A failed setup logs a warning and the API starts
+without telemetry. The image built from `src/qdash/api/Dockerfile` does not install the extra.
+
 ## Adding Logging to New Modules
 
 Use a module logger and structured fields; request correlation is automatic:

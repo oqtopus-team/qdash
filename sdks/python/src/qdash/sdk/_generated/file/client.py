@@ -4,7 +4,13 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.file_content_response import FileContentResponse
 from ..types.file_tree_node import FileTreeNode
+from ..types.git_pull_response import GitPullResponse
+from ..types.git_push_response import GitPushResponse
+from ..types.git_status_response import GitStatusResponse
+from ..types.save_file_response import SaveFileResponse
+from ..types.validate_file_response import ValidateFileResponse
 from .raw_client import AsyncRawFileClient, RawFileClient
 
 # this is used as the default value for optional parameters
@@ -136,7 +142,7 @@ class FileClient:
 
     def get_file_content(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> FileContentResponse:
         """
         Parameters
         ----------
@@ -147,7 +153,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        FileContentResponse
             Successful Response
 
         Examples
@@ -168,7 +174,7 @@ class FileClient:
 
     def save_file_content(
         self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SaveFileResponse:
         """
         Parameters
         ----------
@@ -181,7 +187,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SaveFileResponse
             Successful Response
 
         Examples
@@ -235,7 +241,7 @@ class FileClient:
 
     def validate_file_content(
         self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> ValidateFileResponse:
         """
         Parameters
         ----------
@@ -248,7 +254,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        ValidateFileResponse
             Successful Response
 
         Examples
@@ -270,9 +276,7 @@ class FileClient:
         )
         return _response.data
 
-    def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    def get_git_status(self, *, request_options: typing.Optional[RequestOptions] = None) -> GitStatusResponse:
         """
         Parameters
         ----------
@@ -281,7 +285,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitStatusResponse
             Successful Response
 
         Examples
@@ -298,9 +302,7 @@ class FileClient:
         _response = self._raw_client.get_git_status(request_options=request_options)
         return _response.data
 
-    def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    def git_pull_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> GitPullResponse:
         """
         Parameters
         ----------
@@ -309,7 +311,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPullResponse
             Successful Response
 
         Examples
@@ -328,7 +330,7 @@ class FileClient:
 
     def git_push_config(
         self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> GitPushResponse:
         """
         Parameters
         ----------
@@ -339,7 +341,7 @@ class FileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPushResponse
             Successful Response
 
         Examples
@@ -508,7 +510,7 @@ class AsyncFileClient:
 
     async def get_file_content(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> FileContentResponse:
         """
         Parameters
         ----------
@@ -519,7 +521,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        FileContentResponse
             Successful Response
 
         Examples
@@ -548,7 +550,7 @@ class AsyncFileClient:
 
     async def save_file_content(
         self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SaveFileResponse:
         """
         Parameters
         ----------
@@ -561,7 +563,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SaveFileResponse
             Successful Response
 
         Examples
@@ -634,7 +636,7 @@ class AsyncFileClient:
 
     async def validate_file_content(
         self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> ValidateFileResponse:
         """
         Parameters
         ----------
@@ -647,7 +649,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        ValidateFileResponse
             Successful Response
 
         Examples
@@ -677,9 +679,7 @@ class AsyncFileClient:
         )
         return _response.data
 
-    async def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    async def get_git_status(self, *, request_options: typing.Optional[RequestOptions] = None) -> GitStatusResponse:
         """
         Parameters
         ----------
@@ -688,7 +688,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitStatusResponse
             Successful Response
 
         Examples
@@ -713,9 +713,7 @@ class AsyncFileClient:
         _response = await self._raw_client.get_git_status(request_options=request_options)
         return _response.data
 
-    async def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    async def git_pull_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> GitPullResponse:
         """
         Parameters
         ----------
@@ -724,7 +722,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPullResponse
             Successful Response
 
         Examples
@@ -751,7 +749,7 @@ class AsyncFileClient:
 
     async def git_push_config(
         self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> GitPushResponse:
         """
         Parameters
         ----------
@@ -762,7 +760,7 @@ class AsyncFileClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        GitPushResponse
             Successful Response
 
         Examples

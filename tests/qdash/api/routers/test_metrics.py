@@ -18,6 +18,7 @@ from qdash.api.app.error_handlers import register_error_handlers
 from qdash.api.dependencies import get_metrics_service
 from qdash.api.lib.project import get_project_context
 from qdash.api.routers import metrics
+from qdash.common.config.metrics import ColorScaleConfig, MetricsConfig
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 # Long enough that a blocked loop is unmistakable, short enough to fail fast instead of hanging.
@@ -86,9 +87,11 @@ async def test_metrics_endpoint_runs_blocking_work_off_the_event_loop(
 ) -> None:
     gate = _Gate()
 
-    def blocking_config() -> SimpleNamespace:
+    def blocking_config() -> MetricsConfig:
         gate.block()
-        return SimpleNamespace(model_dump=lambda: {"qubit_metrics": {}})
+        return MetricsConfig(
+            qubit_metrics={}, coupling_metrics={}, color_scale=ColorScaleConfig(colors=["a", "b"])
+        )
 
     monkeypatch.setattr(metrics, "load_metrics_config", blocking_config)
     app = FastAPI()

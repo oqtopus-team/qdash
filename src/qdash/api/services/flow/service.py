@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         SaveFlowRequest,
         SaveFlowResponse,
     )
+    from qdash.api.schemas.success import SuccessResponse
     from qdash.api.services.flow.types import ApprovedPlanContract, FlowRunContext
     from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.datamodel.flow_targets import FlowTargetOverride
@@ -122,7 +123,7 @@ class FlowService:
         """Archive or restore a flow; archiving stops its cron and one-time schedules."""
         return await self._library.archive_flow(name, username, project_id, archived=archived)
 
-    async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
+    async def delete_flow(self, name: str, username: str, project_id: str) -> SuccessResponse:
         """Delete a flow's deployment and its stored source and metadata."""
         return await self._library.delete_flow(name, username, project_id)
 

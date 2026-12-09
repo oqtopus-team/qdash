@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
-from fastapi.security import (
-    HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
-)
 
 from qdash.agent.config import (
     AgentConfig,
@@ -34,19 +31,16 @@ from qdash.agent.contracts import (
 )
 from qdash.agent.prompts.task_chat import build_language_instruction
 from qdash.agent.runtime import AgentRuntime
-from qdash.api.dependencies import (
-    get_agent_investigation_service,
-    get_agent_runtime,
-    get_evaluation_service,
-)
-from qdash.api.lib.auth import bearer_scheme, get_current_active_user
+from qdash.api.dependencies import get_agent_investigation_service, get_agent_runtime
+from qdash.api.dependencies.aliases import EvaluationServiceDep
+from qdash.api.lib.auth import BearerCredentialsDep, CurrentUserDep
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
     get_project_id_from_header,
 )
 from qdash.api.lib.sse import ClosingStreamingResponse, sse_event
-from qdash.api.schemas.auth import User
+from qdash.api.schemas.agent_config import AgentConfigResponse
 from qdash.api.services import chat_turn_runs, pi_chat
 from qdash.api.services.agent_chat import (
     ChatUnavailableError,
@@ -57,7 +51,7 @@ from qdash.api.services.agent_investigation_service import (
     AgentInvestigationService,
     InvestigationNotFoundError,
 )
-from qdash.api.services.evaluation import ChatTurnRefusedError, EvaluationService
+from qdash.api.services.evaluation import ChatTurnRefusedError
 from qdash.datamodel.task_knowledge import get_task_knowledge
 
 if TYPE_CHECKING:
@@ -124,7 +118,7 @@ async def _config_with_chat_model(config: AgentConfig, request: ChatRequest) -> 
     summary="Get Agent configuration",
     operation_id="getAgentConfig",
 )
-async def get_agent_config() -> dict[str, Any]:
+async def get_agent_config() -> AgentConfigResponse:
     """Get Agent configuration for the metrics assistant.
 
     Retrieves the Agent configuration from YAML, including:
@@ -134,12 +128,12 @@ async def get_agent_config() -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
-        Agent configuration dictionary
+    AgentConfigResponse
+        Agent configuration
 
     """
     config = load_agent_config()
-    data = dict(config.model_dump())
+    update: dict[str, object] = {}
     available, available_evaluation = await asyncio.gather(
         _available_chat_models(config), _available_evaluation_models(config)
     )
@@ -147,15 +141,12 @@ async def get_agent_config() -> dict[str, Any]:
         # Only models the runtime has a credential for are offered, in declared order;
         # the first of them is the default a chat without a choice runs.
         models = available_chat_models(config, available)
-        data["chat_models"] = [model.model_dump() for model in models]
-        data["model"] = models[0].model_dump() if models else None
+        update["chat_models"] = models
+        update["model"] = models[0] if models else None
     if available_evaluation is not None:
         # The first available evaluation model is the default the evaluation dialog offers.
-        data["evaluation_models"] = [
-            model.model_dump()
-            for model in available_evaluation_models(config, available_evaluation)
-        ]
-    return data
+        update["evaluation_models"] = available_evaluation_models(config, available_evaluation)
+    return AgentConfigResponse.model_validate(dict(config) | update)
 
 
 @public_router.get("/expected-image", include_in_schema=False)
@@ -174,7 +165,7 @@ def get_expected_image(task_name: str, index: int) -> Response:
 @router.post("/chat/stop", include_in_schema=False)
 async def chat_stop(
     request: ChatStopRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
 ) -> ChatStopResponse:
     """Stop the turn running for a chat session.
 
@@ -209,8 +200,8 @@ async def chat_stop(
 @router.post("/chat/active", include_in_schema=False)
 async def chat_active(
     request: ChatActiveRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
     project_id: Annotated[str | None, Depends(get_project_id_from_header)],
 ) -> ChatActiveResponse:
     """Which turn runs a chat session now, so another window can follow it.
@@ -239,8 +230,8 @@ async def chat_active(
 @router.post("/chat/steer", include_in_schema=False)
 async def chat_steer(
     request: ChatSteerRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
     project_id: Annotated[str | None, Depends(get_project_id_from_header)],
 ) -> ChatSteerResponse:
     """Send a message to the answer being written for a chat session.
@@ -276,8 +267,8 @@ async def chat_steer(
 @router.post("/chat/steer/status", include_in_schema=False)
 async def chat_steer_status(
     request: ChatSteerStatusRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
     project_id: Annotated[str | None, Depends(get_project_id_from_header)],
 ) -> ChatSteerResponse:
     """Where a message sent while an answer was written stands, without sending it.
@@ -324,11 +315,11 @@ def _figures_status(bundle: TaskContextBundle) -> str | None:
 @router.post("/chat/stream", include_in_schema=False)
 async def chat_stream(
     request: ChatRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     agent_runtime: Annotated[AgentRuntime, Depends(get_agent_runtime)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
+    credentials: BearerCredentialsDep,
     project_id: Annotated[str | None, Depends(get_project_id_from_header)],
-    evaluation_service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    evaluation_service: EvaluationServiceDep,
     investigation_service: Annotated[
         AgentInvestigationService, Depends(get_agent_investigation_service)
     ],

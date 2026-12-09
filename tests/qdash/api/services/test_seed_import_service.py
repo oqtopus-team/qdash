@@ -678,7 +678,7 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
 
     qubit_document.find.assert_called_once_with({"project_id": "project-001", "chip_id": "chip001"})
 
-    rows = result["parameters"]["qubit_frequency"]["qubits"]
+    rows = result.model_dump()["parameters"]["qubit_frequency"]["qubits"]
     assert rows == {
         "24": {
             "yaml_qid": yaml_qid,

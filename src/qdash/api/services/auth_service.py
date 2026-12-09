@@ -11,6 +11,7 @@ from fastapi import HTTPException, status
 
 from qdash.api.lib.auth import get_password_hash, get_user, verify_password
 from qdash.api.lib.auth_cache import invalidate_user_auth_cache
+from qdash.api.schemas.success import SuccessResponse
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole, generate_user_id
 from qdash.repository.user import UserRecord
@@ -167,7 +168,7 @@ class AuthService:
         self,
         username: str,
         password_data: PasswordChange,
-    ) -> dict[str, str]:
+    ) -> SuccessResponse:
         """Change a user's password.
 
         Parameters
@@ -218,7 +219,7 @@ class AuthService:
             self._user_repo.save(user_doc)
             invalidate_user_auth_cache(user_doc.user_id)
             logger.info("Password changed successfully for user: %s", username)
-            return {"message": "Password changed successfully"}
+            return SuccessResponse(message="Password changed successfully")
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

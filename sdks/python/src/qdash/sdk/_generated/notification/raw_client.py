@@ -12,6 +12,7 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.list_notifications_response import ListNotificationsResponse
+from ..types.mark_notifications_read_response import MarkNotificationsReadResponse
 from ..types.notification_response import NotificationResponse
 from ..types.unread_notification_count_response import UnreadNotificationCountResponse
 from pydantic import ValidationError
@@ -195,7 +196,7 @@ class RawNotificationClient:
 
     def mark_all_notifications_read(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, int]]:
+    ) -> HttpResponse[MarkNotificationsReadResponse]:
         """
         Mark all matching notifications as read.
 
@@ -206,7 +207,7 @@ class RawNotificationClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, int]]
+        HttpResponse[MarkNotificationsReadResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -217,9 +218,9 @@ class RawNotificationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, int],
+                    MarkNotificationsReadResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, int],  # type: ignore
+                        type_=MarkNotificationsReadResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -423,7 +424,7 @@ class AsyncRawNotificationClient:
 
     async def mark_all_notifications_read(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, int]]:
+    ) -> AsyncHttpResponse[MarkNotificationsReadResponse]:
         """
         Mark all matching notifications as read.
 
@@ -434,7 +435,7 @@ class AsyncRawNotificationClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, int]]
+        AsyncHttpResponse[MarkNotificationsReadResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -445,9 +446,9 @@ class AsyncRawNotificationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, int],
+                    MarkNotificationsReadResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, int],  # type: ignore
+                        type_=MarkNotificationsReadResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

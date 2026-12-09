@@ -23,6 +23,7 @@ from qdash.api.schemas.flow import (
     SaveFlowRequest,
     SaveFlowResponse,
 )
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
@@ -429,7 +430,7 @@ class FlowLibrary:
             return False
         return True
 
-    async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
+    async def delete_flow(self, name: str, username: str, project_id: str) -> SuccessResponse:
         """Delete a flow's deployment and its stored source and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
@@ -449,7 +450,7 @@ class FlowLibrary:
                 message=f"Failed to delete the metadata of flow '{name}'",
             ) from exc
 
-        return {"message": f"Flow '{name}' deleted successfully"}
+        return SuccessResponse(message=f"Flow '{name}' deleted successfully")
 
 
 def _registration_may_have_succeeded(error: Exception) -> bool:

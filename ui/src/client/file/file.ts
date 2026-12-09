@@ -28,20 +28,20 @@ import type {
   Detail,
   DownloadFileParams,
   DownloadZipFileParams,
+  FileContentResponse,
   FileTreeNode,
-  GetFileContent200,
   GetFileContentParams,
   GetFileImageParams,
-  GetGitStatus200,
-  GitPullConfig200,
-  GitPushConfig200,
+  GitPullResponse,
   GitPushRequest,
+  GitPushResponse,
+  GitStatusResponse,
   HTTPValidationError,
   OperationErrorDetail,
-  SaveFileContent200,
   SaveFileRequest,
-  ValidateFileContent200,
-  ValidateFileRequest
+  SaveFileResponse,
+  ValidateFileRequest,
+  ValidateFileResponse
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -375,7 +375,7 @@ export const getFileContent = (
 ) => {
 
 
-      return customInstance<GetFileContent200>(
+      return customInstance<FileContentResponse>(
       {url: `/config/files/content`, method: 'GET',
         params, signal
     },
@@ -468,7 +468,7 @@ export const saveFileContent = (
 ) => {
 
 
-      return customInstance<SaveFileContent200>(
+      return customInstance<SaveFileResponse>(
       {url: `/config/files/content`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
       data: saveFileRequest, signal
@@ -626,7 +626,7 @@ export const validateFileContent = (
 ) => {
 
 
-      return customInstance<ValidateFileContent200>(
+      return customInstance<ValidateFileResponse>(
       {url: `/config/files/validate`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: validateFileRequest, signal
@@ -690,7 +690,7 @@ export const getGitStatus = (
 ) => {
 
 
-      return customInstance<GetGitStatus200>(
+      return customInstance<GitStatusResponse>(
       {url: `/config/files/git/status`, method: 'GET', signal
     },
       options);
@@ -782,7 +782,7 @@ export const gitPullConfig = (
 ) => {
 
 
-      return customInstance<GitPullConfig200>(
+      return customInstance<GitPullResponse>(
       {url: `/config/files/git/pull`, method: 'POST', signal
     },
       options);
@@ -844,7 +844,7 @@ export const gitPushConfig = (
 ) => {
 
 
-      return customInstance<GitPushConfig200>(
+      return customInstance<GitPushResponse>(
       {url: `/config/files/git/push`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: gitPushRequest, signal

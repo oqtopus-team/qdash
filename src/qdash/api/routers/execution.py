@@ -17,18 +17,14 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
 
-from qdash.api.dependencies import (
-    get_execution_group_service,
-    get_execution_service,
-    get_execution_triage_service,
-    get_flow_service,
+from qdash.api.dependencies import get_execution_group_service
+from qdash.api.dependencies.aliases import (
+    ExecutionServiceDep,
+    ExecutionTriageServiceDep,
+    FlowServiceDep,
 )
 from qdash.api.lib.cache_control import IMMUTABLE_ARTIFACT_CACHE_CONTROL
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.execution import (
     ArtifactPreviewResponse,
@@ -37,6 +33,8 @@ from qdash.api.schemas.execution import (
     ExecutionActivityResponse,
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
+    ExecutionGroupListParams,
+    ExecutionListParams,
     ExecutionLockStatusResponse,
     ExecutionResponseDetail,
     ListExecutionsResponse,
@@ -51,13 +49,8 @@ from qdash.api.schemas.execution_triage import (
     TriageExecutionRequest,
 )
 from qdash.api.services.artifact_preview_service import preview_netcdf
-from qdash.api.services.execution import (
-    MAX_SIX_HOUR_ACTIVITY_DAYS,
-    ExecutionService,
-)
+from qdash.api.services.execution import MAX_SIX_HOUR_ACTIVITY_DAYS
 from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_triage_service import ExecutionTriageService
-from qdash.api.services.flow import FlowService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
@@ -217,8 +210,8 @@ def preview_artifact_by_path(path: str) -> ArtifactPreviewResponse:
     response_model=ExecutionLockStatusResponse,
 )
 def get_execution_lock_status(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> ExecutionLockStatusResponse:
     """Fetch the current status of the execution lock.
 
@@ -250,8 +243,8 @@ def get_execution_lock_status(
 )
 def check_execution_availability(
     request: ExecutionAvailabilityRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
+    ctx: ProjectContextDep,
+    flow_service: FlowServiceDep,
 ) -> ExecutionAvailabilityResponse:
     """Read project-scoped hardware conflicts; this does not reserve resources."""
     return flow_service.check_execution_availability(request, ctx.project_id)
@@ -264,18 +257,9 @@ def check_execution_availability(
     operation_id="listExecutions",
 )
 def list_executions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
-    chip_id: Annotated[str, Query(description="Chip ID to filter executions")],
-    skip: Annotated[int, Query(ge=0, description="Number of items to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Number of items to return")] = 20,
-    date: Annotated[
-        str | None,
-        Query(pattern=r"^\d{8}$", description="Only executions started on this day, YYYYMMDD"),
-    ] = None,
-    timezone: Annotated[
-        str, Query(description="IANA time zone that defines the day for ``date``")
-    ] = "UTC",
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
+    params: Annotated[ExecutionListParams, Query()],
 ) -> ListExecutionsResponse:
     """List executions for a given chip with pagination, optionally for one calendar day.
 
@@ -300,30 +284,30 @@ def list_executions(
     """
     logger.debug(
         "Listing executions for chip %s, project: %s, skip: %s, limit: %s",
-        chip_id,
+        params.chip_id,
         ctx.project_id,
-        skip,
-        limit,
+        params.skip,
+        params.limit,
     )
     executions = execution_service.list_executions(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        skip=skip,
-        limit=limit,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        skip=params.skip,
+        limit=params.limit,
+        date=params.date,
+        timezone=params.timezone,
     )
     total = execution_service.count_executions(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        date=params.date,
+        timezone=params.timezone,
     )
     return ListExecutionsResponse(
         executions=executions,
         total=total,
-        skip=skip,
-        limit=limit,
+        skip=params.skip,
+        limit=params.limit,
     )
 
 
@@ -334,24 +318,9 @@ def list_executions(
     operation_id="listExecutionGroups",
 )
 def list_execution_groups(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     group_service: Annotated[ExecutionGroupService, Depends(get_execution_group_service)],
-    chip_id: Annotated[str, Query(description="Chip ID to list executions for")],
-    skip: Annotated[int, Query(ge=0, description="Rows to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Rows to return")] = 20,
-    date: Annotated[
-        str | None,
-        Query(
-            pattern=r"^\d{8}$",
-            description=(
-                "Only rows active on this day, YYYYMMDD: executions started on it, and agent "
-                "sessions created or with a measurement started on it"
-            ),
-        ),
-    ] = None,
-    timezone: Annotated[
-        str, Query(description="IANA time zone that defines the day for ``date``")
-    ] = "UTC",
+    params: Annotated[ExecutionGroupListParams, Query()],
 ) -> ListExecutionGroupsResponse:
     """List a chip's executions newest first, with each agent session as one row.
 
@@ -364,11 +333,11 @@ def list_execution_groups(
     """
     return group_service.list_groups(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        skip=skip,
-        limit=limit,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        skip=params.skip,
+        limit=params.limit,
+        date=params.date,
+        timezone=params.timezone,
     )
 
 
@@ -381,7 +350,7 @@ def list_execution_groups(
 )
 def get_agent_session_graph(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     group_service: Annotated[ExecutionGroupService, Depends(get_execution_group_service)],
 ) -> AgentSessionGraphResponse:
     """Return one agent session's measurements, proposals, decisions, and interventions.
@@ -402,8 +371,8 @@ def get_agent_session_graph(
     operation_id="getExecutionActivity",
 )
 def get_execution_activity(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
     chip_id: Annotated[
         str | None,
         Query(
@@ -451,8 +420,8 @@ def get_execution_activity(
 )
 def get_execution(
     execution_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> ExecutionResponseDetail:
     """Return the execution detail by its ID.
 
@@ -512,8 +481,8 @@ def get_execution(
 )
 async def triage_execution(
     execution_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    ctx: EditorProjectContextDep,
+    service: ExecutionTriageServiceDep,
     body: Annotated[TriageExecutionRequest | None, Body()] = None,
 ) -> ExecutionTriageResponse:
     """Diagnose the execution's failed and warned task results with the Agent, read-only.
@@ -560,8 +529,8 @@ async def triage_execution(
 )
 def get_execution_triage(
     execution_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    ctx: ProjectContextDep,
+    service: ExecutionTriageServiceDep,
 ) -> ExecutionTriagesResponse:
     """Return the execution's recent diagnoses, newest first, of every scope.
 
@@ -582,8 +551,8 @@ def get_execution_triage(
 )
 async def cancel_execution(
     flow_run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: EditorProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> CancelExecutionResponse:
     """Cancel a running or scheduled execution via Prefect.
 

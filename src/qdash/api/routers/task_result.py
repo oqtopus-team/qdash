@@ -8,21 +8,17 @@ import math
 from datetime import datetime  # noqa: TC003
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from qdash.api.dependencies import (
-    get_calibration_session_service,
-    get_flow_service,
-    get_task_file_service,
-    get_task_result_service,
+from qdash.api.dependencies.aliases import (
+    CalibrationSessionServiceDep,
+    FlowServiceDep,
+    TaskFileServiceDep,
+    TaskResultServiceDep,
 )
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
     DownloadFiguresAsZipRequest,
@@ -30,13 +26,14 @@ from qdash.api.schemas.task_result import (
     TaskHistoryResponse,
     TaskResultExcludeRequest,
     TaskResultExcludeResponse,
+    TaskResultFilterParams,
     TaskResultListResponse,
+    TaskResultPaginationParams,
     TimeSeriesData,
+    TimeSeriesTaskResultParams,
 )
 from qdash.api.services.calibration_run_launch import launch_run
-from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.catalog_task_run import resolve_catalog_task, validate_overrides
-from qdash.api.services.flow import FlowService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity, RunKind
@@ -149,31 +146,10 @@ def _reexecution_readout_duration(
     response_model_exclude_none=True,
 )
 def list_task_results(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    status: Annotated[str | None, Query(description="Task status filter")] = None,
-    chip_id: Annotated[str | None, Query(description="Chip ID filter")] = None,
-    task_name: Annotated[str | None, Query(description="Task name filter")] = None,
-    qid: Annotated[str | None, Query(description="Qubit or coupling ID filter")] = None,
-    execution_id: Annotated[str | None, Query(description="Execution ID filter")] = None,
-    username: Annotated[str | None, Query(description="Username filter")] = None,
-    start_from: Annotated[
-        datetime | None, Query(description="Inclusive start time lower bound")
-    ] = None,
-    start_to: Annotated[
-        datetime | None, Query(description="Inclusive start time upper bound")
-    ] = None,
-    message_contains: Annotated[
-        str | None, Query(description="Case-insensitive message search")
-    ] = None,
-    step_id: Annotated[
-        str | None, Query(description="Planned step id filter (invocation.step_id)")
-    ] = None,
-    call_id: Annotated[
-        str | None, Query(description="Planned call id filter (invocation.call_id)")
-    ] = None,
-    skip: Annotated[int, Query(ge=0, description="Number of rows to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Maximum rows to return")] = 50,
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
+    filters: Annotated[TaskResultFilterParams, Query()],
+    page: Annotated[TaskResultPaginationParams, Query()],
 ) -> TaskResultListResponse:
     """List task results for cross-task investigation.
 
@@ -182,19 +158,19 @@ def list_task_results(
     """
     return service.list_task_results(
         project_id=ctx.project_id,
-        status=status,
-        chip_id=chip_id,
-        task_name=task_name,
-        qid=qid,
-        execution_id=execution_id,
-        username=username,
-        start_from=start_from,
-        start_to=start_to,
-        message_contains=message_contains,
-        step_id=step_id,
-        call_id=call_id,
-        skip=skip,
-        limit=limit,
+        status=filters.status,
+        chip_id=filters.chip_id,
+        task_name=filters.task_name,
+        qid=filters.qid,
+        execution_id=filters.execution_id,
+        username=filters.username,
+        start_from=filters.start_from,
+        start_to=filters.start_to,
+        message_contains=filters.message_contains,
+        step_id=filters.step_id,
+        call_id=filters.call_id,
+        skip=page.skip,
+        limit=page.limit,
     )
 
 
@@ -211,8 +187,8 @@ def list_task_results(
 def get_latest_qubit_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> LatestTaskResultResponse:
     """Get the latest qubit task results for all qubits on a chip.
 
@@ -261,8 +237,8 @@ def get_historical_qubit_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
     date: Annotated[str, Query(description="Date in YYYYMMDD format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
     start_at: Annotated[
         datetime | None, Query(description="Inclusive start time lower bound")
     ] = None,
@@ -323,8 +299,8 @@ def get_qubit_task_history(
     qid: str,
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskHistoryResponse:
     """Get complete task history for a specific qubit.
 
@@ -373,8 +349,8 @@ def get_qubit_task_history(
 def get_latest_coupling_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> LatestTaskResultResponse:
     """Get the latest coupling task results for all couplings on a chip.
 
@@ -424,8 +400,8 @@ def get_historical_coupling_task_results(
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
     date: Annotated[str, Query(description="Date in YYYYMMDD format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
     start_at: Annotated[
         datetime | None, Query(description="Inclusive start time lower bound")
     ] = None,
@@ -489,8 +465,8 @@ def get_coupling_task_history(
     coupling_id: str,
     chip_id: Annotated[str, Query(description="Chip ID")],
     task: Annotated[str, Query(description="Task name")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskHistoryResponse:
     """Get complete task history for a specific coupling.
 
@@ -541,14 +517,9 @@ def get_coupling_task_history(
     operation_id="getTimeseriesTaskResults",
 )
 def get_timeseries_task_results(
-    chip_id: Annotated[str, Query(description="Chip ID")],
-    parameter: Annotated[str, Query(description="Parameter name")],
-    start_at: Annotated[str, Query(description="Start time in ISO format")],
-    end_at: Annotated[str, Query(description="End time in ISO format")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    tag: Annotated[str | None, Query(description="Tag to filter by")] = None,
-    qid: Annotated[str | None, Query(description="Optional qubit ID to filter by")] = None,
+    params: Annotated[TimeSeriesTaskResultParams, Query()],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TimeSeriesData:
     """Get timeseries task results filtered by tag and parameter.
 
@@ -583,12 +554,20 @@ def get_timeseries_task_results(
     """
     logger.debug(
         "Getting timeseries task results for chip %s, tag %s, parameter %s, qid %s",
-        chip_id,
-        tag,
-        parameter,
-        qid,
+        params.chip_id,
+        params.tag,
+        params.parameter,
+        params.qid,
     )
-    return service.get_timeseries(chip_id, tag, parameter, ctx.project_id, qid, start_at, end_at)
+    return service.get_timeseries(
+        params.chip_id,
+        params.tag,
+        params.parameter,
+        ctx.project_id,
+        params.qid,
+        params.start_at,
+        params.end_at,
+    )
 
 
 # Single-Task Re-execution
@@ -602,11 +581,11 @@ def get_timeseries_task_results(
 )
 async def re_execute_task_result(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
-    task_file_service: Annotated[TaskFileService, Depends(get_task_file_service)],
-    sessions: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: EditorProjectContextDep,
+    service: TaskResultServiceDep,
+    flow_service: FlowServiceDep,
+    task_file_service: TaskFileServiceDep,
+    sessions: CalibrationSessionServiceDep,
     parameter_overrides: Annotated[
         dict[str, dict[str, Any]] | None,
         Body(
@@ -767,8 +746,8 @@ async def re_execute_task_result(
 def set_task_result_excluded(
     task_id: str,
     body: TaskResultExcludeRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[TaskResultService, Depends(get_task_result_service)],
+    ctx: EditorProjectContextDep,
+    service: TaskResultServiceDep,
 ) -> TaskResultExcludeResponse:
     """Toggle the excluded flag on a task result.
 
@@ -816,7 +795,7 @@ def set_task_result_excluded(
 )
 def download_figures_as_zip(
     body: DownloadFiguresAsZipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
 ) -> FileResponse:
     """Download multiple calibration figures as a ZIP file.
 

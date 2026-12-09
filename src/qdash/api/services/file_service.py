@@ -14,7 +14,7 @@ import re
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 import yaml
 from fastapi import BackgroundTasks
@@ -31,7 +31,15 @@ from qdash.api.lib.errors import (
     ValidationError,
 )
 from qdash.api.lib.file_utils import validate_relative_path
-from qdash.api.schemas.file import FileTreeNode
+from qdash.api.schemas.file import (
+    FileContentResponse,
+    FileTreeNode,
+    GitPullResponse,
+    GitPushResponse,
+    GitStatusResponse,
+    SaveFileResponse,
+    ValidateFileResponse,
+)
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_config_base_path,
@@ -435,7 +443,7 @@ class FileService:
 
         return self._build_file_tree(self._base_path, self._base_path)
 
-    def get_file_content(self, path: str) -> dict[str, Any]:
+    def get_file_content(self, path: str) -> FileContentResponse:
         """Get file content for editing.
 
         Parameters
@@ -445,7 +453,7 @@ class FileService:
 
         Returns
         -------
-        dict[str, Any]
+        FileContentResponse
             File content and metadata.
 
         """
@@ -475,15 +483,15 @@ class FileService:
                     base_content = ""
                 is_saved_change = content != base_content
 
-            return {
-                "content": content,
-                "base_content": base_content,
-                "is_saved_change": is_saved_change,
-                "path": path,
-                "name": file_path.name,
-                "size": file_path.stat().st_size,
-                "modified": datetime.fromtimestamp(file_path.stat().st_mtime, tz=UTC).isoformat(),
-            }
+            return FileContentResponse(
+                content=content,
+                base_content=base_content,
+                is_saved_change=is_saved_change,
+                path=path,
+                name=file_path.name,
+                size=file_path.stat().st_size,
+                modified=datetime.fromtimestamp(file_path.stat().st_mtime, tz=UTC).isoformat(),
+            )
         except UnicodeDecodeError:
             raise ValidationError("File is not a text file") from None
         except Exception as e:
@@ -525,7 +533,7 @@ class FileService:
             raise PayloadTooLargeError(f"Image is too large: {path}")
         return FileResponse(file_path, media_type=media_type)
 
-    def save_file_content(self, path: str, content: str) -> dict[str, str]:
+    def save_file_content(self, path: str, content: str) -> SaveFileResponse:
         """Save file content.
 
         Parameters
@@ -537,7 +545,7 @@ class FileService:
 
         Returns
         -------
-        dict[str, str]
+        SaveFileResponse
             Success message.
 
         """
@@ -553,12 +561,9 @@ class FileService:
                 code=FILE_SAVE_FAILED, message="Failed to save the file"
             ) from e
         self._run_hook(self._after_save, "save")
-        return {
-            "message": "File saved successfully",
-            "path": path,
-        }
+        return SaveFileResponse(message="File saved successfully", path=path)
 
-    def validate_file_content(self, content: str, file_type: str) -> dict[str, Any]:
+    def validate_file_content(self, content: str, file_type: str) -> ValidateFileResponse:
         """Validate YAML or JSON content.
 
         Parameters
@@ -570,7 +575,7 @@ class FileService:
 
         Returns
         -------
-        dict[str, Any]
+        ValidateFileResponse
             Validation result.
 
         """
@@ -585,29 +590,23 @@ class FileService:
             else:
                 yaml.safe_load(content)
         except yaml.YAMLError as e:
-            return {
-                "valid": False,
-                "message": f"Invalid YAML: {e!s}",
-                "error": str(e),
-            }
+            return ValidateFileResponse(valid=False, message=f"Invalid YAML: {e!s}", error=str(e))
         except json.JSONDecodeError as e:
-            return {
-                "valid": False,
-                "message": f"Invalid JSON: {e!s}",
-                "error": str(e),
-            }
+            return ValidateFileResponse(valid=False, message=f"Invalid JSON: {e!s}", error=str(e))
         except Exception as e:
             raise OperationFailedError(
                 code=FILE_VALIDATION_FAILED, message="Failed to validate the file content"
             ) from e
-        return {"valid": True, "message": "Valid JSON" if kind == "json" else "Valid YAML"}
+        return ValidateFileResponse(
+            valid=True, message="Valid JSON" if kind == "json" else "Valid YAML"
+        )
 
-    def get_git_status(self) -> dict[str, Any]:
+    def get_git_status(self) -> GitStatusResponse:
         """Get Git status of config directory.
 
         Returns
         -------
-        dict[str, Any]
+        GitStatusResponse
             Git status information.
 
         """
@@ -618,10 +617,10 @@ class FileService:
         try:
             git_dir = self._base_path / ".git"
             if not git_dir.exists():
-                return {
-                    "is_git_repo": False,
-                    "message": f"{self._label.capitalize()} directory is not a Git repository",
-                }
+                return GitStatusResponse(
+                    is_git_repo=False,
+                    message=f"{self._label.capitalize()} directory is not a Git repository",
+                )
 
             repo = self._open_repo()
 
@@ -630,7 +629,9 @@ class FileService:
             commit_message = repo.head.commit.message.strip()
             is_dirty = repo.is_dirty(untracked_files=True)
             untracked_files = repo.untracked_files
-            changed_files = [item.a_path for item in repo.index.diff(None)]
+            changed_files = [
+                item.a_path for item in repo.index.diff(None) if item.a_path is not None
+            ]
 
             has_remote_updates = False
             # Private repositories need the credentials; without them the
@@ -647,23 +648,23 @@ class FileService:
             raise OperationFailedError(
                 code=GIT_STATUS_FAILED, message="Failed to get the Git status"
             ) from e
-        return {
-            "is_git_repo": True,
-            "branch": current_branch,
-            "commit": current_commit,
-            "commit_message": commit_message,
-            "is_dirty": is_dirty,
-            "changed_files": changed_files,
-            "untracked_files": untracked_files,
-            "has_remote_updates": has_remote_updates,
-        }
+        return GitStatusResponse(
+            is_git_repo=True,
+            branch=current_branch,
+            commit=current_commit,
+            commit_message=commit_message,
+            is_dirty=is_dirty,
+            changed_files=changed_files,
+            untracked_files=untracked_files,
+            has_remote_updates=has_remote_updates,
+        )
 
-    def git_pull_config(self) -> dict[str, Any]:
+    def git_pull_config(self) -> GitPullResponse:
         """Pull latest config from Git repository.
 
         Returns
         -------
-        dict[str, Any]
+        GitPullResponse
             Pull operation result.
 
         """
@@ -698,12 +699,12 @@ class FileService:
             logger.info("%s files updated in: %s", self._label.capitalize(), self._base_path)
             self._run_hook(self._after_pull, "pull")
 
-            return {
-                "success": True,
-                "commit": commit_sha,
-                "commit_message": commit_msg,
-                "message": f"{self._label.capitalize()} files updated successfully",
-            }
+            return GitPullResponse(
+                success=True,
+                commit=commit_sha,
+                commit_message=commit_msg,
+                message=f"{self._label.capitalize()} files updated successfully",
+            )
 
         except GitCommandError as e:
             # Drop the raw GitCommandError: its message can carry the credentialed URL.
@@ -723,7 +724,7 @@ class FileService:
                 code=GIT_PULL_FAILED, message=f"Failed to pull the {self._label} repository"
             ) from e
 
-    def git_push_config(self, commit_message: str) -> dict[str, Any]:
+    def git_push_config(self, commit_message: str) -> GitPushResponse:
         """Push config changes to Git repository.
 
         Parameters
@@ -733,7 +734,7 @@ class FileService:
 
         Returns
         -------
-        dict[str, Any]
+        GitPushResponse
             Push operation result.
 
         """
@@ -768,22 +769,16 @@ class FileService:
 
                 if not added_files:
                     logger.info("No files to commit")
-                    return {
-                        "success": True,
-                        "message": "No files to commit",
-                        "commit": None,
-                    }
+                    return GitPushResponse(success=True, message="No files to commit", commit=None)
 
                 repo.index.add(added_files)
 
                 diff = repo.index.diff("HEAD")
                 if not diff:
                     logger.info("No changes to commit")
-                    return {
-                        "success": True,
-                        "message": "No changes to commit",
-                        "commit": None,
-                    }
+                    return GitPushResponse(
+                        success=True, message="No changes to commit", commit=None
+                    )
 
                 repo.git.config("user.name", "github-actions[bot]")
                 repo.git.config("user.email", "github-actions[bot]@users.noreply.github.com")
@@ -821,15 +816,15 @@ class FileService:
 
                 logger.info("Pull request created: %s", pr_data["html_url"])
 
-                return {
-                    "success": True,
-                    "commit": commit_sha,
-                    "commit_message": commit_msg,
-                    "message": "Pull request created successfully",
-                    "pr_url": pr_data["html_url"],
-                    "pr_number": pr_data["number"],
-                    "branch": branch_name,
-                }
+                return GitPushResponse(
+                    success=True,
+                    commit=commit_sha,
+                    commit_message=commit_msg,
+                    message="Pull request created successfully",
+                    pr_url=pr_data["html_url"],
+                    pr_number=pr_data["number"],
+                    branch=branch_name,
+                )
 
             finally:
                 if temp_dir_path.exists():

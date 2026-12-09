@@ -12,17 +12,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from qdash.api.dependencies import (
-    get_chip_config_scaffolder,
-    get_chip_service,
-    get_reanalysis_service,
-)
+from qdash.api.dependencies import get_chip_config_scaffolder, get_reanalysis_service
+from qdash.api.dependencies.aliases import ChipServiceDep
+from qdash.api.dependencies.concurrency import HeavyRenderSlot
 from qdash.api.lib.errors import OperationFailedError
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.chip import (
     ChipConfigResult,
     ChipDatesResponse,
@@ -52,12 +46,7 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.chip import (
-    ChipConfigError,
-    ChipConfigScaffolder,
-    ChipInitializer,
-    ChipService,
-)
+from qdash.api.services.chip import ChipConfigError, ChipConfigScaffolder, ChipInitializer
 from qdash.api.services.chip.initializer import ChipAlreadyExistsError
 from qdash.api.services.reanalysis import ReanalysisService
 from qdash.datamodel.note import NoteModel
@@ -79,8 +68,8 @@ logger = logging.getLogger(__name__)
     operation_id="listChips",
 )
 def list_chips(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ListChipsResponse:
     """List all chips with summary information.
 
@@ -99,7 +88,7 @@ def list_chips(
     operation_id="listChipConfigSources",
 )
 def list_chip_config_sources(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
 ) -> ListConfigSourcesResponse:
     """List the systems in the Qubex configuration tree that have a wiring file.
@@ -154,7 +143,7 @@ def _check_preset_topology(
 )
 def create_chip(
     request: CreateChipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
 ) -> CreateChipResponse:
     """Create a new chip in the current project.
@@ -266,8 +255,8 @@ def create_chip(
 def update_chip(
     chip_id: str,
     body: UpdateChipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    service: ChipServiceDep,
 ) -> ChipResponse:
     return service.update_chip(
         project_id=ctx.project_id,
@@ -285,8 +274,8 @@ def update_chip(
 )
 def get_chip_deletion_impact(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    service: ChipServiceDep,
 ) -> ChipDeletionImpactResponse:
     return service.get_deletion_impact(project_id=ctx.project_id, chip_id=chip_id)
 
@@ -299,8 +288,8 @@ def get_chip_deletion_impact(
 )
 def delete_chip(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    service: ChipServiceDep,
     force: Annotated[
         bool,
         Query(
@@ -319,8 +308,8 @@ def delete_chip(
 )
 def get_chip_dates(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ChipDatesResponse:
     """Fetch available dates for a chip from execution counter.
 
@@ -358,8 +347,8 @@ def get_chip_dates(
 def get_chip_mux(
     chip_id: str,
     mux_id: int,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MuxDetailResponse:
     """Get the multiplexer details.
 
@@ -398,8 +387,8 @@ def get_chip_mux(
 )
 def list_chip_muxes(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ListMuxResponse:
     """List all multiplexers for a chip.
 
@@ -448,8 +437,8 @@ def list_chip_muxes(
 )
 def get_chip(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ChipResponse:
     """Get chip details including metadata and counts.
 
@@ -486,8 +475,8 @@ def get_chip(
 )
 def get_chip_note(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -510,8 +499,8 @@ def get_chip_note(
 def upsert_chip_note(
     chip_id: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -535,8 +524,8 @@ def upsert_chip_note(
 )
 def delete_chip_note(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -558,8 +547,8 @@ def delete_chip_note(
 )
 def list_chip_qubits(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     limit: Annotated[int, Query(le=256, ge=1)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     qids: Annotated[list[str] | None, Query()] = None,
@@ -610,8 +599,8 @@ def list_chip_qubits(
 def get_chip_qubit(
     chip_id: str,
     qid: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> QubitResponse:
     """Get a single qubit by ID.
 
@@ -657,8 +646,9 @@ def reanalyze_resonator_spectroscopy(
     chip_id: str,
     qid: str,
     request: ReanalyzeResonatorSpectroscopyRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
+    _render_slot: HeavyRenderSlot,
 ) -> ReanalyzeResponse:
     """Re-run the resonator-spectroscopy analysis on a stored or inline figure.
 
@@ -697,8 +687,9 @@ def reanalyze_qubit_spectroscopy(
     chip_id: str,
     qid: str,
     request: ReanalyzeQubitSpectroscopyRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
+    _render_slot: HeavyRenderSlot,
 ) -> ReanalyzeResponse:
     """Re-run the qubit-spectroscopy analysis on a stored or inline figure.
 
@@ -730,8 +721,8 @@ def reanalyze_qubit_spectroscopy(
 )
 def list_chip_couplings(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     limit: Annotated[int, Query(le=512, ge=1)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ListCouplingsResponse:
@@ -777,8 +768,8 @@ def list_chip_couplings(
 def get_chip_coupling(
     chip_id: str,
     coupling_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> CouplingResponse:
     """Get a single coupling by ID.
 
@@ -818,8 +809,8 @@ def get_chip_coupling(
 )
 def get_chip_metrics_summary(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MetricsSummaryResponse:
     """Get aggregated metrics summary for a chip.
 
@@ -857,8 +848,8 @@ def get_chip_metrics_summary(
 def get_chip_metric_heatmap(
     chip_id: str,
     metric: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MetricHeatmapResponse:
     """Get heatmap data for a single metric.
 

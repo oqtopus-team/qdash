@@ -4,6 +4,8 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.topology_list_response import TopologyListResponse
+from ..types.topology_response import TopologyResponse
 from .raw_client import AsyncRawTopologyClient, RawTopologyClient
 
 
@@ -24,7 +26,7 @@ class TopologyClient:
 
     def list_topologies(
         self, *, size: typing.Optional[int] = None, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> TopologyListResponse:
         """
         List all available topology definitions.
 
@@ -34,7 +36,7 @@ class TopologyClient:
 
         Returns:
         -------
-            dict: List of topology summaries with id, name, and num_qubits
+            TopologyListResponse: Topology summaries with id, name, and num_qubits
 
         Parameters
         ----------
@@ -45,7 +47,7 @@ class TopologyClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        TopologyListResponse
             Successful Response
 
         Examples
@@ -64,7 +66,7 @@ class TopologyClient:
 
     def get_topology_by_id(
         self, topology_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> TopologyResponse:
         """
         Get a specific topology definition.
 
@@ -74,7 +76,7 @@ class TopologyClient:
 
         Returns:
         -------
-            dict: Complete topology definition with qubits, couplings and the
+            TopologyResponse: Complete topology definition with qubits, couplings and the
             normalized ``muxes`` (MUX ID to member qubits in local slot order).
             Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
             normalized too, and ``muxes_source`` says which format the template
@@ -91,7 +93,7 @@ class TopologyClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        TopologyResponse
             Successful Response
 
         Examples
@@ -128,7 +130,7 @@ class AsyncTopologyClient:
 
     async def list_topologies(
         self, *, size: typing.Optional[int] = None, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> TopologyListResponse:
         """
         List all available topology definitions.
 
@@ -138,7 +140,7 @@ class AsyncTopologyClient:
 
         Returns:
         -------
-            dict: List of topology summaries with id, name, and num_qubits
+            TopologyListResponse: Topology summaries with id, name, and num_qubits
 
         Parameters
         ----------
@@ -149,7 +151,7 @@ class AsyncTopologyClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        TopologyListResponse
             Successful Response
 
         Examples
@@ -176,7 +178,7 @@ class AsyncTopologyClient:
 
     async def get_topology_by_id(
         self, topology_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> TopologyResponse:
         """
         Get a specific topology definition.
 
@@ -186,7 +188,7 @@ class AsyncTopologyClient:
 
         Returns:
         -------
-            dict: Complete topology definition with qubits, couplings and the
+            TopologyResponse: Complete topology definition with qubits, couplings and the
             normalized ``muxes`` (MUX ID to member qubits in local slot order).
             Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
             normalized too, and ``muxes_source`` says which format the template
@@ -203,7 +205,7 @@ class AsyncTopologyClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        TopologyResponse
             Successful Response
 
         Examples

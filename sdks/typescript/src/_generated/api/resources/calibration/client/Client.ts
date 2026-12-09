@@ -432,14 +432,14 @@ export class CalibrationClient {
     public compareSeedValues(
         request: QDashApi.CompareSeedValuesRequest,
         requestOptions?: CalibrationClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.SeedCompareResponse> {
         return core.HttpResponsePromise.fromPromise(this.__compareSeedValues(request, requestOptions));
     }
 
     private async __compareSeedValues(
         request: QDashApi.CompareSeedValuesRequest,
         requestOptions?: CalibrationClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SeedCompareResponse>> {
         const { chip_id: chipId, parameters } = request;
         const _queryParams: Record<string, unknown> = {
             parameters,
@@ -471,7 +471,7 @@ export class CalibrationClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SeedCompareResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

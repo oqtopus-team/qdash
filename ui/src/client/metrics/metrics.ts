@@ -30,9 +30,9 @@ import type {
   DownloadMetricsPdfParams,
   GetChipMetricsParams,
   GetCouplingMetricHistoryParams,
-  GetMetricsConfig200,
   GetQubitMetricHistoryParams,
   HTTPValidationError,
+  MetricsConfig,
   OperationErrorDetail,
   QubitMetricHistoryResponse
 } from '../../schemas';
@@ -67,8 +67,8 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
  *
  * Returns
  * -------
- * dict[str, Any]
- *     Dictionary with metrics configuration including:
+ * MetricsConfig
+ *     Metrics configuration including:
  *     - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
  *     - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
  *     - color_scale: Color scale configuration for heatmap visualization
@@ -80,7 +80,7 @@ export const getMetricsConfig = (
 ) => {
 
 
-      return customInstance<GetMetricsConfig200>(
+      return customInstance<MetricsConfig>(
       {url: `/metrics/config`, method: 'GET', signal
     },
       options);

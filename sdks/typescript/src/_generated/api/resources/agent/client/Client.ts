@@ -32,8 +32,8 @@ export class AgentClient {
      *
      * Returns
      * -------
-     * dict[str, Any]
-     *     Agent configuration dictionary
+     * AgentConfigResponse
+     *     Agent configuration
      *
      * @param {AgentClient.RequestOptions} requestOptions - Request-specific configuration.
      *
@@ -45,13 +45,13 @@ export class AgentClient {
      */
     public getAgentConfig(
         requestOptions?: AgentClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.AgentConfigResponse> {
         return core.HttpResponsePromise.fromPromise(this.__getAgentConfig(requestOptions));
     }
 
     private async __getAgentConfig(
         requestOptions?: AgentClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.AgentConfigResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -75,7 +75,7 @@ export class AgentClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.AgentConfigResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -329,14 +329,14 @@ export class AgentClient {
     public deleteAgentChatSession(
         request: QDashApi.DeleteAgentChatSessionRequest,
         requestOptions?: AgentClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, boolean>> {
+    ): core.HttpResponsePromise<QDashApi.DeleteAgentChatSessionResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteAgentChatSession(request, requestOptions));
     }
 
     private async __deleteAgentChatSession(
         request: QDashApi.DeleteAgentChatSessionRequest,
         requestOptions?: AgentClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, boolean>>> {
+    ): Promise<core.WithRawResponse<QDashApi.DeleteAgentChatSessionResponse>> {
         const { session_id: sessionId } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -361,7 +361,10 @@ export class AgentClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, boolean>, rawResponse: _response.rawResponse };
+            return {
+                data: _response.body as QDashApi.DeleteAgentChatSessionResponse,
+                rawResponse: _response.rawResponse,
+            };
         }
 
         if (_response.error.reason === "status-code") {

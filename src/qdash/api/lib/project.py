@@ -213,3 +213,8 @@ def get_project_context_editor_from_path(
     """Get project context from path parameter with editor or owner permission."""
     project, role = _check_permission(project_id, user, required_permission=ProjectPermission.WRITE)
     return ProjectContext(project_id=project_id, project=project, user=user, role=role)
+
+
+ProjectContextDep = Annotated[ProjectContext, Depends(get_project_context)]
+EditorProjectContextDep = Annotated[ProjectContext, Depends(get_project_context_editor)]
+OwnerProjectContextDep = Annotated[ProjectContext, Depends(get_project_context_owner)]

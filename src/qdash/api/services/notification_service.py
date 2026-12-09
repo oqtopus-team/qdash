@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 
 from qdash.api.schemas.notification import (
     ListNotificationsResponse,
+    MarkNotificationsReadResponse,
     NotificationResponse,
     UnreadNotificationCountResponse,
 )
@@ -304,10 +305,14 @@ class NotificationService:
             self._notifications.save(doc)
         return self._to_response(doc)
 
-    def mark_all_read(self, *, username: str, project_id: str | None) -> dict[str, int]:
+    def mark_all_read(
+        self, *, username: str, project_id: str | None
+    ) -> MarkNotificationsReadResponse:
         """Mark all matching notifications as read."""
         selection = NotificationFilter(
             recipient_user_id=self._users.user_id_for_username(username) or "",
             project_id=project_id,
         )
-        return {"updated": self._notifications.mark_read(selection, now())}
+        return MarkNotificationsReadResponse(
+            updated=self._notifications.mark_read(selection, now())
+        )

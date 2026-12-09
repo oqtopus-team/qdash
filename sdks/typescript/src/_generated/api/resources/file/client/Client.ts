@@ -278,14 +278,14 @@ export class FileClient {
     public getFileContent(
         request: QDashApi.GetFileContentRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.FileContentResponse> {
         return core.HttpResponsePromise.fromPromise(this.__getFileContent(request, requestOptions));
     }
 
     private async __getFileContent(
         request: QDashApi.GetFileContentRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.FileContentResponse>> {
         const { path } = request;
         const _queryParams: Record<string, unknown> = {
             path,
@@ -317,7 +317,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.FileContentResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -364,14 +364,14 @@ export class FileClient {
     public saveFileContent(
         request: QDashApi.SaveFileRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SaveFileResponse> {
         return core.HttpResponsePromise.fromPromise(this.__saveFileContent(request, requestOptions));
     }
 
     private async __saveFileContent(
         request: QDashApi.SaveFileRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SaveFileResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -398,7 +398,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SaveFileResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -510,14 +510,14 @@ export class FileClient {
     public validateFileContent(
         request: QDashApi.ValidateFileRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.ValidateFileResponse> {
         return core.HttpResponsePromise.fromPromise(this.__validateFileContent(request, requestOptions));
     }
 
     private async __validateFileContent(
         request: QDashApi.ValidateFileRequest,
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.ValidateFileResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -544,7 +544,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.ValidateFileResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -581,13 +581,15 @@ export class FileClient {
      * @example
      *     await client.file.getGitStatus()
      */
-    public getGitStatus(requestOptions?: FileClient.RequestOptions): core.HttpResponsePromise<Record<string, unknown>> {
+    public getGitStatus(
+        requestOptions?: FileClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.GitStatusResponse> {
         return core.HttpResponsePromise.fromPromise(this.__getGitStatus(requestOptions));
     }
 
     private async __getGitStatus(
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.GitStatusResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -611,7 +613,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.GitStatusResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -647,13 +649,13 @@ export class FileClient {
      */
     public gitPullConfig(
         requestOptions?: FileClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.GitPullResponse> {
         return core.HttpResponsePromise.fromPromise(this.__gitPullConfig(requestOptions));
     }
 
     private async __gitPullConfig(
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.GitPullResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -677,7 +679,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.GitPullResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -714,14 +716,14 @@ export class FileClient {
     public gitPushConfig(
         request: QDashApi.GitPushRequest = {},
         requestOptions?: FileClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.GitPushResponse> {
         return core.HttpResponsePromise.fromPromise(this.__gitPushConfig(request, requestOptions));
     }
 
     private async __gitPushConfig(
         request: QDashApi.GitPushRequest = {},
         requestOptions?: FileClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.GitPushResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -748,7 +750,7 @@ export class FileClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.GitPushResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

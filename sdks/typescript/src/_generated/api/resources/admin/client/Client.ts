@@ -329,14 +329,14 @@ export class AdminClient {
     public deleteUser(
         request: QDashApi.DeleteUserRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteUser(request, requestOptions));
     }
 
     private async __deleteUser(
         request: QDashApi.DeleteUserRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { username } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -361,7 +361,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -563,14 +563,14 @@ export class AdminClient {
     public deleteProject(
         request: QDashApi.AdminDeleteProjectRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteProject(request, requestOptions));
     }
 
     private async __deleteProject(
         request: QDashApi.AdminDeleteProjectRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { project_id: projectId } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -595,7 +595,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -802,14 +802,14 @@ export class AdminClient {
     public removeProjectMemberAdmin(
         request: QDashApi.RemoveProjectMemberAdminRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__removeProjectMemberAdmin(request, requestOptions));
     }
 
     private async __removeProjectMemberAdmin(
         request: QDashApi.RemoveProjectMemberAdminRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { project_id: projectId, username } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -834,7 +834,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

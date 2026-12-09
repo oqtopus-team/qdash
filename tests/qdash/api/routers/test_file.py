@@ -327,3 +327,24 @@ def test_git_failure_keeps_the_token_out_of_the_response_and_the_log(
     ]
     assert "https://***@github.com/example/config.git/" in summary.getMessage()
     assert "denied for ***" in summary.getMessage()
+
+
+def test_workspace_responses_keep_their_variable_shapes(
+    test_client: TestClient, headers: dict[str, str], config_workspace: Path
+) -> None:
+    """Typed responses send only the keys the service set, as the dict responses did."""
+    status = test_client.get("/config/files/git/status", headers=headers)
+    valid = test_client.post(
+        "/config/files/validate", json={"content": "a: 1", "file_type": "yaml"}, headers=headers
+    )
+    invalid = test_client.post(
+        "/config/files/validate", json={"content": "{", "file_type": "json"}, headers=headers
+    )
+
+    assert status.json() == {
+        "is_git_repo": False,
+        "message": "Config directory is not a Git repository",
+    }
+    assert valid.json() == {"valid": True, "message": "Valid YAML"}
+    assert set(invalid.json()) == {"valid", "message", "error"}
+    assert invalid.json()["valid"] is False

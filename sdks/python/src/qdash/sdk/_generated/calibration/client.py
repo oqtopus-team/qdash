@@ -10,6 +10,7 @@ from ..types.calibration_parameter_delete_response import CalibrationParameterDe
 from ..types.manual_correction_point import ManualCorrectionPoint
 from ..types.manual_edits_response import ManualEditsResponse
 from ..types.manual_parameter_update_response import ManualParameterUpdateResponse
+from ..types.seed_compare_response import SeedCompareResponse
 from ..types.seed_import_response import SeedImportResponse
 from ..types.seed_import_source import SeedImportSource
 from .raw_client import AsyncRawCalibrationClient, RawCalibrationClient
@@ -274,7 +275,7 @@ class CalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> SeedCompareResponse:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -323,7 +324,7 @@ class CalibrationClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        SeedCompareResponse
             Successful Response
 
         Examples
@@ -777,7 +778,7 @@ class AsyncCalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> typing.Dict[str, typing.Any]:
+    ) -> SeedCompareResponse:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -826,7 +827,7 @@ class AsyncCalibrationClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        SeedCompareResponse
             Successful Response
 
         Examples

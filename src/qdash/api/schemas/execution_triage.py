@@ -10,6 +10,7 @@ from qdash.datamodel.execution_triage import (
     ExecutionTriageModel,
     ExecutionTriageToolStep,
 )
+from qdash.datamodel.run_triage import RunTriageStatus
 
 
 class ChatModelSelection(BaseModel):
@@ -118,3 +119,13 @@ class ListExecutionTriagesResponse(BaseModel):
     limit: int = Field(..., description="Most diagnoses this page could hold")
     has_more: bool = Field(..., description="Older diagnoses follow this page")
     total: int = Field(..., description="Diagnoses matching the filters across every page")
+
+
+class ExecutionTriageListParams(BaseModel):
+    """Query parameters of the project's diagnosis list."""
+
+    chip_id: str | None = Field(default=None, description="Only diagnoses on this chip")
+    execution_id: str | None = Field(default=None, description="Only diagnoses of this execution")
+    status: RunTriageStatus | None = Field(default=None, description="Only diagnoses in this state")
+    limit: int = Field(default=20, ge=1, le=200, description="Diagnoses to return")
+    skip: int = Field(default=0, ge=0, description="Newer diagnoses to skip first")
