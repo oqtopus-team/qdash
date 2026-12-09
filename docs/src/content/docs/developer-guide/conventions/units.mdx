@@ -52,8 +52,8 @@ Qubex unit rules live in `src/qdash/backends/qubex/units.py`, outside `qdash.com
 
 | Boundary | Code | Rule |
 | --- | --- | --- |
-| Qubex task values | `calibtasks/qubex/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
-| Database inputs | `calibtasks/qubex/input_units.py` | Convert the stored value and error to the input's declared unit |
+| Qubex task values | `calibtasks/qubex/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
+| Database inputs | `calibtasks/qubex/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit |
 | Qubex params files | `src/qdash/backends/qubex/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
 | `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Frequencies convert from the record's unit to `GHz`; `t*` fields from `μs` to `ns` |
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |

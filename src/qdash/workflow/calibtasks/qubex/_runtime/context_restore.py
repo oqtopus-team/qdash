@@ -17,7 +17,7 @@ from qubex.experiment.models.rabi_param import RabiParam
 from qdash.datamodel.parameter_spec import ParameterDef
 from qdash.datamodel.task import InputParameterModel, InputParameterSpec
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
+from qdash.workflow.calibtasks.qubex._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 
 logger = logging.getLogger(__name__)
 

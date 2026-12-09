@@ -36,8 +36,8 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

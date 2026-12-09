@@ -23,12 +23,12 @@ from qdash.datamodel.task import (
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.validation import finite_value_error
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash.workflow.calibtasks.qubex.validation import finite_value_error
 
 if TYPE_CHECKING:
     from qdash.workflow.backends.qubex import QubexBackend

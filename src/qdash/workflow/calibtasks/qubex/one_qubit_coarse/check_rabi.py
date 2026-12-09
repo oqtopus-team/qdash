@@ -22,11 +22,11 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
 )
-from qdash.workflow.calibtasks.qubex.validation import DEFAULT_RABI_R2_THRESHOLD
 from qdash.workflow.logging_config import run_logger
 
 DEFAULT_READOUT_AMPLITUDE = 0.2

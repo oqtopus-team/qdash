@@ -11,7 +11,7 @@ import numpy as np
 from numpy.linalg import LinAlgError
 
 from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
-from qdash.workflow.calibtasks.qubex.validation import finite_value_error
+from qdash.workflow.calibtasks.qubex._runtime.validation import finite_value_error
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

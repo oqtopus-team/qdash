@@ -11,20 +11,20 @@ figures and returned payloads are the same as Qubex's, so a group of one qubit
 measures exactly what Qubex measures for that qubit.
 
 The readout carriers of a group are centered once with
-``centered_readout_group`` (sibling shim ``_multiplexed_sweep``). Each qubit's
+``centered_readout_group`` (sibling shim ``sweep``). Each qubit's
 drive sweep is planned with ``exp.ctx.system_manager.plan_frequency_sweep``
 and its carrier segments are applied with ``modified_sweep_configuration``
 only when the active segments change. Two qubits whose planned sweeps touch the
 same ``(box, port)`` would overwrite each other's LO/CNCO, so such a group is
 scanned one qubit at a time instead. The Qubex-compatible payloads and figures
-are built by the sibling shim ``_multiplexed_cw_results``.
+are built by the sibling shim ``cw_results``.
 
 Temporary bridge: this module is intended to be upstreamed into Qubex as native
 multi-target ``scan_qubit_frequencies`` / ``qubit_spectroscopy`` /
 ``measure_qubit_resonance`` APIs. It is cleanly detachable: its only call sites
 are ``CheckQubitSpectroscopy`` and ``CheckControlAmplitude`` (through
-``cw/control_amplitude_batch.py``) with ``multiplex_qubits=True``, so replacing it with the upstream API, or deleting
-it together with ``_multiplexed_cw_results``, changes only these modules and
+``cw/_control_amplitude/batch.py``) with ``multiplex_qubits=True``, so replacing it with the upstream API, or deleting
+it together with ``cw_results``, changes only these modules and
 those two batch paths.
 """
 
@@ -43,13 +43,13 @@ from qubex.experiment.experiment_constants import (
 )
 from qxpulse import FlatTop, Gaussian, PulseSchedule
 
-from qdash.workflow.calibtasks.qubex._multiplexed_cw_results import (
+from qdash.workflow.calibtasks.qubex._multiplexed.cw_results import (
     normalized_phases,
     resonance_result,
     scan_result,
     spectroscopy_result,
 )
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import (
     DEFAULT_MAX_READOUT_SPAN_GHZ,
     DEFAULT_QUBIT_FREQUENCY_SCAN_GAUSSIAN_DURATION,
     DEFAULT_QUBIT_FREQUENCY_SCAN_GAUSSIAN_SIGMA,

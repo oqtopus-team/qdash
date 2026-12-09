@@ -23,9 +23,9 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash.workflow.calibtasks.qubex._runtime.batch_inputs import mux_units, resolve_batch_inputs
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.batch_inputs import mux_units, resolve_batch_inputs
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude.batch import (
     Attempt,
     ControlAmplitudeInputs,

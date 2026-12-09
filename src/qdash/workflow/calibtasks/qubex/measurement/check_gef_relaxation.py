@@ -24,8 +24,8 @@ from qdash.datamodel.task import (
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.validation import require_ef_configuration
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
-from qdash.workflow.calibtasks.qubex.validation import require_ef_configuration
 from qdash.workflow.engine.progress import ProgressPlan
 
 if TYPE_CHECKING:

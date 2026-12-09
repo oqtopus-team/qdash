@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import (
     DEFAULT_MAX_READOUT_SPAN_GHZ,
     MultiplexedReadout,
     centered_readout_group,

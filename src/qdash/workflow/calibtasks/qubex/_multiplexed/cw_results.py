@@ -3,13 +3,13 @@
 Builds, for one qubit, the payloads and figures that Qubex's
 ``scan_qubit_frequencies``, ``qubit_spectroscopy`` and
 ``measure_qubit_resonance`` (``qubex/experiment/services/characterization_service.py``)
-return, from data measured by the sibling shim ``_multiplexed_cw``. Keeping the
+return, from data measured by the sibling shim ``cw``. Keeping the
 math and payload keys identical lets ``CheckQubitSpectroscopy`` and
 ``CheckControlAmplitude`` postprocess a multiplexed result exactly like a Qubex
 one.
 
 Temporary bridge: intended to be upstreamed into Qubex together with
-``_multiplexed_cw``, and detachable with it; nothing else imports this module.
+``cw``, and detachable with it; nothing else imports this module.
 """
 
 from __future__ import annotations

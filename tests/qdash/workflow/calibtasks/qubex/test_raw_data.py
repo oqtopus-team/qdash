@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
+from qdash.workflow.calibtasks.qubex._runtime.raw_data import extract_qubex_raw_data
 from qdash.workflow.calibtasks.raw_data import ArrayRawData, PreFitRawData, to_netcdf_artifacts
 
 

@@ -11,11 +11,11 @@ import pytest
 from qubex.backend.quel3.models import InstrumentConfiguration, InstrumentSpec
 from typing_extensions import override
 
+from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
 )
-from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 
 from .test_check_resonator_qubit_mapping import FakeExperiment as MappingFakeExperiment
 from .test_check_resonator_qubit_mapping import _make_task as make_mapping_task

@@ -1,7 +1,7 @@
 """Batch execution helpers of CheckControlAmplitude: per-qubit inputs and retry rounds.
 
 ``MultiplexedResonance`` is the only caller of the temporary multiplexed CW
-shim (``qdash.workflow.calibtasks.qubex._multiplexed_cw``) for this task.
+shim (``qdash.workflow.calibtasks.qubex._multiplexed.cw``) for this task.
 """
 
 import math
@@ -11,10 +11,10 @@ from typing import Any
 
 import numpy as np
 
-from qdash.workflow.calibtasks.qubex._multiplexed_cw import multiplexed_measure_qubit_resonance
-from qdash.workflow.calibtasks.qubex.batch_inputs import required
+from qdash.workflow.calibtasks.qubex._multiplexed.cw import multiplexed_measure_qubit_resonance
+from qdash.workflow.calibtasks.qubex._runtime.batch_inputs import required
+from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_ports_workaround
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import AttemptFit
-from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_ports_workaround
 
 Attempt = tuple[Mapping[str, Any], AttemptFit]
 
