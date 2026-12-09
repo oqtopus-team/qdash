@@ -229,3 +229,15 @@ class MongoExecutionHistoryRepository:
         return ExecutionHistoryDocument.find_one(
             {"project_id": project_id, "note.flow_run_id": flow_run_id}
         ).run()
+
+    def list_project_ids_by_flow_run_id(self, flow_run_id: str) -> set[str]:
+        """The non-empty project IDs of every execution recorded for a Prefect flow run.
+
+        Searches across projects, for callers that know the flow run but not its project.
+        """
+        executions = ExecutionHistoryDocument.find({"note.flow_run_id": flow_run_id}).run()
+        return {
+            execution.project_id
+            for execution in executions
+            if execution.project_id is not None and execution.project_id != ""
+        }

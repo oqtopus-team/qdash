@@ -7,6 +7,18 @@ from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import ParameterVersionDocument
 
 
+def parameter_version_entity_id(
+    *, parameter_name: str, qid: str, execution_id: str, task_id: str
+) -> str:
+    """The entity ID a parameter version produced by one task result is stored under."""
+    return ParameterVersionDocument.generate_entity_id(
+        parameter_name=parameter_name,
+        qid=qid,
+        execution_id=execution_id,
+        task_id=task_id,
+    )
+
+
 class MongoParameterVersionRepository:
     """MongoDB implementation for parameter version persistence.
 

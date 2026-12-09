@@ -19,16 +19,16 @@ Example
 
 import logging
 import re
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel, ParameterModel
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationType
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
     MongoProvenanceRelationRepository,
+    ProvenanceRelationType,
+    parameter_version_entity_id,
 )
 
 logger = logging.getLogger(__name__)
@@ -168,6 +168,23 @@ class ActivityRepoProtocol(Protocol):
         ...
 
 
+@runtime_checkable
+class ExecutionTaskResultsProtocol(Protocol):
+    """Reads an execution's stored task results, for backfilling provenance."""
+
+    def list_by_execution(
+        self,
+        *,
+        project_id: str,
+        execution_id: str,
+        order_by: Literal["start_at", "end_at"] = "start_at",
+        completed_only: bool = False,
+        limit: int | None = None,
+    ) -> list[Any]:
+        """An execution's task results in ascending ``order_by`` order."""
+        ...
+
+
 class ProvenanceRecorder:
     """Records provenance relations during task execution.
 
@@ -203,6 +220,7 @@ class ProvenanceRecorder:
         parameter_version_repo: ParameterVersionRepoProtocol | None = None,
         provenance_relation_repo: ProvenanceRelationRepoProtocol | None = None,
         activity_repo: ActivityRepoProtocol | None = None,
+        task_result_history_repo: ExecutionTaskResultsProtocol | None = None,
     ) -> None:
         """Initialize ProvenanceRecorder.
 
@@ -214,6 +232,9 @@ class ProvenanceRecorder:
             Repository for provenance relations (default: MongoProvenanceRelationRepository)
         activity_repo : ActivityRepoProtocol | None
             Repository for activities (default: MongoActivityRepository)
+        task_result_history_repo : ExecutionTaskResultsProtocol | None
+            Task result reader for history backfill
+            (default: MongoTaskResultHistoryRepository, created on first use)
 
         """
         self.parameter_version_repo = parameter_version_repo or MongoParameterVersionRepository()
@@ -221,6 +242,7 @@ class ProvenanceRecorder:
             provenance_relation_repo or MongoProvenanceRelationRepository()
         )
         self.activity_repo = activity_repo or MongoActivityRepository()
+        self._task_result_history_repo = task_result_history_repo
 
     def record_from_task(
         self,
@@ -394,7 +416,7 @@ class ProvenanceRecorder:
             current = self.parameter_version_repo.get_current(**current_lookup)
             return None if current is None else str(current.entity_id)
 
-        entity_id = ParameterVersionDocument.generate_entity_id(
+        entity_id = parameter_version_entity_id(
             parameter_name=parameter_name,
             qid=qid,
             execution_id=source_execution_id,
@@ -550,21 +572,18 @@ class ProvenanceRecorder:
             Number of relations created
 
         """
-        # Import here to avoid circular dependency
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+        task_results = self._task_result_history_repo
+        if task_results is None:
+            # Import here to avoid circular dependency
+            from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+
+            task_results = MongoTaskResultHistoryRepository()
+            self._task_result_history_repo = task_results
 
         relations_created = 0
 
-        # Get all tasks for this execution, sorted by start time
-        tasks = list(
-            TaskResultHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "execution_id": execution_id,
-                }
-            )
-            .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
+        tasks = task_results.list_by_execution(
+            project_id=project_id, execution_id=execution_id, order_by="start_at"
         )
 
         if not tasks:

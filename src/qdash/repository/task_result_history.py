@@ -404,6 +404,34 @@ class MongoTaskResultHistoryRepository:
             finder = finder.limit(limit)
         return list(finder.run())
 
+    def find_by_task_id(self, *, project_id: str, task_id: str) -> TaskResultHistoryDocument | None:
+        """The task result with ``task_id`` in a project, or None."""
+        return TaskResultHistoryDocument.find_one(
+            {"project_id": project_id, "task_id": task_id}
+        ).run()
+
+    def list_by_execution(
+        self,
+        *,
+        project_id: str,
+        execution_id: str,
+        order_by: Literal["start_at", "end_at"] = "start_at",
+        completed_only: bool = False,
+        limit: int | None = None,
+    ) -> list[TaskResultHistoryDocument]:
+        """An execution's task results in ascending ``order_by`` order.
+
+        ``completed_only`` keeps only results with status ``completed``; ``limit`` caps
+        the number of results read.
+        """
+        query: dict[str, Any] = {"project_id": project_id, "execution_id": execution_id}
+        if completed_only:
+            query["status"] = "completed"
+        finder = TaskResultHistoryDocument.find(query).sort([(order_by, SortDirection.ASCENDING)])
+        if limit is not None:
+            finder = finder.limit(limit)
+        return list(finder.run())
+
     def find_with_projection(
         self,
         query: dict[str, Any],
