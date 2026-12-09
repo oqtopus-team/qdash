@@ -1,0 +1,66 @@
+[project]
+name = "qdash-qibocal"
+version = "0.0.1"
+description = "Experimental QDash backend and calibration tasks that run Qibocal protocols on a Qibolab emulator"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.13"
+# QDash itself (the `qdash` distribution with its workflow package) must already be
+# installed in the environment; it is not published to PyPI, so it is not listed here.
+# runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
+# qibocal pulls plotly 7, whose static image export (fig.write_image) needs kaleido 1.
+dependencies = [
+    "kaleido>=1.0.0",
+    "numpy>=1.26.0",
+    "qibo>=0.3.1,<0.4",
+    "qibocal>=0.2.7,<0.3",
+    "qibolab>=0.2.8,<0.3",
+]
+
+[project.entry-points."qdash.calibtasks"]
+qibocal = "qdash_qibocal.tasks"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_qibocal"]
+
+# Lint with the QDash settings; tests follow the same relaxations as the root tests/.
+[tool.ruff]
+extend = "../../pyproject.toml"
+src = ["src", "../../src"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["ANN", "S101", "T201", "RUF002"]
+
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
+
+# `uv run --project ../.. ty check` from this directory type checks the plugin against the
+# QDash checkout. Task classes narrow BaseTask's class-level specs on purpose, as QDash's own
+# calibtasks do, and runtime.py and emulator.py need qibocal and qibolab, which QDash's
+# environment does not install.
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src", "../../src", "../../sdks/python/src", "../../clients/python/src"]
+
+[tool.ty.rules]
+all = "error"
+
+[[tool.ty.overrides]]
+include = ["src/qdash_qibocal/tasks/**"]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"
+incompatible-method-override = "ignore"
+
+[[tool.ty.overrides]]
+include = ["src/qdash_qibocal/runtime.py", "src/qdash_qibocal/emulator.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
