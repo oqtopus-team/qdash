@@ -1,5 +1,5 @@
 import { isRedirect } from "@tanstack/react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { movedTo } from "@/lib/router/movedTo";
 

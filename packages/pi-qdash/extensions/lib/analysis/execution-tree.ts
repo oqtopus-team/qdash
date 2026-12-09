@@ -393,7 +393,8 @@ function muxCandidates(ordered: readonly ExecutionTask[], members: readonly stri
   const memberSet = new Set(members);
   const candidates: ResonatorCandidate[] = [];
   const add = (candidate: ResonatorCandidate) => {
-    if (!candidates.some((known) => sameResonator(known.frequency_ghz, candidate.frequency_ghz))) candidates.push(candidate);
+    if (!candidates.some((known) => sameResonator(known.frequency_ghz, candidate.frequency_ghz)))
+      candidates.push(candidate);
   };
   for (const task of ordered) {
     if (taskName(task) !== MAPPING_TASK || !memberSet.has(taskQid(task))) continue;
@@ -416,8 +417,12 @@ function muxCandidates(ordered: readonly ExecutionTask[], members: readonly stri
     add({
       frequency_ghz: frequency,
       stored_on_qid: taskQid(task),
-      ...(outputNumber(task, "readout_amplitude") !== undefined ? { readout_amplitude: outputNumber(task, "readout_amplitude") } : {}),
-      ...(outputNumber(task, "optimal_power") !== undefined ? { optimal_power: outputNumber(task, "optimal_power") } : {}),
+      ...(outputNumber(task, "readout_amplitude") !== undefined
+        ? { readout_amplitude: outputNumber(task, "readout_amplitude") }
+        : {}),
+      ...(outputNumber(task, "optimal_power") !== undefined
+        ? { optimal_power: outputNumber(task, "optimal_power") }
+        : {}),
       source: "resonator_spectroscopy_output",
       source_task_id: task.task_id ?? null,
     });
@@ -491,7 +496,9 @@ export function buildQidTree(tasks: readonly ExecutionTask[], qid: string, flagg
         : "No CheckResonatorQubitMapping ran for this MUX in this execution, so claimed candidates cannot be told apart; compare the members' resonator spectroscopy outputs instead.",
     },
     downstream,
-    ...(downstreamAll.length > downstream.length ? { downstream_omitted: downstreamAll.length - downstream.length } : {}),
+    ...(downstreamAll.length > downstream.length
+      ? { downstream_omitted: downstreamAll.length - downstream.length }
+      : {}),
   };
 }
 
@@ -525,7 +532,8 @@ export function figureHandles(tree: QidTree): FigureHandle[] {
   for (const task of tree.upstream) if (task.mux_level) push(handle("upstream_mux", task));
   const flaggedMuxNames = new Set(tree.flagged.filter((task) => task.mux_level).map((task) => task.name));
   for (const sibling of tree.mux.siblings) {
-    for (const task of sibling.tasks) if (task.mux_level && flaggedMuxNames.has(task.name)) push(handle("sibling_mux", task));
+    for (const task of sibling.tasks)
+      if (task.mux_level && flaggedMuxNames.has(task.name)) push(handle("sibling_mux", task));
   }
   return handles;
 }

@@ -27,16 +27,30 @@ import {
 import type { QDashConnection } from "../server/auth.ts";
 import { acceptsImages, newestMessages } from "../context/figure-context.ts";
 import { hostRecord } from "../context/evaluate.ts";
-import { acceptsKnowledge, fetchTaskKnowledgeResponse, referenceOf } from "../context/knowledge-context.ts";
+import {
+  acceptsKnowledge,
+  fetchTaskKnowledgeResponse,
+  referenceOf,
+} from "../context/knowledge-context.ts";
 import { hydrateEvaluationArgs } from "@oqtopus-team/pi-qdash/extensions/lib/qcal/qcal-hydration.ts";
-import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import {
+  QDASH_TOOL_NAMESPACE,
+  SCRIPT_DATA_DESCRIPTION,
+} from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import {
   canonicalArgs,
   HOST_WRITE_APPROVAL_KEY,
   unserializableArgsMessage,
 } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
-import { isWaitToolName, WAIT_SPECS, type WaitSpec } from "@oqtopus-team/pi-qdash/extensions/lib/session/waits.ts";
-import { HOST_MODEL_KEY, HOST_NAME_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
+import {
+  isWaitToolName,
+  WAIT_SPECS,
+  type WaitSpec,
+} from "@oqtopus-team/pi-qdash/extensions/lib/session/waits.ts";
+import {
+  HOST_MODEL_KEY,
+  HOST_NAME_KEY,
+} from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
 import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/policy/agent-session-policy.ts";
 import { connectClient } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection.ts";
 import {
@@ -142,7 +156,11 @@ export type ApprovalPreviewResolver = (
   connection: QDashConnection,
 ) => Promise<ApprovalPreview>;
 
-export const fetchApprovalPreview: ApprovalPreviewResolver = async (_toolName, args, connection) => {
+export const fetchApprovalPreview: ApprovalPreviewResolver = async (
+  _toolName,
+  args,
+  connection,
+) => {
   const client = await connectClient(connection.toolArgs);
   return resolvePipelinePlanPreview(client.qdash.pipelines, args);
 };
@@ -221,7 +239,9 @@ export async function runCodingAgentTool(
     hasPendingMessages: () => false,
     // pi-qdash reports QDash records as written by this host, with this model (host-model.ts).
     [HOST_NAME_KEY]: "qdash-web-agent",
-    ...(modelRef ? { [HOST_MODEL_KEY]: { provider: modelRef.provider, id: modelRef.modelId } } : {}),
+    ...(modelRef
+      ? { [HOST_MODEL_KEY]: { provider: modelRef.provider, id: modelRef.modelId } }
+      : {}),
     ...(approved
       ? {
           [HOST_WRITE_APPROVAL_KEY]: {
@@ -277,7 +297,11 @@ export class ToolCancelled extends Error {
  * would keep the conversation busy, and the chat would refuse the user's next
  * message. The tool's own promise is left to finish or time out on its own.
  */
-export function untilAborted<T>(run: Promise<T>, signal: AbortSignal | undefined, toolName: string): Promise<T> {
+export function untilAborted<T>(
+  run: Promise<T>,
+  signal: AbortSignal | undefined,
+  toolName: string,
+): Promise<T> {
   if (!signal) return run;
   if (signal.aborted) {
     // The call already started; its later rejection must not go unhandled.
@@ -396,7 +420,11 @@ export function adaptCodingAgentTool(
         const spec: WaitSpec<object, unknown> = {
           ...wait,
           check: (client, params) =>
-            untilAborted(wait.check(client, params, context.abortSignal), context.abortSignal, tool.name),
+            untilAborted(
+              wait.check(client, params, context.abortSignal),
+              context.abortSignal,
+              tool.name,
+            ),
         };
         const step = await parkingWait(spec, approvalArgs(args), api, context, connection);
         if (!("content" in step)) return step;
@@ -639,8 +667,7 @@ export function buildQDashExtension(
   const writes = new Map<string, CodingAgentTool>();
   const nested = new Set<string>();
   const deferred = new Set<string>();
-  const trusted = (extension: { path?: string }) =>
-    isTrusted(extension, localExtensionRoots);
+  const trusted = (extension: { path?: string }) => isTrusted(extension, localExtensionRoots);
   // Pinned extensions first, so a trusted definition is the one that replaces.
   const ordered = [...extensions].sort((a, b) => Number(trusted(a)) - Number(trusted(b)));
   for (const extension of ordered) {
@@ -688,7 +715,11 @@ export function buildQDashExtension(
     }
   }
   return {
-    extension: defineExtension({ name: "qdash", namespace: QDASH_TOOL_NAMESPACE, tools: [...tools.values()] }),
+    extension: defineExtension({
+      name: "qdash",
+      namespace: QDASH_TOOL_NAMESPACE,
+      tools: [...tools.values()],
+    }),
     writeTools: new QDashWriteTools(writes, modelRuntime, cwd, connection),
     nestedTools: [...nested],
     deferredTools: [...deferred],

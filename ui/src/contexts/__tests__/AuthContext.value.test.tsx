@@ -1,5 +1,5 @@
 import { cleanup, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { renderWithRouter } from "@/test/router";

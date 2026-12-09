@@ -4,7 +4,12 @@ import { defineTool } from "@earendil-works/pi-durable";
 import { Type, type Static } from "typebox";
 
 import { isNestedReadTool } from "./allowed-tools.ts";
-import { classifierLabel, selectClassifierModel, type ClassifierModels, type Log } from "../config/classifier-models.ts";
+import {
+  classifierLabel,
+  selectClassifierModel,
+  type ClassifierModels,
+  type Log,
+} from "../config/classifier-models.ts";
 import { classifyWithin } from "./classify-tool.ts";
 import {
   UI_BLOCK_VERSION,
@@ -83,7 +88,11 @@ export interface PresentationConfig {
  * majority and 0.2 for a lead no close second can match. Both are heuristics
  * for when a fixed layout is worth showing, not calibrated guarantees.
  */
-export const PRESENTATION_DEFAULTS = { minProbability: 0.6, minMargin: 0.2, timeoutMs: 5_000 } as const;
+export const PRESENTATION_DEFAULTS = {
+  minProbability: 0.6,
+  minMargin: 0.2,
+  timeoutMs: 5_000,
+} as const;
 
 /**
  * Offer `present_results` with the first usable model classifier.yaml
@@ -92,7 +101,10 @@ export const PRESENTATION_DEFAULTS = { minProbability: 0.6, minMargin: 0.2, time
  * endpoint, token or credentials): the chat then has no `present_results` and
  * renders as before. Never picks a model classifier.yaml does not declare.
  */
-export function configurePresentation(classifiers: ClassifierModels, log: Log): PresentationConfig | undefined {
+export function configurePresentation(
+  classifiers: ClassifierModels,
+  log: Log,
+): PresentationConfig | undefined {
   const selected = selectClassifierModel(classifiers);
   if ("error" in selected) {
     log.log(`[agent-runtime] present_results not offered: ${selected.error}`);
@@ -117,7 +129,8 @@ export const PRESENTATION_LIMITS = {
 const STATUSES = ["ok", "warning", "failed", "unknown"] as const;
 type RecordStatus = (typeof STATUSES)[number];
 
-const label = (maxLength: number, description: string) => Type.String({ minLength: 1, maxLength, description });
+const label = (maxLength: number, description: string) =>
+  Type.String({ minLength: 1, maxLength, description });
 
 export const PRESENT_PARAMETERS = Type.Object(
   {
@@ -134,7 +147,10 @@ export const PRESENT_PARAMETERS = Type.Object(
     records: Type.Array(
       Type.Object(
         {
-          subject: label(60, "What the record describes: a qubit (Q03), a coupling (Q03-Q04), or an execution id."),
+          subject: label(
+            60,
+            "What the record describes: a qubit (Q03), a coupling (Q03-Q04), or an execution id.",
+          ),
           status: Type.Optional(
             Type.Unsafe<RecordStatus>({
               type: "string",
@@ -143,7 +159,10 @@ export const PRESENT_PARAMETERS = Type.Object(
             }),
           ),
           message: Type.Optional(
-            Type.String({ maxLength: 300, description: "A status or error message from a tool result." }),
+            Type.String({
+              maxLength: 300,
+              description: "A status or error message from a tool result.",
+            }),
           ),
           values: Type.Array(
             Type.Object(
@@ -171,8 +190,12 @@ type PresentRecord = PresentArgs["records"][number];
 
 /** What the classifier sees: the request and the shape of the data, never a value. */
 export function classifierState(args: PresentArgs): JsonObject {
-  const names = [...new Set(args.records.flatMap((record) => record.values.map((value) => value.name)))];
-  const statuses = [...new Set(args.records.map((record) => record.status).filter((s) => s !== undefined))];
+  const names = [
+    ...new Set(args.records.flatMap((record) => record.values.map((value) => value.name))),
+  ];
+  const statuses = [
+    ...new Set(args.records.map((record) => record.status).filter((s) => s !== undefined)),
+  ];
   return {
     request: args.request.slice(0, PRESENTATION_LIMITS.maxRequestChars),
     ...(args.title ? { title: args.title } : {}),
@@ -231,24 +254,41 @@ export function decideCategory(
   }
   const probabilities = CATEGORY_LABELS.map((category) => answer.probabilities[category]);
   if (probabilities.some((p) => typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 1)) {
-    return { outcome: "fallback", reason: "invalid classifier answer: probabilities missing or out of range" };
+    return {
+      outcome: "fallback",
+      reason: "invalid classifier answer: probabilities missing or out of range",
+    };
   }
   // Allow rounding noise, but never normalize malformed service output ourselves.
   const total = probabilities.reduce((sum, probability) => sum + probability, 0);
-  if (Object.keys(answer.probabilities).length !== CATEGORY_LABELS.length || Math.abs(total - 1) > 1e-6) {
-    return { outcome: "fallback", reason: "invalid classifier answer: probabilities must sum to one over the known categories" };
+  if (
+    Object.keys(answer.probabilities).length !== CATEGORY_LABELS.length ||
+    Math.abs(total - 1) > 1e-6
+  ) {
+    return {
+      outcome: "fallback",
+      reason: "invalid classifier answer: probabilities must sum to one over the known categories",
+    };
   }
   if (!CATEGORY_LABELS.includes(answer.choice as PresentationCategory)) {
-    return { outcome: "fallback", reason: `invalid classifier answer: unknown category ${JSON.stringify(answer.choice)}` };
+    return {
+      outcome: "fallback",
+      reason: `invalid classifier answer: unknown category ${JSON.stringify(answer.choice)}`,
+    };
   }
   const choice = answer.choice as PresentationCategory;
   const probability = answer.probabilities[choice]!;
   const runnerUp = Math.max(
-    ...CATEGORY_LABELS.filter((category) => category !== choice).map((category) => answer.probabilities[category]!),
+    ...CATEGORY_LABELS.filter((category) => category !== choice).map(
+      (category) => answer.probabilities[category]!,
+    ),
   );
   const margin = probability - runnerUp;
   if (margin < 0) {
-    return { outcome: "fallback", reason: "invalid classifier answer: choice is not the most probable category" };
+    return {
+      outcome: "fallback",
+      reason: "invalid classifier answer: choice is not the most probable category",
+    };
   }
   if (probability < thresholds.minProbability || margin < thresholds.minMargin) {
     return {
@@ -267,7 +307,12 @@ type Cell = string | number | null;
 type Element = { type: string; props: Record<string, unknown>; children: string[] };
 type TemplateResult = { ok: true; spec: unknown } | { ok: false; reason: string };
 
-const TONE: Record<RecordStatus, string> = { ok: "success", warning: "warning", failed: "error", unknown: "neutral" };
+const TONE: Record<RecordStatus, string> = {
+  ok: "success",
+  warning: "warning",
+  failed: "error",
+  unknown: "neutral",
+};
 const DEFAULT_TITLE: Record<Exclude<PresentationCategory, "text">, string> = {
   calibration_summary: "Calibration summary",
   execution_comparison: "Execution comparison",
@@ -297,7 +342,8 @@ function columnsOf(records: readonly PresentRecord[]): Column[] {
   });
 }
 
-const headerOf = (column: Column) => (column.unit ? `${column.name} (${column.unit})` : column.name);
+const headerOf = (column: Column) =>
+  column.unit ? `${column.name} (${column.unit})` : column.name;
 
 /** A record's value for a column, unchanged; with its unit as text only when the column mixes units. */
 function cellOf(record: PresentRecord, column: Column): Cell {
@@ -317,14 +363,28 @@ function frame(
   body: [string, Element][],
 ): { root: string; elements: Record<string, Element> } {
   const elements: [string, Element][] = [
-    ["root", { type: "Card", props: { title: args.title ?? DEFAULT_TITLE[category] }, children: [...body.map(([id]) => id), "source"] }],
+    [
+      "root",
+      {
+        type: "Card",
+        props: { title: args.title ?? DEFAULT_TITLE[category] },
+        children: [...body.map(([id]) => id), "source"],
+      },
+    ],
     ...body,
-    ["source", { type: "Text", props: { text: provenance(args.sources), variant: "muted" }, children: [] }],
+    [
+      "source",
+      { type: "Text", props: { text: provenance(args.sources), variant: "muted" }, children: [] },
+    ],
   ];
   return { root: "root", elements: Object.fromEntries(elements) };
 }
 
-function table(caption: string | undefined, columns: { key: string; label: string; align?: string }[], rows: Record<string, Cell>[]): Element {
+function table(
+  caption: string | undefined,
+  columns: { key: string; label: string; align?: string }[],
+  rows: Record<string, Cell>[],
+): Element {
   return { type: "Table", props: { ...(caption ? { caption } : {}), columns, rows }, children: [] };
 }
 
@@ -351,7 +411,10 @@ function summaryTemplate(args: PresentArgs): TemplateResult {
       },
     ]);
     const body: [string, Element][] = [
-      ["metrics", { type: "Stack", props: { direction: "horizontal" }, children: metrics.map(([id]) => id) }],
+      [
+        "metrics",
+        { type: "Stack", props: { direction: "horizontal" }, children: metrics.map(([id]) => id) },
+      ],
       ...metrics,
     ];
     if (record.message) {
@@ -363,7 +426,10 @@ function summaryTemplate(args: PresentArgs): TemplateResult {
   const hasMessage = args.records.some((record) => record.message);
   const fixed = 1 + Number(hasStatus) + Number(hasMessage);
   if (columns.length + fixed > MAX_COLUMNS) {
-    return { ok: false, reason: `${columns.length} distinct values do not fit a ${MAX_COLUMNS}-column table` };
+    return {
+      ok: false,
+      reason: `${columns.length} distinct values do not fit a ${MAX_COLUMNS}-column table`,
+    };
   }
   const tableColumns = [
     { key: "subject", label: "Subject" },
@@ -377,14 +443,20 @@ function summaryTemplate(args: PresentArgs): TemplateResult {
     ...Object.fromEntries(columns.map((column, i) => [`v${i}`, cellOf(record, column)])),
     ...(hasMessage ? { message: record.message || null } : {}),
   }));
-  return { ok: true, spec: frame(args, "calibration_summary", [["table", table(undefined, tableColumns, rows)]]) };
+  return {
+    ok: true,
+    spec: frame(args, "calibration_summary", [["table", table(undefined, tableColumns, rows)]]),
+  };
 }
 
 function comparisonTemplate(args: PresentArgs): TemplateResult {
   const { records } = args;
   if (records.length < 2) return { ok: false, reason: "a comparison needs at least two records" };
   if (records.length + 1 > MAX_COLUMNS) {
-    return { ok: false, reason: `${records.length} records do not fit a ${MAX_COLUMNS}-column comparison` };
+    return {
+      ok: false,
+      reason: `${records.length} records do not fit a ${MAX_COLUMNS}-column comparison`,
+    };
   }
   const columns = columnsOf(records);
   if (columns.length === 0) return { ok: false, reason: "the records have no values to compare" };
@@ -397,17 +469,29 @@ function comparisonTemplate(args: PresentArgs): TemplateResult {
     ...Object.fromEntries(records.map((record, i) => [`r${i}`, cellOf(record, column)])),
   }));
   if (records.some((record) => record.status)) {
-    rows.unshift({ name: "Status", ...Object.fromEntries(records.map((record, i) => [`r${i}`, record.status ?? null])) });
+    rows.unshift({
+      name: "Status",
+      ...Object.fromEntries(records.map((record, i) => [`r${i}`, record.status ?? null])),
+    });
   }
-  return { ok: true, spec: frame(args, "execution_comparison", [["table", table(undefined, tableColumns, rows)]]) };
+  return {
+    ok: true,
+    spec: frame(args, "execution_comparison", [["table", table(undefined, tableColumns, rows)]]),
+  };
 }
 
 function failureTemplate(args: PresentArgs): TemplateResult {
-  const failing = args.records.filter((record) => record.status === "failed" || record.status === "warning");
-  if (failing.length === 0) return { ok: false, reason: "no record has a failed or warning status" };
+  const failing = args.records.filter(
+    (record) => record.status === "failed" || record.status === "warning",
+  );
+  if (failing.length === 0)
+    return { ok: false, reason: "no record has a failed or warning status" };
   const columns = columnsOf(failing);
   if (columns.length + 3 > MAX_COLUMNS) {
-    return { ok: false, reason: `${columns.length} distinct values do not fit a ${MAX_COLUMNS}-column table` };
+    return {
+      ok: false,
+      reason: `${columns.length} distinct values do not fit a ${MAX_COLUMNS}-column table`,
+    };
   }
   const anyFailed = failing.some((record) => record.status === "failed");
   const tableColumns = [
@@ -440,12 +524,18 @@ function failureTemplate(args: PresentArgs): TemplateResult {
 }
 
 /** The spec of a category built from `args` alone, or why the records do not fit it. */
-export function renderTemplate(category: Exclude<PresentationCategory, "text">, args: PresentArgs): TemplateResult {
+export function renderTemplate(
+  category: Exclude<PresentationCategory, "text">,
+  args: PresentArgs,
+): TemplateResult {
   for (const record of args.records) {
     const names = new Set<string>();
     for (const value of record.values) {
       if (names.has(value.name)) {
-        return { ok: false, reason: `duplicate value name ${JSON.stringify(value.name)} in record ${JSON.stringify(record.subject)}; use distinct names or render_ui to preserve all values` };
+        return {
+          ok: false,
+          reason: `duplicate value name ${JSON.stringify(value.name)} in record ${JSON.stringify(record.subject)}; use distinct names or render_ui to preserve all values`,
+        };
       }
       names.add(value.name);
     }
@@ -493,9 +583,18 @@ function buildClassifyTool(config: PresentationConfig) {
       );
       const ok = result.stopReason === "stop";
       return {
-        output: [{ type: "text" as const, text: ok ? `classified with ${label}` : `classifier ${result.stopReason}` }],
+        output: [
+          {
+            type: "text" as const,
+            text: ok ? `classified with ${label}` : `classifier ${result.stopReason}`,
+          },
+        ],
         structuredOutput: JSON.parse(
-          JSON.stringify({ stopReason: result.stopReason, errorMessage: result.errorMessage, answers: result.answers }),
+          JSON.stringify({
+            stopReason: result.stopReason,
+            errorMessage: result.errorMessage,
+            answers: result.answers,
+          }),
         ) as JsonValue,
         ...(ok ? {} : { isError: true }),
         ...(result.usage ? { usage: result.usage } : {}),
@@ -570,16 +669,26 @@ export function buildPresentationTools(config: PresentationConfig) {
         );
       }
 
-      const nested = await api.executeTool(CLASSIFY_TOOL, { state: classifierState(args) as unknown as JsonValue }, context, {
-        key: CLASSIFY_KEY,
-        progress: false,
-      });
+      const nested = await api.executeTool(
+        CLASSIFY_TOOL,
+        { state: classifierState(args) as unknown as JsonValue },
+        context,
+        {
+          key: CLASSIFY_KEY,
+          progress: false,
+        },
+      );
       const result = nested.structuredOutput as ClassifierResult | undefined;
       const decision = result
         ? decideCategory(result, config)
         : {
             outcome: "fallback" as const,
-            reason: `classifier did not finish: ${nested.diagnostics.map((d) => d.message).join("; ").slice(0, 200) || "no result"}`,
+            reason: `classifier did not finish: ${
+              nested.diagnostics
+                .map((d) => d.message)
+                .join("; ")
+                .slice(0, 200) || "no result"
+            }`,
           };
       const base = { classifier };
       if (decision.outcome === "fallback") {
@@ -601,7 +710,9 @@ export function buildPresentationTools(config: PresentationConfig) {
       const built = renderTemplate(category, args);
       const valid = built.ok ? validateUiSpec(built.spec) : undefined;
       if (!built.ok || !valid?.ok) {
-        const reason = built.ok ? `template spec invalid: ${valid!.ok ? "" : valid!.errors.slice(0, 3).join("; ")}` : built.reason;
+        const reason = built.ok
+          ? `template spec invalid: ${valid!.ok ? "" : valid!.errors.slice(0, 3).join("; ")}`
+          : built.reason;
         return textResult(`No ${category} layout (${reason}). ${FALLBACK_ADVICE}`, {
           ...base,
           outcome: "fallback",
@@ -611,7 +722,11 @@ export function buildPresentationTools(config: PresentationConfig) {
           reason,
         });
       }
-      const ui: UiBlockPayload = { version: UI_BLOCK_VERSION, spec: valid.spec, fallback: uiSpecToText(valid.spec) };
+      const ui: UiBlockPayload = {
+        version: UI_BLOCK_VERSION,
+        spec: valid.spec,
+        fallback: uiSpecToText(valid.spec),
+      };
       return textResult(
         `Shown in the chat as a ${category.replace("_", " ")} of the values you passed. Do not repeat them in full; summarize what they mean and say where they came from.`,
         { ...base, outcome: "template", category, probability, margin },

@@ -40,7 +40,11 @@ async function runSpec(spec, client, params) {
   throw spec.timeoutError(params, timing);
 }
 
-const execution = (status, pipeline) => ({ execution_id: "e1", status, ...(pipeline ? { pipeline: { status: pipeline } } : {}) });
+const execution = (status, pipeline) => ({
+  execution_id: "e1",
+  status,
+  ...(pipeline ? { pipeline: { status: pipeline } } : {}),
+});
 
 const SEQUENCES = [
   [execution("running"), execution("completed")],
@@ -61,21 +65,45 @@ test("an execution wait stops on the value the client's loop stops on", async ()
     assert.deepEqual(value, expected, JSON.stringify(sequence));
     assert.equal(polls, sdk.calls(), JSON.stringify(sequence));
   }
-  assert.deepEqual([...EXECUTION_TERMINAL_STATUSES].sort(), ["canceled", "cancelled", "completed", "crashed", "failed"]);
+  assert.deepEqual([...EXECUTION_TERMINAL_STATUSES].sort(), [
+    "canceled",
+    "cancelled",
+    "completed",
+    "crashed",
+    "failed",
+  ]);
 });
 
 test("an agent action wait stops on the value the client's loop stops on", async () => {
-  const action = (fields) => ({ action_id: "a1", execution_status: "pending", operation_id: null, execution_id: null, ...fields });
+  const action = (fields) => ({
+    action_id: "a1",
+    execution_status: "pending",
+    operation_id: null,
+    execution_id: null,
+    ...fields,
+  });
   const cases = [
     { waitForExecution: false, method: "waitForAgentAction", sequence: [action({}), action({ operation_id: "op" })] },
-    { waitForExecution: true, method: "waitForAgentActionExecution", sequence: [action({ operation_id: "op" }), action({ operation_id: "op", execution_id: "e1" })] },
-    { waitForExecution: true, method: "waitForAgentActionExecution", sequence: [action({}), action({ execution_status: "failed" })] },
+    {
+      waitForExecution: true,
+      method: "waitForAgentActionExecution",
+      sequence: [action({ operation_id: "op" }), action({ operation_id: "op", execution_id: "e1" })],
+    },
+    {
+      waitForExecution: true,
+      method: "waitForAgentActionExecution",
+      sequence: [action({}), action({ execution_status: "failed" })],
+    },
   ];
   for (const { waitForExecution, method, sequence } of cases) {
     const sdk = fakeClient("getAgentAction", sequence);
     const expected = await sdk.client[method]("s1", "a1", { pollIntervalSeconds: 0 });
     const step = fakeClient("getAgentAction", sequence);
-    const { value, polls } = await runSpec(WAIT_AGENT_ACTION, step.client, { sessionId: "s1", actionId: "a1", waitForExecution });
+    const { value, polls } = await runSpec(WAIT_AGENT_ACTION, step.client, {
+      sessionId: "s1",
+      actionId: "a1",
+      waitForExecution,
+    });
     assert.deepEqual(value, expected);
     assert.equal(polls, sdk.calls());
   }
@@ -83,19 +111,34 @@ test("an agent action wait stops on the value the client's loop stops on", async
 
 test("timing, validation and timeout errors match the client's", async () => {
   assert.deepEqual(WAIT_EXECUTION.timing({ executionId: "e1" }), { timeoutSeconds: 600, pollIntervalSeconds: 0.5 });
-  assert.deepEqual(WAIT_AGENT_ACTION.timing({ sessionId: "s", actionId: "a" }), { timeoutSeconds: 120, pollIntervalSeconds: 0.5 });
-  assert.deepEqual(WAIT_AGENT_ACTION.timing({ sessionId: "s", actionId: "a", waitForExecution: true }), { timeoutSeconds: 600, pollIntervalSeconds: 0.5 });
+  assert.deepEqual(WAIT_AGENT_ACTION.timing({ sessionId: "s", actionId: "a" }), {
+    timeoutSeconds: 120,
+    pollIntervalSeconds: 0.5,
+  });
+  assert.deepEqual(WAIT_AGENT_ACTION.timing({ sessionId: "s", actionId: "a", waitForExecution: true }), {
+    timeoutSeconds: 600,
+    pollIntervalSeconds: 0.5,
+  });
   assert.throws(() => WAIT_EXECUTION.timing({ executionId: "e1", timeoutSeconds: -1 }), /must be non-negative/);
 
   const running = fakeClient("getExecution", [execution("running")]);
-  const sdkError = await running.client.waitForExecution("e1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }).catch((error) => error);
+  const sdkError = await running.client
+    .waitForExecution("e1", { timeoutSeconds: 0, pollIntervalSeconds: 0 })
+    .catch((error) => error);
   const ours = WAIT_EXECUTION.timeoutError({ executionId: "e1" }, { timeoutSeconds: 0, pollIntervalSeconds: 0 });
   assert.ok(ours instanceof QDashTimeoutError);
   assert.equal(ours.message, sdkError.message);
 
-  const pending = fakeClient("getAgentAction", [{ execution_status: "pending", operation_id: null, execution_id: null }]);
-  for (const [method, waitForExecution] of [["waitForAgentAction", false], ["waitForAgentActionExecution", true]]) {
-    const error = await pending.client[method]("s1", "a1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }).catch((e) => e);
+  const pending = fakeClient("getAgentAction", [
+    { execution_status: "pending", operation_id: null, execution_id: null },
+  ]);
+  for (const [method, waitForExecution] of [
+    ["waitForAgentAction", false],
+    ["waitForAgentActionExecution", true],
+  ]) {
+    const error = await pending.client[method]("s1", "a1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }).catch(
+      (e) => e,
+    );
     const params = { sessionId: "s1", actionId: "a1", waitForExecution };
     assert.equal(WAIT_AGENT_ACTION.timeoutError(params, { timeoutSeconds: 0 }).message, error.message);
   }
@@ -103,7 +146,11 @@ test("timing, validation and timeout errors match the client's", async () => {
 
 test("results are pi-qdash's tool results with links and redaction", () => {
   const { client } = fakeClient("getExecution", []);
-  const result = WAIT_EXECUTION.result(client, { executionId: "e1" }, { execution_id: "e1", chip_id: "A", status: "completed", api_token: "secret" });
+  const result = WAIT_EXECUTION.result(
+    client,
+    { executionId: "e1" },
+    { execution_id: "e1", chip_id: "A", status: "completed", api_token: "secret" },
+  );
   assert.equal(result.details.tool, "qdash_wait_execution");
   assert.equal(result.details.executionId, "e1");
   assert.equal(result.details.webBaseUrl, "https://qdash.example");
@@ -111,7 +158,11 @@ test("results are pi-qdash's tool results with links and redaction", () => {
   assert.ok(result.details.data._links);
   assert.deepEqual(JSON.parse(result.content[0].text), result.details.data);
   assert.equal(WAIT_AGENT_ACTION.result(client, {}, { action_id: "a1" }).details.tool, "qdash_wait_agent_action");
-  assert.deepEqual(Object.keys(WAIT_SPECS).sort(), ["qdash_wait_agent_action", "qdash_wait_agent_intervention", "qdash_wait_execution"]);
+  assert.deepEqual(Object.keys(WAIT_SPECS).sort(), [
+    "qdash_wait_agent_action",
+    "qdash_wait_agent_intervention",
+    "qdash_wait_execution",
+  ]);
   assert.ok(isWaitToolName("qdash_wait_execution"));
   assert.ok(!isWaitToolName("qdash_wait_agent_candidate_apply"));
   assert.ok(!isWaitToolName("toString"));
@@ -214,7 +265,11 @@ test("a read still running at the deadline ends the wait with the timeout error,
 });
 
 test("a read failure ends the wait with that failure", async () => {
-  const spec = scriptedSpec([async () => { throw new Error("HTTP 500"); }]);
+  const spec = scriptedSpec([
+    async () => {
+      throw new Error("HTTP 500");
+    },
+  ]);
   await assert.rejects(pollUntilSettled(spec, {}, {}), /HTTP 500/);
   assert.equal(spec.calls, 1);
 });
@@ -228,11 +283,23 @@ test("an intervention poll stops before its next request once cancelled", async 
       controller.abort();
       return { session_id: "s1", status: "waiting_for_human", active_intervention_id: "int-1" };
     },
-    async getAgentIntervention() { reads.push("intervention"); return { status: "open" }; },
-    async listAgentActions() { reads.push("actions"); return []; },
-    async listAgentInterventions() { reads.push("interventions"); return []; },
+    async getAgentIntervention() {
+      reads.push("intervention");
+      return { status: "open" };
+    },
+    async listAgentActions() {
+      reads.push("actions");
+      return [];
+    },
+    async listAgentInterventions() {
+      reads.push("interventions");
+      return [];
+    },
   };
-  await assert.rejects(WAIT_AGENT_INTERVENTION.check(client, { sessionId: "s1" }, controller.signal), (error) => error.name === "AbortError");
+  await assert.rejects(
+    WAIT_AGENT_INTERVENTION.check(client, { sessionId: "s1" }, controller.signal),
+    (error) => error.name === "AbortError",
+  );
   assert.deepEqual(reads, ["session"]);
 });
 
@@ -242,7 +309,10 @@ test("a failed run's wait result adds the mechanical next step after the unchang
   const result = WAIT_AGENT_ACTION.result(client, {}, failed);
   assert.deepEqual(JSON.parse(result.content[0].text), result.details.data);
   assert.equal(result.content.length, 2);
-  assert.match(result.content[1].text, /^Next: Action a9 did not complete\. .*call qdash_request_agent_human now, citing it in attemptActionIds, before any wider research\./);
+  assert.match(
+    result.content[1].text,
+    /^Next: Action a9 did not complete\. .*call qdash_request_agent_human now, citing it in attemptActionIds, before any wider research\./,
+  );
   for (const action of [
     { action_id: "a1", action_type: "run_task", execution_status: "running", execution_id: "e1" },
     { action_id: "a2", action_type: "run_task", execution_status: "completed", execution_id: "e2" },

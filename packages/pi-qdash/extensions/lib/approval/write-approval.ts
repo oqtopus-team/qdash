@@ -163,8 +163,17 @@ const gateApprovals = new Map<string, GateApproval>();
  * Record that the user approved `toolName` call `toolCallId` with canonical arguments `args`,
  * and the preview the dialog showed with them, when the call needed one.
  */
-export function recordGateApproval(toolCallId: string, toolName: string, args: string, preview?: ApprovalPreview): void {
-  gateApprovals.set(toolCallId, { toolName, args, ...(preview ? { preview: deepFrozen(structuredClone(preview)) } : {}) });
+export function recordGateApproval(
+  toolCallId: string,
+  toolName: string,
+  args: string,
+  preview?: ApprovalPreview,
+): void {
+  gateApprovals.set(toolCallId, {
+    toolName,
+    args,
+    ...(preview ? { preview: deepFrozen(structuredClone(preview)) } : {}),
+  });
 }
 
 function deepFrozen<T>(value: T): T {
@@ -256,7 +265,8 @@ export async function requireWriteApproval(
   if (gate !== undefined) {
     // Single use: whatever the outcome, this approval is spent.
     gateApprovals.delete(toolCallId);
-    if (gate.toolName !== toolName || canonicalArgs(params) !== gate.args) throw new Error(changedArgsMessage(toolName));
+    if (gate.toolName !== toolName || canonicalArgs(params) !== gate.args)
+      throw new Error(changedArgsMessage(toolName));
     if (needsPreview && !gate.preview) throw new Error(missingPreviewMessage(toolName));
     return needsPreview ? gate.preview : undefined;
   }

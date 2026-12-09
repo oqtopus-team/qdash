@@ -82,18 +82,26 @@ export async function resolvePipelinePlanPreview(
   const backendName = text(plan.backend_name);
   const expiresAt = text(plan.expires_at instanceof Date ? plan.expires_at.toISOString() : plan.expires_at);
   if (plan.plan_id !== planId || !reviewDigest || !chipId || !backendName || !expiresAt) {
-    throw new Error(`QDash answered for plan ${planId} without its ID, chip, backend, expiry or review digest; it cannot be shown for approval.`);
+    throw new Error(
+      `QDash answered for plan ${planId} without its ID, chip, backend, expiry or review digest; it cannot be shown for approval.`,
+    );
   }
   if (plan.expired === true || !(Date.parse(expiresAt) > now())) {
-    throw new Error(`Plan ${planId} expired at ${expiresAt}; it cannot be run or renewed. Build the spec again and store a new plan with qdash_create_pipeline_plan.`);
+    throw new Error(
+      `Plan ${planId} expired at ${expiresAt}; it cannot be run or renewed. Build the spec again and store a new plan with qdash_create_pipeline_plan.`,
+    );
   }
   if (text(args.chipId) !== chipId) {
     throw new Error(`Plan ${planId} is for chip ${chipId}, not ${String(args.chipId)}; nothing was started.`);
   }
   if (args.backendName !== undefined && text(args.backendName) !== backendName) {
-    throw new Error(`Plan ${planId} is for backend ${backendName}, not ${String(args.backendName)}; nothing was started.`);
+    throw new Error(
+      `Plan ${planId} is for backend ${backendName}, not ${String(args.backendName)}; nothing was started.`,
+    );
   }
-  const targetQids = Array.isArray(plan.target_qids) ? plan.target_qids.filter((qid): qid is string => typeof qid === "string") : [];
+  const targetQids = Array.isArray(plan.target_qids)
+    ? plan.target_qids.filter((qid): qid is string => typeof qid === "string")
+    : [];
   return {
     kind: "calibration_pipeline_plan",
     planId,
@@ -113,8 +121,10 @@ export function planBindingProblem(
 ): string | null {
   const shown = preview as Partial<PipelinePlanApprovalPreview> | undefined;
   if (!shown || shown.kind !== "calibration_pipeline_plan" || !text(shown.reviewDigest)) {
-    return "qdash_run_pipeline was not run: its approval does not carry the plan the user was shown, so it does not cover running plan " +
-      `${String(args.planId)}. Call qdash_run_pipeline again so the plan is shown for approval.`;
+    return (
+      "qdash_run_pipeline was not run: its approval does not carry the plan the user was shown, so it does not cover running plan " +
+      `${String(args.planId)}. Call qdash_run_pipeline again so the plan is shown for approval.`
+    );
   }
   if (shown.planId !== args.planId || shown.chipId !== args.chipId) {
     return "qdash_run_pipeline was not run: the plan or chip differs from the one the user approved.";
@@ -161,7 +171,8 @@ function stepLine(step: PreviewStep, spec: unknown): string[] {
   if (Object.keys(settings).length) lines.push(`   settings ${JSON.stringify(settings)}`);
   for (const call of step.calls ?? []) {
     const id = call.call_id && call.call_id !== call.name ? ` [${call.call_id}]` : "";
-    const settings = call.settings && Object.keys(call.settings as object).length ? ` ${JSON.stringify(call.settings)}` : "";
+    const settings =
+      call.settings && Object.keys(call.settings as object).length ? ` ${JSON.stringify(call.settings)}` : "";
     lines.push(`   - ${call.name}${id} on_failure=${call.on_failure ?? "stop"}${settings}`);
   }
   return lines;
@@ -183,7 +194,9 @@ export function formatPlanApprovalPreview(preview: PipelinePlanApprovalPreview):
     `Stored pipeline plan ${preview.planId}${name} on chip ${preview.chipId} (backend ${preview.backendName}).`,
     `Review digest ${preview.reviewDigest}; expires ${preview.expiresAt}. The approval covers exactly this content.`,
     `Starting qubits (${preview.targetQids.length}): ${preview.targetQids.join(", ") || "none"}` +
-      (targets?.mux_ids?.length ? ` (MUX ${targets.mux_ids.join(", ")}${targets.exclude_qids?.length ? `, excluding ${targets.exclude_qids.join(", ")}` : ""})` : "") +
+      (targets?.mux_ids?.length
+        ? ` (MUX ${targets.mux_ids.join(", ")}${targets.exclude_qids?.length ? `, excluding ${targets.exclude_qids.join(", ")}` : ""})`
+        : "") +
       (targets?.pairs?.length ? ` (pairs ${targets.pairs.map((pair) => pair.join("->")).join(", ")})` : ""),
     "Filters and CR schedules choose later qubits and couplings from results while the run goes.",
     `${plan.task_run_count ?? 0} task calls per target. Default run parameters: ${JSON.stringify(plan.default_run_parameters ?? {})}`,

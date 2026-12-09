@@ -92,7 +92,11 @@ export class ExecWorkspace {
   }
 
   private async prepare(): Promise<void> {
-    const result = await this.envAt(dirname(this.cwd)).createDir(this.cwd, { recursive: true }, BACKGROUND_CONTEXT);
+    const result = await this.envAt(dirname(this.cwd)).createDir(
+      this.cwd,
+      { recursive: true },
+      BACKGROUND_CONTEXT,
+    );
     if (!result.ok) throw result.error;
     this.log(`workspace ${this.cwd} ready`);
   }

@@ -58,7 +58,9 @@ export type StoreHold =
       /** Where the turn starts in the saved transcript, as its window sent it (see TurnStart). */
       turnStart: TurnStart | null;
     }
-  | { kind: "branch" } | { kind: "delete" } | { kind: "stop" };
+  | { kind: "branch" }
+  | { kind: "delete" }
+  | { kind: "stop" };
 
 /**
  * Where a chat turn starts in the transcript QDash saves: how many messages precede it,
@@ -96,8 +98,16 @@ export function generationOf(value: unknown): string | undefined {
 }
 
 /** The target of a request, or undefined when its durable conversation ID is malformed. */
-export function requestTarget(ctx: ServerContext, ownerId: string, sessionId: string, body: StoreFields): RequestTarget | undefined {
-  const storeSessionId = typeof body.store_session_id === "string" && body.store_session_id ? body.store_session_id : sessionId;
+export function requestTarget(
+  ctx: ServerContext,
+  ownerId: string,
+  sessionId: string,
+  body: StoreFields,
+): RequestTarget | undefined {
+  const storeSessionId =
+    typeof body.store_session_id === "string" && body.store_session_id
+      ? body.store_session_id
+      : sessionId;
   let conversationId;
   if (body.store_conversation_id !== undefined && body.store_conversation_id !== null) {
     conversationId = parseDurableId<ConversationId>(body.store_conversation_id);
@@ -138,6 +148,7 @@ export function storeBusy(hold: StoreHold): { error: string; reason: "store_busy
 
 /** The reply to a request about an incarnation of the store that is gone. */
 export const STALE_STORE = {
-  error: "This chat's runtime state belongs to an earlier chat of the same ID. Reload the chat and try again.",
+  error:
+    "This chat's runtime state belongs to an earlier chat of the same ID. Reload the chat and try again.",
   reason: "stale_store",
 } as const;

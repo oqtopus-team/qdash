@@ -49,9 +49,6 @@ export function toFigureToolResult<D extends Record<string, unknown>>(
   if (!figure.base64 || !figure.mediaType.startsWith("image/")) return result;
   return {
     ...result,
-    content: [
-      ...result.content,
-      { type: "image" as const, data: figure.base64, mimeType: figure.mediaType },
-    ],
+    content: [...result.content, { type: "image" as const, data: figure.base64, mimeType: figure.mediaType }],
   };
 }

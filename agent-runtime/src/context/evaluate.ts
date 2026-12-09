@@ -15,7 +15,13 @@
 
 import { createHash } from "node:crypto";
 
-import { compactCriteria, examplesOf, referenceIdentity, renderReference, toolExample } from "./knowledge-context.ts";
+import {
+  compactCriteria,
+  examplesOf,
+  referenceIdentity,
+  renderReference,
+  toolExample,
+} from "./knowledge-context.ts";
 import type { LabeledExample, Reference, TaskKnowledgeLike } from "./knowledge-context.ts";
 import type { ExtensionPackage } from "../config/bundled-extensions.ts";
 
@@ -223,7 +229,9 @@ function textOf(content: ReadonlyArray<{ type: string }>): string {
     .trim();
 }
 
-function imagesOf(content: ReadonlyArray<{ type: string }>): Array<{ data: string; mimeType: string }> {
+function imagesOf(
+  content: ReadonlyArray<{ type: string }>,
+): Array<{ data: string; mimeType: string }> {
   const images: Array<{ data: string; mimeType: string }> = [];
   for (const block of content) {
     if (block.type !== "image") continue;
@@ -268,7 +276,11 @@ export function evidenceSummary(details: unknown): {
     taskName: stringField(task, "name") ?? null,
     target:
       kind || id || chipId
-        ? { ...(kind ? { kind } : {}), ...(id ? { id } : {}), ...(chipId ? { chip_id: chipId } : {}) }
+        ? {
+            ...(kind ? { kind } : {}),
+            ...(id ? { id } : {}),
+            ...(chipId ? { chip_id: chipId } : {}),
+          }
         : null,
   };
 }
@@ -302,7 +314,9 @@ export function evidenceContext(details: unknown): string | undefined {
   if (settings.length > 0) lines.push(`Settings: ${settings.join("; ")}.`);
   const notes = (evidence as { notes?: unknown }).notes;
   const message =
-    typeof notes === "string" ? notes.split("\n").find((text) => text.startsWith("Task message: ")) : undefined;
+    typeof notes === "string"
+      ? notes.split("\n").find((text) => text.startsWith("Task message: "))
+      : undefined;
   if (message) lines.push(message);
   return lines.join("\n");
 }
@@ -335,8 +349,13 @@ export function evidenceSweeps(details: unknown): EvidenceSweep[] {
 function formatNumber(value: number): string {
   if (!Number.isFinite(value)) return String(value);
   if (Number.isInteger(value) && Math.abs(value) < 1e15) return String(value);
-  const text = Math.abs(value) >= 1e6 || Math.abs(value) < 1e-4 ? value.toExponential(3) : value.toPrecision(4);
-  return text.includes("e") ? text.replace(/\.?0+e/, "e") : text.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  const text =
+    Math.abs(value) >= 1e6 || Math.abs(value) < 1e-4
+      ? value.toExponential(3)
+      : value.toPrecision(4);
+  return text.includes("e")
+    ? text.replace(/\.?0+e/, "e")
+    : text.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
 function withUnit(value: number, unit: string): string {
@@ -347,7 +366,8 @@ function withUnit(value: number, unit: string): string {
 function formatSweep(sweep: EvidenceSweep): string {
   const range = `${sweep.name} ${formatNumber(sweep.start)} to ${withUnit(sweep.stop, sweep.unit ?? "")}`;
   if (sweep.spacing === "log") return `${range}, ${sweep.points} points log-spaced`;
-  if (sweep.spacing === "list" || sweep.step === undefined) return `${range}, ${sweep.points} points`;
+  if (sweep.spacing === "list" || sweep.step === undefined)
+    return `${range}, ${sweep.points} points`;
   return `${range} in steps of ${withUnit(sweep.step, sweep.unit ?? "")} (${sweep.points} points)`;
 }
 
@@ -580,7 +600,9 @@ export function plannerOutcome(entries: ReadonlyArray<TranscriptEntryLike>): {
       }
       if (message.role === "toolResult" && message.toolName === EVALUATION_TOOL) {
         if (message.isError) {
-          error = textOf(Array.isArray(message.content) ? (message.content as { type: string }[]) : []) || `${EVALUATION_TOOL} failed`;
+          error =
+            textOf(Array.isArray(message.content) ? (message.content as { type: string }[]) : []) ||
+            `${EVALUATION_TOOL} failed`;
           details = undefined;
         } else {
           error = undefined;
@@ -658,7 +680,8 @@ export async function previewEvaluationPrompts(
   const taskName = request.taskName.trim();
   if (!taskName) throw new EvaluationError("request", "task_name is required", 400);
   const knowledge = await deps.fetchKnowledge(taskName);
-  const examples = request.withExamples && deps.fetchExamples ? await deps.fetchExamples(taskName) : [];
+  const examples =
+    request.withExamples && deps.fetchExamples ? await deps.fetchExamples(taskName) : [];
   const question = request.question?.trim();
   const criteria = compactCriteria(knowledge?.criteria);
   const args = {
@@ -681,16 +704,24 @@ export async function previewEvaluationPrompts(
     prompts?: unknown;
     examples_used?: unknown;
   };
-  const prompts = (d.prompts && typeof d.prompts === "object" ? d.prompts : {}) as Record<string, unknown>;
+  const prompts = (d.prompts && typeof d.prompts === "object" ? d.prompts : {}) as Record<
+    string,
+    unknown
+  >;
   const keys = Array.isArray(d.questions)
     ? d.questions.filter((key): key is string => typeof key === "string")
     : Object.keys(prompts);
-  const identity = knowledge ? referenceIdentity({ knowledge: knowledge.knowledge, criteria }) : undefined;
+  const identity = knowledge
+    ? referenceIdentity({ knowledge: knowledge.knowledge, criteria })
+    : undefined;
   return {
     task_name: taskName,
     with_examples: request.withExamples === true,
     model: d.model?.provider && d.model.modelId ? `${d.model.provider}/${d.model.modelId}` : null,
-    questions: keys.map((key) => ({ key, prompt: typeof prompts[key] === "string" ? (prompts[key] as string) : "" })),
+    questions: keys.map((key) => ({
+      key,
+      prompt: typeof prompts[key] === "string" ? (prompts[key] as string) : "",
+    })),
     knowledge: identity ? { chars: identity.length, sha256: sha256(identity) } : null,
     examples: examples.map(exampleRecord),
     examples_used: typeof d.examples_used === "number" ? d.examples_used : 0,
@@ -731,10 +762,14 @@ export async function evaluateTask(
   // the knowledge states one.
   const criteria = compactCriteria({
     ...knowledge?.criteria,
-    ...(knowledge?.criteria?.range_format ? {} : { range_format: sweepRangeFormat(evidence.details) }),
+    ...(knowledge?.criteria?.range_format
+      ? {}
+      : { range_format: sweepRangeFormat(evidence.details) }),
   });
   const examples =
-    request.withExamples && taskName && deps.fetchExamples ? await deps.fetchExamples(taskName) : [];
+    request.withExamples && taskName && deps.fetchExamples
+      ? await deps.fetchExamples(taskName)
+      : [];
   const question = request.question?.trim();
   const args = {
     context,
@@ -751,12 +786,21 @@ export async function evaluateTask(
   const evaluation = await deps.runTool(EVALUATION_TOOL, args);
   const duration = Date.now() - started;
   if (evaluation.isError) {
-    throw new EvaluationError("evaluation", textOf(evaluation.content) || `${EVALUATION_TOOL} failed`);
+    throw new EvaluationError(
+      "evaluation",
+      textOf(evaluation.content) || `${EVALUATION_TOOL} failed`,
+    );
   }
   const details = {
     ...((evaluation.details ?? {}) as object),
     // The record hashes the reference as passed: the criteria the sweep completed.
-    host: hostRecord(args, knowledge || criteria ? { knowledge: knowledge?.knowledge ?? "", criteria } : undefined, duration, undefined, examples),
+    host: hostRecord(
+      args,
+      knowledge || criteria ? { knowledge: knowledge?.knowledge ?? "", criteria } : undefined,
+      duration,
+      undefined,
+      examples,
+    ),
   };
   return recordFromDetails(taskId, details, {
     mode: "direct",

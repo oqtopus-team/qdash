@@ -19,7 +19,12 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { imageLimits, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
-import { missingCredentialMessage, NATIVE_API_KEY_ENV, PROVIDER_ALIASES, supportedThinkingLevel } from "../config/models-config.ts";
+import {
+  missingCredentialMessage,
+  NATIVE_API_KEY_ENV,
+  PROVIDER_ALIASES,
+  supportedThinkingLevel,
+} from "../config/models-config.ts";
 import type { PageContext } from "../context/page-context.ts";
 import { logDurableReport } from "../durable/durable-report.ts";
 import type { QDashWriteTools } from "../durable/durable-tools.ts";
@@ -102,7 +107,10 @@ export class SessionStores {
     requestId: string,
     target: StoreTarget = {},
   ): Promise<SteerOutcome | "wrong_project"> {
-    const path = join(this.config.stateDir, sessionStorageName(ownerId, target.storeSessionId ?? sessionId));
+    const path = join(
+      this.config.stateDir,
+      sessionStorageName(ownerId, target.storeSessionId ?? sessionId),
+    );
     return readSteerReceipt(
       path,
       projectId,
@@ -147,7 +155,10 @@ export class SessionStores {
    * registered, no workspace, and no QDash connection. Scheduling starts
    * paused. The caller holds the store and has checked that it exists.
    */
-  async openStoreForCleanup(ownerId: string, storeSessionId: string): Promise<{ harness: DurableHarness; close(): Promise<void> }> {
+  async openStoreForCleanup(
+    ownerId: string,
+    storeSessionId: string,
+  ): Promise<{ harness: DurableHarness; close(): Promise<void> }> {
     const storageName = sessionStorageName(ownerId, storeSessionId);
     const harness = await Harness.open(
       await openNodeSqliteStorage(join(this.config.stateDir, storageName)),
@@ -187,7 +198,9 @@ export class SessionStores {
     const storageName = sessionStorageName(ownerId, storeSessionId);
     const path = join(this.config.stateDir, storageName);
     const connection = await createQDashConnection(auth);
-    const workspace = this.config.execConfig ? new ExecWorkspace(this.config.execConfig, ownerId, storeSessionId) : undefined;
+    const workspace = this.config.execConfig
+      ? new ExecWorkspace(this.config.execConfig, ownerId, storeSessionId)
+      : undefined;
     // Remembered next to the store once the directory exists, so deleting the
     // session later knows whether there is a workspace to remove.
     const marker = workspaceMarker(path);
@@ -217,12 +230,13 @@ export class SessionStores {
       }
     };
     try {
-      const { registry, writeTools, close: closeRegistry } = this.buildChatRegistry(
-        connection,
-        options.userInstructions,
-        options.pageContext,
-        { readOnly: options.readOnly === true },
-      );
+      const {
+        registry,
+        writeTools,
+        close: closeRegistry,
+      } = this.buildChatRegistry(connection, options.userInstructions, options.pageContext, {
+        readOnly: options.readOnly === true,
+      });
       closeTools = closeRegistry;
       harness = await Harness.open(
         await openNodeSqliteStorage(path),
@@ -269,21 +283,26 @@ export class SessionStores {
         : undefined;
     if (missing) throw new Error(missing);
     const selectedBudget = compactionBudget(contextWindow, maxTokens);
-    const opened = await this.openStore(request.ownerId, request.storeSessionId ?? request.sessionId, auth, {
-      userInstructions: request.userInstructions,
-      pageContext: request.pageContext,
-      readOnly: request.readOnly === true,
-      settings: {
-        compaction: {
-          enabled: true,
-          ...selectedBudget,
-          modelOverrides: {
-            ...this.modelCompactionOverrides,
-            [`${model.provider}/${model.modelId}`]: selectedBudget,
+    const opened = await this.openStore(
+      request.ownerId,
+      request.storeSessionId ?? request.sessionId,
+      auth,
+      {
+        userInstructions: request.userInstructions,
+        pageContext: request.pageContext,
+        readOnly: request.readOnly === true,
+        settings: {
+          compaction: {
+            enabled: true,
+            ...selectedBudget,
+            modelOverrides: {
+              ...this.modelCompactionOverrides,
+              [`${model.provider}/${model.modelId}`]: selectedBudget,
+            },
           },
         },
       },
-    });
+    );
     const { harness, writeTools, workspace, close } = opened;
     try {
       // A level the model cannot run (Off on a model whose thinking is always on) runs at the
@@ -334,17 +353,28 @@ export class SessionStores {
     request: BranchRequest,
     auth: QDashAuth,
   ): Promise<{ conversationId: ConversationId; created: boolean }> {
-    const path = join(this.config.stateDir, sessionStorageName(request.ownerId, request.storeSessionId));
+    const path = join(
+      this.config.stateDir,
+      sessionStorageName(request.ownerId, request.storeSessionId),
+    );
     // Opening a missing store would create an empty one.
-    if (!existsSync(path)) throw new BranchError("store_not_found", "the chat's store was not found");
+    if (!existsSync(path))
+      throw new BranchError("store_not_found", "the chat's store was not found");
     const { harness, close } = await this.openStore(request.ownerId, request.storeSessionId, auth);
     try {
       const source =
         request.sourceConversationId === undefined
           ? await harness.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
           : await openBranch(harness, request.sourceConversationId, BACKGROUND_CONTEXT);
-      if (!source) throw new BranchError("conversation_not_found", "the chat's conversation was not found");
-      return await branchFrom(harness, source, request.at, request.targetSessionId, BACKGROUND_CONTEXT);
+      if (!source)
+        throw new BranchError("conversation_not_found", "the chat's conversation was not found");
+      return await branchFrom(
+        harness,
+        source,
+        request.at,
+        request.targetSessionId,
+        BACKGROUND_CONTEXT,
+      );
     } finally {
       await close();
     }

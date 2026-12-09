@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { AxiosRequestConfig } from "axios";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useFirstCalibrationJourney } from "@/features/first-calibration/useFirstCalibrationJourney";
 import { useFirstCalibrationProgress } from "@/features/first-calibration/useFirstCalibrationProgress";

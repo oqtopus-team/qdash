@@ -12,6 +12,7 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 
 ## Architecture
 
+- JS/TS toolchain: Vite+ (`vite-plus`, the `vp` CLI) builds and tests `ui/`, `clients/typescript/`, and `sdks/typescript/`, and lints and formats every TypeScript package. The root `vite.config.ts` holds the lint and format settings for the packages outside `ui/`; `ui/vite.config.ts` holds the UI's own. Import test APIs from `vite-plus/test`. `agent-runtime/` still runs and tests with Bun, and the pi packages test with `node --test`.
 - Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun. It is a member of the root Bun workspace: install from the repository root, and put dependency `overrides` in the root `package.json`.
 - Backend API: `src/qdash/api/` uses FastAPI with MongoDB/PostgreSQL-related services.
 - Pi extensions: `packages/pi-qdash/` and `packages/pi-qcaleval/` share a root Bun workspace with `agent-runtime/`, `clients/typescript/`, and `sdks/typescript/`; install dependencies from the repository root. They remain independently published npm packages.
@@ -91,6 +92,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Required before every push: `task check` (`task check-all` is an alias)
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
+- TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
 - Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)

@@ -66,8 +66,7 @@ export const agentSessionPolicySchema = Type.Object(
   {
     qids: Type.Array(Type.String(), {
       minItems: 1,
-      description:
-        'Qubit ids the session may act on, as QDash lists them (e.g. ["32"]). Keep it to the target qubit.',
+      description: 'Qubit ids the session may act on, as QDash lists them (e.g. ["32"]). Keep it to the target qubit.',
     }),
     allowed_tasks: Type.Array(Type.String(), {
       minItems: 1,
@@ -145,7 +144,9 @@ function numericCriteriaProblem(policy: unknown): string | null {
   if (present.length === 0) return null;
   return `Invalid agent session policy; no session was created:\n${present
     .map((field) => `- policy.${field}: not accepted from this tool`)
-    .join("\n")}\nNumeric bounds and quality gates cannot be set through qdash_create_agent_session, whoever stated them, because QDash cannot verify where a number came from. Remove the field. A granted output is accepted when its task completed with its own checks passing; another output of the same task that is not granted is staged for reference only and does not block it. A session created here overrides no task input. If the user wants approved bounds, tell them to create the session in QDash themselves (the qdash-agent CLI or the API).`;
+    .join(
+      "\n",
+    )}\nNumeric bounds and quality gates cannot be set through qdash_create_agent_session, whoever stated them, because QDash cannot verify where a number came from. Remove the field. A granted output is accepted when its task completed with its own checks passing; another output of the same task that is not granted is staged for reference only and does not block it. A session created here overrides no task input. If the user wants approved bounds, tell them to create the session in QDash themselves (the qdash-agent CLI or the API).`;
 }
 
 /**

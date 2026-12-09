@@ -421,16 +421,13 @@ export function hasExamples(args: unknown): boolean {
  * The model's arguments with the host's reference filled in: the background
  * as `knowledge`, and the criteria when the tool declares them.
  */
-export function withKnowledge<T extends object>(
-  args: T,
-  reference: Reference | undefined,
-  includeCriteria = true,
-): T {
+export function withKnowledge<T extends object>(args: T, reference: Reference | undefined, includeCriteria = true): T {
   if (reference === undefined) return args;
   const supplied = (args as { criteria?: unknown }).criteria;
-  const explicit = supplied && typeof supplied === "object" && !Array.isArray(supplied)
-    ? compactCriteria(supplied as Criteria)
-    : undefined;
+  const explicit =
+    supplied && typeof supplied === "object" && !Array.isArray(supplied)
+      ? compactCriteria(supplied as Criteria)
+      : undefined;
   const criteria = includeCriteria && !explicit ? compactCriteria(reference.criteria) : undefined;
   return { ...args, knowledge: reference.knowledge, ...(criteria ? { criteria } : {}) };
 }
@@ -736,8 +733,7 @@ export async function hydrateEvaluationArgs<T extends object>(
     // With a target and real image bytes of the caller's own, those bytes are evaluated as given.
   }
   const needsReference = fillKnowledge && taskName !== undefined && !hasKnowledge(args);
-  const needsExamples =
-    fillKnowledge && taskName !== undefined && wantsExamples(args) && !hasExamples(args);
+  const needsExamples = fillKnowledge && taskName !== undefined && wantsExamples(args) && !hasExamples(args);
   let reference: Reference | undefined;
   let examples: LabeledExample[] | undefined;
   if (taskName && (needsReference || needsExamples)) {

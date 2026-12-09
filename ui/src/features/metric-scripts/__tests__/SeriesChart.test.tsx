@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MetricCell, MetricSeriesPoint } from "@/schemas";
 import { chartTheme } from "@/lib/chartTheme";

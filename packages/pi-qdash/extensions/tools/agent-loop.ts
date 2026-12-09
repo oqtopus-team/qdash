@@ -73,11 +73,19 @@ export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependen
     parameters: Type.Object({
       ...connectionParams,
       chipId: Type.Optional(Type.String({ description: "Only sessions on this chip." })),
-      statuses: Type.Optional(Type.Array(Type.Union(SESSION_STATUSES.map((status) => Type.Literal(status))), { description: "Statuses to list; default active and waiting_for_human." })),
+      statuses: Type.Optional(
+        Type.Array(Type.Union(SESSION_STATUSES.map((status) => Type.Literal(status))), {
+          description: "Statuses to list; default active and waiting_for_human.",
+        }),
+      ),
       mine: Type.Optional(Type.Boolean({ description: "Only sessions you created (default true)." })),
       limit: Type.Optional(Type.Number({ description: "At most this many sessions (default 10, at most 100)." })),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { chipId?: string; statuses?: SessionStatus[]; mine?: boolean; limit?: number }, signal) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { chipId?: string; statuses?: SessionStatus[]; mine?: boolean; limit?: number },
+      signal,
+    ) {
       const client = await deps.makeClient(params);
       const statuses = params.statuses?.length ? params.statuses : (["active", "waiting_for_human"] as SessionStatus[]);
       const limit = Math.min(100, Math.max(1, Math.floor(params.limit ?? 10)));
@@ -92,7 +100,10 @@ export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependen
             return `- ${session.session_id}: ${session.status}, chip ${session.chip_id}, qubits ${policy.qids.join(", ")}, tasks ${policy.allowed_tasks.join(", ")}, autonomy ${policy.autonomy ?? "confirm_each"}, ${session.action_count}/${policy.max_actions ?? 100} actions, expires ${serverTimestampText(session.expires_at)}${session.active_intervention_id ? `, waiting on intervention ${session.active_intervention_id}` : ""}`;
           })
         : ["- none"];
-      const text = [`Agent sessions (${statuses.join(", ")}${params.mine === false ? "" : ", yours"}${params.chipId ? `, chip ${params.chipId}` : ""}):`, ...lines].join("\n");
+      const text = [
+        `Agent sessions (${statuses.join(", ")}${params.mine === false ? "" : ", yours"}${params.chipId ? `, chip ${params.chipId}` : ""}):`,
+        ...lines,
+      ].join("\n");
       return toTextToolResult(text, sessions, { tool: "qdash_list_agent_sessions", count: sessions.length });
     },
   });
@@ -136,9 +147,15 @@ export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependen
       ...connectionParams,
       sessionId: Type.String(),
       timeoutSeconds: Type.Optional(Type.Number({ description: "Longest wait; default 900, at most 3600." })),
-      pollIntervalSeconds: Type.Optional(Type.Number({ description: "Seconds between reads; default 15, at least 5." })),
+      pollIntervalSeconds: Type.Optional(
+        Type.Number({ description: "Seconds between reads; default 15, at least 5." }),
+      ),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { sessionId: string; timeoutSeconds?: number; pollIntervalSeconds?: number }, signal) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { sessionId: string; timeoutSeconds?: number; pollIntervalSeconds?: number },
+      signal,
+    ) {
       const client = await deps.makeClient(params);
       return pollUntilSettled(WAIT_AGENT_INTERVENTION, client, params, signal);
     },
@@ -163,23 +180,39 @@ export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependen
       cursor: Type.Optional(Type.String({ description: "nextCursor of the previous page of the same snapshot." })),
       limit: Type.Optional(Type.Number({ description: "Events per page; default 50, at most 200." })),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { sessionId: string; cursor?: string; limit?: number }, signal) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { sessionId: string; cursor?: string; limit?: number },
+      signal,
+    ) {
       const client = await deps.makeClient(params);
       const limit = Math.min(200, Math.max(1, Math.floor(params.limit ?? 50)));
       const details = { tool: "qdash_get_agent_session_audit", sessionId: params.sessionId };
       let audit: AgentSessionAuditResponse;
       try {
-        audit = await withAbort(client.getAgentSessionAudit(params.sessionId, { cursor: params.cursor, limit }), signal, `Audit of ${params.sessionId}`);
+        audit = await withAbort(
+          client.getAgentSessionAudit(params.sessionId, { cursor: params.cursor, limit }),
+          signal,
+          `Audit of ${params.sessionId}`,
+        );
       } catch (error) {
         if (signal?.aborted) throw error;
         const status = sdkStatusCode(error);
         if (status === 409 && params.cursor) {
           const text = `The audit of ${params.sessionId} changed after its first page was read (${errorText(error)}). Discard the pages read so far: they belong to an older snapshot. Call qdash_get_agent_session_audit again without a cursor to read a fresh snapshot from the start.`;
-          return toTextToolResult(text, { reason: errorText(error) }, { ...details, complete: false, restart: true, nextCursor: null });
+          return toTextToolResult(
+            text,
+            { reason: errorText(error) },
+            { ...details, complete: false, restart: true, nextCursor: null },
+          );
         }
         if (status === 503) {
           const text = `QDash could not take a consistent snapshot of the audit of ${params.sessionId} because its records kept changing (${errorText(error)}). Nothing was read; try again shortly.`;
-          return toTextToolResult(text, { reason: errorText(error) }, { ...details, complete: false, nextCursor: null });
+          return toTextToolResult(
+            text,
+            { reason: errorText(error) },
+            { ...details, complete: false, nextCursor: null },
+          );
         }
         throw error;
       }
@@ -192,8 +225,12 @@ export function registerAgentLoopTools(pi: ExtensionAPI, deps: AgentLoopDependen
       for (const event of audit.events) {
         const missing = event.missing?.length ? ` [missing: ${event.missing.join(", ")}]` : "";
         const current = event.status_is_current ? " (current status)" : "";
-        const model = event.model ? ` {model ${event.model.provider}/${event.model.model_id}${event.model.host ? ` via ${event.model.host}` : ""}}` : "";
-        lines.push(`- #${event.sequence} ${String(event.at)} ${event.kind} [${event.provenance}${event.actor ? `, ${event.actor}` : ""}]${model}: ${event.summary}${current}${missing}`);
+        const model = event.model
+          ? ` {model ${event.model.provider}/${event.model.model_id}${event.model.host ? ` via ${event.model.host}` : ""}}`
+          : "";
+        lines.push(
+          `- #${event.sequence} ${String(event.at)} ${event.kind} [${event.provenance}${event.actor ? `, ${event.actor}` : ""}]${model}: ${event.summary}${current}${missing}`,
+        );
       }
       lines.push(
         audit.complete

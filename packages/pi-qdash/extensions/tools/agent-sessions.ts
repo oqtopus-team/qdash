@@ -7,7 +7,11 @@ import { Type } from "typebox";
 
 import { withAbort } from "../lib/connection/abort.js";
 import { agentSessionApprovalText, pausedSessionConflict } from "../lib/session/agent-loop.js";
-import { agentSessionPolicyProblems, agentSessionPolicySchema, type AgentSessionPolicyInput } from "../lib/policy/agent-session-policy.js";
+import {
+  agentSessionPolicyProblems,
+  agentSessionPolicySchema,
+  type AgentSessionPolicyInput,
+} from "../lib/policy/agent-session-policy.js";
 import { hostModelIdentity } from "../lib/connection/host-model.js";
 import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
 import { toToolResult } from "../lib/query/results.js";
@@ -37,20 +41,31 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       skillName: Type.Optional(Type.String()),
       skillVersion: Type.Optional(Type.String()),
       skillHash: Type.Optional(Type.String()),
-      calibrationSessionId: Type.Optional(Type.String({ description: "Create the agent session in this calibration session (open, same chip, created by the user). Grants nothing beyond the policy." })),
+      calibrationSessionId: Type.Optional(
+        Type.String({
+          description:
+            "Create the agent session in this calibration session (open, same chip, created by the user). Grants nothing beyond the policy.",
+        }),
+      ),
     }),
-    async execute(toolCallId, params: {
-      profile?: string;
-      configPath?: string;
-      useEnv?: boolean;
-      chipId?: string;
-      policy: AgentSessionPolicyInput;
-      expiresInSeconds?: number;
-      skillName?: string;
-      skillVersion?: string;
-      skillHash?: string;
-      calibrationSessionId?: string;
-    }, _signal, _onUpdate, ctx) {
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        chipId?: string;
+        policy: AgentSessionPolicyInput;
+        expiresInSeconds?: number;
+        skillName?: string;
+        skillVersion?: string;
+        skillHash?: string;
+        calibrationSessionId?: string;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
       // A malformed policy fails here, before any approval or QDash call.
       const problems = agentSessionPolicyProblems(params.policy);
       if (problems) throw new Error(problems);
@@ -61,9 +76,19 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       // A new session must not start what a paused session of the user waits on a person for.
       const autonomous = (policy as { autonomy?: unknown }).autonomy === "auto";
       const conflict = autonomous ? await pausedSessionConflict(client, chipId, qids) : null;
-      if (conflict) throw new Error(conflict.replace("Nothing was started", "No session was created").replace("A flow or pipeline", "A new session"));
-      const recordedIn = params.calibrationSessionId ? `\nRecorded in calibration session ${params.calibrationSessionId}, which groups it and grants nothing.` : "";
-      await requireWriteApproval("qdash_create_agent_session", toolCallId, params, ctx, { title: "Create QDash agent session?", message: `${agentSessionApprovalText(chipId, params.policy, params.expiresInSeconds)}${recordedIn}` });
+      if (conflict)
+        throw new Error(
+          conflict
+            .replace("Nothing was started", "No session was created")
+            .replace("A flow or pipeline", "A new session"),
+        );
+      const recordedIn = params.calibrationSessionId
+        ? `\nRecorded in calibration session ${params.calibrationSessionId}, which groups it and grants nothing.`
+        : "";
+      await requireWriteApproval("qdash_create_agent_session", toolCallId, params, ctx, {
+        title: "Create QDash agent session?",
+        message: `${agentSessionApprovalText(chipId, params.policy, params.expiresInSeconds)}${recordedIn}`,
+      });
       const data = await client.createAgentSession({
         chipId,
         policy: { ...params.policy, evaluation: params.policy.evaluation ?? "off" } as never,
@@ -77,9 +102,15 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       });
       const expectedEvaluation = params.policy.evaluation ?? "off";
       if ((data as { policy?: { evaluation?: string | null } }).policy?.evaluation !== expectedEvaluation) {
-        throw new Error(`QDash created session ${(data as { session_id?: string }).session_id ?? "(unknown)"} without the approved evaluation mode (${expectedEvaluation}). Do not run steps in it: complete it, and upgrade QDash before creating another session.`);
+        throw new Error(
+          `QDash created session ${(data as { session_id?: string }).session_id ?? "(unknown)"} without the approved evaluation mode (${expectedEvaluation}). Do not run steps in it: complete it, and upgrade QDash before creating another session.`,
+        );
       }
-      return toToolResult(data, { tool: "qdash_create_agent_session", chipId, ...(params.calibrationSessionId ? { calibrationSessionId: params.calibrationSessionId } : {}) });
+      return toToolResult(data, {
+        tool: "qdash_create_agent_session",
+        chipId,
+        ...(params.calibrationSessionId ? { calibrationSessionId: params.calibrationSessionId } : {}),
+      });
     },
   });
 
@@ -117,20 +148,29 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       parameterOverrides: Type.Optional(Type.Record(Type.String(), Type.Number())),
       diagnosis: Type.Optional(Type.String()),
     }),
-    async execute(toolCallId, params: {
-      profile?: string;
-      configPath?: string;
-      useEnv?: boolean;
-      sessionId: string;
-      idempotencyKey?: string;
-      expectedStateVersion: number;
-      actionType: string;
-      taskName?: string;
-      qids?: string[];
-      parameterOverrides?: Record<string, number>;
-      diagnosis?: string;
-    }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_submit_agent_action", toolCallId, params, ctx, { title: "Submit QDash agent action?", message: `Submit action '${params.actionType}' to session '${params.sessionId}'?` });
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        idempotencyKey?: string;
+        expectedStateVersion: number;
+        actionType: string;
+        taskName?: string;
+        qids?: string[];
+        parameterOverrides?: Record<string, number>;
+        diagnosis?: string;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_submit_agent_action", toolCallId, params, ctx, {
+        title: "Submit QDash agent action?",
+        message: `Submit action '${params.actionType}' to session '${params.sessionId}'?`,
+      });
       const client = await makeClient(params);
       const data = await client.submitAgentAction(params.sessionId, {
         idempotencyKey: params.idempotencyKey ?? randomUUID(),
@@ -153,9 +193,14 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
     promptSnippet: "Get QDash agent action details",
     promptGuidelines: ["Use qdash_get_agent_action to inspect a submitted QDash agent action."],
     parameters: Type.Object({ ...connectionParams, sessionId: Type.String(), actionId: Type.String() }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string }) {
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string },
+    ) {
       const client = await makeClient(params);
-      return toToolResult(await client.getAgentAction(params.sessionId, params.actionId), { tool: "qdash_get_agent_action" });
+      return toToolResult(await client.getAgentAction(params.sessionId, params.actionId), {
+        tool: "qdash_get_agent_action",
+      });
     },
   });
 
@@ -185,7 +230,9 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
     parameters: Type.Object({ ...connectionParams, sessionId: Type.String() }),
     async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string }) {
       const client = await makeClient(params);
-      return toToolResult(await client.listAgentInterventions(params.sessionId), { tool: "qdash_list_agent_interventions" });
+      return toToolResult(await client.listAgentInterventions(params.sessionId), {
+        tool: "qdash_list_agent_interventions",
+      });
     },
   });
 
@@ -199,13 +246,32 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       ...connectionParams,
       sessionId: Type.String(),
       actionId: Type.String(),
-      waitForExecution: Type.Optional(Type.Boolean({ description: "If true, wait for execution_id; otherwise wait for operation_id." })),
+      waitForExecution: Type.Optional(
+        Type.Boolean({ description: "If true, wait for execution_id; otherwise wait for operation_id." }),
+      ),
       timeoutSeconds: Type.Optional(Type.Number()),
       pollIntervalSeconds: Type.Optional(Type.Number()),
     }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string; waitForExecution?: boolean; timeoutSeconds?: number; pollIntervalSeconds?: number }, signal) {
+    async execute(
+      _toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        actionId: string;
+        waitForExecution?: boolean;
+        timeoutSeconds?: number;
+        pollIntervalSeconds?: number;
+      },
+      signal,
+    ) {
       const client = await makeClient(params);
-      const options = { timeoutSeconds: params.timeoutSeconds, pollIntervalSeconds: params.pollIntervalSeconds, signal };
+      const options = {
+        timeoutSeconds: params.timeoutSeconds,
+        pollIntervalSeconds: params.pollIntervalSeconds,
+        signal,
+      };
       const data = await withAbort(
         params.waitForExecution
           ? client.waitForAgentActionExecution(params.sessionId, params.actionId, options)
@@ -224,16 +290,22 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
     promptSnippet: "List QDash agent action candidates",
     promptGuidelines: ["Use qdash_list_agent_action_candidates before committing or applying candidates."],
     parameters: Type.Object({ ...connectionParams, sessionId: Type.String(), actionId: Type.String() }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string }) {
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string },
+    ) {
       const client = await makeClient(params);
-      return toToolResult(await client.listAgentActionCandidates(params.sessionId, params.actionId), { tool: "qdash_list_agent_action_candidates" });
+      return toToolResult(await client.listAgentActionCandidates(params.sessionId, params.actionId), {
+        tool: "qdash_list_agent_action_candidates",
+      });
     },
   });
 
   pi.registerTool({
     name: "qdash_execute_agent_action",
     label: "QDash Execute Agent Action",
-    description: "Run an authorized QDash agent action's task the way the Task Workbench runs it: inputs from the current calibration state, outputs staged for the candidate gate. This is a write operation and requires confirmation.",
+    description:
+      "Run an authorized QDash agent action's task the way the Task Workbench runs it: inputs from the current calibration state, outputs staged for the candidate gate. This is a write operation and requires confirmation.",
     promptSnippet: "Run a QDash agent action's task after explicit user confirmation",
     promptGuidelines: [
       "Use qdash_execute_agent_action only after the user confirms the action, its task, target, and overrides.",
@@ -243,18 +315,43 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       ...connectionParams,
       sessionId: Type.String(),
       actionId: Type.String(),
-      sourceExecutionId: Type.Optional(Type.String({ description: "Execution the action was decided from, recorded for provenance. The run does not restore it." })),
+      sourceExecutionId: Type.Optional(
+        Type.String({
+          description: "Execution the action was decided from, recorded for provenance. The run does not restore it.",
+        }),
+      ),
       updateParams: Type.Optional(Type.Boolean()),
       reconfigure: Type.Optional(Type.Boolean()),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string; sourceExecutionId?: string; updateParams?: boolean; reconfigure?: boolean }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_execute_agent_action", toolCallId, params, ctx, { title: "Execute QDash agent action?", message: `Run action '${params.actionId}' on the current calibration state? Outputs stay staged until a candidate is committed.` });
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        actionId: string;
+        sourceExecutionId?: string;
+        updateParams?: boolean;
+        reconfigure?: boolean;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_execute_agent_action", toolCallId, params, ctx, {
+        title: "Execute QDash agent action?",
+        message: `Run action '${params.actionId}' on the current calibration state? Outputs stay staged until a candidate is committed.`,
+      });
       const client = await makeClient(params);
-      return toToolResult(await client.executeAgentAction(params.sessionId, params.actionId, {
-        sourceExecutionId: params.sourceExecutionId,
-        updateParams: params.updateParams,
-        reconfigure: params.reconfigure,
-      }), { tool: "qdash_execute_agent_action" });
+      return toToolResult(
+        await client.executeAgentAction(params.sessionId, params.actionId, {
+          sourceExecutionId: params.sourceExecutionId,
+          updateParams: params.updateParams,
+          reconfigure: params.reconfigure,
+        }),
+        { tool: "qdash_execute_agent_action" },
+      );
     },
   });
 
@@ -263,7 +360,9 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
     label: "QDash Commit Agent Candidate",
     description: "Commit a QDash agent action candidate. This is a write operation and requires confirmation.",
     promptSnippet: "Commit a QDash agent candidate after explicit user confirmation",
-    promptGuidelines: ["Use qdash_commit_agent_candidate only after showing the candidate and receiving explicit confirmation."],
+    promptGuidelines: [
+      "Use qdash_commit_agent_candidate only after showing the candidate and receiving explicit confirmation.",
+    ],
     parameters: Type.Object({
       ...connectionParams,
       sessionId: Type.String(),
@@ -273,8 +372,27 @@ export function registerAgentSessionTools(pi: ExtensionAPI): void {
       idempotencyKey: Type.Optional(Type.String()),
       expectedStateVersion: Type.Number(),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; actionId: string; parameterName: string; taskId: string; idempotencyKey?: string; expectedStateVersion: number }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_commit_agent_candidate", toolCallId, params, ctx, { title: "Commit QDash agent candidate?", message: `Commit candidate '${params.parameterName}' for task '${params.taskId}'?` });
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        actionId: string;
+        parameterName: string;
+        taskId: string;
+        idempotencyKey?: string;
+        expectedStateVersion: number;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_commit_agent_candidate", toolCallId, params, ctx, {
+        title: "Commit QDash agent candidate?",
+        message: `Commit candidate '${params.parameterName}' for task '${params.taskId}'?`,
+      });
       const client = await makeClient(params);
       const data = await client.commitAgentActionCandidate(params.sessionId, params.actionId, params.parameterName, {
         idempotencyKey: params.idempotencyKey ?? randomUUID(),
@@ -290,9 +408,12 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "qdash_commit_agent_candidate_set",
     label: "QDash Commit Agent Candidate Set",
-    description: "Commit a reviewed QDash agent candidate set (several candidates at once). This is a write operation and requires confirmation.",
+    description:
+      "Commit a reviewed QDash agent candidate set (several candidates at once). This is a write operation and requires confirmation.",
     promptSnippet: "Commit a QDash agent candidate set after explicit user confirmation",
-    promptGuidelines: ["Use qdash_commit_agent_candidate_set only after showing the candidate set and receiving explicit confirmation."],
+    promptGuidelines: [
+      "Use qdash_commit_agent_candidate_set only after showing the candidate set and receiving explicit confirmation.",
+    ],
     parameters: Type.Object({
       ...connectionParams,
       sessionId: Type.String(),
@@ -300,13 +421,33 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
       idempotencyKey: Type.Optional(Type.String()),
       expectedStateVersion: Type.Number(),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; candidates: unknown[]; idempotencyKey?: string; expectedStateVersion: number }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_commit_agent_candidate_set", toolCallId, params, ctx, { title: "Commit QDash agent candidate set?", message: `Commit ${params.candidates.length} candidate(s)?` });
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        candidates: unknown[];
+        idempotencyKey?: string;
+        expectedStateVersion: number;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_commit_agent_candidate_set", toolCallId, params, ctx, {
+        title: "Commit QDash agent candidate set?",
+        message: `Commit ${params.candidates.length} candidate(s)?`,
+      });
       const client = await makeClient(params);
-      return toToolResult(await client.commitAgentCandidateSet(params.sessionId, params.candidates as never, {
-        idempotencyKey: params.idempotencyKey ?? randomUUID(),
-        expectedStateVersion: params.expectedStateVersion,
-      }), { tool: "qdash_commit_agent_candidate_set" });
+      return toToolResult(
+        await client.commitAgentCandidateSet(params.sessionId, params.candidates as never, {
+          idempotencyKey: params.idempotencyKey ?? randomUUID(),
+          expectedStateVersion: params.expectedStateVersion,
+        }),
+        { tool: "qdash_commit_agent_candidate_set" },
+      );
     },
   });
 
@@ -317,18 +458,26 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
     promptSnippet: "Get QDash agent candidate commit status",
     promptGuidelines: ["Use qdash_get_agent_candidate_commit to inspect a candidate commit before applying it."],
     parameters: Type.Object({ ...connectionParams, sessionId: Type.String(), commitId: Type.String() }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; commitId: string }) {
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; commitId: string },
+    ) {
       const client = await makeClient(params);
-      return toToolResult(await client.getAgentCandidateCommit(params.sessionId, params.commitId), { tool: "qdash_get_agent_candidate_commit" });
+      return toToolResult(await client.getAgentCandidateCommit(params.sessionId, params.commitId), {
+        tool: "qdash_get_agent_candidate_commit",
+      });
     },
   });
 
   pi.registerTool({
     name: "qdash_apply_agent_candidate_commit",
     label: "QDash Apply Agent Candidate Commit",
-    description: "Apply a QDash agent candidate commit to backend configuration. This is a write operation and requires confirmation.",
+    description:
+      "Apply a QDash agent candidate commit to backend configuration. This is a write operation and requires confirmation.",
     promptSnippet: "Apply a QDash agent candidate commit after explicit user confirmation",
-    promptGuidelines: ["Use qdash_apply_agent_candidate_commit only after showing the commit and receiving explicit confirmation."],
+    promptGuidelines: [
+      "Use qdash_apply_agent_candidate_commit only after showing the commit and receiving explicit confirmation.",
+    ],
     parameters: Type.Object({
       ...connectionParams,
       sessionId: Type.String(),
@@ -337,14 +486,35 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
       expectedStateVersion: Type.Number(),
       pushToGithub: Type.Optional(Type.Boolean()),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; commitId: string; idempotencyKey?: string; expectedStateVersion: number; pushToGithub?: boolean }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_apply_agent_candidate_commit", toolCallId, params, ctx, { title: "Apply QDash agent candidate commit?", message: `Apply commit '${params.commitId}' to backend configuration?` });
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        commitId: string;
+        idempotencyKey?: string;
+        expectedStateVersion: number;
+        pushToGithub?: boolean;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_apply_agent_candidate_commit", toolCallId, params, ctx, {
+        title: "Apply QDash agent candidate commit?",
+        message: `Apply commit '${params.commitId}' to backend configuration?`,
+      });
       const client = await makeClient(params);
-      return toToolResult(await client.applyAgentCandidateCommit(params.sessionId, params.commitId, {
-        idempotencyKey: params.idempotencyKey ?? randomUUID(),
-        expectedStateVersion: params.expectedStateVersion,
-        pushToGithub: params.pushToGithub,
-      }), { tool: "qdash_apply_agent_candidate_commit" });
+      return toToolResult(
+        await client.applyAgentCandidateCommit(params.sessionId, params.commitId, {
+          idempotencyKey: params.idempotencyKey ?? randomUUID(),
+          expectedStateVersion: params.expectedStateVersion,
+          pushToGithub: params.pushToGithub,
+        }),
+        { tool: "qdash_apply_agent_candidate_commit" },
+      );
     },
   });
 
@@ -353,13 +523,37 @@ export function registerAgentCandidateCommitTools(pi: ExtensionAPI): void {
     label: "QDash Wait Agent Candidate Apply",
     description: "Wait for a QDash agent candidate commit apply operation to finish.",
     promptSnippet: "Poll QDash until a candidate apply operation finishes",
-    promptGuidelines: ["Use qdash_wait_agent_candidate_apply after applying a candidate commit when the user wants polling."],
-    parameters: Type.Object({ ...connectionParams, sessionId: Type.String(), commitId: Type.String(), timeoutSeconds: Type.Optional(Type.Number()), pollIntervalSeconds: Type.Optional(Type.Number()) }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; sessionId: string; commitId: string; timeoutSeconds?: number; pollIntervalSeconds?: number }, signal) {
+    promptGuidelines: [
+      "Use qdash_wait_agent_candidate_apply after applying a candidate commit when the user wants polling.",
+    ],
+    parameters: Type.Object({
+      ...connectionParams,
+      sessionId: Type.String(),
+      commitId: Type.String(),
+      timeoutSeconds: Type.Optional(Type.Number()),
+      pollIntervalSeconds: Type.Optional(Type.Number()),
+    }),
+    async execute(
+      _toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        sessionId: string;
+        commitId: string;
+        timeoutSeconds?: number;
+        pollIntervalSeconds?: number;
+      },
+      signal,
+    ) {
       const client = await makeClient(params);
       return toToolResult(
         await withAbort(
-          client.waitForAgentCandidateApply(params.sessionId, params.commitId, { timeoutSeconds: params.timeoutSeconds, pollIntervalSeconds: params.pollIntervalSeconds, signal }),
+          client.waitForAgentCandidateApply(params.sessionId, params.commitId, {
+            timeoutSeconds: params.timeoutSeconds,
+            pollIntervalSeconds: params.pollIntervalSeconds,
+            signal,
+          }),
           signal,
           `Waiting for candidate commit ${params.commitId}`,
         ),

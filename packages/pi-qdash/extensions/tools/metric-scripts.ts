@@ -110,7 +110,11 @@ export type EvaluateResponse = {
   start: string;
   end: string;
   params: Record<string, unknown>;
-  legend: { kind: string; items?: Array<{ color: string; label: string }>; stops?: Array<{ value: number; color: string }> } | null;
+  legend: {
+    kind: string;
+    items?: Array<{ color: string; label: string }>;
+    stops?: Array<{ value: number; color: string }>;
+  } | null;
   cells: Cell[];
   log?: string;
   evaluated_at: string;
@@ -200,7 +204,9 @@ export async function metricScriptQuery(
       const { templates } = await client.listMetricScriptTemplates();
       const template = templates.find((item) => item.template_id === templateId);
       if (!template) {
-        throw new Error(`Unknown metric script template '${templateId}'; available: ${templates.map((item) => item.template_id).join(", ")}`);
+        throw new Error(
+          `Unknown metric script template '${templateId}'; available: ${templates.map((item) => item.template_id).join(", ")}`,
+        );
       }
       return template;
     }
@@ -229,7 +235,8 @@ function formatValue(value: number): string {
 
 export function formatDiagnostic(diagnostic: Diagnostic): string {
   const where: string[] = [];
-  if (typeof diagnostic.line === "number") where.push(`line ${diagnostic.line}${typeof diagnostic.column === "number" ? `:${diagnostic.column}` : ""}`);
+  if (typeof diagnostic.line === "number")
+    where.push(`line ${diagnostic.line}${typeof diagnostic.column === "number" ? `:${diagnostic.column}` : ""}`);
   if (diagnostic.function) where.push(`in ${diagnostic.function}`);
   return where.length ? `${where.join(" ")}: ${diagnostic.message}` : diagnostic.message;
 }
@@ -245,7 +252,9 @@ function formatParameter(name: string, info: ParameterInfo): string {
 
 /** "series: …" for a time series metric, empty for a scalar one. */
 function resultKind(metric: MetricInfo): string {
-  return metric.result === "series" ? ", series (a time series per selected target; panel view timeseries with 1-16 targets)" : "";
+  return metric.result === "series"
+    ? ", series (a time series per selected target; panel view timeseries with 1-16 targets)"
+    : "";
 }
 
 export function formatMetricInfo(metric: MetricInfo): string {
@@ -268,9 +277,13 @@ function formatLegend(legend: EvaluateResponse["legend"], unit: string): string 
 
 function formatCell(cell: Cell, unit: string): string {
   const count = cell.assessment?.count;
-  const value = cell.status === "ok" && typeof cell.value === "number" ? `${formatValue(cell.value)} ${unit}` : cell.status;
-  const notes = [cell.label, cell.status !== "ok" ? cell.message : undefined, typeof count === "number" ? `n=${count}` : undefined]
-    .filter((note): note is string => typeof note === "string" && note.length > 0);
+  const value =
+    cell.status === "ok" && typeof cell.value === "number" ? `${formatValue(cell.value)} ${unit}` : cell.status;
+  const notes = [
+    cell.label,
+    cell.status !== "ok" ? cell.message : undefined,
+    typeof count === "number" ? `n=${count}` : undefined,
+  ].filter((note): note is string => typeof note === "string" && note.length > 0);
   return `- ${cell.key}: ${value}${notes.length ? ` — ${notes.join("; ")}` : ""}`;
 }
 
@@ -280,8 +293,12 @@ const LOG_TAIL_CHARS = 1_500;
 const SAMPLE_POINTS = 4;
 
 function formatPoint(point: SeriesPoint, unit: string): string {
-  const value = point.status === "ok" && typeof point.value === "number" ? `${formatValue(point.value)} ${unit}` : `gap (${point.status})`;
-  const count = typeof point.count === "number" ? (point.count === 1 ? ", n=1 (one observation)" : `, n=${point.count}`) : "";
+  const value =
+    point.status === "ok" && typeof point.value === "number"
+      ? `${formatValue(point.value)} ${unit}`
+      : `gap (${point.status})`;
+  const count =
+    typeof point.count === "number" ? (point.count === 1 ? ", n=1 (one observation)" : `, n=${point.count}`) : "";
   return `${point.start ?? point.timestamp}: ${value}${count}${point.reason ? ` — ${point.reason}` : ""}`;
 }
 
@@ -293,11 +310,19 @@ function formatSeriesCell(cell: Cell, unit: string): string[] {
   }
   const byStatus: Record<string, number> = {};
   for (const point of points) byStatus[point.status] = (byStatus[point.status] ?? 0) + 1;
-  const values = points.filter((point) => point.status === "ok" && typeof point.value === "number").map((point) => point.value as number);
-  const range = values.length ? `, range ${formatValue(Math.min(...values))}..${formatValue(Math.max(...values))} ${unit}` : "";
-  const statuses = Object.entries(byStatus).map(([status, count]) => `${status} ${count}`).join(", ");
+  const values = points
+    .filter((point) => point.status === "ok" && typeof point.value === "number")
+    .map((point) => point.value as number);
+  const range = values.length
+    ? `, range ${formatValue(Math.min(...values))}..${formatValue(Math.max(...values))} ${unit}`
+    : "";
+  const statuses = Object.entries(byStatus)
+    .map(([status, count]) => `${status} ${count}`)
+    .join(", ");
   const single = points.filter((point) => point.status === "ok" && point.count === 1).length;
-  const singles = single ? `; ${single} point${single === 1 ? "" : "s"} ${single === 1 ? "rests" : "rest"} on one observation (n=1)` : "";
+  const singles = single
+    ? `; ${single} point${single === 1 ? "" : "s"} ${single === 1 ? "rests" : "rest"} on one observation (n=1)`
+    : "";
   const head = points.slice(0, SAMPLE_POINTS / 2);
   const tail = points.length > SAMPLE_POINTS ? points.slice(-SAMPLE_POINTS / 2) : points.slice(head.length);
   return [
@@ -314,7 +339,9 @@ export function formatEvaluation(result: EvaluateResponse): string {
   const unit = metric.unit;
   const counts: Record<string, number> = { ok: 0, missing: 0, empty: 0, error: 0 };
   for (const cell of result.cells) counts[cell.status] = (counts[cell.status] ?? 0) + 1;
-  const source = result.script_id ? `script ${result.script_id} revision ${result.revision}` : "draft source (not saved)";
+  const source = result.script_id
+    ? `script ${result.script_id} revision ${result.revision}`
+    : "draft source (not saved)";
   const params = Object.entries(result.params ?? {}).map(([key, value]) => `${key}=${JSON.stringify(value)}`);
   const lines = [
     `${metric.title} (\`${metric.id}\`) [${unit}], ${metric.target === "pair" ? `pair, hops ${(metric.hops ?? [1, 2]).join(",")}` : "qubit"}; ${source}.`,
@@ -332,25 +359,40 @@ export function formatEvaluation(result: EvaluateResponse): string {
       "Series per selected target (gaps are null points, never interpolated or joined; n is the number of observations behind a point):",
       ...result.cells.flatMap((cell) => formatSeriesCell(cell, unit)),
     );
-    if (result.truncated) lines.push("", "Truncated: the script log was cut, or a history() span was clamped to the broker's 400-day cap.");
+    if (result.truncated)
+      lines.push("", "Truncated: the script log was cut, or a history() span was clamped to the broker's 400-day cap.");
     const tailLog = (result.log ?? "").trimEnd();
-    if (tailLog) lines.push("", "Script output:", tailLog.length > LOG_TAIL_CHARS ? `…${tailLog.slice(-LOG_TAIL_CHARS)}` : tailLog);
+    if (tailLog)
+      lines.push(
+        "",
+        "Script output:",
+        tailLog.length > LOG_TAIL_CHARS ? `…${tailLog.slice(-LOG_TAIL_CHARS)}` : tailLog,
+      );
     return lines.join("\n");
   }
 
   const ok = result.cells.filter((cell) => cell.status === "ok");
   const notEvaluated = result.cells.filter((cell) => cell.status === "missing" || cell.status === "empty");
   const samples = [...ok.slice(0, SAMPLE_CELLS), ...notEvaluated].slice(0, SAMPLE_CELLS);
-  if (samples.length) lines.push("", `Sample cells (${samples.length} of ${result.cells.length}):`, ...samples.map((cell) => formatCell(cell, unit)));
+  if (samples.length)
+    lines.push(
+      "",
+      `Sample cells (${samples.length} of ${result.cells.length}):`,
+      ...samples.map((cell) => formatCell(cell, unit)),
+    );
 
   const errors = result.cells.filter((cell) => cell.status === "error");
   if (errors.length) {
-    lines.push("", `Errors (${errors.length} cell${errors.length === 1 ? "" : "s"}${errors.length > ERROR_CELLS ? `, first ${ERROR_CELLS}` : ""}):`);
+    lines.push(
+      "",
+      `Errors (${errors.length} cell${errors.length === 1 ? "" : "s"}${errors.length > ERROR_CELLS ? `, first ${ERROR_CELLS}` : ""}):`,
+    );
     for (const cell of errors.slice(0, ERROR_CELLS)) {
       lines.push(`- ${cell.key}: ${cell.diagnostic ? formatDiagnostic(cell.diagnostic) : (cell.message ?? "error")}`);
     }
   }
-  if (result.truncated) lines.push("", "Truncated: the script log was cut, or a history() span was clamped to the broker's 400-day cap.");
+  if (result.truncated)
+    lines.push("", "Truncated: the script log was cut, or a history() span was clamped to the broker's 400-day cap.");
   const log = (result.log ?? "").trimEnd();
   if (log) {
     const tail = log.length > LOG_TAIL_CHARS ? `…${log.slice(-LOG_TAIL_CHARS)}` : log;
@@ -460,11 +502,13 @@ export function dashboardSaveProblems(params: {
   const problems: string[] = [];
   if (!params.dashboardId && !params.name?.trim()) problems.push("a new dashboard needs a name");
   if (params.dashboardId && params.templateId) problems.push("templateId applies only when creating a dashboard");
-  if (!params.dashboardId && params.expectedVersion !== undefined) problems.push("expectedVersion applies only when updating a dashboard");
+  if (!params.dashboardId && params.expectedVersion !== undefined)
+    problems.push("expectedVersion applies only when updating a dashboard");
   for (const [index, panel] of (params.panels ?? []).entries()) {
     const label = `panels[${index}]`;
     if (typeof panel.panel_id !== "string" || !panel.panel_id) problems.push(`${label}.panel_id is required`);
-    if (typeof panel.type !== "string" || !PANEL_TYPES.has(panel.type)) problems.push(`${label}.type must be one of ${[...PANEL_TYPES].join(", ")}`);
+    if (typeof panel.type !== "string" || !PANEL_TYPES.has(panel.type))
+      problems.push(`${label}.type must be one of ${[...PANEL_TYPES].join(", ")}`);
     const layout = panel.layout as Record<string, unknown> | undefined;
     if (!layout || typeof layout !== "object" || ["x", "y", "w", "h"].some((key) => typeof layout[key] !== "number")) {
       problems.push(`${label}.layout needs numeric x, y, w, h`);
@@ -473,15 +517,26 @@ export function dashboardSaveProblems(params: {
     }
     if (panel.type === "metric_script") {
       const config = (panel.config ?? {}) as Record<string, unknown>;
-      if (typeof config.script_id !== "string" || !config.script_id) problems.push(`${label}.config.script_id is required`);
-      if (typeof config.metric_id !== "string" || !config.metric_id) problems.push(`${label}.config.metric_id is required`);
-      if (!Number.isInteger(config.script_revision)) problems.push(`${label}.config.script_revision must pin a saved revision (an integer)`);
-      if (config.view !== undefined && !PANEL_VIEWS.has(config.view as string)) problems.push(`${label}.config.view must be one of ${[...PANEL_VIEWS].join(", ")}`);
+      if (typeof config.script_id !== "string" || !config.script_id)
+        problems.push(`${label}.config.script_id is required`);
+      if (typeof config.metric_id !== "string" || !config.metric_id)
+        problems.push(`${label}.config.metric_id is required`);
+      if (!Number.isInteger(config.script_revision))
+        problems.push(`${label}.config.script_revision must pin a saved revision (an integer)`);
+      if (config.view !== undefined && !PANEL_VIEWS.has(config.view as string))
+        problems.push(`${label}.config.view must be one of ${[...PANEL_VIEWS].join(", ")}`);
       const targets = config.targets;
-      if (targets !== undefined && (!Array.isArray(targets) || targets.length > MAX_SERIES_TARGETS || targets.some((target) => typeof target !== "string"))) {
+      if (
+        targets !== undefined &&
+        (!Array.isArray(targets) ||
+          targets.length > MAX_SERIES_TARGETS ||
+          targets.some((target) => typeof target !== "string"))
+      ) {
         problems.push(`${label}.config.targets must be at most ${MAX_SERIES_TARGETS} target strings ("5" or "5>6")`);
       } else if (config.view === "timeseries" && !(Array.isArray(targets) && targets.length > 0)) {
-        problems.push(`${label}.config.targets must select 1 to ${MAX_SERIES_TARGETS} qubits or directed pairs for a timeseries view`);
+        problems.push(
+          `${label}.config.targets must select 1 to ${MAX_SERIES_TARGETS} qubits or directed pairs for a timeseries view`,
+        );
       } else if (config.view !== "timeseries" && Array.isArray(targets) && targets.length > 0) {
         problems.push(`${label}.config.targets apply only to view "timeseries" (series metrics)`);
       }
@@ -504,16 +559,24 @@ function problemResult(tool: string, problems: string[], what: string) {
 }
 
 export function formatSavedScript(result: ScriptResponse, created: boolean, url: string | undefined): string {
-  const lines = [`${created ? "Created" : "Saved"} metric script '${result.name}' (${result.script_id}) as revision ${result.revision}, ${result.visibility}.`];
+  const lines = [
+    `${created ? "Created" : "Saved"} metric script '${result.name}' (${result.script_id}) as revision ${result.revision}, ${result.visibility}.`,
+  ];
   if (result.status === "valid" && result.active_revision === result.revision) {
     lines.push(`It validated: revision ${result.revision} is now the active revision.`);
   } else if (result.active_revision !== null) {
-    lines.push(`It did not validate (status ${result.status}): the active revision stays ${result.active_revision}, the last one that validated.`);
+    lines.push(
+      `It did not validate (status ${result.status}): the active revision stays ${result.active_revision}, the last one that validated.`,
+    );
   } else {
-    lines.push(`It did not validate (status ${result.status}), and the script has no valid revision yet; panels cannot use it.`);
+    lines.push(
+      `It did not validate (status ${result.status}), and the script has no valid revision yet; panels cannot use it.`,
+    );
   }
-  if (result.diagnostics.length) lines.push("Diagnostics:", ...result.diagnostics.map((diagnostic) => `- ${formatDiagnostic(diagnostic)}`));
-  if (result.metrics.length) lines.push("Metrics of the active revision:", ...result.metrics.map((metric) => `- ${formatMetricInfo(metric)}`));
+  if (result.diagnostics.length)
+    lines.push("Diagnostics:", ...result.diagnostics.map((diagnostic) => `- ${formatDiagnostic(diagnostic)}`));
+  if (result.metrics.length)
+    lines.push("Metrics of the active revision:", ...result.metrics.map((metric) => `- ${formatMetricInfo(metric)}`));
   if (url) lines.push(`Page: ${url}`);
   lines.push("Dashboard panels keep the revision they pin; update a panel's script_revision to show a new revision.");
   return lines.join("\n");
@@ -535,7 +598,8 @@ export function formatSavedDashboard(result: DashboardResponse, created: boolean
     if (panel.type !== "metric_script") continue;
     const config = panel.config ?? {};
     const pinned = config.script_revision;
-    const newer = typeof panel.latest_revision === "number" && typeof pinned === "number" && panel.latest_revision > pinned;
+    const newer =
+      typeof panel.latest_revision === "number" && typeof pinned === "number" && panel.latest_revision > pinned;
     lines.push(
       `- ${panel.title || panel.panel_id}: ${panel.script_name ?? config.script_id} / ${config.metric_id}, pinned to revision ${pinned}${newer ? ` (revision ${panel.latest_revision} is active)` : ""}`,
     );
@@ -554,7 +618,10 @@ const connectionParams = {
 
 const periodSchema = Type.Union(
   [
-    Type.Object({ kind: Type.Literal("relative"), days: Type.Number({ description: "The last N days (1-400), resolved when the metric is evaluated." }) }),
+    Type.Object({
+      kind: Type.Literal("relative"),
+      days: Type.Number({ description: "The last N days (1-400), resolved when the metric is evaluated." }),
+    }),
     Type.Object({
       kind: Type.Literal("absolute"),
       start: Type.String({ description: "ISO 8601 with a timezone, such as 2026-11-01T00:00:00+09:00." }),
@@ -571,7 +638,10 @@ type Period = { kind: "relative"; days: number } | { kind: "absolute"; start: st
 
 type ParamValues = Record<string, boolean | number | string>;
 
-export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">, deps: MetricScriptDependencies): void {
+export function registerMetricScriptTools(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: MetricScriptDependencies,
+): void {
   const url = (client: MetricScriptClient, path: string) => deps.pageUrl?.(client, path);
 
   pi.registerTool({
@@ -606,7 +676,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
     name: "qdash_preview_metric_script",
     label: "QDash Preview Metric Script",
     description:
-      "Evaluate one metric of a metric script on a chip over a period and summarize the cells: status counts, legend, sample values with sample counts, and per-cell errors with script line numbers. A series metric (result \"series\") needs `targets` (1-16 qubit IDs such as \"5\" or directed pairs such as \"5>6\"), evaluates only those, and is summarized per target with its points, gaps and counts. Pass `source` to preview a draft, or `scriptId` (optionally `revision`) to evaluate a saved script. Executes the code on the server within QDash's time and memory limits; nothing is saved. details.data holds the full response with every cell and point.",
+      'Evaluate one metric of a metric script on a chip over a period and summarize the cells: status counts, legend, sample values with sample counts, and per-cell errors with script line numbers. A series metric (result "series") needs `targets` (1-16 qubit IDs such as "5" or directed pairs such as "5>6"), evaluates only those, and is summarized per target with its points, gaps and counts. Pass `source` to preview a draft, or `scriptId` (optionally `revision`) to evaluate a saved script. Executes the code on the server within QDash\'s time and memory limits; nothing is saved. details.data holds the full response with every cell and point.',
     promptSnippet: "Preview a metric script's per-qubit or per-pair results on a chip",
     promptGuidelines: [
       "Preview a metric script with qdash_preview_metric_script on the user's chip and period before saving it, and report missing and error cells, not only the values.",
@@ -617,15 +687,23 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       ...connectionParams,
       source: Type.Optional(Type.String({ description: "Draft source to evaluate. Give either source or scriptId." })),
       scriptId: Type.Optional(Type.String({ description: "Saved script to evaluate (ms_…)." })),
-      revision: Type.Optional(Type.Number({ description: "With scriptId: a validated revision to evaluate instead of the active one." })),
+      revision: Type.Optional(
+        Type.Number({ description: "With scriptId: a validated revision to evaluate instead of the active one." }),
+      ),
       metricId: Type.String({ description: "The @metric function name to evaluate." }),
       chipId: Type.Optional(Type.String({ description: "Chip to evaluate on. Defaults to the session/default chip." })),
       period: Type.Optional(periodSchema),
-      params: Type.Optional(Type.Object({}, { additionalProperties: true, description: "Parameter overrides by name; the rest use their defaults." })),
+      params: Type.Optional(
+        Type.Object(
+          {},
+          { additionalProperties: true, description: "Parameter overrides by name; the rest use their defaults." },
+        ),
+      ),
       targets: Type.Optional(
         Type.Array(Type.String(), {
           maxItems: MAX_SERIES_TARGETS,
-          description: "Series metrics only, and required for them: 1-16 qubit IDs (\"5\") or directed pairs (\"5>6\") to evaluate. Omit for scalar metrics, which cover the whole chip.",
+          description:
+            'Series metrics only, and required for them: 1-16 qubit IDs ("5") or directed pairs ("5>6") to evaluate. Omit for scalar metrics, which cover the whole chip.',
         }),
       ),
     }),
@@ -659,12 +737,12 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
         ...(params.targets?.length ? { targets: params.targets } : {}),
       };
       try {
-        const result = (params.source
+        const result = params.source
           ? await client.evaluateMetricScriptDraft({ source: params.source, ...common })
           : await client.evaluateMetricScript(params.scriptId as string, {
               ...common,
               ...(params.revision !== undefined ? { revision: params.revision } : {}),
-            }));
+            });
         return toTextToolResult(formatEvaluation(result), result, {
           tool: "qdash_preview_metric_script",
           ok: true,
@@ -695,9 +773,15 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       scriptId: Type.Optional(Type.String({ description: "Script to update (ms_…). Omit to create a new script." })),
       name: Type.String({ description: "Script name (1-120 characters)." }),
       description: Type.Optional(Type.String({ description: "Short description shown in the script list." })),
-      visibility: Type.Optional(Type.Union([Type.Literal("private"), Type.Literal("project")], { description: "private (default for new scripts) or project. Project dashboards can only use project scripts." })),
+      visibility: Type.Optional(
+        Type.Union([Type.Literal("private"), Type.Literal("project")], {
+          description: "private (default for new scripts) or project. Project dashboards can only use project scripts.",
+        }),
+      ),
       source: Type.String({ description: "The complete Python source (a qdash_metrics module)." }),
-      expectedRevision: Type.Optional(Type.Number({ description: "Update only if the script is still at this revision (409 otherwise)." })),
+      expectedRevision: Type.Optional(
+        Type.Number({ description: "Update only if the script is still at this revision (409 otherwise)." }),
+      ),
     }),
     async execute(
       toolCallId,
@@ -733,8 +817,13 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
           { tool, saved: false, ok: false },
         );
       }
-      const what = params.scriptId ? `a new revision of metric script ${params.scriptId}` : `a new metric script '${params.name}'`;
-      await requireWriteApproval(tool, toolCallId, params, ctx, { title: "Save QDash metric script?", message: `This saves ${what} to the project.` });
+      const what = params.scriptId
+        ? `a new revision of metric script ${params.scriptId}`
+        : `a new metric script '${params.name}'`;
+      await requireWriteApproval(tool, toolCallId, params, ctx, {
+        title: "Save QDash metric script?",
+        message: `This saves ${what} to the project.`,
+      });
       try {
         const created = !params.scriptId;
         const qdash = (deps.sdk ?? sdkSession)(client);
@@ -751,14 +840,18 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
             });
         const result = saved.response;
         const page = url(client, metricScriptPagePath(result.script_id));
-        return toTextToolResult(formatSavedScript(result, created, page), { ...result, url: page }, {
-          tool,
-          saved: true,
-          created,
-          scriptId: result.script_id,
-          revision: result.revision,
-          activeRevision: result.active_revision,
-        });
+        return toTextToolResult(
+          formatSavedScript(result, created, page),
+          { ...result, url: page },
+          {
+            tool,
+            saved: true,
+            created,
+            scriptId: result.script_id,
+            revision: result.revision,
+            activeRevision: result.active_revision,
+          },
+        );
       } catch (error) {
         return rejection(tool, error, "metric script", { saved: false });
       }
@@ -773,7 +866,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       "panels replaces the whole panel list on update: read the dashboard with qdash_query dashboard and send every panel.",
       "A panel is {panel_id, type, title, layout: {x, y, w, h}, config} on a 12-column grid (x + w <= 12, h 1-12).",
       "type metric_script: config {script_id, metric_id, script_revision, period, params, view, targets, direction, hops}. script_revision is required and pins the panel to that saved revision (use the script's active_revision); later saves of the script do not change the panel.",
-      "period is {kind: \"relative\", days} or {kind: \"absolute\", start, end} with timezones, at most 400 days for a series metric; params are the metric's Parameter values; view is \"map\" or \"table\" for scalar metrics and \"timeseries\" for series metrics (result \"series\"); targets (series only, required) lists 1-16 qubit IDs (\"5\") or directed pairs (\"5>6\") to draw, and is [] otherwise; direction (pair maps) is \"both\", \"forward\" or \"reverse\"; hops is a subset of [1, 2] within the metric's declared hops.",
+      'period is {kind: "relative", days} or {kind: "absolute", start, end} with timezones, at most 400 days for a series metric; params are the metric\'s Parameter values; view is "map" or "table" for scalar metrics and "timeseries" for series metrics (result "series"); targets (series only, required) lists 1-16 qubit IDs ("5") or directed pairs ("5>6") to draw, and is [] otherwise; direction (pair maps) is "both", "forward" or "reverse"; hops is a subset of [1, 2] within the metric\'s declared hops.',
       "Other types: qubit_metric and coupling_metric {metric: <metrics catalog key>}, markdown {content}.",
       "A project-visible dashboard cannot use private scripts. templateId (creation only) copies a starter template's panels when panels is empty; when the project has no shared script for the template's script panels, creation also adds one (qdash_query dashboard_template lists it in scripts_to_create), and the confirmation names it.",
     ].join(" "),
@@ -791,9 +884,22 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       description: Type.Optional(Type.String()),
       visibility: Type.Optional(Type.Union([Type.Literal("private"), Type.Literal("project")])),
       chipId: Type.Optional(Type.String({ description: "Chip the dashboard shows." })),
-      panels: Type.Optional(Type.Array(Type.Object({}, { additionalProperties: true }), { description: "The complete panel list (see the description for the shape)." })),
-      templateId: Type.Optional(Type.String({ description: "Creation only: a starter template to copy panels from (qdash_query dashboard_templates)." })),
-      expectedVersion: Type.Optional(Type.Number({ description: "Update only if the dashboard is still at this version (its `version` from qdash_query dashboard; 409 otherwise)." })),
+      panels: Type.Optional(
+        Type.Array(Type.Object({}, { additionalProperties: true }), {
+          description: "The complete panel list (see the description for the shape).",
+        }),
+      ),
+      templateId: Type.Optional(
+        Type.String({
+          description: "Creation only: a starter template to copy panels from (qdash_query dashboard_templates).",
+        }),
+      ),
+      expectedVersion: Type.Optional(
+        Type.Number({
+          description:
+            "Update only if the dashboard is still at this version (its `version` from qdash_query dashboard; 409 otherwise).",
+        }),
+      ),
     }),
     async execute(
       toolCallId,
@@ -820,7 +926,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       let preview: TemplatePreview | undefined;
       if (!params.dashboardId && params.templateId && !params.panels?.length) {
         try {
-          preview = (await client.previewDashboardTemplate(params.templateId));
+          preview = await client.previewDashboardTemplate(params.templateId);
         } catch (error) {
           return rejection(tool, error, "dashboard template", { saved: false });
         }
@@ -838,26 +944,36 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       };
       try {
         const created = !params.dashboardId;
-        const result = (created
+        const result = created
           ? await client.createDashboard({
               name: params.name as string,
               ...fields,
               ...(params.templateId ? { template_id: params.templateId } : {}),
             } as Parameters<MetricScriptClient["createDashboard"]>[0])
-          : await client.updateDashboard(params.dashboardId as string, {
-              ...(params.name !== undefined ? { name: params.name } : {}),
-              ...fields,
-              ...(params.expectedVersion !== undefined ? { expected_version: params.expectedVersion } : {}),
-            } as Parameters<MetricScriptClient["updateDashboard"]>[1]));
+          : await client.updateDashboard(
+              params.dashboardId as string,
+              {
+                ...(params.name !== undefined ? { name: params.name } : {}),
+                ...fields,
+                ...(params.expectedVersion !== undefined ? { expected_version: params.expectedVersion } : {}),
+              } as Parameters<MetricScriptClient["updateDashboard"]>[1],
+            );
         const page = url(client, dashboardPagePath(result.dashboard_id));
-        const text = [formatSavedDashboard(result, created, page), ...(scriptsNotice ? [scriptsNotice.replace(/^It also adds/, "Creation also added")] : [])].join("\n");
-        return toTextToolResult(text, { ...result, url: page, scripts_created: preview?.scripts_to_create ?? [] }, {
-          tool,
-          saved: true,
-          created,
-          dashboardId: result.dashboard_id,
-          panelCount: result.panels.length,
-        });
+        const text = [
+          formatSavedDashboard(result, created, page),
+          ...(scriptsNotice ? [scriptsNotice.replace(/^It also adds/, "Creation also added")] : []),
+        ].join("\n");
+        return toTextToolResult(
+          text,
+          { ...result, url: page, scripts_created: preview?.scripts_to_create ?? [] },
+          {
+            tool,
+            saved: true,
+            created,
+            dashboardId: result.dashboard_id,
+            panelCount: result.panels.length,
+          },
+        );
       } catch (error) {
         return rejection(tool, error, "dashboard", { saved: false });
       }

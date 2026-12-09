@@ -205,7 +205,8 @@ export class ViewEventTranslator {
     for (const slot of slots) {
       if (!this.#ended.has(slot.callId)) this.#open.set(slot.callId, slot.name);
       // A call that finished without a result entry: its tool task faulted or was orphaned.
-      if (slot.status === "done" && slot.entry === undefined) events.push(...this.#failed(slot.callId, slot.name));
+      if (slot.status === "done" && slot.entry === undefined)
+        events.push(...this.#failed(slot.callId, slot.name));
     }
     // A call whose slot left with its round or run without a result entry, seen or not: a
     // result entry is committed before its slot leaves, so every result is accounted for here.
@@ -249,7 +250,8 @@ export class ViewEventTranslator {
       }
       const taskId = entry.byTaskId === undefined ? undefined : String(entry.byTaskId);
       const key = this.#messageKey;
-      const streamingThis = key !== undefined && taskId !== undefined && key.startsWith(`${taskId}/`);
+      const streamingThis =
+        key !== undefined && taskId !== undefined && key.startsWith(`${taskId}/`);
       if (!streamingThis) this.#streamed = new Map();
       // An attempt that failed or was aborted keeps what it showed; its retry streams anew.
       const stop = (message as { stopReason?: unknown }).stopReason;
@@ -501,7 +503,11 @@ export class ViewEventStream {
         if (await this.#steerBeforeTurn(Number(event.entryId))) event.beforeTurn = true;
       }
       if (event.type === "user_placed") {
-        if (this.#ownMessage && event.entryId !== undefined && (await this.#ownMessage(Number(event.entryId)))) {
+        if (
+          this.#ownMessage &&
+          event.entryId !== undefined &&
+          (await this.#ownMessage(Number(event.entryId)))
+        ) {
           this.#emit({ type: "turn_started", entryId: event.entryId, answer: event.answer ?? "" });
         }
         continue;
@@ -514,7 +520,10 @@ export class ViewEventStream {
   #clip(view: ViewRevision): ViewRevision {
     const through = this.#through;
     if (through === undefined) return view;
-    const before = view.before !== undefined && Number(view.before) > through ? (through as EntryId) : view.before;
+    const before =
+      view.before !== undefined && Number(view.before) > through
+        ? (through as EntryId)
+        : view.before;
     return {
       entries: view.entries.filter((entry) => Number(entry.id) <= through),
       docs: {},

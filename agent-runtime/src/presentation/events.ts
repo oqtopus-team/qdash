@@ -4,7 +4,11 @@
  * Pure functions only, so they can be tested without a running agent.
  */
 
-import { CLASSIFY_CHAT_TOOL, CLASSIFY_LIMITS, type ClassificationDetails } from "../tools/classify-tool.ts";
+import {
+  CLASSIFY_CHAT_TOOL,
+  CLASSIFY_LIMITS,
+  type ClassificationDetails,
+} from "../tools/classify-tool.ts";
 import { recordFromDetails, type EvaluateResult } from "../context/evaluate.ts";
 import { uiBlockFromDetails, type UiBlockPayload } from "../tools/ui-tool.ts";
 import { redactCredentials } from "@oqtopus-team/pi-qdash/extensions/lib/query/credential-redaction.ts";
@@ -134,7 +138,8 @@ export function createdCalibrationSessionFromDetails(
   if (details.tool !== CREATE_CALIBRATION_SESSION_TOOL) return undefined;
   const id = details.calibrationSessionId;
   if (typeof id !== "string" || !CALIBRATION_SESSION_ID.test(id)) return undefined;
-  const chipId = typeof details.chipId === "string" && details.chipId ? details.chipId.slice(0, 200) : undefined;
+  const chipId =
+    typeof details.chipId === "string" && details.chipId ? details.chipId.slice(0, 200) : undefined;
   return { calibrationSessionId: id, ...(chipId ? { chipId } : {}) };
 }
 
@@ -410,9 +415,11 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
   if (event.type === "tool_execution_end") {
     const out: NdjsonEvent[] = [];
     const durableResult = event.entry?.model?.[0];
-    const chart = chartFromDetails(event.result?.details) ?? chartFromDetails(durableResult?.details);
+    const chart =
+      chartFromDetails(event.result?.details) ?? chartFromDetails(durableResult?.details);
     if (chart) out.push({ type: "chart", chart });
-    const ui = uiBlockFromDetails(event.result?.details) ?? uiBlockFromDetails(durableResult?.details);
+    const ui =
+      uiBlockFromDetails(event.result?.details) ?? uiBlockFromDetails(durableResult?.details);
     if (ui) out.push({ type: "ui", ui });
     // Interactive requests end the turn; the UI renders them as cards.
     const details = (event.result?.details ?? durableResult?.details) as
@@ -428,7 +435,11 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
     const classification =
       event.toolName === CLASSIFY_CHAT_TOOL ? classificationFromDetails(details) : undefined;
     const isError = event.isError === true || durableResult?.isError === true;
-    const calibrationSession = createdCalibrationSessionFromDetails(event.toolName, details, isError);
+    const calibrationSession = createdCalibrationSessionFromDetails(
+      event.toolName,
+      details,
+      isError,
+    );
     const triageContext = triageContextFromDetails(event.toolName, details, isError);
     const triageReport = triageReportFromDetails(event.toolName, details, isError);
     out.push({
@@ -494,7 +505,11 @@ function evaluationFromDetails(
   };
 }
 
-const CLASSIFICATION_OUTCOMES = new Set<ClassificationDetails["outcome"]>(["classified", "ambiguous", "failed"]);
+const CLASSIFICATION_OUTCOMES = new Set<ClassificationDetails["outcome"]>([
+  "classified",
+  "ambiguous",
+  "failed",
+]);
 /** Longest category name, classifier label or failure reason a tool_end line carries. */
 export const MAX_CLASSIFICATION_TEXT_CHARS = 200;
 
@@ -534,7 +549,9 @@ export function classificationFromDetails(
     outcome,
     ...(category ? { category } : {}),
     ...(probability(fields.probability) ? { probability: fields.probability } : {}),
-    ...(typeof fields.margin === "number" && Number.isFinite(fields.margin) ? { margin: fields.margin } : {}),
+    ...(typeof fields.margin === "number" && Number.isFinite(fields.margin)
+      ? { margin: fields.margin }
+      : {}),
     ...(probabilities.length ? { probabilities } : {}),
     ...(reason ? { reason } : {}),
   };

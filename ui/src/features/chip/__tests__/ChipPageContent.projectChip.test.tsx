@@ -1,6 +1,6 @@
 import { act, cleanup, screen } from "@testing-library/react";
 import { withNuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChipPageContent } from "@/features/chip/ChipPageContent";
 import { renderWithRouter } from "@/test/router";

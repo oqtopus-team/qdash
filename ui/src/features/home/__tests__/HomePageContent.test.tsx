@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { HomePageContent } from "@/features/home/HomePageContent";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";

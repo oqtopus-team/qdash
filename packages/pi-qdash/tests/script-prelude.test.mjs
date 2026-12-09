@@ -13,7 +13,11 @@ import {
   scriptPreludeLine,
   withScriptHelpers,
 } from "../.test-dist/lib/scripts/script-prelude.js";
-import { DEFAULT_SCRIPT_TIMEOUT_MS, QDASH_TOOL_NAMESPACE, withScriptDeadline } from "../.test-dist/lib/policy/tool-policy.js";
+import {
+  DEFAULT_SCRIPT_TIMEOUT_MS,
+  QDASH_TOOL_NAMESPACE,
+  withScriptDeadline,
+} from "../.test-dist/lib/policy/tool-policy.js";
 import { QDASH_SCRIPT_GUIDELINE } from "../.test-dist/lib/guidance/qdash-guidance.js";
 
 const OPTIONS = `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}`;
@@ -23,14 +27,14 @@ test("a script that does not name qdash runs exactly as before", () => {
     "text(1)",
     "const chips = await tools.qdash_list_chips({});\ntext(chips.length)",
     `${OPTIONS}\nawait tools["qdash_get_execution"]({})`,
-    "// @options: {\"timeout_ms\": 1000}\nconst qdashboard = 1; text(qdashboard)",
+    '// @options: {"timeout_ms": 1000}\nconst qdashboard = 1; text(qdashboard)',
   ]) {
     assert.equal(prepareScriptSource(code), withScriptDeadline(code), code);
   }
 });
 
 test("a script that names qdash gets the helpers on its first code line, keeping every line number", () => {
-  const code = "const spec = qdash.calibration.qubitTargets([\"0\"]);\nthrow new Error(\"line 3\");";
+  const code = 'const spec = qdash.calibration.qubitTargets(["0"]);\nthrow new Error("line 3");';
   const prepared = prepareScriptSource(code);
   const lines = prepared.split("\n");
   assert.equal(lines.length, withScriptDeadline(code).split("\n").length);
@@ -72,7 +76,7 @@ const DIRECTIVE_CASES = [
   ['// leading comment\n/* block\n comment */ "use strict"\nvoid qdash', true],
   // Not "use asm": V8 would try to validate the body as asm.js and print a warning.
   ['"use custom"; "use strict";\nvoid qdash', true],
-  ['"first"\n\'use strict\'\nvoid qdash', true],
+  ["\"first\"\n'use strict'\nvoid qdash", true],
   ['"use strict" // trailing comment\nvoid qdash', true],
   ['"use strict" /* before the semicolon */ ;void qdash', true],
   ['"use strict" /* a block comment\n with a line break */ void qdash', true],
@@ -81,7 +85,7 @@ const DIRECTIVE_CASES = [
   ['"use strict"\ninx: void qdash', true],
   ['"use\\x20strict";\n"use strict";\nvoid qdash', true],
   ['"escaped \\" quote"; "use strict"; void qdash', true],
-  ['void qdash', false],
+  ["void qdash", false],
   ['"use\\x20strict"; void qdash', false],
   ['"use \\\nstrict"; void qdash', false],
   ['("use strict"); void qdash', false],
@@ -119,8 +123,14 @@ test("the issue's script keeps use strict: an undeclared assignment still throws
   assert.throws(() => run(script), { name: "ReferenceError" });
   assert.throws(() => run(prepareScriptSource(script)), { name: "ReferenceError" });
   // The helpers follow the directive on its own line.
-  assert.equal(prepareScriptSource(script).split("\n")[1], `"use strict";${scriptPreludeLine()} undeclaredProbe=1; void qdash`);
-  assert.equal(prepareScriptSource('// @options: {}\n"use strict"\nqdash').split("\n")[1], `"use strict";${scriptPreludeLine()}`);
+  assert.equal(
+    prepareScriptSource(script).split("\n")[1],
+    `"use strict";${scriptPreludeLine()} undeclaredProbe=1; void qdash`,
+  );
+  assert.equal(
+    prepareScriptSource('// @options: {}\n"use strict"\nqdash').split("\n")[1],
+    `"use strict";${scriptPreludeLine()}`,
+  );
 });
 
 test("the directive prologue ends where its last directive does", () => {
@@ -151,10 +161,17 @@ test("the prelude is one line that defines a frozen qdash.calibration from the S
   assert.ok(Object.isFrozen(helpers));
   assert.ok(Object.isFrozen(helpers.calibration));
   assert.deepEqual(Object.keys(helpers), ["calibration"]);
-  assert.deepEqual(Object.keys(helpers.calibration).sort(), Object.keys(calibration).filter((name) => name !== "calibrationDefinitionsSource").sort());
+  assert.deepEqual(
+    Object.keys(helpers.calibration).sort(),
+    Object.keys(calibration)
+      .filter((name) => name !== "calibrationDefinitionsSource")
+      .sort(),
+  );
   // The global cannot be replaced or redefined by the script.
   assert.throws(() => runInNewContext('"use strict"; qdash = 1', context), { name: "TypeError" });
-  assert.throws(() => runInNewContext("Object.defineProperty(globalThis, 'qdash', { value: 1 })", context), { name: "TypeError" });
+  assert.throws(() => runInNewContext("Object.defineProperty(globalThis, 'qdash', { value: 1 })", context), {
+    name: "TypeError",
+  });
   const spec = runInNewContext(
     'const c = qdash.calibration; c.calibrationSpec(c.couplingTargets([["0", "1"]]), [c.twoQubit({ tasks: [c.taskCall("CheckCrossResonance")] })])',
     context,
@@ -181,16 +198,32 @@ test("both hosts' script paths add the helpers: the pi CLI's tool_call hook rewr
   const emit = async (payload) => {
     for (const handler of handlers.get("tool_call") ?? []) await handler(payload, {});
   };
-  const script = { type: "tool_call", toolName: "codemode", toolCallId: "c1", input: { code: "text(qdash.calibration.SPEC_VERSION)" } };
+  const script = {
+    type: "tool_call",
+    toolName: "codemode",
+    toolCallId: "c1",
+    input: { code: "text(qdash.calibration.SPEC_VERSION)" },
+  };
   await emit(script);
   assert.equal(script.input.code, prepareScriptSource("text(qdash.calibration.SPEC_VERSION)"));
   assert.ok(script.input.code.includes(scriptPreludeLine()));
   // A strict script keeps its directive through the hook.
-  const strict = { type: "tool_call", toolName: "codemode", toolCallId: "c2", input: { code: '"use strict"\nvoid qdash' } };
+  const strict = {
+    type: "tool_call",
+    toolName: "codemode",
+    toolCallId: "c2",
+    input: { code: '"use strict"\nvoid qdash' },
+  };
   await emit(strict);
   assert.equal(runsStrict(strict.input.code), true);
   // A nested call's arguments are never rewritten.
-  const nested = { type: "tool_call", toolName: "codemode", toolCallId: "c1/1", parentToolCallId: "c1", input: { code: "qdash" } };
+  const nested = {
+    type: "tool_call",
+    toolName: "codemode",
+    toolCallId: "c1/1",
+    parentToolCallId: "c1",
+    input: { code: "qdash" },
+  };
   await emit(nested);
   assert.equal(nested.input.code, "qdash");
 });
@@ -199,12 +232,29 @@ test("the guidance tells scripts about qdash.calibration and keeps runs and agen
   assert.match(QDASH_SCRIPT_GUIDELINE, /`qdash\.calibration`/);
   assert.match(QDASH_SCRIPT_GUIDELINE, /await tools\.qdash_plan_pipeline\(\{ spec \}\)/);
   assert.match(QDASH_SCRIPT_GUIDELINE, /await tools\.qdash_create_pipeline_plan\(\{ spec \}\)/);
-  assert.match(QDASH_SCRIPT_GUIDELINE, /direct, approved `qdash_run_pipeline\(\{ chipId, planId \}\)` call outside the script, without copying the spec/);
+  assert.match(
+    QDASH_SCRIPT_GUIDELINE,
+    /direct, approved `qdash_run_pipeline\(\{ chipId, planId \}\)` call outside the script, without copying the spec/,
+  );
   assert.match(QDASH_SCRIPT_GUIDELINE, /`qdash_run_agent_session_step`\); a spec never replaces them/);
   assert.match(QDASH_TOOL_NAMESPACE.instructions, /qdash\.calibration holds pure builders/);
   // Every builder the namespace instructions name exists.
   const named = QDASH_TOOL_NAMESPACE.instructions.split("\n").find((line) => line.startsWith("qdash.calibration"));
-  for (const name of ["taskCall", "qubitTargets", "muxTargets", "couplingTargets", "configureAll", "bringUp", "oneQubit", "filterByStatus", "filterByMetric", "generateCRSchedule", "twoQubit", "calibrationStep", "calibrationSpec"]) {
+  for (const name of [
+    "taskCall",
+    "qubitTargets",
+    "muxTargets",
+    "couplingTargets",
+    "configureAll",
+    "bringUp",
+    "oneQubit",
+    "filterByStatus",
+    "filterByMetric",
+    "generateCRSchedule",
+    "twoQubit",
+    "calibrationStep",
+    "calibrationSpec",
+  ]) {
     assert.match(named, new RegExp(`\\b${name}\\b`));
     assert.equal(typeof calibration[name], "function", name);
   }

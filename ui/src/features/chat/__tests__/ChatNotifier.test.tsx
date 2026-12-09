@@ -1,5 +1,5 @@
 import { act, cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatNotifier, chatToastId } from "@/features/chat/ChatNotifier";
 import type { ChatTurnEvent } from "@/types/agentChat";

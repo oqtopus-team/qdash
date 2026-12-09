@@ -93,7 +93,9 @@ export function zonedTime(instant: Date, timeZone: string): ZonedTime {
       .formatToParts(instant)
       .map((part) => [part.type, part.value]),
   );
-  const [year, month, day, hour, minute, second] = ["year", "month", "day", "hour", "minute", "second"].map((key) => Number(parts[key]));
+  const [year, month, day, hour, minute, second] = ["year", "month", "day", "hour", "minute", "second"].map((key) =>
+    Number(parts[key]),
+  );
   const millisecond = instant.getUTCMilliseconds();
   const wall = Date.UTC(year, month - 1, day, hour, minute, second, millisecond);
   const offsetMinutes = Math.round((wall - instant.getTime()) / 60_000);
@@ -103,7 +105,10 @@ export function zonedTime(instant: Date, timeZone: string): ZonedTime {
 }
 
 /** Read `now` as UTC, and in `requestedZone` when given; throws for an unknown zone. */
-export function readCurrentTime(now: Date, options: { requestedZone?: string; host?: string } = {}): CurrentTimeReading {
+export function readCurrentTime(
+  now: Date,
+  options: { requestedZone?: string; host?: string } = {},
+): CurrentTimeReading {
   let requested: ZonedTime | null = null;
   if (options.requestedZone !== undefined) {
     const zone = canonicalTimeZone(options.requestedZone);
@@ -131,7 +136,10 @@ const HOST_LABELS: Record<string, string> = {
 
 export function formatCurrentTime(reading: CurrentTimeReading): string {
   const host = HOST_LABELS[reading.source.host] ?? `the ${reading.source.host} host`;
-  const lines = [`Current time, read from the operating system clock of ${host} when this tool ran:`, `- UTC: ${reading.utc} (${reading.weekday_utc})`];
+  const lines = [
+    `Current time, read from the operating system clock of ${host} when this tool ran:`,
+    `- UTC: ${reading.utc} (${reading.weekday_utc})`,
+  ];
   if (reading.requested) {
     const zone = reading.requested;
     lines.push(`- ${zone.time_zone}: ${zone.local} (${zone.weekday}, UTC${zone.offset})`);
@@ -152,7 +160,10 @@ function hostName(ctx: unknown): string {
   return typeof named === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(named) ? named : DEFAULT_HOST_NAME;
 }
 
-export function registerCurrentTimeTool(pi: Pick<ExtensionAPI, "registerTool">, deps: CurrentTimeDependencies = {}): void {
+export function registerCurrentTimeTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: CurrentTimeDependencies = {},
+): void {
   const now = deps.now ?? (() => new Date());
   pi.registerTool({
     name: "qdash_current_time",
@@ -161,11 +172,16 @@ export function registerCurrentTimeTool(pi: Pick<ExtensionAPI, "registerTool">, 
       "Read the current date and time from the host's operating system clock when the tool runs: UTC, and the local time and offset in an IANA time zone when one is given. Read-only; needs no QDash connection and no approval. Use it whenever the answer depends on today's date or the current time.",
     promptSnippet: "Read the current date and time (UTC, or an IANA time zone the user named)",
     promptGuidelines: [
-      "Call qdash_current_time whenever an answer depends on the current date or time, such as \"today\", \"the last 24 hours\", or how long ago something ran; do not take the date from memory or from earlier messages, and call it again in a later turn instead of reusing an old reading.",
+      'Call qdash_current_time whenever an answer depends on the current date or time, such as "today", "the last 24 hours", or how long ago something ran; do not take the date from memory or from earlier messages, and call it again in a later turn instead of reusing an old reading.',
       "Pass timeZone to qdash_current_time only when the user named a time zone; never infer it from the user's language, name, or the host's time zone. Without one, give times in UTC and say so.",
     ],
     parameters: Type.Object({
-      timeZone: Type.Optional(Type.String({ description: "IANA time zone the user named, such as \"Asia/Tokyo\" or \"America/New_York\". Omit when the user named none; the answer is then UTC." })),
+      timeZone: Type.Optional(
+        Type.String({
+          description:
+            'IANA time zone the user named, such as "Asia/Tokyo" or "America/New_York". Omit when the user named none; the answer is then UTC.',
+        }),
+      ),
     }),
     async execute(_toolCallId, params: { timeZone?: string }, _signal, _onUpdate, ctx) {
       const reading = readCurrentTime(now(), { requestedZone: params.timeZone, host: hostName(ctx) });

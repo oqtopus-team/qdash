@@ -78,7 +78,12 @@ export interface PolicyToolDefinition {
   outputSchema?: unknown;
   /** pi's `ToolNamespace`: the group code mode lists the tool under. */
   namespace?: { name: string; description?: string; instructions?: string; aliases?: readonly string[] };
-  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+  annotations?: {
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
 }
 
 /** A registered tool as `pi.getAllTools()` reports it. */
@@ -310,12 +315,18 @@ export function installQDashToolPolicy(pi: ExtensionAPI, options: QDashToolPolic
       }
       const changed = next.size !== active.length || active.some((name) => !next.has(name));
       if (changed) {
-        pi.setActiveTools([...active.filter((name) => next.has(name)), ...[...next].filter((name) => !active.includes(name))]);
+        pi.setActiveTools([
+          ...active.filter((name) => next.has(name)),
+          ...[...next].filter((name) => !active.includes(name)),
+        ]);
         active = pi.getActiveTools();
       }
     }
     // Deferred tools need an active tool_search; otherwise offer them directly rather than not at all.
-    if (deferred.length > 0 && !(available.includes(TOOL_SEARCH_TOOL_NAME as ManagedTool) && active.includes(TOOL_SEARCH_TOOL_NAME))) {
+    if (
+      deferred.length > 0 &&
+      !(available.includes(TOOL_SEARCH_TOOL_NAME as ManagedTool) && active.includes(TOOL_SEARCH_TOOL_NAME))
+    ) {
       for (const definition of deferred) register({ ...definition, exposure: "direct" });
     }
   });

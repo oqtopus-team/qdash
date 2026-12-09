@@ -1,5 +1,5 @@
 import { act, fireEvent } from "@testing-library/react";
-import { vi } from "vitest";
+import { vi } from "vite-plus/test";
 
 /**
  * Just enough layout for react-grid-layout to run in happy-dom, which has none: a content width

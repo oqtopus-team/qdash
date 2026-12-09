@@ -190,7 +190,12 @@ function nonEmptyString(value: unknown): value is string {
 
 function dayFormatter(timezone: string): Intl.DateTimeFormat | null {
   try {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
   } catch {
     return null;
   }
@@ -210,7 +215,10 @@ function checkOptions(options: TaskResultSummaryOptions): {
   for (const field of FILTERS) {
     const value = raw[field];
     // A message search may be blank text; QDash matches it as a substring.
-    const ok = field === "messageContains" ? typeof value === "string" && value !== "" : nonEmptyString(value);
+    const ok =
+      field === "messageContains"
+        ? typeof value === "string" && value !== ""
+        : nonEmptyString(value);
     if (value !== undefined && !ok) problems.push(`${field} must be a non-empty string`);
   }
   const bounds: Partial<Record<"startFrom" | "startTo", IsoTime>> = {};
@@ -225,27 +233,53 @@ function checkOptions(options: TaskResultSummaryOptions): {
     } else bounds[field] = time;
   }
   if (bounds.startFrom && bounds.startTo && bounds.startFrom.at > bounds.startTo.at) {
-    problems.push(`startFrom ${JSON.stringify(raw.startFrom)} is after startTo ${JSON.stringify(raw.startTo)}`);
+    problems.push(
+      `startFrom ${JSON.stringify(raw.startFrom)} is after startTo ${JSON.stringify(raw.startTo)}`,
+    );
   }
   const maxRows = raw.maxRows ?? SUMMARIZE_DEFAULT_ROWS;
-  if (!(Number.isInteger(maxRows) && (maxRows as number) >= 1 && (maxRows as number) <= SUMMARIZE_MAX_ROWS)) {
-    problems.push(`maxRows must be an integer from 1 to ${SUMMARIZE_MAX_ROWS} (got ${JSON.stringify(raw.maxRows)})`);
+  if (!(
+    Number.isInteger(maxRows) &&
+    (maxRows as number) >= 1 &&
+    (maxRows as number) <= SUMMARIZE_MAX_ROWS
+  )) {
+    problems.push(
+      `maxRows must be an integer from 1 to ${SUMMARIZE_MAX_ROWS} (got ${JSON.stringify(raw.maxRows)})`,
+    );
   }
   const pageSize = raw.pageSize ?? SUMMARIZE_PAGE_SIZE;
-  if (!(Number.isInteger(pageSize) && (pageSize as number) >= 1 && (pageSize as number) <= SUMMARIZE_PAGE_SIZE)) {
-    problems.push(`pageSize must be an integer from 1 to ${SUMMARIZE_PAGE_SIZE} (got ${JSON.stringify(raw.pageSize)})`);
-  } else if (Number.isInteger(maxRows) && Math.ceil((maxRows as number) / (pageSize as number)) > SUMMARIZE_MAX_PAGES) {
-    problems.push(`maxRows ${maxRows} at pageSize ${pageSize} needs more than ${SUMMARIZE_MAX_PAGES} requests; raise pageSize or lower maxRows`);
+  if (!(
+    Number.isInteger(pageSize) &&
+    (pageSize as number) >= 1 &&
+    (pageSize as number) <= SUMMARIZE_PAGE_SIZE
+  )) {
+    problems.push(
+      `pageSize must be an integer from 1 to ${SUMMARIZE_PAGE_SIZE} (got ${JSON.stringify(raw.pageSize)})`,
+    );
+  } else if (
+    Number.isInteger(maxRows) &&
+    Math.ceil((maxRows as number) / (pageSize as number)) > SUMMARIZE_MAX_PAGES
+  ) {
+    problems.push(
+      `maxRows ${maxRows} at pageSize ${pageSize} needs more than ${SUMMARIZE_MAX_PAGES} requests; raise pageSize or lower maxRows`,
+    );
   }
   const timezone = raw.timezone ?? "UTC";
   if (!nonEmptyString(timezone) || dayFormatter(timezone) === null) {
-    problems.push(`timezone must be an IANA time zone such as "UTC" or "Asia/Tokyo" (got ${JSON.stringify(raw.timezone)})`);
+    problems.push(
+      `timezone must be an IANA time zone such as "UTC" or "Asia/Tokyo" (got ${JSON.stringify(raw.timezone)})`,
+    );
   }
-  const unknown = Object.keys(raw).filter((key) => raw[key] !== undefined && !SUMMARIZE_OPTIONS.has(key));
+  const unknown = Object.keys(raw).filter(
+    (key) => raw[key] !== undefined && !SUMMARIZE_OPTIONS.has(key),
+  );
   if (unknown.length > 0) {
-    problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of summarize`);
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of summarize`,
+    );
   }
-  if (problems.length > 0) throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
+  if (problems.length > 0)
+    throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
   const filters: TaskResultSummaryFilters = {};
   const names: Record<(typeof FILTERS)[number], keyof TaskResultSummaryFilters> = {
     chipId: "chip_id",
@@ -281,7 +315,10 @@ function checkPage(payload: unknown, skip: number, limit: number): Page {
   else {
     if (!Array.isArray(payload.items)) problems.push("items is not an array");
     else {
-      if (payload.items.length > limit) problems.push(`items has ${payload.items.length} rows, more than the limit ${limit} requested`);
+      if (payload.items.length > limit)
+        problems.push(
+          `items has ${payload.items.length} rows, more than the limit ${limit} requested`,
+        );
       const bad = payload.items.findIndex(
         (item) =>
           !isRecord(item) ||
@@ -290,18 +327,27 @@ function checkPage(payload: unknown, skip: number, limit: number): Page {
           typeof item.status !== "string" ||
           typeof item.execution_id !== "string",
       );
-      if (bad !== -1) problems.push(`item ${bad} lacks a string task_id, task_name, status or execution_id`);
+      if (bad !== -1)
+        problems.push(`item ${bad} lacks a string task_id, task_name, status or execution_id`);
     }
-    if (!(Number.isInteger(payload.total) && (payload.total as number) >= 0)) problems.push("total is not a non-negative integer");
-    if (payload.skip !== skip) problems.push(`skip is ${JSON.stringify(payload.skip)}, not the ${skip} requested`);
-    if (payload.limit !== limit) problems.push(`limit is ${JSON.stringify(payload.limit)}, not the ${limit} requested`);
+    if (!(Number.isInteger(payload.total) && (payload.total as number) >= 0))
+      problems.push("total is not a non-negative integer");
+    if (payload.skip !== skip)
+      problems.push(`skip is ${JSON.stringify(payload.skip)}, not the ${skip} requested`);
+    if (payload.limit !== limit)
+      problems.push(`limit is ${JSON.stringify(payload.limit)}, not the ${limit} requested`);
     const counts = payload.status_counts;
-    if (!isRecord(counts) || Object.values(counts).some((count) => !(Number.isInteger(count) && (count as number) >= 0))) {
+    if (
+      !isRecord(counts) ||
+      Object.values(counts).some((count) => !(Number.isInteger(count) && (count as number) >= 0))
+    ) {
       problems.push("status_counts is not an object of non-negative integers");
     }
   }
   if (problems.length > 0) {
-    throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, { body: payload });
+    throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, {
+      body: payload,
+    });
   }
   return payload as unknown as Page;
 }
@@ -327,7 +373,8 @@ interface IsoTime {
   text: string;
 }
 
-const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|([+-])(\d{2}):?(\d{2}))?$/;
+const ISO_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|([+-])(\d{2}):?(\d{2}))?$/;
 
 /**
  * An ISO 8601 date-time `YYYY-MM-DDTHH:MM[:SS[.ffffff]]` with an optional
@@ -347,7 +394,8 @@ function parseIsoTime(value: unknown): IsoTime | null {
   const hour = Number(h);
   const minute = Number(mi);
   const second = Number(sec);
-  const daysInMonth = month >= 1 && month <= 12 ? new Date(Date.UTC(2000, month, 0)).getUTCDate() : 0;
+  const daysInMonth =
+    month >= 1 && month <= 12 ? new Date(Date.UTC(2000, month, 0)).getUTCDate() : 0;
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const lastDay = month === 2 && !leap ? 28 : daysInMonth;
   if (year < 1 || day < 1 || day > lastDay || hour > 23 || minute > 59 || second > 59) return null;
@@ -355,7 +403,8 @@ function parseIsoTime(value: unknown): IsoTime | null {
   const local = new Date(0);
   local.setUTCFullYear(year, month - 1, day);
   local.setUTCHours(hour, minute, second, Number(fraction.padEnd(3, "0").slice(0, 3)));
-  const offset = !zone || zone === "Z" ? 0 : (sign === "-" ? -1 : 1) * (Number(oh) * 60 + Number(om));
+  const offset =
+    !zone || zone === "Z" ? 0 : (sign === "-" ? -1 : 1) * (Number(oh) * 60 + Number(om));
   const clock = `${y}-${mo}-${d}T${h}:${mi}:${sec}${fraction ? `.${fraction}` : ""}`;
   return {
     at: local.getTime() - offset * 60_000,
@@ -383,7 +432,10 @@ const ROW_FILTER_FIELDS: Array<[keyof TaskResultSummaryFilters, keyof TaskResult
   ["status", "status"],
 ];
 
-export async function summarizeTaskResults(context: Context, options: TaskResultSummaryOptions): Promise<TaskResultSummary> {
+export async function summarizeTaskResults(
+  context: Context,
+  options: TaskResultSummaryOptions,
+): Promise<TaskResultSummary> {
   const { filters, bounds, maxRows, pageSize, timezone } = checkOptions(options);
   const bounded = bounds.from !== undefined || bounds.to !== undefined;
   const formatter = dayFormatter(timezone)!;
@@ -416,10 +468,16 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
     if (!first) first = page;
     else {
       if (page.total !== first.total) {
-        note("total_changed", `total changed from ${first.total} to ${page.total} at skip ${skip}: rows were added or removed while reading`);
+        note(
+          "total_changed",
+          `total changed from ${first.total} to ${page.total} at skip ${skip}: rows were added or removed while reading`,
+        );
       }
       if (!sameCounts(page.status_counts, first.status_counts)) {
-        note("status_counts_changed", `status_counts changed at skip ${skip}: rows were added, removed or changed status while reading`);
+        note(
+          "status_counts_changed",
+          `status_counts changed at skip ${skip}: rows were added, removed or changed status while reading`,
+        );
       }
     }
     returned += page.items.length;
@@ -430,12 +488,22 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
       }
       seen.add(row.task_id);
       rows.push(row);
-      let matches = !ROW_FILTER_FIELDS.some(([filter, field]) => filters[filter] !== undefined && row[field] !== filters[filter]);
-      if (filters.message_contains !== undefined && !messageContains(row.message, filters.message_contains)) matches = false;
+      let matches = !ROW_FILTER_FIELDS.some(
+        ([filter, field]) => filters[filter] !== undefined && row[field] !== filters[filter],
+      );
+      if (
+        filters.message_contains !== undefined &&
+        !messageContains(row.message, filters.message_contains)
+      )
+        matches = false;
       if (bounded) {
         const at = parseIsoTime(row.start_at)?.at;
         if (at === undefined) unreadableStart += 1;
-        else if ((bounds.from !== undefined && at < bounds.from) || (bounds.to !== undefined && at > bounds.to)) matches = false;
+        else if (
+          (bounds.from !== undefined && at < bounds.from) ||
+          (bounds.to !== undefined && at > bounds.to)
+        )
+          matches = false;
       }
       if (!matches) outside += 1;
     }
@@ -448,12 +516,18 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
     }
     if (page.items.length < limit) {
       stoppedBy = "short_page";
-      note("short_page", `the page at skip ${skip - page.items.length} had ${page.items.length} rows, not ${limit}, although total is ${page.total}`);
+      note(
+        "short_page",
+        `the page at skip ${skip - page.items.length} had ${page.items.length} rows, not ${limit}, although total is ${page.total}`,
+      );
       break;
     }
     if (returned >= maxRows) {
       stoppedBy = "max_rows";
-      note("max_rows_reached", `read ${returned} of ${page.total} rows: maxRows ${maxRows} was reached; aggregates count only the rows read`);
+      note(
+        "max_rows_reached",
+        `read ${returned} of ${page.total} rows: maxRows ${maxRows} was reached; aggregates count only the rows read`,
+      );
       break;
     }
   }
@@ -461,9 +535,16 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
   const total = first!.total;
   const statusCounts = sortedCounts(new Map(Object.entries(first!.status_counts)));
   if (duplicates > 0) {
-    note("duplicate_task_id", `${duplicates} row${duplicates === 1 ? " was" : "s were"} returned again on a later page and counted once; rows were probably added while reading, so others may have been skipped`);
+    note(
+      "duplicate_task_id",
+      `${duplicates} row${duplicates === 1 ? " was" : "s were"} returned again on a later page and counted once; rows were probably added while reading, so others may have been skipped`,
+    );
   }
-  if (outside > 0) note("row_outside_filters", `${outside} row${outside === 1 ? " does" : "s do"} not match the filters sent`);
+  if (outside > 0)
+    note(
+      "row_outside_filters",
+      `${outside} row${outside === 1 ? " does" : "s do"} not match the filters sent`,
+    );
   if (unreadableStart > 0) {
     note(
       "row_start_unreadable",
@@ -504,7 +585,10 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
     // QDash's "unknown" also counts empty statuses, which status=unknown does not select.
     const agrees = filters.status === "unknown" ? given >= total : given === total;
     if (!agrees) {
-      note("status_counts_mismatch", `status_counts gives ${given} rows of status ${JSON.stringify(filters.status)}, but total is ${total}`);
+      note(
+        "status_counts_mismatch",
+        `status_counts gives ${given} rows of status ${JSON.stringify(filters.status)}, but total is ${total}`,
+      );
     }
   } else {
     if (reported !== total) {
@@ -513,10 +597,14 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
     if (stoppedBy === "all_rows" && rows.length === total) {
       // Compare under the keys status_counts uses, where an empty status is "unknown".
       const apiKeyed = new Map<string, number>();
-      for (const [status, count] of byStatus) apiKeyed.set(apiStatusKey(status), (apiKeyed.get(apiStatusKey(status)) ?? 0) + count);
+      for (const [status, count] of byStatus)
+        apiKeyed.set(apiStatusKey(status), (apiKeyed.get(apiStatusKey(status)) ?? 0) + count);
       const counted = sortedCounts(apiKeyed);
       if (!sameCounts(counted, statusCounts)) {
-        note("status_counts_mismatch", `the rows read count ${JSON.stringify(counted)}, but status_counts is ${JSON.stringify(statusCounts)} for total ${total}`);
+        note(
+          "status_counts_mismatch",
+          `the rows read count ${JSON.stringify(counted)}, but status_counts is ${JSON.stringify(statusCounts)} for total ${total}`,
+        );
       }
     }
   }
@@ -536,7 +624,10 @@ export async function summarizeTaskResults(context: Context, options: TaskResult
       byStatus: sortedCounts(byStatus),
       byTask: [...byTask]
         .map(([taskName, entry]) => ({ taskName, ...counts(entry) }))
-        .sort((a, b) => b.rows - a.rows || (a.taskName < b.taskName ? -1 : a.taskName > b.taskName ? 1 : 0)),
+        .sort(
+          (a, b) =>
+            b.rows - a.rows || (a.taskName < b.taskName ? -1 : a.taskName > b.taskName ? 1 : 0),
+        ),
       byDay: [...byDay]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
         .map(([day, entry]) => ({ day, ...counts(entry) })),

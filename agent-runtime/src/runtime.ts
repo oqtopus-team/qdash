@@ -49,7 +49,12 @@ import {
   configurePresentation,
 } from "./tools/presentation-tool.ts";
 import { configureClassifierModels, readClassifierConfig } from "./config/classifier-models.ts";
-import { buildClassifyChatTool, CLASSIFY_CHAT_TOOL, CLASSIFY_GUIDELINE, configureClassify } from "./tools/classify-tool.ts";
+import {
+  buildClassifyChatTool,
+  CLASSIFY_CHAT_TOOL,
+  CLASSIFY_GUIDELINE,
+  configureClassify,
+} from "./tools/classify-tool.ts";
 import { loadLanguageConfig } from "./config/config.ts";
 import { execConfigFromEnv, WORKSPACE_TOOL_NAMES } from "./workspace/exec-env.ts";
 import { askUserTool } from "./tools/ask-tool.ts";
@@ -87,7 +92,12 @@ import {
   type SkillCommand,
   type SkillSummary,
 } from "./tools/skill-tool.ts";
-import { buildIntentGuide, extractToolGuide, TOOL_GUIDE_SKILL, toolGuideNames } from "./tools/tool-guide.ts";
+import {
+  buildIntentGuide,
+  extractToolGuide,
+  TOOL_GUIDE_SKILL,
+  toolGuideNames,
+} from "./tools/tool-guide.ts";
 
 export {
   answerText,
@@ -163,7 +173,12 @@ export class SharedRuntime {
     this.stores = new SessionStores(
       modelRuntime,
       buildChatRegistry,
-      { stateDir: STATE_DIR, workDir: WORK_DIR, execConfig: EXEC_CONFIG, modelStreamTimeoutMs: MODEL_STREAM_TIMEOUT_MS },
+      {
+        stateDir: STATE_DIR,
+        workDir: WORK_DIR,
+        execConfig: EXEC_CONFIG,
+        modelStreamTimeoutMs: MODEL_STREAM_TIMEOUT_MS,
+      },
       modelCompactionOverrides,
       imageProcessor,
     );
@@ -220,7 +235,11 @@ export class SharedRuntime {
       console.warn(`[agent-runtime] ${message}`),
     );
     const { responseLanguage, thinkingLanguage } = loadLanguageConfig(configPaths.configPath);
-    const loader = createBundledResourceLoader({ cwd: WORK_DIR, agentDir: AGENT_DIR, bundled: BUNDLED });
+    const loader = createBundledResourceLoader({
+      cwd: WORK_DIR,
+      agentDir: AGENT_DIR,
+      bundled: BUNDLED,
+    });
     await loader.reload();
     for (const { path, error } of loader.getExtensions().errors) {
       console.error(`[agent-runtime] extension ${path}: ${error}`);
@@ -253,7 +272,12 @@ export class SharedRuntime {
     );
 
     const extensions = loader.getExtensions().extensions;
-    for (const line of describeBundledExtensions(BUNDLED, EXTENSION_PATHS, extensions, loader.getSkills().skills)) {
+    for (const line of describeBundledExtensions(
+      BUNDLED,
+      EXTENSION_PATHS,
+      extensions,
+      loader.getSkills().skills,
+    )) {
       console.log(line);
     }
     // Trusted bundled roots offer every tool they define (see
@@ -276,7 +300,11 @@ export class SharedRuntime {
     // Listed in the prompt or marked in the guide, so the model loads them before calling.
     const deferredToolNames = qdashToolNames.filter(isDeferredTool);
     const toolGuide = guideSkill
-      ? extractToolGuide(readFileSync(guideSkill.filePath, "utf8"), qdashToolNames, deferredToolNames)
+      ? extractToolGuide(
+          readFileSync(guideSkill.filePath, "utf8"),
+          qdashToolNames,
+          deferredToolNames,
+        )
       : null;
     if (!toolGuide) console.warn("[agent-runtime] no tool guide: qdash skill not found");
     const intentGuide = buildIntentGuide(qdashToolNames, deferredToolNames);
@@ -352,10 +380,14 @@ export class SharedRuntime {
     ];
     // Pinned definitions first so a trusted one replaces, as in buildQDashExtension.
     const enabledTools = new Map<string, EnabledTool>();
-    const trusted = (extension: { path: string }) => isTrustedExtension(extension.path, EXTENSION_PATHS);
-    for (const extension of [...extensions].sort((a, b) => Number(trusted(a)) - Number(trusted(b)))) {
+    const trusted = (extension: { path: string }) =>
+      isTrustedExtension(extension.path, EXTENSION_PATHS);
+    for (const extension of [...extensions].sort(
+      (a, b) => Number(trusted(a)) - Number(trusted(b)),
+    )) {
       for (const [name, registered] of extension.tools) {
-        if (allowed.has(name)) enabledTools.set(name, { definition: registered.definition, path: extension.path });
+        if (allowed.has(name))
+          enabledTools.set(name, { definition: registered.definition, path: extension.path });
       }
     }
 
@@ -383,17 +415,29 @@ export class SharedRuntime {
    * optional model only serves pi-qcaleval's fallback when no calibration VLM
    * is configured.
    */
-  evaluateTask(request: DirectEvaluateRequest, auth: QDashAuth, signal?: AbortSignal): Promise<EvaluateResult> {
+  evaluateTask(
+    request: DirectEvaluateRequest,
+    auth: QDashAuth,
+    signal?: AbortSignal,
+  ): Promise<EvaluateResult> {
     return this.evaluations.evaluateTask(request, auth, signal);
   }
 
   /** The prompts an evaluation of a task would send, without a figure or a model call. */
-  previewEvaluationPrompts(request: PromptPreviewRequest, auth: QDashAuth, signal?: AbortSignal): Promise<PromptPreview> {
+  previewEvaluationPrompts(
+    request: PromptPreviewRequest,
+    auth: QDashAuth,
+    signal?: AbortSignal,
+  ): Promise<PromptPreview> {
     return this.evaluations.previewEvaluationPrompts(request, auth, signal);
   }
 
   /** Evaluate one task result the way the chat does, in a throwaway planner conversation. */
-  evaluateWithPlanner(request: PlannerEvaluateRequest, auth: QDashAuth, signal?: AbortSignal): Promise<EvaluateResult> {
+  evaluateWithPlanner(
+    request: PlannerEvaluateRequest,
+    auth: QDashAuth,
+    signal?: AbortSignal,
+  ): Promise<EvaluateResult> {
     return this.evaluations.evaluateWithPlanner(request, auth, signal);
   }
 
@@ -419,12 +463,19 @@ export class SharedRuntime {
   }
 
   /** Delete a closed durable store and its workspace, if the store is `generation`. */
-  deleteSessionState(ownerId: string, sessionId: string, generation?: string): Promise<"removed" | "absent" | "stale"> {
+  deleteSessionState(
+    ownerId: string,
+    sessionId: string,
+    generation?: string,
+  ): Promise<"removed" | "absent" | "stale"> {
     return this.stores.deleteSessionState(ownerId, sessionId, generation);
   }
 
   /** Open a store only to cancel work in it: no extension, workspace, or QDash connection. */
-  openStoreForCleanup(ownerId: string, storeSessionId: string): Promise<{ harness: DurableHarness; close(): Promise<void> }> {
+  openStoreForCleanup(
+    ownerId: string,
+    storeSessionId: string,
+  ): Promise<{ harness: DurableHarness; close(): Promise<void> }> {
     return this.stores.openStoreForCleanup(ownerId, storeSessionId);
   }
 
@@ -434,7 +485,10 @@ export class SharedRuntime {
   }
 
   /** Fork a branch of a chat at one of its answers, in the chat's store. */
-  forkSession(request: BranchRequest, auth: QDashAuth): Promise<{ conversationId: ConversationId; created: boolean }> {
+  forkSession(
+    request: BranchRequest,
+    auth: QDashAuth,
+  ): Promise<{ conversationId: ConversationId; created: boolean }> {
     return this.stores.forkSession(request, auth);
   }
 }

@@ -143,7 +143,8 @@ def test_ui_changes_run_the_ui_checks_and_only_code_files_through_vitest() -> No
     # Vitest relates package.json to every test, so it is left out.
     assert commands["UI related tests"] == (
         "bunx",
-        "vitest",
+        "vp",
+        "test",
         "related",
         "--run",
         "--passWithNoTests",
@@ -169,8 +170,25 @@ def test_ui_changes_without_code_run_no_vitest() -> None:
 def test_typescript_package_changes_run_the_package_task(path: str, tasks: list[str]) -> None:
     commands = _commands([path])
 
-    assert list(commands) == [f"task {name}" for name in tasks]
+    assert list(commands) == [
+        "TypeScript packages format",
+        "TypeScript packages lint",
+        *(f"task {name}" for name in tasks),
+    ]
+    assert commands["TypeScript packages format"] == ("bun", "run", "fmt:ts:check")
+    assert commands["TypeScript packages lint"] == ("bun", "run", "lint:ts")
     assert all(commands[f"task {name}"] == ("task", name) for name in tasks)
+
+
+def test_root_vite_config_changes_run_the_typescript_package_lint() -> None:
+    assert list(_commands(["vite.config.ts"])) == [
+        "TypeScript packages format",
+        "TypeScript packages lint",
+    ]
+
+
+def test_ui_changes_leave_out_the_typescript_package_lint() -> None:
+    assert "TypeScript packages lint" not in _commands(["ui/vite.config.ts"])
 
 
 def test_a_mixed_change_runs_each_check_once() -> None:
@@ -192,6 +210,8 @@ def test_a_mixed_change_runs_each_check_once() -> None:
         "UI lint",
         "UI format",
         "UI related tests",
+        "TypeScript packages format",
+        "TypeScript packages lint",
         "task ci-pi-packages",
     ]
 

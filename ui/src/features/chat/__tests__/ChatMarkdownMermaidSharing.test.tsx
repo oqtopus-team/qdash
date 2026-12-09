@@ -1,5 +1,5 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { resetMermaidCache } from "@/lib/chatMermaid";

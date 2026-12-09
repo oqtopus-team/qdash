@@ -10,12 +10,7 @@ export type NumericTimeseries = {
   points: NumericTimeseriesPoint[];
 };
 
-export type CsvTimeFormat =
-  | "iso"
-  | "yyyy/M/d H:mm"
-  | "yyyy-MM-dd HH:mm:ss"
-  | "unix-seconds"
-  | "unix-milliseconds";
+export type CsvTimeFormat = "iso" | "yyyy/M/d H:mm" | "yyyy-MM-dd HH:mm:ss" | "unix-seconds" | "unix-milliseconds";
 
 export type CsvValueColumn = {
   column: string;
@@ -176,9 +171,7 @@ function parseCsvTimestamp(value: string, format: CsvTimeFormat, timezoneOffsetM
     if (!hasZone && timezoneOffsetMinutes === undefined) {
       throw new Error("Naive ISO timestamps require timezoneOffsetMinutes");
     }
-    const zoned = hasZone
-      ? trimmed
-      : `${trimmed}${formatOffset(timezoneOffsetMinutes ?? 0)}`;
+    const zoned = hasZone ? trimmed : `${trimmed}${formatOffset(timezoneOffsetMinutes ?? 0)}`;
     const parsed = Date.parse(zoned);
     if (!Number.isFinite(parsed)) throw new Error(`Invalid ISO timestamp: ${value}`);
     return parsed;
@@ -186,9 +179,10 @@ function parseCsvTimestamp(value: string, format: CsvTimeFormat, timezoneOffsetM
   if (timezoneOffsetMinutes === undefined) {
     throw new Error(`${format} timestamps require timezoneOffsetMinutes`);
   }
-  const expression = format === "yyyy/M/d H:mm"
-    ? /^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})$/
-    : /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/;
+  const expression =
+    format === "yyyy/M/d H:mm"
+      ? /^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})$/
+      : /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/;
   const match = trimmed.match(expression);
   if (!match) throw new Error(`Timestamp does not match ${format}: ${value}`);
   return timestampFromParts(match.slice(1).map(Number), timezoneOffsetMinutes);
@@ -200,7 +194,12 @@ function formatOffset(minutes: number): string {
   return `${sign}${String(Math.floor(absolute / 60)).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
 }
 
-function csvRows(pathInput: string, cwd: string, delimiter = ",", skipRows = 0): { path: string; rows: string[][]; headers: string[] } {
+function csvRows(
+  pathInput: string,
+  cwd: string,
+  delimiter = ",",
+  skipRows = 0,
+): { path: string; rows: string[][]; headers: string[] } {
   const rawPath = pathInput.startsWith("@") ? pathInput.slice(1) : pathInput;
   const path = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath);
   const size = statSync(path).size;
@@ -218,18 +217,22 @@ function findHeader(headers: string[], requested: string): number {
   return headers.findIndex((header) => header.replace(/^#/, "") === normalized);
 }
 
-export function inspectExternalCsv(spec: {
-  path: string;
-  delimiter?: string;
-  skipRows?: number;
-  timeColumn?: string;
-  timeFormat?: CsvTimeFormat;
-  timezoneOffsetMinutes?: number;
-  scanRows?: number;
-}, cwd: string): CsvInspection {
+export function inspectExternalCsv(
+  spec: {
+    path: string;
+    delimiter?: string;
+    skipRows?: number;
+    timeColumn?: string;
+    timeFormat?: CsvTimeFormat;
+    timezoneOffsetMinutes?: number;
+    scanRows?: number;
+  },
+  cwd: string,
+): CsvInspection {
   const { path, rows, headers } = csvRows(spec.path, cwd, spec.delimiter, spec.skipRows);
   const scanLimit = spec.scanRows ?? 10_000;
-  if (!Number.isInteger(scanLimit) || scanLimit < 1 || scanLimit > 100_000) throw new Error("scanRows must be an integer from 1 to 100000");
+  if (!Number.isInteger(scanLimit) || scanLimit < 1 || scanLimit > 100_000)
+    throw new Error("scanRows must be an integer from 1 to 100000");
   const data = rows.slice(1, scanLimit + 1).filter((row) => !row.every((field) => field.trim() === ""));
   const columns = headers.map((column, index) => {
     const values = data.map((row) => (row[index] ?? "").trim()).filter(Boolean);
@@ -259,7 +262,11 @@ export function inspectExternalCsv(spec: {
       }
     }
     timestamps.sort((a, b) => a - b);
-    const intervals = timestamps.slice(1).map((value, item) => (value - timestamps[item]) / 60_000).filter((value) => value > 0).sort((a, b) => a - b);
+    const intervals = timestamps
+      .slice(1)
+      .map((value, item) => (value - timestamps[item]) / 60_000)
+      .filter((value) => value > 0)
+      .sort((a, b) => a - b);
     inspection.time = {
       column: headers[index],
       valid: timestamps.length,
@@ -279,16 +286,29 @@ export function csvInspectionText(inspection: CsvInspection): string {
     `headers ${inspection.headers.join(", ")}`,
     "",
     "Columns",
-    ...inspection.columns.map((column) => `- ${column.column}: non-empty=${column.nonEmpty}, numeric=${column.numeric} (${(column.numericFraction * 100).toFixed(1)}%)${column.min === undefined ? "" : `, range=${column.min}..${column.max}`}, samples=${column.samples.map((sample) => JSON.stringify(sample)).join(", ")}`),
+    ...inspection.columns.map(
+      (column) =>
+        `- ${column.column}: non-empty=${column.nonEmpty}, numeric=${column.numeric} (${(column.numericFraction * 100).toFixed(1)}%)${column.min === undefined ? "" : `, range=${column.min}..${column.max}`}, samples=${column.samples.map((sample) => JSON.stringify(sample)).join(", ")}`,
+    ),
   ];
-  if (inspection.time) lines.push("", `Time ${inspection.time.column}: valid=${inspection.time.valid}, invalid=${inspection.time.invalid}, range=${inspection.time.firstAt ?? "n/a"}..${inspection.time.lastAt ?? "n/a"}, median cadence=${inspection.time.medianCadenceMinutes ?? "n/a"} min`);
+  if (inspection.time)
+    lines.push(
+      "",
+      `Time ${inspection.time.column}: valid=${inspection.time.valid}, invalid=${inspection.time.invalid}, range=${inspection.time.firstAt ?? "n/a"}..${inspection.time.lastAt ?? "n/a"}, median cadence=${inspection.time.medianCadenceMinutes ?? "n/a"} min`,
+    );
   return lines.join("\n");
 }
 
 export function loadExternalCsvSeries(spec: ExternalCsvSpec, cwd: string): NumericTimeseries[] {
   const { rows, headers } = csvRows(spec.path, cwd, spec.delimiter, spec.skipRows);
   const timeFormat = spec.timeFormat ?? "iso";
-  const supportedFormats: CsvTimeFormat[] = ["iso", "yyyy/M/d H:mm", "yyyy-MM-dd HH:mm:ss", "unix-seconds", "unix-milliseconds"];
+  const supportedFormats: CsvTimeFormat[] = [
+    "iso",
+    "yyyy/M/d H:mm",
+    "yyyy-MM-dd HH:mm:ss",
+    "unix-seconds",
+    "unix-milliseconds",
+  ];
   if (!supportedFormats.includes(timeFormat)) throw new Error(`Unsupported CSV timeFormat: ${String(timeFormat)}`);
   const findHeaderIndex = (requested: string) => findHeader(headers, requested);
   const timeIndex = findHeaderIndex(spec.timeColumn);
@@ -427,20 +447,32 @@ function solve(matrix: number[][], vector: number[]): number[] | undefined {
     for (let row = 0; row < matrix.length; row++) {
       if (row === column) continue;
       const factor = augmented[row][column];
-      for (let index = column; index <= matrix.length; index++) augmented[row][index] -= factor * augmented[column][index];
+      for (let index = column; index <= matrix.length; index++)
+        augmented[row][index] -= factor * augmented[column][index];
     }
   }
   return augmented.map((row) => row[matrix.length]);
 }
 
 function sinusoidFit(values: number[], periodSamples: number): { explained: number; phase: number } | undefined {
-  const rows = values.map((_value, index) => [1, index, Math.sin(2 * Math.PI * index / periodSamples), Math.cos(2 * Math.PI * index / periodSamples)]);
-  const normal = Array.from({ length: 4 }, (_unused, row) => Array.from({ length: 4 }, (_unused2, column) => rows.reduce((sum, item) => sum + item[row] * item[column], 0)));
-  const target = Array.from({ length: 4 }, (_unused, column) => rows.reduce((sum, item, index) => sum + item[column] * values[index], 0));
+  const rows = values.map((_value, index) => [
+    1,
+    index,
+    Math.sin((2 * Math.PI * index) / periodSamples),
+    Math.cos((2 * Math.PI * index) / periodSamples),
+  ]);
+  const normal = Array.from({ length: 4 }, (_unused, row) =>
+    Array.from({ length: 4 }, (_unused2, column) => rows.reduce((sum, item) => sum + item[row] * item[column], 0)),
+  );
+  const target = Array.from({ length: 4 }, (_unused, column) =>
+    rows.reduce((sum, item, index) => sum + item[column] * values[index], 0),
+  );
   const coefficients = solve(normal, target);
   if (!coefficients) return undefined;
   const baseline = linearDetrend(values);
-  const residual = values.map((value, index) => value - rows[index].reduce((sum, item, column) => sum + item * coefficients[column], 0));
+  const residual = values.map(
+    (value, index) => value - rows[index].reduce((sum, item, column) => sum + item * coefficients[column], 0),
+  );
   const baselineSquares = baseline.reduce((sum, value) => sum + value ** 2, 0);
   const residualSquares = residual.reduce((sum, value) => sum + value ** 2, 0);
   return {
@@ -462,11 +494,16 @@ function descriptive(series: NumericTimeseries, points: Array<{ at: number; valu
     min: Math.min(...values),
     max: Math.max(...values),
     mean,
-    standardDeviation: Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / Math.max(1, values.length - 1)),
+    standardDeviation: Math.sqrt(
+      values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / Math.max(1, values.length - 1),
+    ),
   };
 }
 
-export function compareTimeseries(inputSeries: NumericTimeseries[], options: TimeseriesTransformOptions = {}): TimeseriesComparison {
+export function compareTimeseries(
+  inputSeries: NumericTimeseries[],
+  options: TimeseriesTransformOptions = {},
+): TimeseriesComparison {
   if (inputSeries.length < 2) throw new Error("At least two timeseries are required");
   const labels = inputSeries.map((series) => series.label);
   if (new Set(labels).size !== labels.length) throw new Error("Timeseries labels must be unique");
@@ -483,13 +520,19 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
   if (!(stepMinutes > 0)) throw new Error("resampleMinutes must be greater than zero");
   const stepMs = stepMinutes * 60_000;
   const sourceCadences = prepared.map((points) => {
-    const intervals = points.slice(1).map((point, index) => (point.at - points[index].at) / 60_000).filter((value) => value > 0).sort((a, b) => a - b);
+    const intervals = points
+      .slice(1)
+      .map((point, index) => (point.at - points[index].at) / 60_000)
+      .filter((value) => value > 0)
+      .sort((a, b) => a - b);
     return intervals.length === 0 ? stepMinutes : intervals[Math.floor(intervals.length / 2)];
   });
-  const maxGapMinutes = options.maxInterpolationGapMinutes ?? Math.max(stepMinutes * 5, ...sourceCadences.map((cadence) => cadence * 3));
+  const maxGapMinutes =
+    options.maxInterpolationGapMinutes ?? Math.max(stepMinutes * 5, ...sourceCadences.map((cadence) => cadence * 3));
   if (!(maxGapMinutes > 0)) throw new Error("maxInterpolationGapMinutes must be greater than zero");
   const gridCount = Math.floor((end - start) / stepMs) + 1;
-  if (gridCount > MAX_GRID_POINTS) throw new Error(`Aligned grid exceeds ${MAX_GRID_POINTS} points; increase resampleMinutes or shorten the range`);
+  if (gridCount > MAX_GRID_POINTS)
+    throw new Error(`Aligned grid exceeds ${MAX_GRID_POINTS} points; increase resampleMinutes or shorten the range`);
   const alignedAt: number[] = [];
   const rawAligned = inputSeries.map(() => [] as number[]);
   for (let at = start; at <= end; at += stepMs) {
@@ -511,7 +554,11 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
   const pairs: PairwiseComparison[] = [];
   for (let left = 0; left < inputSeries.length; left++) {
     for (let right = left + 1; right < inputSeries.length; right++) {
-      pairs.push({ left: labels[left], right: labels[right], correlation: pearson(transformed[left], transformed[right]) });
+      pairs.push({
+        left: labels[left],
+        right: labels[right],
+        correlation: pearson(transformed[left], transformed[right]),
+      });
     }
   }
   let periodicFits: PeriodicFit[] | undefined;
@@ -519,7 +566,8 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
   const warnings: string[] = [];
   if (options.periodSearch) {
     const { minMinutes, maxMinutes, stepMinutes: searchStep = Math.max(0.1, stepMinutes / 10) } = options.periodSearch;
-    if (!(minMinutes > 0 && maxMinutes > minMinutes && searchStep > 0)) throw new Error("periodSearch must have 0 < minMinutes < maxMinutes and a positive stepMinutes");
+    if (!(minMinutes > 0 && maxMinutes > minMinutes && searchStep > 0))
+      throw new Error("periodSearch must have 0 < minMinutes < maxMinutes and a positive stepMinutes");
     let bestPeriod = minMinutes;
     let bestScore = Number.NEGATIVE_INFINITY;
     for (let period = minMinutes; period <= maxMinutes + searchStep / 2; period += searchStep) {
@@ -535,7 +583,7 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
       return {
         label: labels[index],
         periodMinutes: bestPeriod,
-        phaseDegrees: ((fit.phase * 180 / Math.PI) % 360 + 360) % 360,
+        phaseDegrees: ((((fit.phase * 180) / Math.PI) % 360) + 360) % 360,
         periodicExplainedFraction: fit.explained,
       };
     });
@@ -547,11 +595,19 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
       while (difference <= -180) difference += 360;
       pair.phaseDifferenceDegrees = difference;
     }
-    observedCycles = ((alignedAt.at(-1)! - alignedAt[0]) / 60_000) / bestPeriod;
-    if (observedCycles < 5) warnings.push(`Only ${observedCycles.toFixed(1)} cycles of the selected period are observed; periodic inference is preliminary.`);
+    observedCycles = (alignedAt.at(-1)! - alignedAt[0]) / 60_000 / bestPeriod;
+    if (observedCycles < 5)
+      warnings.push(
+        `Only ${observedCycles.toFixed(1)} cycles of the selected period are observed; periodic inference is preliminary.`,
+      );
   }
-  warnings.push("Correlation and shared periodicity do not by themselves establish a causal direction or exclude a common driver.");
-  if (smoothingMinutes > 0) warnings.push("Smoothing and interpolation introduce autocorrelation; aligned points are not independent observations.");
+  warnings.push(
+    "Correlation and shared periodicity do not by themselves establish a causal direction or exclude a common driver.",
+  );
+  if (smoothingMinutes > 0)
+    warnings.push(
+      "Smoothing and interpolation introduce autocorrelation; aligned points are not independent observations.",
+    );
   const result: TimeseriesComparison = {
     overlap: {
       startAt: new Date(alignedAt[0]).toISOString(),
@@ -573,7 +629,10 @@ export function compareTimeseries(inputSeries: NumericTimeseries[], options: Tim
     warnings,
   };
   if (options.includeAlignedData) {
-    if (alignedAt.length > 5_000) throw new Error("includeAlignedData is limited to 5,000 aligned rows; shorten the range or increase resampleMinutes");
+    if (alignedAt.length > 5_000)
+      throw new Error(
+        "includeAlignedData is limited to 5,000 aligned rows; shorten the range or increase resampleMinutes",
+      );
     result.alignedData = alignedAt.map((at, row) => ({
       at: new Date(at).toISOString(),
       values: Object.fromEntries(labels.map((label, column) => [label, transformed[column][row]])),
@@ -594,15 +653,23 @@ export function timeseriesComparisonText(comparison: TimeseriesComparison): stri
     `transform smooth=${comparison.transforms.smoothingWindowMinutes} min detrend=${comparison.transforms.detrend} normalize=${comparison.transforms.normalize}`,
     "",
     "Series",
-    ...comparison.series.map((series) => `- ${series.label} (${series.source}): n=${series.inputPoints}, min=${number(series.min)}${series.unit ? ` ${series.unit}` : ""}, max=${number(series.max)}${series.unit ? ` ${series.unit}` : ""}`),
+    ...comparison.series.map(
+      (series) =>
+        `- ${series.label} (${series.source}): n=${series.inputPoints}, min=${number(series.min)}${series.unit ? ` ${series.unit}` : ""}, max=${number(series.max)}${series.unit ? ` ${series.unit}` : ""}`,
+    ),
     "",
     "Pairwise correlation",
-    ...comparison.pairs.map((pair) => `- ${pair.left} vs ${pair.right}: r=${number(pair.correlation)}${pair.phaseDifferenceDegrees === undefined ? "" : `, phase=${number(pair.phaseDifferenceDegrees, 1)}°`}`),
+    ...comparison.pairs.map(
+      (pair) =>
+        `- ${pair.left} vs ${pair.right}: r=${number(pair.correlation)}${pair.phaseDifferenceDegrees === undefined ? "" : `, phase=${number(pair.phaseDifferenceDegrees, 1)}°`}`,
+    ),
   ];
   if (comparison.periodicFits) {
     lines.push("", "Shared-period fit");
     for (const fit of comparison.periodicFits) {
-      lines.push(`- ${fit.label}: period=${number(fit.periodMinutes, 1)} min, phase=${number(fit.phaseDegrees, 1)}°, explained=${number(fit.periodicExplainedFraction * 100, 1)}%`);
+      lines.push(
+        `- ${fit.label}: period=${number(fit.periodMinutes, 1)} min, phase=${number(fit.phaseDegrees, 1)}°, explained=${number(fit.periodicExplainedFraction * 100, 1)}%`,
+      );
     }
   }
   lines.push("", "Warnings", ...comparison.warnings.map((warning) => `- ${warning}`));

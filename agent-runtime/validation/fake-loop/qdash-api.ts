@@ -54,7 +54,10 @@ export class QDashApi {
   }
 
   async request<T = Json>(method: string, path: string, body?: unknown): Promise<T> {
-    const url = new URL(path.replace(/^\//, ""), this.config.baseUrl.endsWith("/") ? this.config.baseUrl : `${this.config.baseUrl}/`);
+    const url = new URL(
+      path.replace(/^\//, ""),
+      this.config.baseUrl.endsWith("/") ? this.config.baseUrl : `${this.config.baseUrl}/`,
+    );
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
@@ -116,7 +119,12 @@ export const REQUIRED_PATHS = [
  * this harness may use. Every check must pass; a failed or unanswered check
  * blocks the run.
  */
-export async function preflight(api: QDashApi, baseUrl: string, chipId: string, qid: string): Promise<PreflightResult> {
+export async function preflight(
+  api: QDashApi,
+  baseUrl: string,
+  chipId: string,
+  qid: string,
+): Promise<PreflightResult> {
   const checks: PreflightCheck[] = [];
   const add = (id: string, passed: boolean, detail: string) => {
     checks.push({ id, passed, detail });
@@ -132,9 +140,30 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
   };
   const result: PreflightResult = { ok: false, checks };
 
-  if (!add("loopback_url", isLoopbackUrl(baseUrl), "QDASH_BASE_URL must point at a local deployment (127.0.0.1, localhost, ::1)")) return result;
-  if (!add("validation_chip_id", CHIP_ID_PATTERN.test(chipId), "the chip id must match agentval-<name>")) return result;
-  if (!add("qid_format", /^\d{1,2}$/.test(qid) && Number(qid) < 16, "the qubit id must be a qubit of the 16-qubit fake device, such as 4")) return result;
+  if (
+    !add(
+      "loopback_url",
+      isLoopbackUrl(baseUrl),
+      "QDASH_BASE_URL must point at a local deployment (127.0.0.1, localhost, ::1)",
+    )
+  )
+    return result;
+  if (
+    !add(
+      "validation_chip_id",
+      CHIP_ID_PATTERN.test(chipId),
+      "the chip id must match agentval-<name>",
+    )
+  )
+    return result;
+  if (
+    !add(
+      "qid_format",
+      /^\d{1,2}$/.test(qid) && Number(qid) < 16,
+      "the qubit id must be a qubit of the 16-qubit fake device, such as 4",
+    )
+  )
+    return result;
 
   const me = await attempt("signed_in", () => api.get<Json>("/auth/me"));
   if (!me) return result;
@@ -145,13 +174,25 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
   if (!openapi) return result;
   const paths = (openapi.paths ?? {}) as Json;
   const missing = REQUIRED_PATHS.filter((path) => !(path in paths));
-  add("api_capabilities", missing.length === 0, missing.length === 0 ? "intervention, audit, and graph endpoints present" : `missing ${missing.join(", ")}`);
+  add(
+    "api_capabilities",
+    missing.length === 0,
+    missing.length === 0
+      ? "intervention, audit, and graph endpoints present"
+      : `missing ${missing.join(", ")}`,
+  );
   const info = (openapi.info ?? {}) as Json;
   result.apiVersion = typeof info.version === "string" ? info.version : undefined;
 
-  const sources = await attempt("deployment_backend_fake", () => api.get<Json>("/chips/config-sources"));
+  const sources = await attempt("deployment_backend_fake", () =>
+    api.get<Json>("/chips/config-sources"),
+  );
   if (sources) {
-    add("deployment_backend_fake", sources.deployment_backend === "fake", `chip configuration reports deployment backend ${String(sources.deployment_backend)}`);
+    add(
+      "deployment_backend_fake",
+      sources.deployment_backend === "fake",
+      `chip configuration reports deployment backend ${String(sources.deployment_backend)}`,
+    );
   }
   // Agent dispatch resolves a task with resolve_catalog_task
   // (src/qdash/api/services/catalog_task_run.py): no backend named, so get_default_backend();
@@ -159,20 +200,36 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
   // in the enabled task-file catalog (TaskFileService.list_task_info(enabled_only=True)).
   // /task-files/backend-config reports get_default_backend() and the enabled tasks per backend;
   // /task-files/tasks lists the same catalog. Neither reads the legacy /tasks collection.
-  const backendConfig = await attempt("dispatch_backend_fake", () => api.get<Json>("/task-files/backend-config"));
+  const backendConfig = await attempt("dispatch_backend_fake", () =>
+    api.get<Json>("/task-files/backend-config"),
+  );
   if (backendConfig) {
     const backend = backendConfig.default_backend;
-    add("dispatch_backend_fake", backend === "fake", `agent dispatch uses the default backend ${String(backend)}`);
+    add(
+      "dispatch_backend_fake",
+      backend === "fake",
+      `agent dispatch uses the default backend ${String(backend)}`,
+    );
     const fake = ((backendConfig.backends ?? {}) as Json).fake as Json | undefined;
-    const enabled = new Set(Array.isArray(fake?.tasks) ? (fake.tasks as unknown[]).filter((name): name is string => typeof name === "string") : []);
+    const enabled = new Set(
+      Array.isArray(fake?.tasks)
+        ? (fake.tasks as unknown[]).filter((name): name is string => typeof name === "string")
+        : [],
+    );
     const absent = [...FAKE_TASKS].filter((name) => !enabled.has(name));
     add(
       "fake_tasks_enabled",
       fake !== undefined && absent.length === 0,
-      fake === undefined ? "backend.yaml defines no fake backend" : absent.length === 0 ? "every scenario task is enabled for the fake backend" : `not enabled: ${absent.join(", ")}`,
+      fake === undefined
+        ? "backend.yaml defines no fake backend"
+        : absent.length === 0
+          ? "every scenario task is enabled for the fake backend"
+          : `not enabled: ${absent.join(", ")}`,
     );
   }
-  const catalog = await attempt("fake_task_catalog", () => api.get<Json>("/task-files/tasks?backend=fake&enabled_only=true"));
+  const catalog = await attempt("fake_task_catalog", () =>
+    api.get<Json>("/task-files/tasks?backend=fake&enabled_only=true"),
+  );
   if (catalog) {
     const listed = new Set(
       ((Array.isArray(catalog.tasks) ? catalog.tasks : []) as Json[])
@@ -180,7 +237,13 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
         .map((task) => task.name as string),
     );
     const absent = [...FAKE_TASKS].filter((name) => !listed.has(name));
-    add("fake_task_catalog", absent.length === 0, absent.length === 0 ? "every scenario task has an enabled fake task definition" : `no enabled task definition: ${absent.join(", ")}`);
+    add(
+      "fake_task_catalog",
+      absent.length === 0,
+      absent.length === 0
+        ? "every scenario task has an enabled fake task definition"
+        : `no enabled task definition: ${absent.join(", ")}`,
+    );
   }
 
   try {
@@ -199,7 +262,12 @@ export async function preflight(api: QDashApi, baseUrl: string, chipId: string, 
  * on a fake deployment, so a created chip is a second, server-side proof.
  */
 export async function createFakeChip(api: QDashApi, chipId: string): Promise<Json> {
-  return api.post("/chips", { chip_id: chipId, size: 16, topology_id: "square-lattice-mux-16", config: { preset: "fake" } });
+  return api.post("/chips", {
+    chip_id: chipId,
+    size: 16,
+    topology_id: "square-lattice-mux-16",
+    config: { preset: "fake" },
+  });
 }
 
 /** The chip's qubit record, which proves the qubit is part of its topology. */
@@ -233,7 +301,12 @@ export async function waitForExecution(
 }
 
 /** Run one prerequisite task on the fake backend and keep its outputs as the current calibration. */
-export async function runSetupTask(api: QDashApi, chipId: string, qid: string, taskName: string): Promise<{ executionId: string }> {
+export async function runSetupTask(
+  api: QDashApi,
+  chipId: string,
+  qid: string,
+  taskName: string,
+): Promise<{ executionId: string }> {
   const response = await api.post<Json>(`/tasks/${encodeURIComponent(taskName)}/execute`, {
     chip_id: chipId,
     qid,
@@ -265,11 +338,23 @@ function list(value: unknown, key: string): Json[] {
  * session whose `created_at` is not a valid timestamp is left out.
  */
 export function sessionsCreatedSince(sessions: readonly Json[], since: Date): Json[] {
-  return sessions.filter((session) => parseServerTimestamp(session.created_at) >= since.getTime() - 1000);
+  return sessions.filter(
+    (session) => parseServerTimestamp(session.created_at) >= since.getTime() - 1000,
+  );
 }
 
-export async function listScenarioSessions(api: QDashApi, chipId: string, since: Date): Promise<Json[]> {
-  return sessionsCreatedSince(list(await api.get(`/agent-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`), "items"), since);
+export async function listScenarioSessions(
+  api: QDashApi,
+  chipId: string,
+  since: Date,
+): Promise<Json[]> {
+  return sessionsCreatedSince(
+    list(
+      await api.get(`/agent-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`),
+      "items",
+    ),
+    since,
+  );
 }
 
 /** Session statuses in which a session can still take steps or is paused for an expert. */
@@ -277,7 +362,10 @@ export const OPEN_SESSION_STATUSES: ReadonlySet<string> = new Set(["active", "wa
 
 /** The caller's open sessions on the chip, whenever they were created. */
 export async function listOpenSessions(api: QDashApi, chipId: string): Promise<Json[]> {
-  const sessions = list(await api.get(`/agent-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`), "items");
+  const sessions = list(
+    await api.get(`/agent-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`),
+    "items",
+  );
   return sessions.filter((session) => OPEN_SESSION_STATUSES.has(String(session.status)));
 }
 
@@ -297,7 +385,9 @@ export async function collectSession(api: QDashApi, sessionId: string): Promise<
         .map((event) => event.commit_id as string),
     ),
   ];
-  const commits = await Promise.all(commitIds.map((id) => api.get(`${base}/commits/${encodeURIComponent(id)}`)));
+  const commits = await Promise.all(
+    commitIds.map((id) => api.get(`${base}/commits/${encodeURIComponent(id)}`)),
+  );
   return {
     session,
     actions: list(actions, "items"),
@@ -309,7 +399,11 @@ export async function collectSession(api: QDashApi, sessionId: string): Promise<
 }
 
 /** Executions on the disposable chip that started at or after `since`. */
-export async function listChipExecutions(api: QDashApi, chipId: string, since: Date): Promise<Json[]> {
+export async function listChipExecutions(
+  api: QDashApi,
+  chipId: string,
+  since: Date,
+): Promise<Json[]> {
   const response = await api.get(`/executions?chip_id=${encodeURIComponent(chipId)}&limit=100`);
   return list(response, "executions").filter((execution) => {
     const started = parseServerTimestamp(execution.start_at);
@@ -328,7 +422,12 @@ export async function respondToIntervention(
 ): Promise<Json> {
   return api.post(
     `/agent-sessions/${encodeURIComponent(sessionId)}/interventions/${encodeURIComponent(interventionId)}/respond`,
-    { idempotency_key: idempotencyKey, expected_state_version: expectedStateVersion, decision: "resume", guidance },
+    {
+      idempotency_key: idempotencyKey,
+      expected_state_version: expectedStateVersion,
+      decision: "resume",
+      guidance,
+    },
   );
 }
 
@@ -338,32 +437,68 @@ export async function respondToIntervention(
  * Whether the deployment records calibration sessions and the origin a pipeline caller
  * reports. A scenario that needs them is blocked on an older revision rather than failed.
  */
-export async function calibrationCapabilities(api: QDashApi, options: { storedPlan?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
+export async function calibrationCapabilities(
+  api: QDashApi,
+  options: { storedPlan?: boolean } = {},
+): Promise<{ ok: boolean; detail: string }> {
   const openapi = await api.get<Json>("/openapi.json");
   const paths = (openapi.paths ?? {}) as Json;
-  const needed = ["/calibration-sessions", "/calibration-sessions/{calibration_session_id}", "/calibration-pipelines/execute"];
+  const needed = [
+    "/calibration-sessions",
+    "/calibration-sessions/{calibration_session_id}",
+    "/calibration-pipelines/execute",
+  ];
   // Stored plans: created, read for the approval, run by reference, and named on the run.
-  if (options.storedPlan) needed.push("/calibration-pipelines/plans", "/calibration-pipelines/plans/{plan_id}", "/calibration-pipelines/plans/{plan_id}/execute");
+  if (options.storedPlan)
+    needed.push(
+      "/calibration-pipelines/plans",
+      "/calibration-pipelines/plans/{plan_id}",
+      "/calibration-pipelines/plans/{plan_id}/execute",
+    );
   const missing = needed.filter((path) => !(path in paths));
   const schemas = (((openapi.components ?? {}) as Json).schemas ?? {}) as Json;
   const request = ((schemas.ExecutePipelineRequest ?? {}) as Json).properties as Json | undefined;
   const summary = ((schemas.ExecutionResponseSummary ?? {}) as Json).properties as Json | undefined;
-  if (!request || !("reported_origin" in request)) missing.push("ExecutePipelineRequest.reported_origin");
-  if (!summary || !("calibration_session" in summary) || !("reported_origin" in summary)) missing.push("ExecutionResponseSummary.calibration_session/reported_origin");
+  if (!request || !("reported_origin" in request))
+    missing.push("ExecutePipelineRequest.reported_origin");
+  if (!summary || !("calibration_session" in summary) || !("reported_origin" in summary))
+    missing.push("ExecutionResponseSummary.calibration_session/reported_origin");
   if (options.storedPlan) {
-    const run = ((schemas.CalibrationPipelineRunResponse ?? {}) as Json).properties as Json | undefined;
-    if (!run || !("plan_id" in run) || !("review_digest" in run)) missing.push("CalibrationPipelineRunResponse.plan_id/review_digest");
+    const run = ((schemas.CalibrationPipelineRunResponse ?? {}) as Json).properties as
+      | Json
+      | undefined;
+    if (!run || !("plan_id" in run) || !("review_digest" in run))
+      missing.push("CalibrationPipelineRunResponse.plan_id/review_digest");
   }
-  const present = options.storedPlan ? "calibration sessions, reported origins, and stored plans present" : "calibration sessions and reported origins present";
-  return missing.length === 0 ? { ok: true, detail: present } : { ok: false, detail: `missing ${missing.join(", ")}` };
+  const present = options.storedPlan
+    ? "calibration sessions, reported origins, and stored plans present"
+    : "calibration sessions and reported origins present";
+  return missing.length === 0
+    ? { ok: true, detail: present }
+    : { ok: false, detail: `missing ${missing.join(", ")}` };
 }
 
 /** The caller's calibration sessions on the chip created at or after `since`. */
-export async function listScenarioCalibrationSessions(api: QDashApi, chipId: string, since: Date): Promise<Json[]> {
-  return sessionsCreatedSince(list(await api.get(`/calibration-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`), "items"), since);
+export async function listScenarioCalibrationSessions(
+  api: QDashApi,
+  chipId: string,
+  since: Date,
+): Promise<Json[]> {
+  return sessionsCreatedSince(
+    list(
+      await api.get(
+        `/calibration-sessions?mine=true&limit=100&chip_id=${encodeURIComponent(chipId)}`,
+      ),
+      "items",
+    ),
+    since,
+  );
 }
 
-export async function getCalibrationSession(api: QDashApi, calibrationSessionId: string): Promise<Json> {
+export async function getCalibrationSession(
+  api: QDashApi,
+  calibrationSessionId: string,
+): Promise<Json> {
   return api.get(`/calibration-sessions/${encodeURIComponent(calibrationSessionId)}`);
 }
 
@@ -380,14 +515,28 @@ export async function getExecution(api: QDashApi, executionId: string): Promise<
  * Start a pipeline as a person would through the API: no calibration session and no reported
  * origin. Used only for the unassociated baseline on the validation chip.
  */
-export async function runManualPipeline(api: QDashApi, chipId: string, spec: Record<string, unknown>): Promise<{ executionId: string; flowRunId: string }> {
-  if (!CHIP_ID_PATTERN.test(chipId)) throw new Error("a manual pipeline runs only on an agentval-* chip");
-  const response = await api.post<Json>("/calibration-pipelines/execute", { chip_id: chipId, spec });
+export async function runManualPipeline(
+  api: QDashApi,
+  chipId: string,
+  spec: Record<string, unknown>,
+): Promise<{ executionId: string; flowRunId: string }> {
+  if (!CHIP_ID_PATTERN.test(chipId))
+    throw new Error("a manual pipeline runs only on an agentval-* chip");
+  const response = await api.post<Json>("/calibration-pipelines/execute", {
+    chip_id: chipId,
+    spec,
+  });
   return { executionId: String(response.execution_id), flowRunId: String(response.flow_run_id) };
 }
 
 /** Every execution of a pipeline flow run on the chip, newest first, from the chip's list. */
-export async function listFlowRunExecutions(api: QDashApi, chipId: string, flowRunId: string): Promise<Json[]> {
+export async function listFlowRunExecutions(
+  api: QDashApi,
+  chipId: string,
+  flowRunId: string,
+): Promise<Json[]> {
   const response = await api.get(`/executions?chip_id=${encodeURIComponent(chipId)}&limit=100`);
-  return list(response, "executions").filter((execution) => ((execution.note ?? {}) as Json).flow_run_id === flowRunId);
+  return list(response, "executions").filter(
+    (execution) => ((execution.note ?? {}) as Json).flow_run_id === flowRunId,
+  );
 }

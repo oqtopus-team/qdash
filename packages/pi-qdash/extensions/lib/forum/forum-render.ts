@@ -4,11 +4,13 @@ import { firstNumber, firstString, payloadTotal, shortId } from "../render/paylo
 import { ansi, boxed, boxLinesToWidth } from "../render/render.js";
 
 export function forumPostsFromPayload(payload: unknown): Record<string, unknown>[] {
-  if (Array.isArray(payload)) return payload.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
+  if (Array.isArray(payload))
+    return payload.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
   if (payload && typeof payload === "object") {
     const object = payload as Record<string, unknown>;
     for (const key of ["posts", "items", "results", "data"]) {
-      if (Array.isArray(object[key])) return object[key].filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
+      if (Array.isArray(object[key]))
+        return object[key].filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object");
     }
   }
   return [];
@@ -19,11 +21,17 @@ function forumPostId(post: Record<string, unknown>): string {
 }
 
 export function forumPostTitle(post: Record<string, unknown>): string {
-  return firstString(post, ["title", "subject", "summary"]) ?? firstString(post, ["content", "body", "text"])?.slice(0, 60) ?? "(untitled)";
+  return (
+    firstString(post, ["title", "subject", "summary"]) ??
+    firstString(post, ["content", "body", "text"])?.slice(0, 60) ??
+    "(untitled)"
+  );
 }
 
 function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : [];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.length > 0)
+    : [];
 }
 
 function forumPostLine(post: Record<string, unknown>): string {
@@ -45,20 +53,24 @@ function forumPostLine(post: Record<string, unknown>): string {
     target ? `(${targetType ? `${targetType}:` : ""}${target})` : undefined,
     replies && replies > 0 ? `↩${replies}` : undefined,
     assignee ? `@${assignee}` : undefined,
-  ].filter(Boolean).join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function inlineContentText(value: unknown): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
-  return value.map((item) => {
-    if (typeof item === "string") return item;
-    if (!item || typeof item !== "object") return "";
-    const object = item as Record<string, unknown>;
-    if (typeof object.text === "string") return object.text;
-    if (object.type === "link") return inlineContentText(object.content);
-    return "";
-  }).join("");
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (!item || typeof item !== "object") return "";
+      const object = item as Record<string, unknown>;
+      if (typeof object.text === "string") return object.text;
+      if (object.type === "link") return inlineContentText(object.content);
+      return "";
+    })
+    .join("");
 }
 
 function forumBlockLines(blocks: unknown): string[] {
@@ -68,7 +80,7 @@ function forumBlockLines(blocks: unknown): string[] {
     if (!item || typeof item !== "object") continue;
     const block = item as Record<string, unknown>;
     const type = firstString(block, ["type"]) ?? "block";
-    const props = block.props && typeof block.props === "object" ? block.props as Record<string, unknown> : {};
+    const props = block.props && typeof block.props === "object" ? (block.props as Record<string, unknown>) : {};
     const text = inlineContentText(block.content).trimEnd();
     if (type === "heading") {
       const level = firstNumber(props, ["level"]) ?? 2;
@@ -100,25 +112,31 @@ function forumContentLines(object: Record<string, unknown>): string[] {
 export function forumListLines(payload: unknown, title = "QDash Forum", color = false): string[] {
   const posts = forumPostsFromPayload(payload);
   const total = payloadTotal(payload);
-  const accent = (text: string) => color ? ansi("1;36", text) : text;
-  const dim = (text: string) => color ? ansi("2", text) : text;
-  return boxed(title, [
-    `posts ${accent(`${posts.length}/${total}`)}`,
-    "",
-    ...(posts.length > 0 ? posts.map((post) => `  ${forumPostLine(post)}`) : [`  ${dim("none")}`]),
-  ], color);
+  const accent = (text: string) => (color ? ansi("1;36", text) : text);
+  const dim = (text: string) => (color ? ansi("2", text) : text);
+  return boxed(
+    title,
+    [
+      `posts ${accent(`${posts.length}/${total}`)}`,
+      "",
+      ...(posts.length > 0 ? posts.map((post) => `  ${forumPostLine(post)}`) : [`  ${dim("none")}`]),
+    ],
+    color,
+  );
 }
 
 export function forumDetailBodyLines(post: unknown, color = false): string[] {
-  const object = post && typeof post === "object" ? post as Record<string, unknown> : {};
-  const accent = (text: string) => color ? ansi("1;36", text) : text;
-  const muted = (text: string) => color ? ansi("90", text) : text;
+  const object = post && typeof post === "object" ? (post as Record<string, unknown>) : {};
+  const accent = (text: string) => (color ? ansi("1;36", text) : text);
+  const muted = (text: string) => (color ? ansi("90", text) : text);
   const labels = stringList(object.labels);
   const replyCount = firstNumber(object, ["reply_count"]);
   const meta = [
     firstString(object, ["category"]) ? `${muted("category")} ${firstString(object, ["category"])}` : undefined,
     firstString(object, ["status"]) ? `${muted("status")} ${firstString(object, ["status"])}` : undefined,
-    firstString(object, ["target_type"]) || firstString(object, ["target_id"]) ? `${muted("target")} ${[firstString(object, ["target_type"]), firstString(object, ["target_id"])].filter(Boolean).join(":")}` : undefined,
+    firstString(object, ["target_type"]) || firstString(object, ["target_id"])
+      ? `${muted("target")} ${[firstString(object, ["target_type"]), firstString(object, ["target_id"])].filter(Boolean).join(":")}`
+      : undefined,
     firstString(object, ["chip_id"]) ? `${muted("chip")} ${firstString(object, ["chip_id"])}` : undefined,
     replyCount !== undefined ? `${muted("replies")} ${replyCount}` : undefined,
   ].filter((line): line is string => typeof line === "string");
@@ -128,7 +146,9 @@ export function forumDetailBodyLines(post: unknown, color = false): string[] {
     `${muted("author")} ${firstString(object, ["username", "user_id"]) ?? "unknown"}${firstString(object, ["assignee_username"]) ? `  ${muted("assignee")} ${firstString(object, ["assignee_username"])}` : ""}`,
     meta.join("  "),
     labels.length > 0 ? `${muted("labels")} ${labels.map((label) => `#${label}`).join(" ")}` : undefined,
-    firstString(object, ["created_at"]) ? `${muted("created")} ${firstString(object, ["created_at"])}${firstString(object, ["updated_at"]) ? `  ${muted("updated")} ${firstString(object, ["updated_at"])}` : ""}` : undefined,
+    firstString(object, ["created_at"])
+      ? `${muted("created")} ${firstString(object, ["created_at"])}${firstString(object, ["updated_at"]) ? `  ${muted("updated")} ${firstString(object, ["updated_at"])}` : ""}`
+      : undefined,
     "",
     ...forumContentLines(object).map((line) => `  ${line}`),
   ].filter((line): line is string => typeof line === "string");

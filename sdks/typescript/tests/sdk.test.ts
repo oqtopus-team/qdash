@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   ApiError,
@@ -46,9 +46,16 @@ function server(routes: Record<string, Reply[]>) {
   return { fetch, requests };
 }
 
-function session(fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>, projectId?: string) {
+function session(
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  projectId?: string,
+) {
   return new QDash(
-    { baseUrl: "https://qdash.example/api", apiToken: "token", ...(projectId ? { projectId } : {}) },
+    {
+      baseUrl: "https://qdash.example/api",
+      apiToken: "token",
+      ...(projectId ? { projectId } : {}),
+    },
     { fetch, sleep: async () => {} },
   );
 }
@@ -99,8 +106,24 @@ const expectedSpec = {
       step_id: "coherence",
       tasks: [
         { name: "Configure" },
-        { name: "CheckT1", run: { time_range: { value: [Math.log10(300), Math.log10(500_000), 51], value_type: "np.logspace" } } },
-        { name: "CheckT2Echo", run: { time_range: { value: [Math.log10(300), Math.log10(500_000), 51], value_type: "np.logspace" } } },
+        {
+          name: "CheckT1",
+          run: {
+            time_range: {
+              value: [Math.log10(300), Math.log10(500_000), 51],
+              value_type: "np.logspace",
+            },
+          },
+        },
+        {
+          name: "CheckT2Echo",
+          run: {
+            time_range: {
+              value: [Math.log10(300), Math.log10(500_000), 51],
+              value_type: "np.logspace",
+            },
+          },
+        },
       ],
     },
   ],
@@ -119,8 +142,14 @@ describe("QDash SDK session", () => {
   });
 
   it("scopes a project without changing the given config or the original session", async () => {
-    const { fetch, requests } = server({ "GET /flows": [{ body: { flows: [] } }, { body: { flows: [] } }, { body: { flows: [] } }] });
-    const config = new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "token", projectId: "default-project" });
+    const { fetch, requests } = server({
+      "GET /flows": [{ body: { flows: [] } }, { body: { flows: [] } }, { body: { flows: [] } }],
+    });
+    const config = new QDashConfig({
+      baseUrl: "https://qdash.example/api",
+      apiToken: "token",
+      projectId: "default-project",
+    });
     const base = new QDash(config, { fetch });
     const qdash = new QDash(config, { projectId: "p2", fetch });
     const other = base.withProject("p3");
@@ -154,7 +183,11 @@ describe("QDash SDK session", () => {
   it("builds an owning session from the environment with a project", async () => {
     const { fetch, requests } = server({ "GET /flows": [{ body: { flows: [] } }] });
     const qdash = QDash.fromEnv({
-      env: { QDASH_BASE_URL: "https://qdash.example/api", QDASH_API_TOKEN: "t", QDASH_PROJECT_ID: "env-p" },
+      env: {
+        QDASH_BASE_URL: "https://qdash.example/api",
+        QDASH_API_TOKEN: "t",
+        QDASH_PROJECT_ID: "env-p",
+      },
       projectId: "p3",
       fetch,
     });
@@ -167,15 +200,24 @@ describe("QDash SDK session", () => {
 describe("Chip calibration", () => {
   it("validates with the spec version 3 wire payload and dispatches nothing", async () => {
     const { fetch, requests } = server({
-      "POST /calibration-pipelines/validate": [{ body: { valid: true, backend_name: "qubex", problems: [] } }],
+      "POST /calibration-pipelines/validate": [
+        { body: { valid: true, backend_name: "qubex", problems: [] } },
+      ],
     });
     const chip = session(fetch, "p1").chip("64Qv3");
 
-    const check = await chip.validateCalibration(targets, steps, { defaultRunParameters: runParameters });
+    const check = await chip.validateCalibration(targets, steps, {
+      defaultRunParameters: runParameters,
+    });
 
     expect(check.valid).toBe(true);
     expect(requests).toEqual([
-      { method: "POST", path: "/calibration-pipelines/validate", body: { chip_id: "64Qv3", spec: expectedSpec }, project: "p1" },
+      {
+        method: "POST",
+        path: "/calibration-pipelines/validate",
+        body: { chip_id: "64Qv3", spec: expectedSpec },
+        project: "p1",
+      },
     ]);
   });
 
@@ -183,11 +225,13 @@ describe("Chip calibration", () => {
     const { fetch, requests } = server({
       "POST /calibration-pipelines/validate": [{ body: { valid: true, backend_name: "fake" } }],
     });
-    await session(fetch).chip("16Q").validateCalibration(muxTargets([0, 1], { excludeQids: ["5"] }), steps, {
-      name: "coherence-t1-t2echo",
-      tags: ["sdk"],
-      backendName: "fake",
-    });
+    await session(fetch)
+      .chip("16Q")
+      .validateCalibration(muxTargets([0, 1], { excludeQids: ["5"] }), steps, {
+        name: "coherence-t1-t2echo",
+        tags: ["sdk"],
+        backendName: "fake",
+      });
     expect(requests[0]?.body).toEqual({
       chip_id: "16Q",
       backend_name: "fake",
@@ -202,7 +246,9 @@ describe("Chip calibration", () => {
   });
 
   it("calibrate dispatches once, returns the execution ID, and does not wait", async () => {
-    const { fetch, requests } = server({ "POST /calibration-pipelines/execute": [{ body: dispatched }] });
+    const { fetch, requests } = server({
+      "POST /calibration-pipelines/execute": [{ body: dispatched }],
+    });
     const run = await session(fetch, "p1").chip("64Qv3").calibrate(targets, steps, {
       defaultRunParameters: runParameters,
     });
@@ -210,7 +256,12 @@ describe("Chip calibration", () => {
     expect(run.executionId).toBe("exec-1");
     expect(run.response).toEqual(dispatched);
     expect(requests).toEqual([
-      { method: "POST", path: "/calibration-pipelines/execute", body: { chip_id: "64Qv3", spec: expectedSpec }, project: "p1" },
+      {
+        method: "POST",
+        path: "/calibration-pipelines/execute",
+        body: { chip_id: "64Qv3", spec: expectedSpec },
+        project: "p1",
+      },
     ]);
   });
 
@@ -220,23 +271,55 @@ describe("Chip calibration", () => {
     });
     const qdash = session(fetch);
     expect(qdash.projectId).toBeUndefined();
-    const run = await qdash.chip("64Qv3").calibrate(targets, steps, { defaultRunParameters: runParameters });
+    const run = await qdash
+      .chip("64Qv3")
+      .calibrate(targets, steps, { defaultRunParameters: runParameters });
     await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" });
 
     expect(run.executionId).toBe("exec-1");
     expect(requests).toEqual([
-      { method: "POST", path: "/calibration-pipelines/execute", body: { chip_id: "64Qv3", spec: expectedSpec }, project: null },
-      { method: "POST", path: "/calibration-pipelines/execute", body: { chip_id: "64Qv3", spec: expectedSpec }, project: null },
+      {
+        method: "POST",
+        path: "/calibration-pipelines/execute",
+        body: { chip_id: "64Qv3", spec: expectedSpec },
+        project: null,
+      },
+      {
+        method: "POST",
+        path: "/calibration-pipelines/execute",
+        body: { chip_id: "64Qv3", spec: expectedSpec },
+        project: null,
+      },
     ]);
   });
 
   it("records a run in a calibration session under its retry key", async () => {
     const { fetch, requests } = server({
-      "GET /calibration-sessions": [{ body: { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }], has_more: false } }],
-      "POST /calibration-pipelines/execute": [{ body: { ...dispatched, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1", replayed: false } }],
+      "GET /calibration-sessions": [
+        {
+          body: {
+            items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }],
+            has_more: false,
+          },
+        },
+      ],
+      "POST /calibration-pipelines/execute": [
+        {
+          body: {
+            ...dispatched,
+            calibration_session_id: "cs-1",
+            pipeline_run_id: "cpr-1",
+            replayed: false,
+          },
+        },
+      ],
     });
     const qdash = session(fetch, "p1");
-    const run = await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" }, { calibrationSessionId: "cs-1", idempotencyKey: "key-1" });
+    const run = await qdash.pipelines.execute(
+      expectedSpec,
+      { chipId: "64Qv3" },
+      { calibrationSessionId: "cs-1", idempotencyKey: "key-1" },
+    );
 
     expect(run.response.pipeline_run_id).toBe("cpr-1");
     expect(requests).toEqual([
@@ -244,22 +327,49 @@ describe("Chip calibration", () => {
       {
         method: "POST",
         path: "/calibration-pipelines/execute",
-        body: { chip_id: "64Qv3", spec: expectedSpec, calibration_session_id: "cs-1", idempotency_key: "key-1" },
+        body: {
+          chip_id: "64Qv3",
+          spec: expectedSpec,
+          calibration_session_id: "cs-1",
+          idempotency_key: "key-1",
+        },
         project: "p1",
       },
     ]);
     await expect(
-      qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" }, { calibrationSessionId: "cs-1", idempotencyKey: "" }),
+      qdash.pipelines.execute(
+        expectedSpec,
+        { chipId: "64Qv3" },
+        { calibrationSessionId: "cs-1", idempotencyKey: "" },
+      ),
     ).rejects.toThrow(TypeError);
   });
 
   it("names the decision a recorded run carries out", async () => {
     const { fetch, requests } = server({
-      "GET /calibration-sessions": [{ body: { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3" }], has_more: false } }],
-      "POST /calibration-pipelines/execute": [{ body: { ...dispatched, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1", decision_id: "d-1", replayed: false } }],
+      "GET /calibration-sessions": [
+        {
+          body: { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3" }], has_more: false },
+        },
+      ],
+      "POST /calibration-pipelines/execute": [
+        {
+          body: {
+            ...dispatched,
+            calibration_session_id: "cs-1",
+            pipeline_run_id: "cpr-1",
+            decision_id: "d-1",
+            replayed: false,
+          },
+        },
+      ],
     });
     const qdash = session(fetch, "p1");
-    await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" }, { calibrationSessionId: "cs-1", idempotencyKey: "key-1", decisionId: "d-1" });
+    await qdash.pipelines.execute(
+      expectedSpec,
+      { chipId: "64Qv3" },
+      { calibrationSessionId: "cs-1", idempotencyKey: "key-1", decisionId: "d-1" },
+    );
     expect(requests[1]?.body).toEqual({
       chip_id: "64Qv3",
       spec: expectedSpec,
@@ -271,12 +381,27 @@ describe("Chip calibration", () => {
 
   for (const [name, answer, recordIn] of [
     ["drops the recording", { ...dispatched }, { idempotencyKey: "key-1" }],
-    ["records another session", { ...dispatched, calibration_session_id: "cs-other", pipeline_run_id: "cpr-1" }, { calibrationSessionId: "cs-1", idempotencyKey: "key-1" }],
-    ["drops the decision", { ...dispatched, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1" }, { calibrationSessionId: "cs-1", idempotencyKey: "key-1", decisionId: "d-1" }],
+    [
+      "records another session",
+      { ...dispatched, calibration_session_id: "cs-other", pipeline_run_id: "cpr-1" },
+      { calibrationSessionId: "cs-1", idempotencyKey: "key-1" },
+    ],
+    [
+      "drops the decision",
+      { ...dispatched, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1" },
+      { calibrationSessionId: "cs-1", idempotencyKey: "key-1", decisionId: "d-1" },
+    ],
   ] as const) {
     it(`reports a launch whose answer ${name} as result unknown, sent once`, async () => {
       const { fetch, requests } = server({
-        "GET /calibration-sessions": [{ body: { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3" }], has_more: false } }],
+        "GET /calibration-sessions": [
+          {
+            body: {
+              items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3" }],
+              has_more: false,
+            },
+          },
+        ],
         "POST /calibration-pipelines/execute": [{ status: 201, body: answer }],
       });
       const error = await session(fetch, "p1")
@@ -285,8 +410,15 @@ describe("Chip calibration", () => {
       expect(error).toBeInstanceOf(QDashResultUnknownError);
       expect(error).toBeInstanceOf(QDashApiError);
       expect(error).toBeInstanceOf(ApiError);
-      expect(error).toMatchObject({ name: "QDashResultUnknownError", executionId: "exec-1", statusCode: 201, body: answer });
-      expect((error as Error).message).toMatch(/^Pipeline result unknown: .*Do not retry automatically/);
+      expect(error).toMatchObject({
+        name: "QDashResultUnknownError",
+        executionId: "exec-1",
+        statusCode: 201,
+        body: answer,
+      });
+      expect((error as Error).message).toMatch(
+        /^Pipeline result unknown: .*Do not retry automatically/,
+      );
       expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
     });
   }
@@ -296,23 +428,37 @@ describe("Chip calibration", () => {
       "POST /calibration-pipelines/execute": [{ body: dispatched }],
     });
     const qdash = session(fetch, "p1");
-    const origin = { source: "agent_tool" as const, tool: "qdash_run_pipeline", client: "pi-qdash" };
-    await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" }, undefined, { reportedOrigin: origin });
+    const origin = {
+      source: "agent_tool" as const,
+      tool: "qdash_run_pipeline",
+      client: "pi-qdash",
+    };
+    await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" }, undefined, {
+      reportedOrigin: origin,
+    });
 
-    expect(requests[0]?.body).toEqual({ chip_id: "64Qv3", spec: expectedSpec, reported_origin: origin });
+    expect(requests[0]?.body).toEqual({
+      chip_id: "64Qv3",
+      spec: expectedSpec,
+      reported_origin: origin,
+    });
   });
 
   it("propagates a 422 with its problems", async () => {
     const problems = [{ path: "steps[0].tasks[1]", message: "CheckT1 needs Rabi parameters" }];
     const { fetch } = server({
-      "POST /calibration-pipelines/execute": [{ status: 422, body: { detail: { message: "not valid", problems } } }],
+      "POST /calibration-pipelines/execute": [
+        { status: 422, body: { detail: { message: "not valid", problems } } },
+      ],
     });
     const error = await session(fetch, "p1")
       .chip("64Qv3")
       .calibrate(targets, steps)
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(QDashValidationError);
-    expect((error as QDashValidationError).payload).toEqual({ detail: { message: "not valid", problems } });
+    expect((error as QDashValidationError).payload).toEqual({
+      detail: { message: "not valid", problems },
+    });
   });
 
   it("waits for the whole run: pending 404, then a completed first step of a running pipeline", async () => {
@@ -341,7 +487,9 @@ describe("Chip calibration", () => {
     });
     const run = await session(fetch, "p1").chip("64Qv3").calibrate(targets, steps);
     await expect(run.get()).resolves.toMatchObject({ status: "running" });
-    await expect(run.wait({ pollIntervalSeconds: 0 })).resolves.toMatchObject({ status: "cancelled" });
+    await expect(run.wait({ pollIntervalSeconds: 0 })).resolves.toMatchObject({
+      status: "cancelled",
+    });
   });
 
   it("times out without cancelling, and get() reports a missing execution", async () => {
@@ -350,9 +498,13 @@ describe("Chip calibration", () => {
       "GET /executions/exec-1": [{ status: 404 }, { status: 404 }],
     });
     const run = await session(fetch, "p1").chip("64Qv3").calibrate(targets, steps);
-    await expect(run.wait({ timeoutSeconds: 0, pollIntervalSeconds: 0 })).rejects.toBeInstanceOf(QDashTimeoutError);
+    await expect(run.wait({ timeoutSeconds: 0, pollIntervalSeconds: 0 })).rejects.toBeInstanceOf(
+      QDashTimeoutError,
+    );
     await expect(run.get()).rejects.toBeInstanceOf(QDashNotFoundError);
-    expect(requests.every((request) => request.method !== "DELETE" && !request.path.includes("cancel"))).toBe(true);
+    expect(
+      requests.every((request) => request.method !== "DELETE" && !request.path.includes("cancel")),
+    ).toBe(true);
   });
 });
 
@@ -381,8 +533,12 @@ describe("Pipelines", () => {
   });
 
   it("writes only keys the published schema declares", () => {
-    const schemas = JSON.parse(readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8"))
-      .components.schemas as Record<string, { properties: Record<string, unknown>; required?: string[] }>;
+    const schemas = JSON.parse(
+      readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8"),
+    ).components.schemas as Record<
+      string,
+      { properties: Record<string, unknown>; required?: string[] }
+    >;
     const check = (value: Record<string, unknown>, component: string) => {
       const schema = schemas[component]!;
       expect(Object.keys(value).filter((key) => !(key in schema.properties))).toEqual([]);
@@ -395,7 +551,9 @@ describe("Pipelines", () => {
     check(step, "OneQubitStep");
     for (const call of step.tasks as Record<string, unknown>[]) check(call, "TaskCall");
     // The sweep value types the TaskCall.run schema documents.
-    const runDoc = String((schemas.TaskCall!.properties.run as { description?: string }).description);
+    const runDoc = String(
+      (schemas.TaskCall!.properties.run as { description?: string }).description,
+    );
     for (const valueType of ["np.arange", "np.linspace", "np.logspace", "range", "list"]) {
       expect(runDoc).toContain(`"${valueType}"`);
     }
@@ -454,7 +612,9 @@ describe("Workflows", () => {
   });
 
   it("checks names before any request and runs without a project on the server's default", async () => {
-    const { fetch, requests } = server({ "POST /flows/coherence_check/execute": [{ body: dispatched }] });
+    const { fetch, requests } = server({
+      "POST /flows/coherence_check/execute": [{ body: dispatched }],
+    });
     const qdash = session(fetch);
     await expect(qdash.workflows.get("../chips")).rejects.toThrow(TypeError);
     await expect(qdash.workflows.run("bad name")).rejects.toThrow(TypeError);
@@ -463,7 +623,12 @@ describe("Workflows", () => {
     const run = await qdash.workflows.run("coherence_check");
     expect(run.executionId).toBe("exec-1");
     expect(requests).toEqual([
-      { method: "POST", path: "/flows/coherence_check/execute", body: { parameters: {} }, project: null },
+      {
+        method: "POST",
+        path: "/flows/coherence_check/execute",
+        body: { parameters: {} },
+        project: null,
+      },
     ]);
   });
 
@@ -482,27 +647,34 @@ describe("Workflows", () => {
     expect(run.name).toBe("coherence_check");
     expect(run.executionId).toBe("exec-1");
     expect(result.status).toBe("completed");
-    expect(requests.filter((request) => request.method === "POST").map((request) => request.body)).toEqual([
-      { parameters: {} },
-      { parameters: { qids: ["0", "1"] } },
-    ]);
+    expect(
+      requests.filter((request) => request.method === "POST").map((request) => request.body),
+    ).toEqual([{ parameters: {} }, { parameters: { qids: ["0", "1"] } }]);
   });
 });
 
 describe("Workflows with a recorded run", () => {
   for (const [name, answer, options] of [
     ["drops the recorded run", { ...dispatched }, { idempotencyKey: "k" }],
-    ["records another session", { ...dispatched, calibration_session_id: "cs-other", calibration_run_id: "cr-1" }, { calibrationSessionId: "cs-1", idempotencyKey: "k" }],
+    [
+      "records another session",
+      { ...dispatched, calibration_session_id: "cs-other", calibration_run_id: "cr-1" },
+      { calibrationSessionId: "cs-1", idempotencyKey: "k" },
+    ],
   ] as const) {
     it(`reports a run whose answer ${name} as result unknown, sent once`, async () => {
-      const { fetch, requests } = server({ "POST /flows/coherence_check/execute": [{ body: answer }] });
+      const { fetch, requests } = server({
+        "POST /flows/coherence_check/execute": [{ body: answer }],
+      });
       const error = await session(fetch)
         .workflows.run("coherence_check", options)
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(QDashResultUnknownError);
       expect(error).toBeInstanceOf(QDashApiError);
       expect(error).toMatchObject({ executionId: "exec-1", statusCode: 200 });
-      expect((error as Error).message).toMatch(/^Workflow result unknown: .*reconcile the execution first/);
+      expect((error as Error).message).toMatch(
+        /^Workflow result unknown: .*reconcile the execution first/,
+      );
       expect(requests).toHaveLength(1);
     });
   }
@@ -510,7 +682,10 @@ describe("Workflows with a recorded run", () => {
   it("returns a run whose answer echoes the session and recorded run", async () => {
     const answer = { ...dispatched, calibration_session_id: "cs-1", calibration_run_id: "cr-1" };
     const { fetch } = server({ "POST /flows/coherence_check/execute": [{ body: answer }] });
-    const run = await session(fetch).workflows.run("coherence_check", { calibrationSessionId: "cs-1", idempotencyKey: "k" });
+    const run = await session(fetch).workflows.run("coherence_check", {
+      calibrationSessionId: "cs-1",
+      idempotencyKey: "k",
+    });
     expect(run.calibrationRunId).toBe("cr-1");
   });
 });
@@ -519,12 +694,17 @@ describe("package boundary", () => {
   it("raises its own errors, which are the generated client's ApiError", async () => {
     const { fetch } = server({ "GET /executions/exec-1": [{ status: 404 }, { status: 404 }] });
     const qdash = session(fetch);
-    const caught = await qdash.run("exec-1").get().catch((error: unknown) => error);
+    const caught = await qdash
+      .run("exec-1")
+      .get()
+      .catch((error: unknown) => error);
     expect(caught).toBeInstanceOf(QDashNotFoundError);
     expect(caught).toBeInstanceOf(ApiError);
     expect(caught).toMatchObject({ statusCode: 404 });
     // The generated client raises ApiError itself; the SDK's errors are its subclasses.
-    const raw = await qdash.api.execution.getExecution({ execution_id: "exec-1" }).catch((error: unknown) => error);
+    const raw = await qdash.api.execution
+      .getExecution({ execution_id: "exec-1" })
+      .catch((error: unknown) => error);
     expect(raw).toBeInstanceOf(ApiError);
     expect(raw).not.toBeInstanceOf(QDashNotFoundError);
   });
@@ -532,7 +712,10 @@ describe("package boundary", () => {
   it("imports nothing from the legacy client", () => {
     const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(manifest.dependencies["@oqtopus-team/qdash-client"]).toBeUndefined();
-    const sources = readdirSync(new URL("../src", import.meta.url), { recursive: true, withFileTypes: false }) as string[];
+    const sources = readdirSync(new URL("../src", import.meta.url), {
+      recursive: true,
+      withFileTypes: false,
+    }) as string[];
     for (const name of sources.filter((file) => file.endsWith(".ts"))) {
       const text = readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
       expect(text, name).not.toMatch(/(from\s+|import\(\s*)["']@oqtopus-team\/qdash-client/);

@@ -81,12 +81,7 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
   const context = { abortSignal: new AbortController().signal };
   const results = await Promise.all(
     connections.map(async (connection) => {
-      const { extension, writeTools } = buildQDashExtension(
-        extensions,
-        {},
-        "/tmp",
-        connection,
-      );
+      const { extension, writeTools } = buildQDashExtension(extensions, {}, "/tmp", connection);
       const read = extension.tools.find((tool) => tool.name === "qdash_list_chips");
       for (const tool of extension.tools) {
         for (const hidden of ["configPath", "profile", "useEnv", "confirmWrite"]) {

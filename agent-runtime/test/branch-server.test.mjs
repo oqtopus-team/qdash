@@ -5,8 +5,11 @@ import { test } from "node:test";
 // The server runs in its own process with a mocked runtime whose stores are real
 // SQLite durable harnesses, opened by store and conversation as runtime.ts opens
 // them, with a scripted model.
-test("branch over HTTP: fork, branch chat, one writer per store, exact steer and stop, delete", { timeout: 90_000 }, () => {
-  const script = `
+test(
+  "branch over HTTP: fork, branch chat, one writer per store, exact steer and stop, delete",
+  { timeout: 90_000 },
+  () => {
+    const script = `
     import assert from "node:assert/strict";
     import { existsSync, mkdtempSync, rmSync } from "node:fs";
     import { once } from "node:events";
@@ -342,11 +345,12 @@ test("branch over HTTP: fork, branch chat, one writer per store, exact steer and
     }
     console.log("BRANCHED");
   `;
-  const result = spawnSync("bun", ["--eval", script], {
-    cwd: new URL(".", import.meta.url),
-    encoding: "utf8",
-    timeout: 80_000,
-  });
-  assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /BRANCHED/);
-});
+    const result = spawnSync("bun", ["--eval", script], {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      timeout: 80_000,
+    });
+    assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /BRANCHED/);
+  },
+);

@@ -1,6 +1,6 @@
 import { Profiler, useEffect, useRef, useState } from "react";
 import { act, cleanup, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChatDockProvider, useChatDock } from "@/contexts/ChatDockContext";
 import { renderWithRouter } from "@/test/router";
 import type { PageContext } from "@/types/agentChat";

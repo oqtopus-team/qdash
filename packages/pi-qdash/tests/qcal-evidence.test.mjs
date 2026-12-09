@@ -19,7 +19,12 @@ const RUN = {
 
 test("recorded parameters keep value, unit and type; bare values are wrapped", () => {
   const params = recordedParameters({ ...RUN, bare: 3, flag: true, ignored: null });
-  assert.deepEqual(params.time_range, { value: [0, 401, 8], unit: "ns", value_type: "range", description: "Time range for Rabi oscillation" });
+  assert.deepEqual(params.time_range, {
+    value: [0, 401, 8],
+    unit: "ns",
+    value_type: "range",
+    description: "Time range for Rabi oscillation",
+  });
   assert.deepEqual(params.bare, { value: 3, unit: "", value_type: "number", description: "" });
   assert.equal(params.ignored, undefined);
   assert.deepEqual(recordedParameters(undefined), {});
@@ -73,7 +78,11 @@ test("sweeps and settings are written with units, a.u. left out", () => {
   assert.equal(formatNumber(10 ** 2.0), "100");
   assert.equal(formatNumber(26.19000001), "26.19");
   assert.equal(
-    formatSweep(sweepsOf(recordedParameters({ t: { unit: "ns", value_type: "np.logspace", value: [2.0, 5.698970004336019, 51] } }))[0]),
+    formatSweep(
+      sweepsOf(
+        recordedParameters({ t: { unit: "ns", value_type: "np.logspace", value: [2.0, 5.698970004336019, 51] } }),
+      )[0],
+    ),
     "t 100 to 500000 ns, 51 points log-spaced",
   );
 });
@@ -102,11 +111,17 @@ test("the context names the task and target, the sweep and the settings, and not
     targetKind: "system",
     targetId: "all",
     runParameters: {},
-    inputParameters: recordedParameters({ control_amplitude: { value: 0.0169790343, unit: "a.u.", value_type: "float" } }),
+    inputParameters: recordedParameters({
+      control_amplitude: { value: 0.0169790343, unit: "a.u.", value_type: "float" },
+    }),
     metrics: recordedParameters({ rabi_frequency: { value: 12.4881, unit: "MHz", value_type: "float" } }),
   });
   assert.equal(
     withExtras,
-    ["Task CheckRabi on all.", "Calibration inputs: control_amplitude 0.01698.", "Fitted results: rabi_frequency 12.49 MHz."].join("\n"),
+    [
+      "Task CheckRabi on all.",
+      "Calibration inputs: control_amplitude 0.01698.",
+      "Fitted results: rabi_frequency 12.49 MHz.",
+    ].join("\n"),
   );
 });

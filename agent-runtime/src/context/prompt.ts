@@ -32,7 +32,11 @@ export function buildSystemPrompt(
   /** Guideline of `classify`, when a classifier is usable; see classify-tool.ts. */
   classifyGuideline: string | null = null,
   /** Guidelines of `codemode` and of the deferred tools (codemode.ts), and the request-type guide (tool-guide.ts). */
-  tooling: { codemode?: string | null; deferredTools?: string | null; intentGuide?: string | null } = {},
+  tooling: {
+    codemode?: string | null;
+    deferredTools?: string | null;
+    intentGuide?: string | null;
+  } = {},
 ): string {
   const thinkingLanguageName = languageName(thinkingLanguage);
   return [
@@ -67,21 +71,9 @@ export function buildSystemPrompt(
     "- Recording a decision with `nextAction` `stop` or `complete` changes no session state. To stop or finish an agent session, call `qdash_end_agent_session` (it shows a card); say a session is stopped or completed only when its result reports that status, report what it lists as still running as running (QDash does not cancel a measurement already sent), and link the session page it returns.",
     `- Reason internally in ${thinkingLanguageName}. ${responseInstruction(responseLanguage)}`,
     ...(tooling.intentGuide ? ["", "Tools by request type:", tooling.intentGuide] : []),
-    ...(toolGuide
-      ? [
-          "",
-          "Tool guide:",
-          toolGuide,
-        ]
-      : []),
+    ...(toolGuide ? ["", "Tool guide:", toolGuide] : []),
     ...(tooling.deferredTools ? ["", tooling.deferredTools] : []),
-    ...(localToolGuide
-      ? [
-          "",
-          "Additional tools:",
-          localToolGuide,
-        ]
-      : []),
+    ...(localToolGuide ? ["", "Additional tools:", localToolGuide] : []),
     ...(skills.length
       ? [
           "",

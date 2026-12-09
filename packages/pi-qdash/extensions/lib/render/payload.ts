@@ -15,11 +15,13 @@ export function arrayFromPayload(payload: unknown): unknown[] {
 }
 
 export function compactItems(payload: unknown, keys: string[], limit: number): Record<string, unknown>[] {
-  return arrayFromPayload(payload).slice(0, limit).map((item) => {
-    if (!item || typeof item !== "object") return { value: item };
-    const object = item as Record<string, unknown>;
-    return Object.fromEntries(keys.filter((key) => key in object).map((key) => [key, object[key]]));
-  });
+  return arrayFromPayload(payload)
+    .slice(0, limit)
+    .map((item) => {
+      if (!item || typeof item !== "object") return { value: item };
+      const object = item as Record<string, unknown>;
+      return Object.fromEntries(keys.filter((key) => key in object).map((key) => [key, object[key]]));
+    });
 }
 
 export function payloadTotal(payload: unknown): number {
@@ -64,7 +66,13 @@ export function formatItem(item: Record<string, unknown>, fallbackId: string): s
   const title = firstString(item, ["title", "task_name", "flow_name", "name"]);
   const status = firstString(item, ["status", "execution_status", "activity_status"]);
   const target = firstString(item, ["qid", "coupling_id"]);
-  return [statusIcon(status), shortId(id, 14), title, target ? `(${target})` : undefined, status ? `[${status}]` : undefined]
+  return [
+    statusIcon(status),
+    shortId(id, 14),
+    title,
+    target ? `(${target})` : undefined,
+    status ? `[${status}]` : undefined,
+  ]
     .filter(Boolean)
     .join(" ");
 }

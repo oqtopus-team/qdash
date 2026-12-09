@@ -49,7 +49,11 @@ type ConnectionParams = { profile?: string; configPath?: string; useEnv?: boolea
 
 export type CalibrationSessionClient = Pick<
   QDashConnection,
-  "createCalibrationSession" | "getCalibrationSession" | "recordCalibrationDecision" | "getCalibrationSessionAudit" | "listCalibrationSessions"
+  | "createCalibrationSession"
+  | "getCalibrationSession"
+  | "recordCalibrationDecision"
+  | "getCalibrationSessionAudit"
+  | "listCalibrationSessions"
 >;
 
 export type CalibrationSessionDependencies = {
@@ -88,13 +92,17 @@ function runLine(run: CalibrationPipelineRunResponse): string[] {
           : `  requested by ${run.requested_by}; no launch origin reported`;
   const lines = [head, requested];
   if (run.dispatch_status === "unknown") {
-    lines.push("  Launch outcome unknown: it was admitted, so it may be running or may still start, even after the session is closed. Check qdash_list_executions before starting another run.");
+    lines.push(
+      "  Launch outcome unknown: it was admitted, so it may be running or may still start, even after the session is closed. Check qdash_list_executions before starting another run.",
+    );
   }
   if (run.dispatch_status === "rejected" && run.error) lines.push(`  Not started: ${run.error}`);
   const steps = run.pipeline?.steps ?? [];
   if (steps.length) {
     for (const step of steps) {
-      lines.push(`  ${step.index}. ${step.name} — ${step.status}${step.execution_id ? ` (execution ${step.execution_id})` : ""}`);
+      lines.push(
+        `  ${step.index}. ${step.name} — ${step.status}${step.execution_id ? ` (execution ${step.execution_id})` : ""}`,
+      );
     }
   } else {
     for (const execution of executions) lines.push(`  execution ${execution.execution_id} — ${execution.status}`);
@@ -105,10 +113,13 @@ function runLine(run: CalibrationPipelineRunResponse): string[] {
 function agentLine(agent: CalibrationAgentSessionChild): string[] {
   const head = `- agent session ${agent.session_id}: ${agent.status}, ${agent.autonomy}, qubits ${agent.qids.join(", ")}, ${agent.action_count} action${agent.action_count === 1 ? "" : "s"}`;
   const lines = [head];
-  if (agent.calibration_admission === "pending") lines.push("  not admitted yet: its start is not finalized, so QDash refuses every operation in it");
-  if (agent.calibration_admission === "rejected") lines.push("  rejected: the calibration session was closed before its start was finalized; it never operates");
+  if (agent.calibration_admission === "pending")
+    lines.push("  not admitted yet: its start is not finalized, so QDash refuses every operation in it");
+  if (agent.calibration_admission === "rejected")
+    lines.push("  rejected: the calibration session was closed before its start was finalized; it never operates");
   if (agent.active_intervention_id) lines.push(`  waits on intervention ${agent.active_intervention_id}`);
-  for (const execution of agent.executions ?? []) lines.push(`  execution ${execution.execution_id} — ${execution.status}`);
+  for (const execution of agent.executions ?? [])
+    lines.push(`  execution ${execution.execution_id} — ${execution.status}`);
   return lines;
 }
 
@@ -125,7 +136,8 @@ function measurementsText(measurements: Record<string, CalibrationMeasuredValue>
 }
 
 function experimentLine(row: CalibrationExperimentRow): string[] {
-  const changes = (row.requested_changes ?? []).map((c) => `${c.task_name}.${c.parameter}=${c.value}`).join(", ") || "no change";
+  const changes =
+    (row.requested_changes ?? []).map((c) => `${c.task_name}.${c.parameter}=${c.value}`).join(", ") || "no change";
   const measured = row.measured;
   const lines = [
     `- #${row.sequence} ${row.stage} ${row.candidate_id} on ${row.target} (${changes}); decision ${row.decision_id}${row.pipeline_run_id ? `, run ${row.pipeline_run_id}` : ", no run carries it out"}`,
@@ -133,7 +145,9 @@ function experimentLine(row: CalibrationExperimentRow): string[] {
   ];
   const mismatched = (row.parameter_checks ?? []).filter((check) => check.consistent === false);
   for (const check of mismatched) {
-    lines.push(`  requested ${check.task_name}.${check.parameter}=${check.requested}, spec ${check.in_spec ?? "?"}, executed ${check.executed ?? "?"}: NOT consistent`);
+    lines.push(
+      `  requested ${check.task_name}.${check.parameter}=${check.requested}, spec ${check.in_spec ?? "?"}, executed ${check.executed ?? "?"}: NOT consistent`,
+    );
   }
   return lines;
 }
@@ -152,14 +166,19 @@ function searchLines(detail: CalibrationSessionDetailResponse): string[] {
   const rows = detail.experiments ?? [];
   const lines: string[] = [];
   if (rows.length) {
-    lines.push("", "Experiments (from recorded decisions and the runs that named them; measured values are QDash's task results):");
+    lines.push(
+      "",
+      "Experiments (from recorded decisions and the runs that named them; measured values are QDash's task results):",
+    );
     for (const row of rows) lines.push(...experimentLine(row));
   }
   const total = detail.decision_total ?? 0;
   if (total) lines.push("", `Decisions recorded: ${total}. Read them with qdash_get_calibration_session_audit.`);
   const recommendation = detail.recommendation;
   if (recommendation?.conclusion) {
-    lines.push(`Recommendation (a recorded conclusion, decision ${recommendation.decision_id}): ${recommendation.conclusion.outcome}${recommendation.conclusion.recommended_candidate_id ? ` ${recommendation.conclusion.recommended_candidate_id}` : ""}`);
+    lines.push(
+      `Recommendation (a recorded conclusion, decision ${recommendation.decision_id}): ${recommendation.conclusion.outcome}${recommendation.conclusion.recommended_candidate_id ? ` ${recommendation.conclusion.recommended_candidate_id}` : ""}`,
+    );
   } else if (total) {
     lines.push("No final conclusion recorded.");
   }
@@ -229,16 +248,23 @@ export function formatCalibrationSession(detail: CalibrationSessionDetailRespons
   lines.push(...searchLines(detail));
   if (detail.status === "closed") {
     // An automatic close is QDash's record that the work ended; its closed_by names no person.
-    const closed = detail.close_origin === "automatic"
-      ? "Closed by QDash (automatic close, not a person)"
-      : `Closed by ${detail.closed_by ?? "unknown"}`;
-    lines.push("", `${closed}${detail.closing_note ? `: ${detail.closing_note}` : ""}. Start a new calibration session for further work.`);
+    const closed =
+      detail.close_origin === "automatic"
+        ? "Closed by QDash (automatic close, not a person)"
+        : `Closed by ${detail.closed_by ?? "unknown"}`;
+    lines.push(
+      "",
+      `${closed}${detail.closing_note ? `: ${detail.closing_note}` : ""}. Start a new calibration session for further work.`,
+    );
   }
   return lines.join("\n");
 }
 
 function eventLine(event: AgentAuditEvent): string {
-  const source = event.provenance === "server_record" || event.provenance === "server_computed" ? "server" : event.provenance.replace("_", " ");
+  const source =
+    event.provenance === "server_record" || event.provenance === "server_computed"
+      ? "server"
+      : event.provenance.replace("_", " ");
   const agent = event.agent_session_id ? ` [agent session ${event.agent_session_id}]` : "";
   const missing = event.missing?.length ? ` (not recorded: ${event.missing.join(", ")})` : "";
   return `${event.sequence}. ${event.at} ${event.kind}${agent}: ${event.summary} [${source}]${missing}`;
@@ -262,7 +288,17 @@ export function calibrationDecisionKey(calibrationSessionId: string, toolCallId:
 }
 
 const ASSESSMENTS = ["pass", "fail", "inconclusive"] as const;
-const NEXT_ACTIONS = ["next_task", "repeat", "adjust_and_retry", "rollback", "propose_commit", "request_human", "skip_target", "complete", "stop"] as const;
+const NEXT_ACTIONS = [
+  "next_task",
+  "repeat",
+  "adjust_and_retry",
+  "rollback",
+  "propose_commit",
+  "request_human",
+  "skip_target",
+  "complete",
+  "stop",
+] as const;
 const STAGES = ["baseline", "screening", "confirmation"] as const;
 const OUTCOMES = ["recommend_candidate", "keep_baseline", "inconclusive"] as const;
 
@@ -280,13 +316,23 @@ type DecisionParams = ConnectionParams & {
     candidateId: string;
     stage: (typeof STAGES)[number];
     target: string;
-    requestedChanges?: { taskName: string; parameter: string; value: string | number | boolean | null; previous?: string | number | boolean | null; callId?: string }[];
+    requestedChanges?: {
+      taskName: string;
+      parameter: string;
+      value: string | number | boolean | null;
+      previous?: string | number | boolean | null;
+      callId?: string;
+    }[];
   };
   conclusion?: { outcome: (typeof OUTCOMES)[number]; recommendedCandidateId?: string };
 };
 
 /** The API request of a decision call; the model comes from the host, never the arguments. */
-export function decisionRequest(params: DecisionParams, key: string, ctx: HostModelContext | undefined): RecordCalibrationDecisionRequest {
+export function decisionRequest(
+  params: DecisionParams,
+  key: string,
+  ctx: HostModelContext | undefined,
+): RecordCalibrationDecisionRequest {
   const model = hostModelIdentity(ctx);
   return {
     idempotency_key: key,
@@ -315,19 +361,32 @@ export function decisionRequest(params: DecisionParams, key: string, ctx: HostMo
         }
       : {}),
     ...(params.conclusion
-      ? { conclusion: { outcome: params.conclusion.outcome, ...(params.conclusion.recommendedCandidateId ? { recommended_candidate_id: params.conclusion.recommendedCandidateId } : {}) } }
+      ? {
+          conclusion: {
+            outcome: params.conclusion.outcome,
+            ...(params.conclusion.recommendedCandidateId
+              ? { recommended_candidate_id: params.conclusion.recommendedCandidateId }
+              : {}),
+          },
+        }
       : {}),
     ...(model ? { model } : {}),
   } as RecordCalibrationDecisionRequest;
 }
 
 function decisionText(decision: CalibrationDecisionResponse): string {
-  const lines = [`Recorded decision ${decision.decision_id} in calibration session ${decision.calibration_session_id}.`];
+  const lines = [
+    `Recorded decision ${decision.decision_id} in calibration session ${decision.calibration_session_id}.`,
+  ];
   if (decision.experiment) {
-    lines.push(`It proposes ${decision.experiment.stage} of ${decision.experiment.candidate_id} on ${decision.experiment.target}. Pass decisionId ${decision.decision_id} with calibrationSessionId to qdash_run_pipeline for the run that carries it out.`);
+    lines.push(
+      `It proposes ${decision.experiment.stage} of ${decision.experiment.candidate_id} on ${decision.experiment.target}. Pass decisionId ${decision.decision_id} with calibrationSessionId to qdash_run_pipeline for the run that carries it out.`,
+    );
   }
   if (decision.conclusion) {
-    lines.push(`Conclusion: ${decision.conclusion.outcome}${decision.conclusion.recommended_candidate_id ? ` ${decision.conclusion.recommended_candidate_id}` : ""}. It is a statement; it changes no calibration.`);
+    lines.push(
+      `Conclusion: ${decision.conclusion.outcome}${decision.conclusion.recommended_candidate_id ? ` ${decision.conclusion.recommended_candidate_id}` : ""}. It is a statement; it changes no calibration.`,
+    );
   }
   return lines.join("\n");
 }
@@ -336,15 +395,22 @@ export function formatCalibrationSessionList(sessions: CalibrationSessionRespons
   if (!sessions.length) return "No calibration sessions match.";
   return [
     `Calibration sessions (${sessions.length}, newest first):`,
-    ...sessions.map((session) => `- ${session.calibration_session_id} [${session.status}] chip ${session.chip_id}, by ${session.created_by}: ${objectiveLine(session.objective)}`),
+    ...sessions.map(
+      (session) =>
+        `- ${session.calibration_session_id} [${session.status}] chip ${session.chip_id}, by ${session.created_by}: ${objectiveLine(session.objective)}`,
+    ),
   ].join("\n");
 }
 
-export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "registerTool">, deps: CalibrationSessionDependencies): void {
+export function registerCalibrationSessionTools(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: CalibrationSessionDependencies,
+): void {
   pi.registerTool({
     name: "qdash_create_calibration_session",
     label: "QDash Create Calibration Session",
-    description: "Create a QDash calibration session: a record of one calibration objective on one chip that groups the pipeline runs and agent sessions started for it. It grants and starts nothing. Write operation; requires confirmation.",
+    description:
+      "Create a QDash calibration session: a record of one calibration objective on one chip that groups the pipeline runs and agent sessions started for it. It grants and starts nothing. Write operation; requires confirmation.",
     promptSnippet: "Record a calibration objective that groups the pipeline runs and agent sessions started for it",
     promptGuidelines: [
       "When the user asks for calibration work that will take one or more pipeline runs or agent sessions toward one goal, create a calibration session for that goal first (or reuse one the user names), then pass its calibrationSessionId to qdash_run_pipeline and qdash_create_agent_session.",
@@ -355,8 +421,12 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
     ],
     parameters: Type.Object({
       ...connectionParams,
-      chipId: Type.Optional(Type.String({ description: "Chip of the objective. Defaults to the session or default chip." })),
-      objective: Type.String({ description: "What the calibration is for, in the user's words (at most 500 characters)." }),
+      chipId: Type.Optional(
+        Type.String({ description: "Chip of the objective. Defaults to the session or default chip." }),
+      ),
+      objective: Type.String({
+        description: "What the calibration is for, in the user's words (at most 500 characters).",
+      }),
       trackedParameters: Type.Optional(
         Type.Array(Type.String({ pattern: "^[A-Za-z0-9_.]{1,100}$" }), {
           maxItems: 20,
@@ -406,7 +476,8 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
   pi.registerTool({
     name: "qdash_get_calibration_session",
     label: "QDash Get Calibration Session",
-    description: "Get a QDash calibration session with its pipeline runs (each with every step execution) and its agent sessions (each with the executions it dispatched). Read-only.",
+    description:
+      "Get a QDash calibration session with its pipeline runs (each with every step execution) and its agent sessions (each with the executions it dispatched). Read-only.",
     promptSnippet: "Read a calibration session and everything started in it",
     promptGuidelines: [
       "Use qdash_get_calibration_session to report progress on an objective, and to continue one from an earlier chat by its ID.",
@@ -419,7 +490,9 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
     }),
     async execute(_toolCallId, params: ConnectionParams & { calibrationSessionId: string }) {
       const client = await deps.makeClient(params);
-      const detail = (await client.getCalibrationSession(params.calibrationSessionId)) as CalibrationSessionDetailResponse;
+      const detail = (await client.getCalibrationSession(
+        params.calibrationSessionId,
+      )) as CalibrationSessionDetailResponse;
       return toTextToolResult(formatCalibrationSession(detail), detail, {
         tool: "qdash_get_calibration_session",
         chipId: detail.chip_id,
@@ -444,17 +517,40 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
     parameters: Type.Object({
       ...connectionParams,
       calibrationSessionId: Type.String({ description: "The calibration session's ID (cs-...)." }),
-      assessment: Type.Optional(Type.Union(ASSESSMENTS.map((value) => Type.Literal(value)), { description: "pass, fail, or inconclusive; omit when you did not judge a result." })),
+      assessment: Type.Optional(
+        Type.Union(
+          ASSESSMENTS.map((value) => Type.Literal(value)),
+          { description: "pass, fail, or inconclusive; omit when you did not judge a result." },
+        ),
+      ),
       interpretation: Type.String({ description: "Your concise reasoning, citing the evidence (2000 characters)." }),
-      nextAction: Type.Union(NEXT_ACTIONS.map((value) => Type.Literal(value)), { description: "The next step: next_task, repeat, adjust_and_retry (an experiment may be attached), complete or stop (a conclusion may be attached), or another agent next step." }),
+      nextAction: Type.Union(
+        NEXT_ACTIONS.map((value) => Type.Literal(value)),
+        {
+          description:
+            "The next step: next_task, repeat, adjust_and_retry (an experiment may be attached), complete or stop (a conclusion may be attached), or another agent next step.",
+        },
+      ),
       nextDetail: Type.Optional(Type.String({ description: "The next step in a few words (500 characters)." })),
-      evidenceRunIds: Type.Optional(Type.Array(Type.String(), { description: "Pipeline runs of this session the decision reads, at most 20." })),
-      evidenceTaskIds: Type.Optional(Type.Array(Type.String(), { description: "Task results on the session's chip (and on the experiment's target), at most 50." })),
-      evidenceDecisionIds: Type.Optional(Type.Array(Type.String(), { description: "Earlier decisions of this session, at most 50." })),
-      supersedesDecisionId: Type.Optional(Type.String({ description: "An earlier decision of this session this one corrects." })),
+      evidenceRunIds: Type.Optional(
+        Type.Array(Type.String(), { description: "Pipeline runs of this session the decision reads, at most 20." }),
+      ),
+      evidenceTaskIds: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "Task results on the session's chip (and on the experiment's target), at most 50.",
+        }),
+      ),
+      evidenceDecisionIds: Type.Optional(
+        Type.Array(Type.String(), { description: "Earlier decisions of this session, at most 50." }),
+      ),
+      supersedesDecisionId: Type.Optional(
+        Type.String({ description: "An earlier decision of this session this one corrects." }),
+      ),
       experiment: Type.Optional(
         Type.Object({
-          candidateId: Type.String({ description: "Your name for the condition, such as incumbent or c03 (letters, digits, _.:-)." }),
+          candidateId: Type.String({
+            description: "Your name for the condition, such as incumbent or c03 (letters, digits, _.:-).",
+          }),
           stage: Type.Union(STAGES.map((value) => Type.Literal(value))),
           target: Type.String({ description: "The qubit (0) or directed coupling (0-1)." }),
           requestedChanges: Type.Optional(
@@ -464,7 +560,9 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
                 parameter: Type.String(),
                 value: Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]),
                 previous: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()])),
-                callId: Type.Optional(Type.String({ description: "The task call, when the step calls the task more than once." })),
+                callId: Type.Optional(
+                  Type.String({ description: "The task call, when the step calls the task more than once." }),
+                ),
               }),
             ),
           ),
@@ -508,7 +606,10 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
       cursor: Type.Optional(Type.String({ description: "next_cursor of the previous page." })),
       limit: Type.Optional(Type.Number({ description: "Events per page (1-500, default 100)." })),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { calibrationSessionId: string; cursor?: string; limit?: number }) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { calibrationSessionId: string; cursor?: string; limit?: number },
+    ) {
       const client = await deps.makeClient(params);
       const audit = (await client.getCalibrationSessionAudit(params.calibrationSessionId, {
         ...(params.cursor ? { cursor: params.cursor } : {}),
@@ -525,7 +626,8 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
   pi.registerTool({
     name: "qdash_list_calibration_sessions",
     label: "QDash List Calibration Sessions",
-    description: "List the project's QDash calibration sessions, newest first, optionally only the user's own, one chip's, or open ones. Read-only.",
+    description:
+      "List the project's QDash calibration sessions, newest first, optionally only the user's own, one chip's, or open ones. Read-only.",
     promptSnippet: "Find calibration sessions to continue",
     promptGuidelines: [
       "Use qdash_list_calibration_sessions when the user wants to continue earlier calibration work and has not given its ID; confirm with the user which one before starting runs in it.",
@@ -537,7 +639,10 @@ export function registerCalibrationSessionTools(pi: Pick<ExtensionAPI, "register
       openOnly: Type.Optional(Type.Boolean({ description: "Only open sessions." })),
       limit: Type.Optional(Type.Number({ description: "At most this many (1-100, default 20)." })),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { chipId?: string; mine?: boolean; openOnly?: boolean; limit?: number }) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { chipId?: string; mine?: boolean; openOnly?: boolean; limit?: number },
+    ) {
       const client = await deps.makeClient(params);
       const listed = (await client.listCalibrationSessions({
         ...(params.chipId ? { chip_id: params.chipId } : {}),

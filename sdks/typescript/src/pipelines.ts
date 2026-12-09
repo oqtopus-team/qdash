@@ -80,14 +80,24 @@ interface RecordingFields {
 function recording(options: PipelineRecording | undefined): RecordingFields {
   if (!options) return {};
   const blank = (value: unknown) => typeof value !== "string" || !value.trim();
-  if (blank(options.idempotencyKey) || (options.calibrationSessionId !== undefined && blank(options.calibrationSessionId))) {
-    throw new TypeError("idempotencyKey, and calibrationSessionId when given, must be non-empty strings");
+  if (
+    blank(options.idempotencyKey) ||
+    (options.calibrationSessionId !== undefined && blank(options.calibrationSessionId))
+  ) {
+    throw new TypeError(
+      "idempotencyKey, and calibrationSessionId when given, must be non-empty strings",
+    );
   }
-  if (options.decisionId !== undefined && (blank(options.decisionId) || !options.calibrationSessionId)) {
+  if (
+    options.decisionId !== undefined &&
+    (blank(options.decisionId) || !options.calibrationSessionId)
+  ) {
     throw new TypeError("decisionId must be non-empty and needs calibrationSessionId");
   }
   return {
-    ...(options.calibrationSessionId ? { calibration_session_id: options.calibrationSessionId } : {}),
+    ...(options.calibrationSessionId
+      ? { calibration_session_id: options.calibrationSessionId }
+      : {}),
     idempotency_key: options.idempotencyKey,
     ...(options.decisionId ? { decision_id: options.decisionId } : {}),
   };
@@ -121,8 +131,14 @@ function checkRecorded(
 ): void {
   const response = answer.data;
   const runId = response?.pipeline_run_id;
-  const isRecorded = typeof runId === "string" && !!runId.trim() && typeof response.calibration_session_id === "string";
-  if (requireRecording && (!isRecorded || (sessionId && response.calibration_session_id !== sessionId))) {
+  const isRecorded =
+    typeof runId === "string" &&
+    !!runId.trim() &&
+    typeof response.calibration_session_id === "string";
+  if (
+    requireRecording &&
+    (!isRecorded || (sessionId && response.calibration_session_id !== sessionId))
+  ) {
     throw resultUnknown(
       `${kind} result unknown: the execution may have started without its association. ` +
         "Do not retry automatically or use a new key; reconcile the execution first.",
@@ -199,7 +215,10 @@ export class Pipelines {
    */
   validate(spec: PipelineSpecInput, target: PipelineTarget): Promise<ValidatePipelineResponse> {
     return call(() =>
-      this.context.api.calibrationPipeline.validateCalibrationPipeline(request(spec, target), writeOptions()),
+      this.context.api.calibrationPipeline.validateCalibrationPipeline(
+        request(spec, target),
+        writeOptions(),
+      ),
     );
   }
 
@@ -285,9 +304,13 @@ export class Pipelines {
    * can still run. Another user's plan is `QDashNotFoundError`.
    */
   getPlan(planId: string): Promise<PipelinePlanResponse> {
-    if (typeof planId !== "string" || !planId.trim()) throw new TypeError("planId must be a non-empty string");
+    if (typeof planId !== "string" || !planId.trim())
+      throw new TypeError("planId must be a non-empty string");
     return read(this.context.reads, (requestOptions) =>
-      this.context.api.calibrationPipeline.getCalibrationPipelinePlan({ plan_id: planId }, requestOptions),
+      this.context.api.calibrationPipeline.getCalibrationPipelinePlan(
+        { plan_id: planId },
+        requestOptions,
+      ),
     );
   }
 
@@ -305,9 +328,11 @@ export class Pipelines {
     recordIn?: PipelineRecording,
     options: PipelineLaunchOptions = {},
   ): Promise<PipelineRun> {
-    if (typeof planId !== "string" || !planId.trim()) throw new TypeError("planId must be a non-empty string");
+    if (typeof planId !== "string" || !planId.trim())
+      throw new TypeError("planId must be a non-empty string");
     const digest = target.expectedReviewDigest;
-    if (typeof digest !== "string" || !digest.trim()) throw new TypeError("expectedReviewDigest must be a non-empty string");
+    if (typeof digest !== "string" || !digest.trim())
+      throw new TypeError("expectedReviewDigest must be a non-empty string");
     const recorded = recording(recordIn);
     const sessionId = recordIn?.calibrationSessionId;
     if (sessionId) await preflightCalibrationSession(this.context, sessionId, target.chipId);
@@ -362,15 +387,19 @@ export async function preflightCalibrationSession(
   signal?: AbortSignal,
 ): Promise<void> {
   if (typeof sessionId !== "string" || !sessionId.trim()) {
-    throw new QDashPreflightError("Calibration session preflight failed: the session ID is empty; nothing dispatched.");
+    throw new QDashPreflightError(
+      "Calibration session preflight failed: the session ID is empty; nothing dispatched.",
+    );
   }
   try {
     for (let skip = 0; skip <= MAX_SESSION_SKIP; skip += SESSION_PAGE) {
-      const page = await read({ ...context.reads, ...(signal ? { signal } : {}) }, (requestOptions) =>
-        context.api.calibrationSession.listCalibrationSessions(
-          { chip_id: chipId, mine: true, limit: SESSION_PAGE, skip },
-          requestOptions,
-        ),
+      const page = await read(
+        { ...context.reads, ...(signal ? { signal } : {}) },
+        (requestOptions) =>
+          context.api.calibrationSession.listCalibrationSessions(
+            { chip_id: chipId, mine: true, limit: SESSION_PAGE, skip },
+            requestOptions,
+          ),
       );
       const items = Array.isArray(page?.items) ? page.items : undefined;
       if (!items) break;
@@ -451,6 +480,9 @@ export class Chip {
   }
 
   private target(options: CalibrationOptions): PipelineTarget {
-    return { chipId: this.chipId, ...(options.backendName ? { backendName: options.backendName } : {}) };
+    return {
+      chipId: this.chipId,
+      ...(options.backendName ? { backendName: options.backendName } : {}),
+    };
   }
 }

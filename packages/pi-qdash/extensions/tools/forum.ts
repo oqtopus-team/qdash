@@ -31,7 +31,22 @@ export function registerForumTools(pi: ExtensionAPI): void {
       limit: Type.Optional(Type.Number()),
       color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })),
     }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; category?: string; status?: string; chipId?: string; targetType?: string; targetId?: string; skip?: number; limit?: number; color?: boolean }) {
+    async execute(
+      _toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        category?: string;
+        status?: string;
+        chipId?: string;
+        targetType?: string;
+        targetId?: string;
+        skip?: number;
+        limit?: number;
+        color?: boolean;
+      },
+    ) {
       const client = await makeClient(params);
       const data = await client.listForumPosts({
         category: params.category,
@@ -42,7 +57,9 @@ export function registerForumTools(pi: ExtensionAPI): void {
         skip: params.skip,
         limit: params.limit,
       });
-      return toTextToolResult(forumListLines(data, "QDash Forum", params.color).join("\n"), data, { tool: "qdash_list_forum_posts" });
+      return toTextToolResult(forumListLines(data, "QDash Forum", params.color).join("\n"), data, {
+        tool: "qdash_list_forum_posts",
+      });
     },
     renderResult(result, _options, theme) {
       const data = (result.details as { data?: unknown } | undefined)?.data;
@@ -56,12 +73,23 @@ export function registerForumTools(pi: ExtensionAPI): void {
     description: "Get a QDash forum post by postId.",
     promptSnippet: "Get QDash forum post details",
     promptGuidelines: ["Use qdash_get_forum_post to inspect one QDash forum post."],
-    parameters: Type.Object({ ...connectionParams, postId: Type.String(), color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })) }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; color?: boolean }) {
+    parameters: Type.Object({
+      ...connectionParams,
+      postId: Type.String(),
+      color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })),
+    }),
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; color?: boolean },
+    ) {
       const client = await makeClient(params);
       const data = await client.getForumPost(params.postId);
       const url = qdashWebUrl(client, forumPostPagePath(params.postId));
-      return toTextToolResult(`${forumDetailLines(data, "QDash Forum Post", params.color).join("\n")}\nurl ${url}`, withQDashLinks(client, data), { tool: "qdash_get_forum_post", url });
+      return toTextToolResult(
+        `${forumDetailLines(data, "QDash Forum Post", params.color).join("\n")}\nurl ${url}`,
+        withQDashLinks(client, data),
+        { tool: "qdash_get_forum_post", url },
+      );
     },
     renderResult(result, _options, theme) {
       const data = (result.details as { data?: unknown } | undefined)?.data;
@@ -75,12 +103,23 @@ export function registerForumTools(pi: ExtensionAPI): void {
     description: "List replies for a QDash forum post by postId.",
     promptSnippet: "List replies for a QDash forum post",
     promptGuidelines: ["Use qdash_list_forum_replies to inspect replies on a QDash forum post."],
-    parameters: Type.Object({ ...connectionParams, postId: Type.String(), color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })) }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; color?: boolean }) {
+    parameters: Type.Object({
+      ...connectionParams,
+      postId: Type.String(),
+      color: Type.Optional(Type.Boolean({ description: "Emit ANSI colors in text output for terminal display." })),
+    }),
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; color?: boolean },
+    ) {
       const client = await makeClient(params);
       const data = await client.getForumPostReplies(params.postId);
       const url = qdashWebUrl(client, forumPostPagePath(params.postId));
-      return toTextToolResult(`${forumListLines(data, "QDash Forum Replies", params.color).join("\n")}\nurl ${url}`, data, { tool: "qdash_list_forum_replies", url });
+      return toTextToolResult(
+        `${forumListLines(data, "QDash Forum Replies", params.color).join("\n")}\nurl ${url}`,
+        data,
+        { tool: "qdash_list_forum_replies", url },
+      );
     },
     renderResult(result, _options, theme) {
       const data = (result.details as { data?: unknown } | undefined)?.data;
@@ -98,8 +137,17 @@ export function registerForumTools(pi: ExtensionAPI): void {
       ...connectionParams,
       request: Type.Any({ description: "ForumPostCreate request body accepted by QDash." }),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; request: unknown }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_create_forum_post", toolCallId, params, ctx, { title: "Create QDash forum post?", message: "This will create a forum post in QDash." });
+    async execute(
+      toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; request: unknown },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_create_forum_post", toolCallId, params, ctx, {
+        title: "Create QDash forum post?",
+        message: "This will create a forum post in QDash.",
+      });
       const client = await makeClient(params);
       return toToolResult(await client.createForumPost(params.request as never), { tool: "qdash_create_forum_post" });
     },
@@ -108,7 +156,8 @@ export function registerForumTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "qdash_preview_forum_evidence_reply",
     label: "QDash Preview Forum Evidence Reply",
-    description: "Preview a QDash forum evidence reply generated from a task result. Read-only; no forum post is created.",
+    description:
+      "Preview a QDash forum evidence reply generated from a task result. Read-only; no forum post is created.",
     promptSnippet: "Prepare and review QDash evidence reply content before publishing it",
     promptGuidelines: [
       "Use qdash_preview_forum_evidence_reply before publishing investigated calibration evidence.",
@@ -118,24 +167,46 @@ export function registerForumTools(pi: ExtensionAPI): void {
       ...connectionParams,
       parentPostId: Type.String(),
       taskId: Type.String(),
-      interpretation: Type.String({ description: "Human-readable interpretation or hypothesis to append after the task links and figures." }),
+      interpretation: Type.String({
+        description: "Human-readable interpretation or hypothesis to append after the task links and figures.",
+      }),
       title: Type.Optional(Type.String()),
       includeFigures: Type.Optional(Type.Boolean()),
       maxFigures: Type.Optional(Type.Number()),
       includeHistory: Type.Optional(Type.Boolean()),
       historyLimit: Type.Optional(Type.Number()),
     }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; parentPostId: string; taskId: string; interpretation: string; title?: string; includeFigures?: boolean; maxFigures?: number; includeHistory?: boolean; historyLimit?: number }) {
+    async execute(
+      _toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        parentPostId: string;
+        taskId: string;
+        interpretation: string;
+        title?: string;
+        includeFigures?: boolean;
+        maxFigures?: number;
+        includeHistory?: boolean;
+        historyLimit?: number;
+      },
+    ) {
       const client = await makeClient(params);
       const built = await buildForumEvidenceReply(client, params);
-      return toTextToolResult(built.preview, { preview: built.preview, parent: built.parent, task: built.task, figures: built.figures }, { tool: "qdash_preview_forum_evidence_reply" });
+      return toTextToolResult(
+        built.preview,
+        { preview: built.preview, parent: built.parent, task: built.task, figures: built.figures },
+        { tool: "qdash_preview_forum_evidence_reply" },
+      );
     },
   });
 
   pi.registerTool({
     name: "qdash_preview_forum_image_reply",
     label: "QDash Preview Forum Image Reply",
-    description: "Preview a QDash forum reply that will upload and embed locally generated analysis images. Read-only; no image or post is created.",
+    description:
+      "Preview a QDash forum reply that will upload and embed locally generated analysis images. Read-only; no image or post is created.",
     promptSnippet: "Preview local analysis images and forum reply content before uploading",
     promptGuidelines: [
       "Use qdash_preview_forum_image_reply before uploading locally generated analysis images to a forum thread.",
@@ -148,21 +219,37 @@ export function registerForumTools(pi: ExtensionAPI): void {
       interpretation: Type.String({ description: "Human-readable interpretation or context shown after the images." }),
       title: Type.Optional(Type.String()),
     }),
-    async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; parentPostId: string; imagePaths: string[]; interpretation: string; title?: string }) {
+    async execute(
+      _toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        parentPostId: string;
+        imagePaths: string[];
+        interpretation: string;
+        title?: string;
+      },
+    ) {
       const client = await makeClient(params);
       const prepared = await prepareForumImageReply(client, params);
-      return toTextToolResult(prepared.preview, {
-        preview: prepared.preview,
-        parent: prepared.parent,
-        images: prepared.images.map(({ blob: _blob, ...image }) => image),
-      }, { tool: "qdash_preview_forum_image_reply" });
+      return toTextToolResult(
+        prepared.preview,
+        {
+          preview: prepared.preview,
+          parent: prepared.parent,
+          images: prepared.images.map(({ blob: _blob, ...image }) => image),
+        },
+        { tool: "qdash_preview_forum_image_reply" },
+      );
     },
   });
 
   pi.registerTool({
     name: "qdash_create_forum_image_reply",
     label: "QDash Create Forum Image Reply",
-    description: "Upload locally generated analysis images and create a QDash forum reply embedding them. This is a write operation and requires confirmation.",
+    description:
+      "Upload locally generated analysis images and create a QDash forum reply embedding them. This is a write operation and requires confirmation.",
     promptSnippet: "Upload local analysis images and create a forum reply after explicit confirmation",
     promptGuidelines: [
       "Use qdash_create_forum_image_reply only after previewing the exact image paths and reply content with qdash_preview_forum_image_reply.",
@@ -175,14 +262,36 @@ export function registerForumTools(pi: ExtensionAPI): void {
       interpretation: Type.String({ description: "Human-readable interpretation or context shown after the images." }),
       title: Type.Optional(Type.String()),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; parentPostId: string; imagePaths: string[]; interpretation: string; title?: string }, _signal, _onUpdate, ctx) {
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        parentPostId: string;
+        imagePaths: string[];
+        interpretation: string;
+        title?: string;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
       const client = await makeClient(params);
       const prepared = await prepareForumImageReply(client, params);
-      await requireWriteApproval("qdash_create_forum_image_reply", toolCallId, params, ctx, { title: "Upload images and create QDash forum reply?", message: prepared.preview });
+      await requireWriteApproval("qdash_create_forum_image_reply", toolCallId, params, ctx, {
+        title: "Upload images and create QDash forum reply?",
+        message: prepared.preview,
+      });
       const created = await createForumImageReply(client, params, prepared);
       const postId = created.reply.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
-      const text = [`created forum image reply${postId ? ` ${postId}` : ""}`, `parent ${parentUrl}`, "", created.content].join("\n");
+      const text = [
+        `created forum image reply${postId ? ` ${postId}` : ""}`,
+        `parent ${parentUrl}`,
+        "",
+        created.content,
+      ].join("\n");
       return toTextToolResult(text, created, { tool: "qdash_create_forum_image_reply", url: parentUrl });
     },
   });
@@ -190,29 +299,64 @@ export function registerForumTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "qdash_create_forum_evidence_reply",
     label: "QDash Create Forum Evidence Reply",
-    description: "Create a QDash forum reply from a task result, embedding task figures as visible QDash UI image blocks. This is a write operation and requires confirmation.",
+    description:
+      "Create a QDash forum reply from a task result, embedding task figures as visible QDash UI image blocks. This is a write operation and requires confirmation.",
     promptSnippet: "Create a QDash forum evidence reply with visible task figures after explicit confirmation",
-    promptGuidelines: ["Use qdash_create_forum_evidence_reply when adding investigated task evidence to an existing forum thread; show the generated content and require confirmation before writing."],
+    promptGuidelines: [
+      "Use qdash_create_forum_evidence_reply when adding investigated task evidence to an existing forum thread; show the generated content and require confirmation before writing.",
+    ],
     parameters: Type.Object({
       ...connectionParams,
       parentPostId: Type.String(),
       taskId: Type.String(),
-      interpretation: Type.String({ description: "Human-readable interpretation or hypothesis to append after the task links and figures." }),
+      interpretation: Type.String({
+        description: "Human-readable interpretation or hypothesis to append after the task links and figures.",
+      }),
       title: Type.Optional(Type.String()),
       includeFigures: Type.Optional(Type.Boolean()),
       maxFigures: Type.Optional(Type.Number()),
       includeHistory: Type.Optional(Type.Boolean()),
       historyLimit: Type.Optional(Type.Number()),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; parentPostId: string; taskId: string; interpretation: string; title?: string; includeFigures?: boolean; maxFigures?: number; includeHistory?: boolean; historyLimit?: number }, _signal, _onUpdate, ctx) {
+    async execute(
+      toolCallId,
+      params: {
+        profile?: string;
+        configPath?: string;
+        useEnv?: boolean;
+        parentPostId: string;
+        taskId: string;
+        interpretation: string;
+        title?: string;
+        includeFigures?: boolean;
+        maxFigures?: number;
+        includeHistory?: boolean;
+        historyLimit?: number;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
       const client = await makeClient(params);
       const built = await buildForumEvidenceReply(client, params);
-      await requireWriteApproval("qdash_create_forum_evidence_reply", toolCallId, params, ctx, { title: "Create QDash forum evidence reply?", message: built.preview });
+      await requireWriteApproval("qdash_create_forum_evidence_reply", toolCallId, params, ctx, {
+        title: "Create QDash forum evidence reply?",
+        message: built.preview,
+      });
       const data = await client.createForumPost(built.request as never);
       const postId = data.id;
       const parentUrl = qdashWebUrl(client, `/forum/posts/${encodeURIComponent(params.parentPostId)}`);
-      const text = [`created forum evidence reply${postId ? ` ${postId}` : ""}`, `parent ${parentUrl}`, "", built.preview].join("\n");
-      return toTextToolResult(text, { reply: data, preview: built.preview, figures: built.figures }, { tool: "qdash_create_forum_evidence_reply", url: parentUrl });
+      const text = [
+        `created forum evidence reply${postId ? ` ${postId}` : ""}`,
+        `parent ${parentUrl}`,
+        "",
+        built.preview,
+      ].join("\n");
+      return toTextToolResult(
+        text,
+        { reply: data, preview: built.preview, figures: built.figures },
+        { tool: "qdash_create_forum_evidence_reply", url: parentUrl },
+      );
     },
   });
 
@@ -227,10 +371,21 @@ export function registerForumTools(pi: ExtensionAPI): void {
       postId: Type.String(),
       request: Type.Any({ description: "ForumPostUpdate request body accepted by QDash." }),
     }),
-    async execute(toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; request: unknown }, _signal, _onUpdate, ctx) {
-      await requireWriteApproval("qdash_update_forum_post", toolCallId, params, ctx, { title: "Update QDash forum post?", message: `Update forum post '${params.postId}'?` });
+    async execute(
+      toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean; postId: string; request: unknown },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
+      await requireWriteApproval("qdash_update_forum_post", toolCallId, params, ctx, {
+        title: "Update QDash forum post?",
+        message: `Update forum post '${params.postId}'?`,
+      });
       const client = await makeClient(params);
-      return toToolResult(await client.updateForumPost(params.postId, params.request as never), { tool: "qdash_update_forum_post" });
+      return toToolResult(await client.updateForumPost(params.postId, params.request as never), {
+        tool: "qdash_update_forum_post",
+      });
     },
   });
 }

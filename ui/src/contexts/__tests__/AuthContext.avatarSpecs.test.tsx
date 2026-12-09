@@ -1,5 +1,5 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { useCustomAvatarSpec } from "@/lib/avatar/avatarSpecs";

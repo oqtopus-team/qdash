@@ -3,10 +3,21 @@ import { test } from "node:test";
 
 import { Type } from "typebox";
 import { HOST_WRITE_APPROVAL_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
-import { HOST_MODEL_KEY, HOST_NAME_KEY, hostModelIdentity } from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
+import {
+  HOST_MODEL_KEY,
+  HOST_NAME_KEY,
+  hostModelIdentity,
+} from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
 import { REVIEWED_WRITE_TOOL_NAMES } from "../src/tools/allowed-tools.ts";
 
-import { boundToolText, buildQDashExtension, decisionMessage, MAX_TOOL_TEXT_CHARS, ToolCancelled, untilAborted } from "../src/durable/durable-tools.ts";
+import {
+  boundToolText,
+  buildQDashExtension,
+  decisionMessage,
+  MAX_TOOL_TEXT_CHARS,
+  ToolCancelled,
+  untilAborted,
+} from "../src/durable/durable-tools.ts";
 
 const connection = {
   toolArgs: {
@@ -76,14 +87,27 @@ test("a read-only extension drops reviewed and session-granted writes, even from
     ]),
   };
 
-  const { extension, writeTools } = buildQDashExtension([pinned, local], {}, "/tmp/work", connection, roots, {
-    readOnly: true,
-  });
+  const { extension, writeTools } = buildQDashExtension(
+    [pinned, local],
+    {},
+    "/tmp/work",
+    connection,
+    roots,
+    {
+      readOnly: true,
+    },
+  );
 
-  assert.deepEqual(extension.tools.map((tool) => tool.name).sort(), ["qcal_evaluate", "qdash_get_default_chip"]);
+  assert.deepEqual(extension.tools.map((tool) => tool.name).sort(), [
+    "qcal_evaluate",
+    "qdash_get_default_chip",
+  ]);
   // Not even an approved call can run one of them.
   for (const tool of ["qdash_run_pipeline", "qdash_execute_agent_action"]) {
-    await assert.rejects(writeTools.runApproved({ id: "call-1", tool, args: {} }), /is not enabled/);
+    await assert.rejects(
+      writeTools.runApproved({ id: "call-1", tool, args: {} }),
+      /is not enabled/,
+    );
   }
 });
 
@@ -98,7 +122,10 @@ test("a read-only extension drops trusted tools whose annotations declare writes
     tools: new Map([
       ["qdash_get_default_chip", registered("qdash_get_default_chip")],
       // The proposal tool stores a plan: never a read.
-      ["qdash_create_pipeline_plan", annotated("qdash_create_pipeline_plan", { readOnlyHint: false, idempotentHint: true })],
+      [
+        "qdash_create_pipeline_plan",
+        annotated("qdash_create_pipeline_plan", { readOnlyHint: false, idempotentHint: true }),
+      ],
     ]),
   };
   const local = {
@@ -118,7 +145,11 @@ test("a read-only extension drops trusted tools whose annotations declare writes
       .extension.tools.map((tool) => tool.name)
       .sort();
 
-  assert.deepEqual(offered({ readOnly: true }), ["qcal_evaluate", "qcal_lookup", "qdash_get_default_chip"]);
+  assert.deepEqual(offered({ readOnly: true }), [
+    "qcal_evaluate",
+    "qcal_lookup",
+    "qdash_get_default_chip",
+  ]);
   // Without readOnly the annotations change nothing about what is offered.
   assert.deepEqual(offered(undefined), [
     "qcal_evaluate",
@@ -151,26 +182,22 @@ test("bundled roots outside the allowlist are trusted by path, not by tool name"
       ["qdash_create_forum_post", registered("qdash_create_forum_post")],
     ]),
   };
-  const { extension } = buildQDashExtension(
-    [local, pinned],
-    {},
-    "/tmp/work",
-    connection,
-    roots,
-  );
+  const { extension } = buildQDashExtension([local, pinned], {}, "/tmp/work", connection, roots);
   const byName = new Map(extension.tools.map((tool) => [tool.name, tool]));
 
-  assert.deepEqual(
-    [...byName.keys()].sort(),
-    ["qcal_evaluate", "qcal_store_result", "qdash_create_forum_post", "qdash_get_default_chip"],
-  );
+  assert.deepEqual([...byName.keys()].sort(), [
+    "qcal_evaluate",
+    "qcal_store_result",
+    "qdash_create_forum_post",
+    "qdash_get_default_chip",
+  ]);
   // Only a tool annotated read-only may rerun after an interruption.
   assert.equal(byName.get("qcal_evaluate").replay, "safe");
   assert.equal(byName.get("qcal_store_result").replay, "unsafe");
   assert.equal(byName.get("qdash_get_default_chip").replay, "safe");
-  const approval = await byName.get("qdash_create_forum_post").execute(
-    {}, { callId: "local-write" }, { abortSignal: undefined },
-  );
+  const approval = await byName
+    .get("qdash_create_forum_post")
+    .execute({}, { callId: "local-write" }, { abortSignal: undefined });
   assert.equal(approval.details.approval.tool, "qdash_create_forum_post");
   assert.equal(local.tools.get("qdash_create_forum_post").calls(), 0);
 });
@@ -180,8 +207,14 @@ test("a trusted tool with a pinned name replaces the pinned implementation", asy
   const localTool = registered("qdash_get_default_chip");
   const { extension } = buildQDashExtension(
     [
-      { path: "/app/.pi-agent/packages/pi-qdash/extensions/qdash.ts", tools: new Map([["qdash_get_default_chip", pinnedTool]]) },
-      { path: "/app/packages/dev/extensions/dev.ts", tools: new Map([["qdash_get_default_chip", localTool]]) },
+      {
+        path: "/app/.pi-agent/packages/pi-qdash/extensions/qdash.ts",
+        tools: new Map([["qdash_get_default_chip", pinnedTool]]),
+      },
+      {
+        path: "/app/packages/dev/extensions/dev.ts",
+        tools: new Map([["qdash_get_default_chip", localTool]]),
+      },
     ],
     {},
     "/tmp/work",
@@ -190,7 +223,11 @@ test("a trusted tool with a pinned name replaces the pinned implementation", asy
   );
 
   assert.equal(extension.tools.length, 1);
-  const result = await extension.tools[0].execute({}, { callId: "call-1" }, { abortSignal: undefined });
+  const result = await extension.tools[0].execute(
+    {},
+    { callId: "call-1" },
+    { abortSignal: undefined },
+  );
   assert.deepEqual(result.output, []);
   assert.equal(localTool.calls(), 1);
   assert.equal(pinnedTool.calls(), 0);
@@ -205,7 +242,9 @@ test("a trusted tool with an `images` parameter gets the newest transcript figur
       description: "Evaluate a plot",
       parameters: Type.Object({
         context: Type.String(),
-        images: Type.Optional(Type.Array(Type.Object({ data: Type.String(), mimeType: Type.String() }))),
+        images: Type.Optional(
+          Type.Array(Type.Object({ data: Type.String(), mimeType: Type.String() })),
+        ),
       }),
       execute: async (_id, params, _signal, _onUpdate, ctx) => {
         seen.push({ ...params, ctxModel: ctx.model });
@@ -213,10 +252,21 @@ test("a trusted tool with an `images` parameter gets the newest transcript figur
       },
     },
   };
-  const qwen = { provider: "openai-compatible", id: "qwen3.8-flash-next", input: ["text", "image"] };
+  const qwen = {
+    provider: "openai-compatible",
+    id: "qwen3.8-flash-next",
+    input: ["text", "image"],
+  };
   const { extension } = buildQDashExtension(
-    [{ path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts", tools: new Map([["qcal_evaluate", evaluate]]) }],
-    { getModel: (provider, id) => (provider === qwen.provider && id === qwen.id ? qwen : undefined) },
+    [
+      {
+        path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+        tools: new Map([["qcal_evaluate", evaluate]]),
+      },
+    ],
+    {
+      getModel: (provider, id) => (provider === qwen.provider && id === qwen.id ? qwen : undefined),
+    },
     "/tmp/work",
     connection,
     ["/app/packages/pi-qcaleval"],
@@ -279,9 +329,15 @@ test("a trusted tool with an `images` parameter gets the newest transcript figur
   const noFigures = {
     ...api,
     commit: async (change) =>
-      change({ scanEntries: async () => ({ items: [{ model: [{ role: "user", content: "evaluate it" }] }] }) }),
+      change({
+        scanEntries: async () => ({
+          items: [{ model: [{ role: "user", content: "evaluate it" }] }],
+        }),
+      }),
   };
-  await tool.execute({ context: "Rabi on Q05", images: own }, noFigures, { abortSignal: undefined });
+  await tool.execute({ context: "Rabi on Q05", images: own }, noFigures, {
+    abortSignal: undefined,
+  });
   assert.deepEqual(seen[2].images, own);
 
   // `max_images` asks for the last N figures of the newest message that has any.
@@ -307,7 +363,9 @@ test("a trusted tool with an `images` parameter gets the newest transcript figur
         }),
       }),
   };
-  await tool.execute({ context: "CheckRabi", max_images: 2 }, twoFigures, { abortSignal: undefined });
+  await tool.execute({ context: "CheckRabi", max_images: 2 }, twoFigures, {
+    abortSignal: undefined,
+  });
   assert.deepEqual(
     seen[3].images.map((image) => image.data),
     ["expected", "measured"],
@@ -331,7 +389,9 @@ test("task_id and figure_index pick an already-fetched transcript figure, and a 
         task_name: Type.Optional(Type.String()),
         task_id: Type.Optional(Type.String()),
         figure_index: Type.Optional(Type.Integer({ minimum: 0 })),
-        images: Type.Optional(Type.Array(Type.Object({ data: Type.String(), mimeType: Type.String() }))),
+        images: Type.Optional(
+          Type.Array(Type.Object({ data: Type.String(), mimeType: Type.String() })),
+        ),
       }),
       execute: async (_id, params) => {
         seen.push(params);
@@ -340,7 +400,12 @@ test("task_id and figure_index pick an already-fetched transcript figure, and a 
     },
   };
   const { extension } = buildQDashExtension(
-    [{ path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts", tools: new Map([["qcal_evaluate", evaluate]]) }],
+    [
+      {
+        path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+        tools: new Map([["qcal_evaluate", evaluate]]),
+      },
+    ],
     { getModel: () => undefined },
     "/tmp/work",
     connection,
@@ -349,7 +414,12 @@ test("task_id and figure_index pick an already-fetched transcript figure, and a 
   const figureResult = (data, taskId, figureIndex) => ({
     role: "toolResult",
     content: [{ type: "image", data, mimeType: "image/png" }],
-    details: { tool: "qdash_get_task_figures", taskId, taskName: "CheckResonatorSpectroscopy", figureIndex },
+    details: {
+      tool: "qdash_get_task_figures",
+      taskId,
+      taskName: "CheckResonatorSpectroscopy",
+      figureIndex,
+    },
   });
   const api = {
     callId: "call-1",
@@ -364,24 +434,46 @@ test("task_id and figure_index pick an already-fetched transcript figure, and a 
       }),
   };
   const tool = extension.tools[0];
-  const call = (args) => tool.execute({ context: "spectroscopy", task_name: "CheckResonatorSpectroscopy", ...args }, api, { abortSignal: undefined });
+  const call = (args) =>
+    tool.execute(
+      { context: "spectroscopy", task_name: "CheckResonatorSpectroscopy", ...args },
+      api,
+      { abortSignal: undefined },
+    );
 
   const marked = await call({ task_id: "fbf0", figure_index: 0 });
-  assert.deepEqual(seen[0].images.map((image) => image.data), ["marked"]);
+  assert.deepEqual(
+    seen[0].images.map((image) => image.data),
+    ["marked"],
+  );
   assert.equal(marked.details.host.task_id, "fbf0");
   await call({});
-  assert.deepEqual(seen[1].images.map((image) => image.data), ["raw"]);
+  assert.deepEqual(
+    seen[1].images.map((image) => image.data),
+    ["raw"],
+  );
   await call({ task_id: "other" });
   assert.equal("images" in seen[2], false);
   await call({ task_id: "fbf0", figure_index: 3 });
   assert.equal("images" in seen[3], false);
   // A malformed target selects nothing rather than the newest figure.
-  for (const target of [{ task_id: "" }, { task_id: "  " }, { figure_index: 0.5 }, { figure_index: -1 }, { figure_index: "0" }]) {
+  for (const target of [
+    { task_id: "" },
+    { task_id: "  " },
+    { figure_index: 0.5 },
+    { figure_index: -1 },
+    { figure_index: "0" },
+  ]) {
     await call(target);
     assert.equal("images" in seen.at(-1), false, JSON.stringify(target));
   }
   // Real bytes the caller passed with a target are evaluated as given.
-  const own = [{ data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", mimeType: "image/png" }];
+  const own = [
+    {
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      mimeType: "image/png",
+    },
+  ];
   await call({ task_id: "missing", images: own });
   assert.deepEqual(seen.at(-1).images, own);
 });
@@ -444,40 +536,101 @@ for (const name of REVIEWED_WRITE_TOOL_NAMES) {
 test("an approved call runs on a frozen copy of the arguments the user saw", async () => {
   const name = "qdash_create_agent_session";
   const write = registered(name);
-  const { writeTools } = buildQDashExtension([{ tools: new Map([[name, write]]) }], {}, "/tmp/work", connection);
-  const approval = { id: "call-9", tool: name, label: name, args: { chipId: "64Qv3", policy: { qids: ["Q00"], allowed_tasks: ["CheckRabi"] } } };
+  const { writeTools } = buildQDashExtension(
+    [{ tools: new Map([[name, write]]) }],
+    {},
+    "/tmp/work",
+    connection,
+  );
+  const approval = {
+    id: "call-9",
+    tool: name,
+    label: name,
+    args: { chipId: "64Qv3", policy: { qids: ["Q00"], allowed_tasks: ["CheckRabi"] } },
+  };
   await writeTools.runApproved(approval);
   const [run] = write.seen;
   assert.deepEqual(run.params.policy, approval.args.policy);
   // Neither the tool nor anything else can change what runs, nor the persisted request.
-  assert.ok(Object.isFrozen(run.params) && Object.isFrozen(run.params.policy) && Object.isFrozen(run.params.policy.qids));
+  assert.ok(
+    Object.isFrozen(run.params) &&
+      Object.isFrozen(run.params.policy) &&
+      Object.isFrozen(run.params.policy.qids),
+  );
   assert.notEqual(run.params.policy, approval.args.policy);
   assert.throws(() => run.params.policy.qids.push("Q01"), TypeError);
   assert.deepEqual(approval.args.policy.qids, ["Q00"]);
   // Arguments that are not plain data never reach the tool.
-  await assert.rejects(writeTools.runApproved({ ...approval, id: "call-10", args: { chipId: "64Qv3", when: new Date(0) } }), /not plain JSON data/);
+  await assert.rejects(
+    writeTools.runApproved({
+      ...approval,
+      id: "call-10",
+      args: { chipId: "64Qv3", when: new Date(0) },
+    }),
+    /not plain JSON data/,
+  );
   assert.equal(write.calls(), 1);
 });
 
 test("a session policy QDash would refuse fails before an approval card is requested", async () => {
   const name = "qdash_create_agent_session";
   const write = registered(name);
-  const { extension } = buildQDashExtension([{ tools: new Map([[name, write]]) }], {}, "/tmp/work", connection);
+  const { extension } = buildQDashExtension(
+    [{ tools: new Map([[name, write]]) }],
+    {},
+    "/tmp/work",
+    connection,
+  );
   const writeTool = extension.tools.find((tool) => tool.name === name);
   const context = { abortSignal: new AbortController().signal };
   const policy = { qids: ["Q6"], allowed_tasks: ["CheckRabi"] };
   // Raw arguments reach execute without Pi's schema validation; numeric criteria still fail here.
   for (const [fields, problem] of [
-    [{ quality_gates: { average_gate_fidelity: { minimum: 0.99 } } }, /policy\.quality_gates: not accepted from this tool/],
-    [{ task_quality_gates: { CheckRabi: { r2: { minimum: 0.9 } } } }, /policy\.task_quality_gates: not accepted from this tool/],
-    [{ allowed_overrides: { control_amplitude: { minimum: 0.005, maximum: 0.01 } } }, /policy\.allowed_overrides: not accepted from this tool/],
-    [{ allowed_overrides: { qubit_frequency: { minimum: 8.22, maximum: 8.32, source: "user" } }, bounds_source: "user_stated" }, /policy\.allowed_overrides: not accepted from this tool/],
-    [{ autonomy: "auto", parameter_updates: { parameters: ["qubit_frequency"], tasks: ["CheckChevron"] } }, /CheckChevron must also be in allowed_tasks/],
+    [
+      { quality_gates: { average_gate_fidelity: { minimum: 0.99 } } },
+      /policy\.quality_gates: not accepted from this tool/,
+    ],
+    [
+      { task_quality_gates: { CheckRabi: { r2: { minimum: 0.9 } } } },
+      /policy\.task_quality_gates: not accepted from this tool/,
+    ],
+    [
+      { allowed_overrides: { control_amplitude: { minimum: 0.005, maximum: 0.01 } } },
+      /policy\.allowed_overrides: not accepted from this tool/,
+    ],
+    [
+      {
+        allowed_overrides: { qubit_frequency: { minimum: 8.22, maximum: 8.32, source: "user" } },
+        bounds_source: "user_stated",
+      },
+      /policy\.allowed_overrides: not accepted from this tool/,
+    ],
+    [
+      {
+        autonomy: "auto",
+        parameter_updates: { parameters: ["qubit_frequency"], tasks: ["CheckChevron"] },
+      },
+      /CheckChevron must also be in allowed_tasks/,
+    ],
   ]) {
-    await assert.rejects(writeTool.execute({ chipId: "64Qv3", policy: { ...policy, ...fields } }, { callId: "call-g" }, context), problem);
+    await assert.rejects(
+      writeTool.execute(
+        { chipId: "64Qv3", policy: { ...policy, ...fields } },
+        { callId: "call-g" },
+        context,
+      ),
+      problem,
+    );
   }
   const requested = await writeTool.execute(
-    { chipId: "64Qv3", policy: { ...policy, autonomy: "auto", parameter_updates: { parameters: ["qubit_frequency"], tasks: ["CheckRabi"] } } },
+    {
+      chipId: "64Qv3",
+      policy: {
+        ...policy,
+        autonomy: "auto",
+        parameter_updates: { parameters: ["qubit_frequency"], tasks: ["CheckRabi"] },
+      },
+    },
     { callId: "call-ok" },
     context,
   );
@@ -489,9 +642,19 @@ test("a write records the model that made the call, even after the conversation 
   const name = "qdash_create_agent_session";
   const write = registered(name);
   const read = registered("qdash_get_agent_session_context");
-  const catalog = { getModel: (provider, id) => (provider === "vllm" ? { provider, id, baseUrl: "http://10.0.0.5:8000/v1" } : undefined) };
+  const catalog = {
+    getModel: (provider, id) =>
+      provider === "vllm" ? { provider, id, baseUrl: "http://10.0.0.5:8000/v1" } : undefined,
+  };
   const { extension, writeTools } = buildQDashExtension(
-    [{ tools: new Map([[name, write], ["qdash_get_agent_session_context", read]]) }],
+    [
+      {
+        tools: new Map([
+          [name, write],
+          ["qdash_get_agent_session_context", read],
+        ]),
+      },
+    ],
     catalog,
     "/tmp/work",
     connection,
@@ -502,7 +665,11 @@ test("a write records the model that made the call, even after the conversation 
   const writeTool = extension.tools.find((tool) => tool.name === name);
 
   // The model names another model in its arguments; only the runtime's record counts.
-  const requested = await writeTool.execute({ chipId: "64Qv3", modelName: "claimed/other" }, api("call-m1"), context);
+  const requested = await writeTool.execute(
+    { chipId: "64Qv3", modelName: "claimed/other" },
+    api("call-m1"),
+    context,
+  );
   assert.deepEqual(requested.details.approval.model, { provider: "vllm", modelId: "qwen3-32b" });
   // The user switches the conversation to a model outside the catalog before approving.
   current = { provider: "ollama", modelId: "qwen3:8b" };
@@ -510,15 +677,30 @@ test("a write records the model that made the call, even after the conversation 
   const [run] = write.seen;
   assert.deepEqual(run.ctx[HOST_MODEL_KEY], { provider: "vllm", id: "qwen3-32b" });
   assert.equal(run.ctx[HOST_NAME_KEY], "qdash-web-agent");
-  assert.deepEqual(hostModelIdentity(run.ctx), { provider: "vllm", model_id: "qwen3-32b", host: "qdash-web-agent" });
+  assert.deepEqual(hostModelIdentity(run.ctx), {
+    provider: "vllm",
+    model_id: "qwen3-32b",
+    host: "qdash-web-agent",
+  });
 
   // A call the runtime runs directly reports the current model, catalog entry or not.
-  await extension.tools.find((tool) => tool.name === "qdash_get_agent_session_context").execute({ sessionId: "s" }, api("call-m2"), context);
-  assert.deepEqual(hostModelIdentity(read.seen[0].ctx), { provider: "ollama", model_id: "qwen3:8b", host: "qdash-web-agent" });
+  await extension.tools
+    .find((tool) => tool.name === "qdash_get_agent_session_context")
+    .execute({ sessionId: "s" }, api("call-m2"), context);
+  assert.deepEqual(hostModelIdentity(read.seen[0].ctx), {
+    provider: "ollama",
+    model_id: "qwen3:8b",
+    host: "qdash-web-agent",
+  });
   assert.equal(read.seen[0].ctx.model, undefined, "no catalog model is invented");
 
   // An approval recorded without a model (no agent record) reports none.
-  await writeTools.runApproved({ id: "call-m3", tool: name, label: name, args: { chipId: "64Qv3" } });
+  await writeTools.runApproved({
+    id: "call-m3",
+    tool: name,
+    label: name,
+    args: { chipId: "64Qv3" },
+  });
   assert.equal(hostModelIdentity(write.seen[1].ctx), undefined);
 });
 
@@ -575,7 +757,10 @@ test("an installed package is not trusted by its name", () => {
     [],
   );
   // Outside a trusted bundled root, only allowlisted names pass, whatever the package.
-  assert.deepEqual(extension.tools.map((tool) => tool.name), []);
+  assert.deepEqual(
+    extension.tools.map((tool) => tool.name),
+    [],
+  );
 });
 
 test("a tool's text reaches the model without inline images and within the budget", async () => {
@@ -597,7 +782,10 @@ test("a tool's text reaches the model without inline images and within the budge
     connection,
   );
   const result = await extension.tools[0].execute({}, { callId: "c1" }, { abortSignal: undefined });
-  assert.equal(result.output[0].text, "# CheckRabi\n![plot](data:… (inline image omitted; QDash shows it))\nAxes: time");
+  assert.equal(
+    result.output[0].text,
+    "# CheckRabi\n![plot](data:… (inline image omitted; QDash shows it))\nAxes: time",
+  );
   assert.ok(result.output[1].text.length < MAX_TOOL_TEXT_CHARS + 200);
   assert.match(result.output[1].text, /output truncated to 24000 characters/);
   assert.deepEqual(result.output[2], { type: "image", data: "ignored", mimeType: "image/png" });
@@ -618,7 +806,10 @@ test("a cancelled turn does not wait for a tool that ignores the signal", async 
   const controller = new AbortController();
   const call = extension.tools[0].execute({}, { callId: "c1" }, { abortSignal: controller.signal });
   setTimeout(() => controller.abort(), 10);
-  await assert.rejects(call, (error) => error instanceof ToolCancelled && /keeps running in QDash/.test(error.message));
+  await assert.rejects(
+    call,
+    (error) => error instanceof ToolCancelled && /keeps running in QDash/.test(error.message),
+  );
   await assert.rejects(untilAborted(new Promise(() => {}), controller.signal, "x"), ToolCancelled);
   assert.equal(await untilAborted(Promise.resolve(3), new AbortController().signal, "x"), 3);
 });
@@ -638,29 +829,60 @@ test("a pipeline run by plan shows the fetched plan on its card and runs with it
   };
   const fetched = [];
   let answer = async () => preview;
-  const { extension, writeTools } = buildQDashExtension([{ tools: new Map([[name, write]]) }], {}, "/tmp/work", connection, [], {
-    resolvePreview: (toolName, args, conn) => {
-      fetched.push([toolName, args, conn]);
-      return answer();
+  const { extension, writeTools } = buildQDashExtension(
+    [{ tools: new Map([[name, write]]) }],
+    {},
+    "/tmp/work",
+    connection,
+    [],
+    {
+      resolvePreview: (toolName, args, conn) => {
+        fetched.push([toolName, args, conn]);
+        return answer();
+      },
     },
-  });
+  );
   const writeTool = extension.tools.find((tool) => tool.name === name);
   const context = { abortSignal: new AbortController().signal };
-  const requested = await writeTool.execute({ chipId: "64Qv3", planId: "cpp-1", profile: "x" }, { callId: "call-p" }, context);
+  const requested = await writeTool.execute(
+    { chipId: "64Qv3", planId: "cpp-1", profile: "x" },
+    { callId: "call-p" },
+    context,
+  );
   // Fetched as the runtime's connection, with the arguments the card shows.
   assert.deepEqual(fetched, [[name, { chipId: "64Qv3", planId: "cpp-1" }, connection]]);
   assert.deepEqual(requested.details.approval.preview, preview);
   await writeTools.runApproved(requested.details.approval);
   const [run] = write.seen;
-  assert.deepEqual(run.ctx[HOST_WRITE_APPROVAL_KEY], { toolCallId: "call-p", toolName: name, preview });
+  assert.deepEqual(run.ctx[HOST_WRITE_APPROVAL_KEY], {
+    toolCallId: "call-p",
+    toolName: name,
+    preview,
+  });
   assert.ok(Object.isFrozen(run.ctx[HOST_WRITE_APPROVAL_KEY].preview));
   // A spec run fetches nothing and its card has no preview.
-  const spec = await writeTool.execute({ chipId: "64Qv3", spec: {} }, { callId: "call-s" }, context);
+  const spec = await writeTool.execute(
+    { chipId: "64Qv3", spec: {} },
+    { callId: "call-s" },
+    context,
+  );
   assert.equal(spec.details.approval.preview, undefined);
   assert.equal(fetched.length, 1);
   // A plan that cannot be shown gets no card at all, and neither does a call naming both.
-  answer = async () => { throw new Error("Plan cpp-1 expired"); };
-  await assert.rejects(writeTool.execute({ chipId: "64Qv3", planId: "cpp-1" }, { callId: "call-e" }, context), /expired/);
-  await assert.rejects(writeTool.execute({ chipId: "64Qv3", planId: "cpp-1", spec: {} }, { callId: "call-b" }, context), /exactly one/);
+  answer = async () => {
+    throw new Error("Plan cpp-1 expired");
+  };
+  await assert.rejects(
+    writeTool.execute({ chipId: "64Qv3", planId: "cpp-1" }, { callId: "call-e" }, context),
+    /expired/,
+  );
+  await assert.rejects(
+    writeTool.execute(
+      { chipId: "64Qv3", planId: "cpp-1", spec: {} },
+      { callId: "call-b" },
+      context,
+    ),
+    /exactly one/,
+  );
   assert.equal(write.calls(), 1);
 });

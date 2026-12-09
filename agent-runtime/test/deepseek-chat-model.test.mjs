@@ -6,7 +6,11 @@ import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, chatModelAvailability, evaluationModelAvailability } from "../src/config/models-config.ts";
+import {
+  buildModelsConfig,
+  chatModelAvailability,
+  evaluationModelAvailability,
+} from "../src/config/models-config.ts";
 
 // The committed DeepSeek chat model and the availability the chat menus read, resolved the
 // way the runtime resolves them. Offline: requests go to a local fake endpoint only, and
@@ -96,7 +100,10 @@ test("a DeepSeek request sends max_tokens and replays thinking with tool calls",
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
-      requests.push({ authorization: request.headers.get("authorization"), body: await request.json() });
+      requests.push({
+        authorization: request.headers.get("authorization"),
+        body: await request.json(),
+      });
       const chunk = (delta, finish = null) =>
         `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 1, model: MODEL, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
       const stream = [
@@ -114,7 +121,14 @@ test("a DeepSeek request sends max_tokens and replays thinking with tool calls",
     const env = { ...process.env, OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK: `${server.url}v1` };
     const { runtime } = await runtimeFor(t, env);
     const model = runtime.getModel(PROVIDER, MODEL);
-    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+    const usage = {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
     const messages = [
       { role: "user", content: "read T1", timestamp: 1 },
       {
@@ -130,7 +144,14 @@ test("a DeepSeek request sends max_tokens and replays thinking with tool calls",
         stopReason: "toolUse",
         timestamp: 2,
       },
-      { role: "toolResult", toolCallId: "call_1", toolName: "lookup", content: [{ type: "text", text: "42 us" }], isError: false, timestamp: 3 },
+      {
+        role: "toolResult",
+        toolCallId: "call_1",
+        toolName: "lookup",
+        content: [{ type: "text", text: "42 us" }],
+        isError: false,
+        timestamp: 3,
+      },
     ];
     const answer = await runtime.complete(model, { messages }, { maxTokens: 32000 });
 
@@ -145,12 +166,20 @@ test("a DeepSeek request sends max_tokens and replays thinking with tool calls",
     const replayed = body.messages.find((message) => message.tool_calls);
     assert.equal(replayed.reasoning, "Look T1 up.");
     assert.equal(replayed.tool_calls[0].function.name, "lookup");
-    assert.deepEqual(body.messages.at(-1), { role: "tool", content: "42 us", tool_call_id: "call_1" });
+    assert.deepEqual(body.messages.at(-1), {
+      role: "tool",
+      content: "42 us",
+      tool_call_id: "call_1",
+    });
 
     // Thinking streamed in delta.reasoning becomes a thinking block that is replayed as such.
     assert.equal(answer.stopReason, "stop");
     assert.deepEqual(
-      answer.content.map((block) => [block.type, block.thinking ?? block.text, block.thinkingSignature]),
+      answer.content.map((block) => [
+        block.type,
+        block.thinking ?? block.text,
+        block.thinkingSignature,
+      ]),
       [
         ["thinking", "Check T1 first.", "reasoning"],
         ["text", "T1 is 42 us.", undefined],
@@ -162,7 +191,8 @@ test("a DeepSeek request sends max_tokens and replays thinking with tool calls",
 test("chat models without a configured key are unavailable, in declared order", async (t) => {
   const env = (extra = {}) => ({ OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK: BASE_URL, ...extra });
   const ids = (list) => list.map(({ provider, name }) => `${provider}/${name}`);
-  const flags = (list) => Object.fromEntries(list.map((m) => [`${m.provider}/${m.name}`, m.available]));
+  const flags = (list) =>
+    Object.fromEntries(list.map((m) => [`${m.provider}/${m.name}`, m.available]));
 
   const none = await withKeys({}, () => availability(t, env()));
   assert.deepEqual(ids(none), [
@@ -177,7 +207,12 @@ test("chat models without a configured key are unavailable, in declared order", 
 
   // Empty and whitespace-only keys count as missing.
   const blank = await withKeys(
-    { OPENAI_API_KEY: "   ", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: " ", OPENAI_COMPATIBLE_API_KEY_DEEPSEEK: " \t" },
+    {
+      OPENAI_API_KEY: "   ",
+      ANTHROPIC_API_KEY: "",
+      GEMINI_API_KEY: " ",
+      OPENAI_COMPATIBLE_API_KEY_DEEPSEEK: " \t",
+    },
     () => availability(t, env()),
   );
   assert.ok(blank.every((model) => model.available === false));
@@ -221,10 +256,13 @@ test("availability names chat.yaml's providers, maps aliases, and drops duplicat
     name: gpt-6-sol
   - name: missing-provider
 `;
-  assert.deepEqual(chatModelAvailability(yaml, new Set(["amazon-bedrock/jp.anthropic.claude-sonnet-4-6"])), [
-    { provider: "bedrock", name: "jp.anthropic.claude-sonnet-4-6", available: true },
-    { provider: "openai", name: "gpt-6-sol", available: false },
-  ]);
+  assert.deepEqual(
+    chatModelAvailability(yaml, new Set(["amazon-bedrock/jp.anthropic.claude-sonnet-4-6"])),
+    [
+      { provider: "bedrock", name: "jp.anthropic.claude-sonnet-4-6", available: true },
+      { provider: "openai", name: "gpt-6-sol", available: false },
+    ],
+  );
 });
 
 test("evaluation availability names evaluation.yaml's models in order and tolerates a missing file", () => {
@@ -239,7 +277,10 @@ test("evaluation availability names evaluation.yaml's models in order and tolera
     name: jp.anthropic.claude-sonnet-4-6
 `;
   assert.deepEqual(
-    evaluationModelAvailability(yaml, new Set(["google/gemini-4-neon", "amazon-bedrock/jp.anthropic.claude-sonnet-4-6"])),
+    evaluationModelAvailability(
+      yaml,
+      new Set(["google/gemini-4-neon", "amazon-bedrock/jp.anthropic.claude-sonnet-4-6"]),
+    ),
     [
       { provider: "openai-compatible-evaluation", name: "vlm", available: false },
       { provider: "google", name: "gemini-4-neon", available: true },

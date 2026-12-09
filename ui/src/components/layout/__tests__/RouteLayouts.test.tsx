@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { parseSearch, stringifySearch } from "@/lib/router/search";
 import { Route as RootRoute } from "@/routes/__root";

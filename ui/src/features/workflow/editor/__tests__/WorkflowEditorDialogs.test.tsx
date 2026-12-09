@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { DeleteFlowDialog } from "@/features/workflow/editor/WorkflowEditorDialogs";
 import { expectNoA11yViolations } from "@/test/a11y";

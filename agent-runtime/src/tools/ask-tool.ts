@@ -27,7 +27,9 @@ export const askUserTool = defineTool({
     options: Type.Array(
       Type.Object({
         label: Type.String({ description: "What the button says; sent back as the user's reply." }),
-        description: Type.Optional(Type.String({ description: "One line on what this choice means." })),
+        description: Type.Optional(
+          Type.String({ description: "One line on what this choice means." }),
+        ),
       }),
       { minItems: 2, maxItems: 4 },
     ),

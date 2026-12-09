@@ -125,7 +125,12 @@ export class QDash {
     } else {
       const env = options.env ?? process.env;
       const auth = sessionAuth(this.snapshot, sessionFetch(this.snapshot, options.fetch), env);
-      this[SHARED] = { fetch: auth.fetch, env, sleep: options.sleep ?? defaultSleep, token: auth.token };
+      this[SHARED] = {
+        fetch: auth.fetch,
+        env,
+        sleep: options.sleep ?? defaultSleep,
+        token: auth.token,
+      };
     }
     this.api = buildApi(this.snapshot, {
       projectId: this.snapshot.projectId,
@@ -158,8 +163,16 @@ export class QDash {
    * resolve as in `QDashConfig.fromFile`: `config.toml` and its `default_profile` unless
    * `path` or `profile` is given.
    */
-  static async fromProfile(profile?: string, path?: string, options: QDashFactoryOptions = {}): Promise<QDash> {
-    const config = await QDashConfig.fromFile(profile, path, options.env ? { env: options.env } : {});
+  static async fromProfile(
+    profile?: string,
+    path?: string,
+    options: QDashFactoryOptions = {},
+  ): Promise<QDash> {
+    const config = await QDashConfig.fromFile(
+      profile,
+      path,
+      options.env ? { env: options.env } : {},
+    );
     return new QDash(config, options);
   }
 
@@ -170,7 +183,10 @@ export class QDash {
   withProject(projectId: string): QDash {
     const checked = checkedProject(projectId);
     if (checked === undefined) throw new QDashConfigError("projectId must be a non-empty string");
-    return new QDash(this.snapshot, { projectId: checked, [SHARED]: this[SHARED] } as QDashSessionOptions);
+    return new QDash(this.snapshot, {
+      projectId: checked,
+      [SHARED]: this[SHARED],
+    } as QDashSessionOptions);
   }
 
   /** The session's settings, frozen; use `withProject()` to change the project. */
@@ -191,8 +207,14 @@ export class QDash {
    * `qdash.read((o) => qdash.api.chip.listChips(o))`. Use it only for requests that change
    * nothing: a request is sent again without checking its method.
    */
-  read<T>(request: (options: QDashCallOptions) => Promise<T>, options: QDashRequestOptions = {}): Promise<T> {
-    return read({ ...this.context.reads, ...(options.signal ? { signal: options.signal } : {}) }, request);
+  read<T>(
+    request: (options: QDashCallOptions) => Promise<T>,
+    options: QDashRequestOptions = {},
+  ): Promise<T> {
+    return read(
+      { ...this.context.reads, ...(options.signal ? { signal: options.signal } : {}) },
+      request,
+    );
   }
 
   /**
@@ -200,7 +222,10 @@ export class QDash {
    * change state. Pass the given options to the call, e.g.
    * `qdash.send((o) => qdash.api.forum.createForumPost(body, o))`.
    */
-  send<T>(request: (options: QDashCallOptions) => Promise<T>, options: QDashRequestOptions = {}): Promise<T> {
+  send<T>(
+    request: (options: QDashCallOptions) => Promise<T>,
+    options: QDashRequestOptions = {},
+  ): Promise<T> {
     return call(() => request(writeOptions(options.signal)), options.signal);
   }
 
@@ -223,7 +248,11 @@ export class QDash {
    * `QDashPreflightError` when the session is not found, or the server cannot list sessions,
    * so the caller sends nothing.
    */
-  preflightCalibrationSession(calibrationSessionId: string, chipId: string, options: QDashRequestOptions = {}): Promise<void> {
+  preflightCalibrationSession(
+    calibrationSessionId: string,
+    chipId: string,
+    options: QDashRequestOptions = {},
+  ): Promise<void> {
     return preflightCalibrationSession(this.context, calibrationSessionId, chipId, options.signal);
   }
 
@@ -234,7 +263,8 @@ export class QDash {
 
   /** A handle to follow an execution already dispatched; sends no request. */
   run(executionId: string): Run {
-    if (typeof executionId !== "string" || !executionId) throw new TypeError("executionId must be a non-empty string");
+    if (typeof executionId !== "string" || !executionId)
+      throw new TypeError("executionId must be a non-empty string");
     return new Run(this.executions, executionId);
   }
 }

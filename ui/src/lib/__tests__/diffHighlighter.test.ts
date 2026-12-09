@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { disposeHighlighter, getSharedHighlighter, getHighlighterType } from "@pierre/diffs";
 import { useDiffHighlighter } from "@/lib/diffHighlighter";
 

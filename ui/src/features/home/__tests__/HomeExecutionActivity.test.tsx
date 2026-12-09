@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { HomeExecutionActivity } from "@/features/home/HomeExecutionActivity";
 import { renderWithRouter } from "@/test/router";

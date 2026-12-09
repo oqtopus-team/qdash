@@ -4,7 +4,7 @@ import type {
   FileTreeDropTarget,
 } from "@pierre/trees";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FlowExplorer } from "@/features/workflow/FlowExplorer";
 import { expectNoA11yViolations } from "@/test/a11y";

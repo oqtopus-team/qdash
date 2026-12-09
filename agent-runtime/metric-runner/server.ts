@@ -13,7 +13,9 @@ import { containerMemoryBudget, metricRunnerOptionsFromEnv, startMetricRunner } 
 if (import.meta.main) {
   const options = metricRunnerOptionsFromEnv(process.env, process.getuid?.() === 0);
   if (!options.isolateUsers) {
-    console.warn("[metric-runner] running metric script jobs as the runner's own user (no per-job isolation)");
+    console.warn(
+      "[metric-runner] running metric script jobs as the runner's own user (no per-job isolation)",
+    );
   }
   const budget = containerMemoryBudget(options);
   if (budget.fits === false) console.warn(`[metric-runner] ${budget.message}`);

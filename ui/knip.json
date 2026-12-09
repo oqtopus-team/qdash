@@ -3,7 +3,7 @@
   "project": ["src/**/*.{ts,tsx,js,jsx,css}"],
   "ignore": ["src/client/**/*.ts", "src/schemas/**/*.ts"],
   "vitest": {
-    "entry": ["vitest.config.mts", "vitest.setup.ts", "src/**/*.test.{ts,tsx}"]
+    "entry": ["vitest.setup.ts", "src/**/*.test.{ts,tsx}"]
   },
   "eslint": true,
   "typescript": true,

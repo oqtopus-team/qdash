@@ -19,7 +19,9 @@ import { createServer } from "node:http";
 const SETTLED = new Set(["completed", "failed", "cancelled"]);
 
 function measurementKey(action) {
-  const overrides = Object.keys(action.parameter_overrides ?? {}).sort().map((name) => [name, action.parameter_overrides[name]]);
+  const overrides = Object.keys(action.parameter_overrides ?? {})
+    .sort()
+    .map((name) => [name, action.parameter_overrides[name]]);
   return JSON.stringify([action.task_name ?? "", action.qids?.[0] ?? "", overrides]);
 }
 
@@ -70,7 +72,10 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
   const utcMillis = (value) => Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);
 
   function sessionView(session) {
-    if ((session.status === "active" || session.status === "waiting_for_human") && utcMillis(session.expires_at) <= tick) {
+    if (
+      (session.status === "active" || session.status === "waiting_for_human") &&
+      utcMillis(session.expires_at) <= tick
+    ) {
       session.status = "expired";
     }
     const { candidates: _c, ...view } = session;
@@ -172,12 +177,14 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
 
   function policyRejection(session, body) {
     const policy = session.policy;
-    if (!policy.allowed_actions.includes(body.action_type)) return `Action '${body.action_type}' is not allowed by the session policy`;
+    if (!policy.allowed_actions.includes(body.action_type))
+      return `Action '${body.action_type}' is not allowed by the session policy`;
     // Asking for a person or finishing needs no measurement budget.
     if (body.action_type === "request_human" || body.action_type === "complete_session") return null;
     if (session.action_count >= policy.max_actions) return "Session action limit has been reached";
     if (body.action_type !== "run_task") return null;
-    if (!policy.allowed_tasks.includes(body.task_name)) return `Task '${body.task_name}' is not allowed by the session policy`;
+    if (!policy.allowed_tasks.includes(body.task_name))
+      return `Task '${body.task_name}' is not allowed by the session policy`;
     const outside = body.qids.filter((qid) => !policy.qids.includes(qid));
     if (outside.length) return `Targets are outside the session scope: ${outside.join(", ")}`;
     for (const [name, value] of Object.entries(body.parameter_overrides ?? {})) {
@@ -193,30 +200,49 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
   /** The server's checks of an autonomous request: [status, detail] or null. */
   function autonomousRefusal(session) {
     if (!username || username === "error" || username !== session.created_by) {
-      return [403, `Autonomous steps run only in an agent session the signed-in user created; this session belongs to ${session.created_by}.`];
+      return [
+        403,
+        `Autonomous steps run only in an agent session the signed-in user created; this session belongs to ${session.created_by}.`,
+      ];
     }
-    if (session.policy.autonomy !== "auto") return [409, `The session was approved with autonomy ${session.policy.autonomy}; autonomous steps need autonomy auto`];
+    if (session.policy.autonomy !== "auto")
+      return [
+        409,
+        `The session was approved with autonomy ${session.policy.autonomy}; autonomous steps need autonomy auto`,
+      ];
     return null;
   }
 
-  const runTasks = (session) => state.actions.filter((action) => action.session_id === session.session_id && action.action_type === "run_task" && action.decision === "authorized");
+  const runTasks = (session) =>
+    state.actions.filter(
+      (action) =>
+        action.session_id === session.session_id &&
+        action.action_type === "run_task" &&
+        action.decision === "authorized",
+    );
   const running = (action) => action.execution_status !== "not_started" && !SETTLED.has(action.execution_status);
 
   function autonomousStepRefusal(session, body) {
     const actions = runTasks(session);
     const busy = actions.filter(running).map((action) => action.action_id);
-    if (busy.length) return `Action ${busy.join(", ")} of the session is still running; wait for its result before an autonomous step`;
+    if (busy.length)
+      return `Action ${busy.join(", ")} of the session is still running; wait for its result before an autonomous step`;
     const key = measurementKey(body);
     const same = actions.filter((action) => measurementKey(action) === key);
     const unstarted = same.find((action) => action.execution_status === "not_started");
-    if (unstarted) return `Action ${unstarted.action_id} already proposes this measurement and was never dispatched; dispatch it instead of proposing it again`;
-    const rounds = actions.filter((action) => action.task_name === body.task_name && action.qids.includes(body.qids[0])).length;
-    if (rounds >= session.policy.max_rounds_per_target) return `${body.task_name} on ${body.qids[0]} already ran ${rounds} times, the session's max_rounds_per_target`;
+    if (unstarted)
+      return `Action ${unstarted.action_id} already proposes this measurement and was never dispatched; dispatch it instead of proposing it again`;
+    const rounds = actions.filter(
+      (action) => action.task_name === body.task_name && action.qids.includes(body.qids[0]),
+    ).length;
+    if (rounds >= session.policy.max_rounds_per_target)
+      return `${body.task_name} on ${body.qids[0]} already ran ${rounds} times, the session's max_rounds_per_target`;
     const finished = same.filter((action) => SETTLED.has(action.execution_status));
     if (finished.length && !finished.some((action) => action.action_id === body.repeat_of_action_id)) {
       return `Action ${finished.at(-1).action_id} already ran this exact measurement; repeat it only with repeat_of_action_id naming a finished identical action`;
     }
-    if (body.repeat_of_action_id && !finished.length) return `repeat_of_action_id ${body.repeat_of_action_id} is not a finished identical measurement of this session`;
+    if (body.repeat_of_action_id && !finished.length)
+      return `repeat_of_action_id ${body.repeat_of_action_id} is not a finished identical measurement of this session`;
     return downstreamRefusal(session, actions, body.task_name, body.qids[0]);
   }
 
@@ -226,14 +252,19 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
    * answer cites that action; a dependent step also waits for the commit of a valid result.
    */
   function downstreamRefusal(session, actions, taskName, qid) {
-    const answers = own(state.interventions, session).filter((item) => item.response?.decision === "resume" && ["resumed", "resume_authorized"].includes(item.status));
+    const answers = own(state.interventions, session).filter(
+      (item) => item.response?.decision === "resume" && ["resumed", "resume_authorized"].includes(item.status),
+    );
     const decisions = own(state.decisions, session);
     const grant = session.policy.parameter_updates;
     const resolved = new Set();
     for (const action of actions) {
       if (action.execution_status === "not_started" || !SETTLED.has(action.execution_status)) continue;
       const label = `${action.task_name} on ${action.qids[0]} (action ${action.action_id})`;
-      const doubts = decisions.filter((item) => item.evidence_action_ids.includes(action.action_id) && ["fail", "inconclusive"].includes(item.assessment));
+      const doubts = decisions.filter(
+        (item) =>
+          item.evidence_action_ids.includes(action.action_id) && ["fail", "inconclusive"].includes(item.assessment),
+      );
       let problem = null;
       let since = action.created_at;
       if (action.execution_status !== "completed") problem = `${label} did not complete (${action.execution_status})`;
@@ -247,7 +278,11 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
         else if (rejected) problem = `The ${rejected.parameter_name} candidate of ${label} was rejected`;
       }
       if (!problem) continue;
-      const cited = answers.some((item) => (item.attempts ?? []).some((attempt) => attempt.action_id === action.action_id) && item.response.responded_at >= since);
+      const cited = answers.some(
+        (item) =>
+          (item.attempts ?? []).some((attempt) => attempt.action_id === action.action_id) &&
+          item.response.responded_at >= since,
+      );
       if (cited) {
         resolved.add(action.action_id);
         continue;
@@ -257,13 +292,25 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
     if (!grant) return null;
     const latest = new Map();
     for (const action of actions) {
-      if (action.task_name !== taskName && grant.tasks.includes(action.task_name) && action.qids.includes(qid) && action.execution_status === "completed") latest.set(action.task_name, action);
+      if (
+        action.task_name !== taskName &&
+        grant.tasks.includes(action.task_name) &&
+        action.qids.includes(qid) &&
+        action.execution_status === "completed"
+      )
+        latest.set(action.task_name, action);
     }
     for (const [other, action] of latest) {
       if (resolved.has(action.action_id)) continue;
       const label = `${other} on ${qid} (action ${action.action_id})`;
-      for (const candidate of (action.candidates ?? []).filter((item) => grant.parameters.includes(item.parameter_name) && item.accepted)) {
-        if (!state.commits.some((commit) => commit.action_id === action.action_id && commit.parameter_name === candidate.parameter_name)) {
+      for (const candidate of (action.candidates ?? []).filter(
+        (item) => grant.parameters.includes(item.parameter_name) && item.accepted,
+      )) {
+        if (
+          !state.commits.some(
+            (commit) => commit.action_id === action.action_id && commit.parameter_name === candidate.parameter_name,
+          )
+        ) {
           return `The accepted ${candidate.parameter_name} of ${label} is not committed. Commit it with qdash_commit_agent_session_update after a pass assessment, or ask a person, before a dependent step.`;
         }
       }
@@ -281,23 +328,53 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
     if (refusal) return refusal;
     const grant = session.policy.parameter_updates;
     if (!grant) return [409, "The session's approval did not grant parameter updates."];
-    if (!grant.parameters.includes(candidate.parameter_name) || !grant.tasks.includes(action.task_name)) return [409, "The session's approval does not grant this update."];
+    if (!grant.parameters.includes(candidate.parameter_name) || !grant.tasks.includes(action.task_name))
+      return [409, "The session's approval does not grant this update."];
     const decisions = own(state.decisions, session);
     const decision = decisions.find((item) => item.decision_id === body.decision_id);
     if (!decision) return [409, `Decision '${body.decision_id}' is not a decision of this session`];
-    if (!decision.evidence_action_ids.includes(action.action_id)) return [409, `Decision ${decision.decision_id} does not cite action ${action.action_id} as its evidence`];
-    if (decision.assessment !== "pass") return [409, `Decision ${decision.decision_id} assessed the result as ${decision.assessment ?? "not stated"}; only an explicit pass can ground an update.`];
-    const doubt = decisions.find((item) => item.evidence_action_ids.includes(action.action_id) && ["fail", "inconclusive"].includes(item.assessment));
-    if (doubt) return [409, `Decision ${doubt.decision_id} assessed action ${action.action_id} as ${doubt.assessment}; a failed or uncertain result is never committed under the session's authority.`];
-    if (state.commits.some((commit) => commit.action_id === action.action_id && commit.parameter_name === candidate.parameter_name)) return [409, "The candidate was already committed"];
+    if (!decision.evidence_action_ids.includes(action.action_id))
+      return [409, `Decision ${decision.decision_id} does not cite action ${action.action_id} as its evidence`];
+    if (decision.assessment !== "pass")
+      return [
+        409,
+        `Decision ${decision.decision_id} assessed the result as ${decision.assessment ?? "not stated"}; only an explicit pass can ground an update.`,
+      ];
+    const doubt = decisions.find(
+      (item) =>
+        item.evidence_action_ids.includes(action.action_id) && ["fail", "inconclusive"].includes(item.assessment),
+    );
+    if (doubt)
+      return [
+        409,
+        `Decision ${doubt.decision_id} assessed action ${action.action_id} as ${doubt.assessment}; a failed or uncertain result is never committed under the session's authority.`,
+      ];
+    if (
+      state.commits.some(
+        (commit) => commit.action_id === action.action_id && commit.parameter_name === candidate.parameter_name,
+      )
+    )
+      return [409, "The candidate was already committed"];
     return null;
   }
 
   function submit(session, body) {
-    const hash = JSON.stringify([body.action_type, body.task_name ?? null, body.qids ?? [], body.parameter_overrides ?? {}, body.diagnosis ?? "", body.expected_state_version, body.autonomous ?? false, body.repeat_of_action_id ?? null]);
-    const existing = state.actions.find((action) => action.session_id === session.session_id && action.idempotency_key === body.idempotency_key);
+    const hash = JSON.stringify([
+      body.action_type,
+      body.task_name ?? null,
+      body.qids ?? [],
+      body.parameter_overrides ?? {},
+      body.diagnosis ?? "",
+      body.expected_state_version,
+      body.autonomous ?? false,
+      body.repeat_of_action_id ?? null,
+    ]);
+    const existing = state.actions.find(
+      (action) => action.session_id === session.session_id && action.idempotency_key === body.idempotency_key,
+    );
     if (existing) {
-      if (existing.request_hash !== hash) return [409, { detail: "Idempotency key was already used for a different action" }];
+      if (existing.request_hash !== hash)
+        return [409, { detail: "Idempotency key was already used for a different action" }];
       return [200, existing];
     }
     sessionView(session);
@@ -307,7 +384,12 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
     }
     if (session.status !== "active") return [409, { detail: `Agent session is not active: ${session.status}` }];
     if (body.expected_state_version !== session.state_version) {
-      return [409, { detail: `Agent session state version mismatch: expected ${body.expected_state_version}, current ${session.state_version}` }];
+      return [
+        409,
+        {
+          detail: `Agent session state version mismatch: expected ${body.expected_state_version}, current ${session.state_version}`,
+        },
+      ];
     }
     if (body.autonomous) {
       const refusal = autonomousStepRefusal(session, body);
@@ -338,7 +420,14 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
     };
     state.actions.push(action);
     if (!rejection && body.action_type === "request_human") {
-      const item = newIntervention(session, { reason: "agent_request", summary: action.diagnosis, question: action.diagnosis, action_id: action.action_id, idempotency_key: `request-human:${action.action_id}`, model: action.model });
+      const item = newIntervention(session, {
+        reason: "agent_request",
+        summary: action.diagnosis,
+        question: action.diagnosis,
+        action_id: action.action_id,
+        idempotency_key: `request-human:${action.action_id}`,
+        model: action.model,
+      });
       action.intervention_id = item.intervention_id;
       pause(session, item);
     } else {
@@ -359,8 +448,16 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
     }
     if (session.status !== "active") return [409, { detail: `Agent session is not active: ${session.status}` }];
     if (body.autonomous) {
-      const busy = runTasks(session).filter((other) => other.action_id !== action.action_id && running(other)).map((other) => other.action_id);
-      if (busy.length) return [409, { detail: `Action ${busy.join(", ")} of the session is being dispatched or is still running; an autonomous step waits for its result` }];
+      const busy = runTasks(session)
+        .filter((other) => other.action_id !== action.action_id && running(other))
+        .map((other) => other.action_id);
+      if (busy.length)
+        return [
+          409,
+          {
+            detail: `Action ${busy.join(", ")} of the session is being dispatched or is still running; an autonomous step waits for its result`,
+          },
+        ];
     }
     const queue = state.outcomes.get(action.task_name) ?? [];
     const outcome = queue.shift() ?? { status: "completed", candidates: [] };
@@ -384,18 +481,41 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       accepted: true,
       ...candidate,
     }));
-    state.executions.set(executionId, { execution_id: executionId, chip_id: session.chip_id, name: `agent:${action.task_name}`, status: SETTLED.has(outcome.status) ? outcome.status : "running", note: outcome.note ?? {} });
+    state.executions.set(executionId, {
+      execution_id: executionId,
+      chip_id: session.chip_id,
+      name: `agent:${action.task_name}`,
+      status: SETTLED.has(outcome.status) ? outcome.status : "running",
+      note: outcome.note ?? {},
+    });
     // A fresh run reads its declared inputs from the current calibration state.
-    state.dispatches.push({ action_id: action.action_id, task_name: action.task_name, qid: action.qids[0], parameter_overrides: action.parameter_overrides, calibration: structuredClone(state.calibration[action.qids[0]] ?? {}) });
+    state.dispatches.push({
+      action_id: action.action_id,
+      task_name: action.task_name,
+      qid: action.qids[0],
+      parameter_overrides: action.parameter_overrides,
+      calibration: structuredClone(state.calibration[action.qids[0]] ?? {}),
+    });
     return [200, action];
   }
 
   /** The expert's answer, given in QDash (not by the agent). */
   function respond(sessionId, { decision = "resume", guidance = "", respondedBy = "expert", interventionId } = {}) {
     const session = state.sessions.get(sessionId);
-    const item = state.interventions.find((entry) => entry.intervention_id === (interventionId ?? session.active_intervention_id));
+    const item = state.interventions.find(
+      (entry) => entry.intervention_id === (interventionId ?? session.active_intervention_id),
+    );
     const at = clock();
-    item.response = { response_id: id("resp"), idempotency_key: id("respond"), decision, guidance, resume_node_id: null, responded_by: respondedBy, responded_at: at, expected_state_version: session.state_version };
+    item.response = {
+      response_id: id("resp"),
+      idempotency_key: id("respond"),
+      decision,
+      guidance,
+      resume_node_id: null,
+      responded_by: respondedBy,
+      responded_at: at,
+      expected_state_version: session.state_version,
+    };
     item.updated_at = at;
     if (decision === "stop") {
       item.status = "stopped";
@@ -446,7 +566,12 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       const items = [...state.sessions.values()]
         .reverse()
         .map(sessionView)
-        .filter((session) => (!chip || session.chip_id === chip) && (!mine || session.created_by === username) && (!statuses.length || statuses.includes(session.status)))
+        .filter(
+          (session) =>
+            (!chip || session.chip_id === chip) &&
+            (!mine || session.created_by === username) &&
+            (!statuses.length || statuses.includes(session.status)),
+        )
         .slice(0, limit);
       return send(200, { items, total: items.length });
     }
@@ -472,21 +597,34 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       }
       if (parts[4] === "candidates" && parts[6] === "commit" && request.method === "POST") {
         // The commit: re-checks the staged candidate and writes the calibration state.
-        const replay = state.commits.find((commit) => commit.session_id === session.session_id && commit.idempotency_key && commit.idempotency_key === body.idempotency_key);
+        const replay = state.commits.find(
+          (commit) =>
+            commit.session_id === session.session_id &&
+            commit.idempotency_key &&
+            commit.idempotency_key === body.idempotency_key,
+        );
         if (replay) return send(200, publicCommit(replay));
         sessionView(session);
         if (session.status !== "active") return send(409, { detail: `Agent session is not active: ${session.status}` });
         if (body.expected_state_version !== session.state_version) {
-          return send(409, { detail: `Agent session state version mismatch: expected ${body.expected_state_version}, current ${session.state_version}` });
+          return send(409, {
+            detail: `Agent session state version mismatch: expected ${body.expected_state_version}, current ${session.state_version}`,
+          });
         }
-        const candidate = (action.candidates ?? []).find((item) => item.parameter_name === parts[5] && item.task_id === body.task_id);
-        if (!candidate || !candidate.accepted) return send(409, { detail: "The candidate is missing or was rejected by the session gates" });
+        const candidate = (action.candidates ?? []).find(
+          (item) => item.parameter_name === parts[5] && item.task_id === body.task_id,
+        );
+        if (!candidate || !candidate.accepted)
+          return send(409, { detail: "The candidate is missing or was rejected by the session gates" });
         if (body.autonomous) {
           const refusal = updateRefusal(session, action, candidate, body);
           if (refusal) return send(refusal[0], { detail: refusal[1] });
         }
         const before = state.calibration[candidate.qid]?.[candidate.parameter_name] ?? null;
-        state.calibration[candidate.qid] = { ...(state.calibration[candidate.qid] ?? {}), [candidate.parameter_name]: candidate.value };
+        state.calibration[candidate.qid] = {
+          ...(state.calibration[candidate.qid] ?? {}),
+          [candidate.parameter_name]: candidate.value,
+        };
         const commit = {
           commit_id: id("commit"),
           session_id: session.session_id,
@@ -515,13 +653,16 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       }
       if (parts[4] === "candidates") {
         if (!SETTLED.has(action.execution_status)) return send(409, { detail: "The action has not finished" });
-        if (action.execution_status !== "completed") return send(409, { detail: `The action's execution ${action.execution_status}` });
+        if (action.execution_status !== "completed")
+          return send(409, { detail: `The action's execution ${action.execution_status}` });
         const items = structuredClone(action.candidates ?? []);
         return send(200, { items, total: items.length });
       }
     }
     if (parts[2] === "commits" && parts[4] === "apply" && request.method === "POST") {
-      const commit = state.commits.find((entry) => entry.session_id === session.session_id && entry.commit_id === parts[3]);
+      const commit = state.commits.find(
+        (entry) => entry.session_id === session.session_id && entry.commit_id === parts[3],
+      );
       if (!commit) return send(404, { detail: `Agent candidate commit '${parts[3]}' not found` });
       if (commit.backend_apply_key === body.idempotency_key) return send(200, publicCommit(commit));
       sessionView(session);
@@ -529,9 +670,12 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       if (body.autonomous) {
         const refusal = autonomousRefusal(session);
         if (refusal) return send(refusal[0], { detail: refusal[1] });
-        if (!session.policy.parameter_updates?.apply_backend) return send(409, { detail: "The session's approval granted commits but not backend applies" });
-        if (commit.authority !== "session_policy") return send(409, { detail: "Only a commit made under the session's update authority is applied under it" });
-        if (commit.backend_status !== "not_started") return send(409, { detail: "A backend apply was already requested; a failed apply needs a person" });
+        if (!session.policy.parameter_updates?.apply_backend)
+          return send(409, { detail: "The session's approval granted commits but not backend applies" });
+        if (commit.authority !== "session_policy")
+          return send(409, { detail: "Only a commit made under the session's update authority is applied under it" });
+        if (commit.backend_status !== "not_started")
+          return send(409, { detail: "A backend apply was already requested; a failed apply needs a person" });
       }
       commit.backend_apply_key = body.idempotency_key;
       commit.backend_status = "queued";
@@ -547,14 +691,17 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
         return send(200, { items, total: items.length });
       }
       if (!username || username !== session.created_by) {
-        return send(403, { detail: `Only ${session.created_by}, who created this agent session, records its decisions` });
+        return send(403, {
+          detail: `Only ${session.created_by}, who created this agent session, records its decisions`,
+        });
       }
       // As QDash does, the reported model is provenance and not part of the request hash.
       const { model: _model, ...hashed } = body;
       const hash = JSON.stringify(hashed);
       const existing = own(state.decisions).find((item) => item.idempotency_key === body.idempotency_key);
       if (existing) {
-        if (existing.request_hash !== hash) return send(409, { detail: "Idempotency key was already used for a different decision" });
+        if (existing.request_hash !== hash)
+          return send(409, { detail: "Idempotency key was already used for a different decision" });
         return send(200, structuredClone(existing));
       }
       const fault = decisionFaults.shift();
@@ -564,15 +711,26 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       };
       if (fault && !fault.afterStore) return fail();
       if (own(state.decisions).length >= decisionQuota) {
-        return send(409, { detail: `The session's audit is full: it already holds ${decisionQuota} decisions, so no further decision is recorded` });
+        return send(409, {
+          detail: `The session's audit is full: it already holds ${decisionQuota} decisions, so no further decision is recorded`,
+        });
       }
       const actions = own(state.actions);
-      const unknown = [...(body.evidence_action_ids ?? []), ...(body.next_action_id ? [body.next_action_id] : [])].filter((actionId) => !actions.some((entry) => entry.action_id === actionId));
+      const unknown = [
+        ...(body.evidence_action_ids ?? []),
+        ...(body.next_action_id ? [body.next_action_id] : []),
+      ].filter((actionId) => !actions.some((entry) => entry.action_id === actionId));
       if (unknown.length) return send(409, { detail: `Not actions of this session: ${unknown.join(", ")}` });
-      if (body.intervention_id && !own(state.interventions).some((entry) => entry.intervention_id === body.intervention_id)) {
+      if (
+        body.intervention_id &&
+        !own(state.interventions).some((entry) => entry.intervention_id === body.intervention_id)
+      ) {
         return send(409, { detail: `Not an intervention of this session: ${body.intervention_id}` });
       }
-      if (body.supersedes_decision_id && !own(state.decisions).some((entry) => entry.decision_id === body.supersedes_decision_id)) {
+      if (
+        body.supersedes_decision_id &&
+        !own(state.decisions).some((entry) => entry.decision_id === body.supersedes_decision_id)
+      ) {
         return send(409, { detail: `Not a decision of this session: ${body.supersedes_decision_id}` });
       }
       const decision = {
@@ -599,7 +757,14 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
         evidence_snapshot: {
           actions: (body.evidence_action_ids ?? []).map((actionId) => {
             const action = actions.find((entry) => entry.action_id === actionId);
-            return { action_id: actionId, task_name: action.task_name, decision: action.decision, execution_status: action.execution_status, execution_id: action.execution_id, task_id: action.candidates?.[0]?.task_id ?? null };
+            return {
+              action_id: actionId,
+              task_name: action.task_name,
+              decision: action.decision,
+              execution_status: action.execution_status,
+              execution_id: action.execution_id,
+              task_id: action.candidates?.[0]?.task_id ?? null,
+            };
           }),
           evaluations: [],
         },
@@ -614,17 +779,33 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       sessionView(session);
       const inFlight = () =>
         own(state.actions)
-          .filter((entry) => entry.decision === "authorized" && ["dispatching", "queued", "running"].includes(entry.execution_status))
-          .map((entry) => ({ kind: "measurement", id: entry.action_id, status: entry.execution_status, execution_id: entry.execution_id }));
+          .filter(
+            (entry) =>
+              entry.decision === "authorized" && ["dispatching", "queued", "running"].includes(entry.execution_status),
+          )
+          .map((entry) => ({
+            kind: "measurement",
+            id: entry.action_id,
+            status: entry.execution_status,
+            execution_id: entry.execution_id,
+          }));
       const closed = [];
       let outcome;
       if (session.stop && session.stop.idempotency_key === body.idempotency_key) {
-        if (session.stop.reason !== body.reason) return send(409, { detail: "Idempotency key was already used for a different stop" });
+        if (session.stop.reason !== body.reason)
+          return send(409, { detail: "Idempotency key was already used for a different stop" });
         outcome = "already_stopped";
       } else if (session.status !== "active" && session.status !== "waiting_for_human") {
         outcome = "already_ended";
       } else {
-        session.stop = { stopped_by: username, stopped_at: clock(), reason: body.reason, idempotency_key: body.idempotency_key, status_before: session.status, state_version: session.state_version + 1 };
+        session.stop = {
+          stopped_by: username,
+          stopped_at: clock(),
+          reason: body.reason,
+          idempotency_key: body.idempotency_key,
+          status_before: session.status,
+          state_version: session.state_version + 1,
+        };
         session.status = "cancelled";
         session.state_version += 1;
         session.active_intervention_id = null;
@@ -636,20 +817,34 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
         }
         outcome = "stopped";
       }
-      return send(200, { outcome, session: sessionView(session), in_flight: inFlight(), closed_intervention_ids: closed });
+      return send(200, {
+        outcome,
+        session: sessionView(session),
+        in_flight: inFlight(),
+        closed_intervention_ids: closed,
+      });
     }
     if (parts[2] === "audit") {
       // Pages of one snapshot, as agent_session_audit.py serves them: a cursor names the
       // snapshot, and a page of a snapshot whose records changed is refused with 409.
-      const header = { ...sessionView(session), missing: ["skill_name", "skill_version", "skill_hash", "model"].filter((name) => !session[name]) };
+      const header = {
+        ...sessionView(session),
+        missing: ["skill_name", "skill_version", "skill_hash", "model"].filter((name) => !session[name]),
+      };
       const events = auditEvents(session);
-      const snapshotId = createHash("sha256").update(JSON.stringify([header, events])).digest("hex").slice(0, 32);
+      const snapshotId = createHash("sha256")
+        .update(JSON.stringify([header, events]))
+        .digest("hex")
+        .slice(0, 32);
       const cursor = url.searchParams.get("cursor");
       let start = 0;
       if (cursor) {
         const [snapshot, offset] = cursor.split(":");
         if (snapshot !== snapshotId) {
-          return send(409, { detail: "The session's audit changed after its first page was read; the pages already read belong to an older snapshot. Read it again from the first page" });
+          return send(409, {
+            detail:
+              "The session's audit changed after its first page was read; the pages already read belong to an older snapshot. Read it again from the first page",
+          });
         }
         start = Number(offset);
       }
@@ -677,7 +872,8 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
           const refusal = autonomousRefusal(session);
           if (refusal) return send(refusal[0], { detail: refusal[1] });
         }
-        if (session.status === "waiting_for_human") return send(409, { detail: `Agent session already waits on intervention ${session.active_intervention_id}` });
+        if (session.status === "waiting_for_human")
+          return send(409, { detail: `Agent session already waits on intervention ${session.active_intervention_id}` });
         for (const attempt of body.attempts ?? []) {
           if (attempt.action_id && !own(state.actions).some((entry) => entry.action_id === attempt.action_id)) {
             return send(422, { detail: `Action ${attempt.action_id} is not part of this session` });
@@ -690,7 +886,19 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
           question: body.question,
           task_name: body.task_name ?? null,
           qids: body.qids ?? [],
-          attempts: (body.attempts ?? []).map((attempt) => ({ node_id: "", task_name: "", qid: "", transition: "", status: "", reason: "", execution_id: null, task_id: null, evaluation_id: null, evaluation_run_id: null, ...attempt })),
+          attempts: (body.attempts ?? []).map((attempt) => ({
+            node_id: "",
+            task_name: "",
+            qid: "",
+            transition: "",
+            status: "",
+            reason: "",
+            execution_id: null,
+            task_id: null,
+            evaluation_id: null,
+            evaluation_run_id: null,
+            ...attempt,
+          })),
           pauses_session: session.status === "active",
           model: body.model ?? null,
         });
@@ -714,30 +922,155 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
   /** The session's timeline, built from the fake's records as the server builds it. */
   function auditEvents(session) {
     const mine = (list) => list.filter((entry) => entry.session_id === session.session_id);
-    const event = (fields) => ({ actor: null, actor_kind: "unknown", status: null, status_is_current: false, action_id: null, execution_id: null, task_id: null, task_name: null, qid: null, commit_id: null, evaluation_id: null, intervention_id: null, decision_id: null, model: null, missing: [], data: {}, ...fields });
+    const event = (fields) => ({
+      actor: null,
+      actor_kind: "unknown",
+      status: null,
+      status_is_current: false,
+      action_id: null,
+      execution_id: null,
+      task_id: null,
+      task_name: null,
+      qid: null,
+      commit_id: null,
+      evaluation_id: null,
+      intervention_id: null,
+      decision_id: null,
+      model: null,
+      missing: [],
+      data: {},
+      ...fields,
+    });
     // An agent record without a reported model names it in missing, as agent_session_audit.py does.
-    const modelFields = (model, missing = []) => ({ model: model ?? null, missing: model ? missing : [...missing, "model"] });
-    const events = [event({ event_id: `session_created:${session.session_id}`, at: session.created_at, state_version: 0, kind: "session_created", summary: `${session.created_by} approved a session`, actor: session.created_by, actor_kind: "human", provenance: "server_record", ...modelFields(session.model) })];
+    const modelFields = (model, missing = []) => ({
+      model: model ?? null,
+      missing: model ? missing : [...missing, "model"],
+    });
+    const events = [
+      event({
+        event_id: `session_created:${session.session_id}`,
+        at: session.created_at,
+        state_version: 0,
+        kind: "session_created",
+        summary: `${session.created_by} approved a session`,
+        actor: session.created_by,
+        actor_kind: "human",
+        provenance: "server_record",
+        ...modelFields(session.model),
+      }),
+    ];
     const cited = new Set(mine(state.decisions).flatMap((decision) => decision.evidence_action_ids));
     for (const action of mine(state.actions)) {
       const target = action.task_name ? `${action.task_name} on ${action.qids.join(", ")}` : action.action_type;
-      events.push(event({ event_id: `action_proposed:${action.action_id}`, at: action.created_at, state_version: action.state_version_before, kind: "action_proposed", summary: action.decision === "rejected" ? `Rejected ${target}: ${action.reason} (not executed)` : `Authorized ${target}`, actor: session.created_by, actor_kind: "agent", provenance: "server_record", status: action.decision, action_id: action.action_id, ...modelFields(action.model), data: { intent: action.diagnosis, requested_overrides: action.parameter_overrides } }));
+      events.push(
+        event({
+          event_id: `action_proposed:${action.action_id}`,
+          at: action.created_at,
+          state_version: action.state_version_before,
+          kind: "action_proposed",
+          summary:
+            action.decision === "rejected"
+              ? `Rejected ${target}: ${action.reason} (not executed)`
+              : `Authorized ${target}`,
+          actor: session.created_by,
+          actor_kind: "agent",
+          provenance: "server_record",
+          status: action.decision,
+          action_id: action.action_id,
+          ...modelFields(action.model),
+          data: { intent: action.diagnosis, requested_overrides: action.parameter_overrides },
+        }),
+      );
       if (action.operation_id) {
         const settled = SETTLED.has(action.execution_status);
-        events.push(event({ event_id: `measurement:${action.action_id}`, at: action.created_at, state_version: action.state_version_after, kind: "measurement", summary: `${target}: ${action.execution_status}`, actor_kind: "worker", provenance: "server_record", status: action.execution_status, status_is_current: true, action_id: action.action_id, execution_id: action.execution_id, missing: settled && !cited.has(action.action_id) ? ["decision"] : [], data: { gate: action.candidates ?? [] } }));
+        events.push(
+          event({
+            event_id: `measurement:${action.action_id}`,
+            at: action.created_at,
+            state_version: action.state_version_after,
+            kind: "measurement",
+            summary: `${target}: ${action.execution_status}`,
+            actor_kind: "worker",
+            provenance: "server_record",
+            status: action.execution_status,
+            status_is_current: true,
+            action_id: action.action_id,
+            execution_id: action.execution_id,
+            missing: settled && !cited.has(action.action_id) ? ["decision"] : [],
+            data: { gate: action.candidates ?? [] },
+          }),
+        );
       }
     }
     for (const decision of mine(state.decisions)) {
-      events.push(event({ event_id: `decision:${decision.decision_id}`, at: decision.recorded_at, state_version: decision.session_state_version_at_record, kind: "decision", summary: `Assessed ${decision.assessment ?? "not stated"}; next ${decision.next_action}${decision.next_detail ? `: ${decision.next_detail}` : ""}`, actor: decision.recorded_by, actor_kind: "agent", provenance: "agent_reported", status: "recorded", decision_id: decision.decision_id, intervention_id: decision.intervention_id, ...modelFields(decision.model), data: decision }));
+      events.push(
+        event({
+          event_id: `decision:${decision.decision_id}`,
+          at: decision.recorded_at,
+          state_version: decision.session_state_version_at_record,
+          kind: "decision",
+          summary: `Assessed ${decision.assessment ?? "not stated"}; next ${decision.next_action}${decision.next_detail ? `: ${decision.next_detail}` : ""}`,
+          actor: decision.recorded_by,
+          actor_kind: "agent",
+          provenance: "agent_reported",
+          status: "recorded",
+          decision_id: decision.decision_id,
+          intervention_id: decision.intervention_id,
+          ...modelFields(decision.model),
+          data: decision,
+        }),
+      );
     }
     for (const item of mine(state.interventions)) {
-      events.push(event({ event_id: `intervention_opened:${item.intervention_id}`, at: item.created_at, state_version: session.state_version, kind: "intervention_opened", summary: `Asked an expert (${item.reason}): ${item.question}`, actor: item.created_by, actor_kind: "agent", provenance: "agent_reported", status: item.status, status_is_current: true, intervention_id: item.intervention_id, ...modelFields(item.model) }));
+      events.push(
+        event({
+          event_id: `intervention_opened:${item.intervention_id}`,
+          at: item.created_at,
+          state_version: session.state_version,
+          kind: "intervention_opened",
+          summary: `Asked an expert (${item.reason}): ${item.question}`,
+          actor: item.created_by,
+          actor_kind: "agent",
+          provenance: "agent_reported",
+          status: item.status,
+          status_is_current: true,
+          intervention_id: item.intervention_id,
+          ...modelFields(item.model),
+        }),
+      );
       if (item.response) {
-        events.push(event({ event_id: `intervention_response:${item.response.response_id}`, at: item.response.responded_at, state_version: item.response.expected_state_version, kind: "intervention_response", summary: `${item.response.responded_by} chose ${item.response.decision}: ${item.response.guidance}`, actor: item.response.responded_by, actor_kind: "human", provenance: "human_reported", intervention_id: item.intervention_id }));
+        events.push(
+          event({
+            event_id: `intervention_response:${item.response.response_id}`,
+            at: item.response.responded_at,
+            state_version: item.response.expected_state_version,
+            kind: "intervention_response",
+            summary: `${item.response.responded_by} chose ${item.response.decision}: ${item.response.guidance}`,
+            actor: item.response.responded_by,
+            actor_kind: "human",
+            provenance: "human_reported",
+            intervention_id: item.intervention_id,
+          }),
+        );
       }
     }
     for (const commit of mine(state.commits)) {
-      events.push(event({ event_id: `candidate_commit:${commit.commit_id}`, at: commit.created_at, state_version: commit.state_version_before, kind: "candidate_commit", summary: `Commit of ${commit.parameter_name} = ${commit.value} on ${commit.qid}: ${commit.status} (was ${commit.before_value})`, actor: session.created_by, actor_kind: "human", provenance: "server_record", status: commit.status, status_is_current: true, commit_id: commit.commit_id, data: { before_value: commit.before_value, after_value: commit.value } }));
+      events.push(
+        event({
+          event_id: `candidate_commit:${commit.commit_id}`,
+          at: commit.created_at,
+          state_version: commit.state_version_before,
+          kind: "candidate_commit",
+          summary: `Commit of ${commit.parameter_name} = ${commit.value} on ${commit.qid}: ${commit.status} (was ${commit.before_value})`,
+          actor: session.created_by,
+          actor_kind: "human",
+          provenance: "server_record",
+          status: commit.status,
+          status_is_current: true,
+          commit_id: commit.commit_id,
+          data: { before_value: commit.before_value, after_value: commit.value },
+        }),
+      );
     }
     events.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.state_version - b.state_version));
     return events.map((item, sequence) => ({ ...item, sequence }));
@@ -807,7 +1140,12 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
         },
         /** Submit an action as another client would, outside the tools. */
         submitDirect(sessionId, body) {
-          const [status, payload] = submit(state.sessions.get(sessionId), { qids: [], parameter_overrides: {}, diagnosis: "", ...body });
+          const [status, payload] = submit(state.sessions.get(sessionId), {
+            qids: [],
+            parameter_overrides: {},
+            diagnosis: "",
+            ...body,
+          });
           return { status, payload: status < 300 ? publicAction(payload) : payload };
         },
         /** Dispatch an action as another client would, outside the tools. */

@@ -24,7 +24,7 @@ project data and permissions.
 
 Features build on primitives and charts, never the reverse. `components/` holds only UI shared
 across the app. Code in `components/ui/` and `components/charts/`, including its tests, does not
-import from `features/`; an oxlint `no-restricted-imports` override in `ui/.oxlintrc.json`
+import from `features/`; a `no-restricted-imports` override in the `lint` block of `ui/vite.config.ts`
 enforces this, and `tests/infra/test_architecture_boundaries.py` fails when a primitive or chart
 adds a feature import. When a feature
 component becomes useful to a primitive, move it down, as `CodeBlock` and

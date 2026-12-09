@@ -59,6 +59,9 @@ PACKAGE_TASKS = (
     ("packages/pi-qcaleval/", ("ci-pi-packages",)),
     ("agent-runtime/", ("ci-agent-runtime",)),
 )
+# The TypeScript packages that the root vite.config.ts lints and formats, and the config itself.
+TS_LINT_PREFIXES = ("agent-runtime/", "clients/typescript/", "sdks/typescript/", "packages/")
+TS_LINT_CONFIG = "vite.config.ts"
 # Files Vitest can trace imports of; others, such as package.json, make it run every test.
 VITEST_SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
 
@@ -214,10 +217,14 @@ def build_plan(
             steps.append(
                 Step(
                     "UI related tests",
-                    ("bunx", "vitest", "related", "--run", "--passWithNoTests", *sources),
+                    ("bunx", "vp", "test", "related", "--run", "--passWithNoTests", *sources),
                     "ui",
                 )
             )
+
+    if any(path.startswith(TS_LINT_PREFIXES) or path == TS_LINT_CONFIG for path in files):
+        steps.append(Step("TypeScript packages format", ("bun", "run", "fmt:ts:check")))
+        steps.append(Step("TypeScript packages lint", ("bun", "run", "lint:ts")))
 
     tasks: list[str] = []
     for prefix, names in PACKAGE_TASKS:

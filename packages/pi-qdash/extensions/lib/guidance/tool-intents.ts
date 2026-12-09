@@ -60,7 +60,8 @@ export const QDASH_TOOL_INTENTS: readonly ToolIntentSpec[] = [
     intent: "diagnosis",
     label: "Diagnosis",
     when: "why a result failed, drifted, or looks wrong: gather evidence before concluding",
-    searchTerms: "diagnosis: diagnose why failed, failure cause, evidence, investigate, troubleshoot, drift, compare, reanalyze offline",
+    searchTerms:
+      "diagnosis: diagnose why failed, failure cause, evidence, investigate, troubleshoot, drift, compare, reanalyze offline",
     tools: [
       "qdash_build_execution_triage_context",
       "qdash_get_task_result_evidence",
@@ -86,7 +87,8 @@ export const QDASH_TOOL_INTENTS: readonly ToolIntentSpec[] = [
     intent: "measurement_preparation",
     label: "Measurement preparation",
     when: "plan a remeasurement or calibration; these read and check, they run and save nothing",
-    searchTerms: "measurement preparation: plan, prepare, remeasure, calibrate, recommend next, pipeline catalog, validate before running",
+    searchTerms:
+      "measurement preparation: plan, prepare, remeasure, calibrate, recommend next, pipeline catalog, validate before running",
     tools: [
       "qdash_recommend_next_action",
       "qdash_plan_calibration",
@@ -161,7 +163,10 @@ const GUIDE_TOOLS_PER_INTENT = 6;
  * The guide that maps request types to tools, limited to `availableTools`
  * and with `deferredTools` marked, or null when no request type has a tool.
  */
-export function intentRoutingGuide(availableTools: Iterable<string>, deferredTools: Iterable<string> = []): string | null {
+export function intentRoutingGuide(
+  availableTools: Iterable<string>,
+  deferredTools: Iterable<string> = [],
+): string | null {
   const available = new Set(availableTools);
   const deferred = new Set(deferredTools);
   const lines = QDASH_TOOL_INTENTS.flatMap((spec) => {
@@ -172,7 +177,9 @@ export function intentRoutingGuide(availableTools: Iterable<string>, deferredToo
   });
   if (lines.length === 0) return null;
   const loading = [...deferred].some((name) => available.has(name) && toolIntents(name).length > 0)
-    ? [`To load a request type's deferred tools, search with its words, for example \`tool_search\` "diagnosis task result evidence".`]
+    ? [
+        `To load a request type's deferred tools, search with its words, for example \`tool_search\` "diagnosis task result evidence".`,
+      ]
     : [];
   return [
     "Choose tools by what the current request asks. A conversation can move between these at any turn, or combine them: choose again for each request, and keep using tools already loaded. A tool not listed here is still available when it fits better.",

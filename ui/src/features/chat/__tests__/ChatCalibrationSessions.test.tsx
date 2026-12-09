@@ -1,5 +1,5 @@
 import { cleanup, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatCalibrationSessions } from "@/features/chat/ChatCalibrationSessions";
 import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";

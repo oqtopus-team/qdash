@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { RouterContextProvider } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useChipPageJourney } from "@/features/first-calibration/useChipPageJourney";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";

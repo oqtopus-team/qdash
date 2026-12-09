@@ -23,6 +23,15 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
 - Derive values from props, URL state, or query data during render; do not mirror them into
   `useState` and resync with `useEffect`.
 
+## Toolchain
+
+- The UI runs on Vite+ (`vite-plus`): `vp dev`, `vp build`, `vp test`, `vp lint`, and `vp fmt`
+  behind the `package.json` scripts. `vite.config.ts` holds the Vite, test, `lint`, and `fmt`
+  settings; there is no separate Vitest, Oxlint, or Oxfmt config file.
+- Import test APIs from `vite-plus/test`, not `vitest`. The direct `vitest` devDependency stays
+  pinned to the version `vite-plus` bundles, because `vitest-pool-fastforks` and the
+  `@testing-library/jest-dom` matcher types need it.
+
 ## Tests
 
 - A `*.test.tsx` file runs in `happy-dom`; a `*.test.ts` file runs in Node. Add

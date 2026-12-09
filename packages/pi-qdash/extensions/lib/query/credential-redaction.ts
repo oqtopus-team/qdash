@@ -94,7 +94,10 @@ export function redactCredentials<T>(value: T): T {
     if (Array.isArray(item)) return item.map(walk);
     if (item && typeof item === "object") {
       return Object.fromEntries(
-        Object.entries(item as Record<string, unknown>).map(([key, child]) => [key, SECRET_KEY.test(key) ? REDACTED : walk(child)]),
+        Object.entries(item as Record<string, unknown>).map(([key, child]) => [
+          key,
+          SECRET_KEY.test(key) ? REDACTED : walk(child),
+        ]),
       );
     }
     return item;

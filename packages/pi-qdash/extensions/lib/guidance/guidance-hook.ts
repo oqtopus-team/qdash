@@ -74,7 +74,8 @@ export function buildQDashGuidanceSection(
   const guide = skillMarkdown ? extractToolRouting(skillMarkdown, reachable) : null;
   const routing = guide ? markDeferredTools(guide, deferred) : null;
   const byRequest = intentRoutingGuide(reachable, deferred);
-  const scripts = availableTools.includes(CODEMODE_TOOL_NAME) && availableTools.some((name) => name.startsWith("qdash_"));
+  const scripts =
+    availableTools.includes(CODEMODE_TOOL_NAME) && availableTools.some((name) => name.startsWith("qdash_"));
   const deferredRule = deferredToolsGuideline(
     deferred.filter((name) => name.startsWith("qdash_")),
     new Set([...toolRoutingNames(routing), ...toolRoutingNames(byRequest)]),

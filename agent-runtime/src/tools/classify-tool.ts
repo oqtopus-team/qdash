@@ -1,9 +1,19 @@
 import type { JsonValue } from "@earendil-works/chord/json";
-import type { ClassifierContext, ClassifierModel, ClassifierResult, ClassifierApi } from "@earendil-works/pi-ai";
+import type {
+  ClassifierContext,
+  ClassifierModel,
+  ClassifierResult,
+  ClassifierApi,
+} from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
 import { Type, type Static } from "typebox";
 
-import { classifierLabel, selectClassifierModel, type ClassifierModels, type Log } from "../config/classifier-models.ts";
+import {
+  classifierLabel,
+  selectClassifierModel,
+  type ClassifierModels,
+  type Log,
+} from "../config/classifier-models.ts";
 
 /**
  * `classify`: the chat model asks the configured classifier model to pick one
@@ -66,7 +76,10 @@ export const CLASSIFY_LIMITS = {
  * Undefined, with the reason logged, when there is none: the chat then has no
  * `classify` tool.
  */
-export function configureClassify(classifiers: ClassifierModels, log: Log): ClassifyConfig | undefined {
+export function configureClassify(
+  classifiers: ClassifierModels,
+  log: Log,
+): ClassifyConfig | undefined {
   const selected = selectClassifierModel(classifiers);
   if ("error" in selected) {
     log.log(`[agent-runtime] classify not offered: ${selected.error}`);
@@ -87,7 +100,8 @@ export const CLASSIFY_PARAMETERS = Type.Object(
     question: Type.String({
       minLength: 1,
       maxLength: CLASSIFY_LIMITS.maxQuestionChars,
-      description: "What to decide, as one question about the context, such as \"What most likely caused this fit failure?\"",
+      description:
+        'What to decide, as one question about the context, such as "What most likely caused this fit failure?"',
     }),
     categories: Type.Array(
       Type.Object(
@@ -107,7 +121,8 @@ export const CLASSIFY_PARAMETERS = Type.Object(
       {
         minItems: CLASSIFY_LIMITS.minCategories,
         maxItems: CLASSIFY_LIMITS.maxCategories,
-        description: "The candidate answers, mutually exclusive; include an `other` or `unclear` category when none may fit.",
+        description:
+          "The candidate answers, mutually exclusive; include an `other` or `unclear` category when none may fit.",
       },
     ),
     context: Type.String({
@@ -129,7 +144,9 @@ export function classifyContext(args: ClassifyArgs): ClassifierContext {
       category: {
         type: "choice",
         instructions: args.question,
-        criteria: Object.fromEntries(args.categories.map((category) => [category.name, category.description])),
+        criteria: Object.fromEntries(
+          args.categories.map((category) => [category.name, category.description]),
+        ),
       },
     },
   };
@@ -145,7 +162,11 @@ export function classifyContext(args: ClassifyArgs): ClassifierContext {
  */
 export async function classifyWithin(
   models: {
-    classify(model: ClassifierModel<ClassifierApi>, context: ClassifierContext, options?: object): Promise<ClassifierResult>;
+    classify(
+      model: ClassifierModel<ClassifierApi>,
+      context: ClassifierContext,
+      options?: object,
+    ): Promise<ClassifierResult>;
   },
   model: ClassifierModel<ClassifierApi>,
   request: ClassifierContext,
@@ -173,14 +194,18 @@ export async function classifyWithin(
   let result: ClassifierResult;
   try {
     result = await Promise.race([
-      models.classify(model, request, { signal, ...(context.telemetry ? { telemetry: context.telemetry } : {}) }),
+      models.classify(model, request, {
+        signal,
+        ...(context.telemetry ? { telemetry: context.telemetry } : {}),
+      }),
       late,
     ]);
   } finally {
     clearTimeout(timer);
   }
   const timedOut =
-    result.stopReason === "aborted" && (raceTimedOut || (timeout.aborted && !context.abortSignal?.aborted));
+    result.stopReason === "aborted" &&
+    (raceTimedOut || (timeout.aborted && !context.abortSignal?.aborted));
   if (timedOut && !result.errorMessage?.includes("timed out")) {
     result = { ...result, errorMessage: `timed out after ${timeoutMs} ms` };
   }
@@ -210,7 +235,7 @@ export interface ClassificationDetails {
 }
 
 export type ClassifyDecision =
-  | Omit<ClassificationDetails, "classifier" | "reason"> & { outcome: "classified" | "ambiguous" }
+  | (Omit<ClassificationDetails, "classifier" | "reason"> & { outcome: "classified" | "ambiguous" })
   | { outcome: "failed"; reason: string };
 
 /**
@@ -223,20 +248,25 @@ export function decideClassification(
   categories: readonly string[],
   thresholds: Pick<ClassifyConfig, "minProbability" | "minMargin">,
 ): ClassifyDecision {
-  if (result.stopReason !== "stop") return { outcome: "failed", reason: "classifier request failed" };
+  if (result.stopReason !== "stop")
+    return { outcome: "failed", reason: "classifier request failed" };
   const invalid = { outcome: "failed" as const, reason: "invalid classifier answer" };
   const answer = result.answers?.category;
   if (!answer || answer.type !== "choice" || !answer.probabilities) return invalid;
   const values = categories.map((category) => answer.probabilities[category]);
-  if (values.some((p) => typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 1)) return invalid;
+  if (values.some((p) => typeof p !== "number" || !Number.isFinite(p) || p < 0 || p > 1))
+    return invalid;
   const total = values.reduce((sum, p) => sum + p, 0);
-  if (Object.keys(answer.probabilities).length !== categories.length || Math.abs(total - 1) > 1e-6) return invalid;
+  if (Object.keys(answer.probabilities).length !== categories.length || Math.abs(total - 1) > 1e-6)
+    return invalid;
   if (!categories.includes(answer.choice)) return invalid;
   const ranked = categories
     .map((category, i) => ({ category, probability: values[i]! }))
     .sort((a, b) => b.probability - a.probability);
   const probability = answer.probabilities[answer.choice]!;
-  const runnerUp = Math.max(...ranked.filter((entry) => entry.category !== answer.choice).map((entry) => entry.probability));
+  const runnerUp = Math.max(
+    ...ranked.filter((entry) => entry.category !== answer.choice).map((entry) => entry.probability),
+  );
   const margin = probability - runnerUp;
   if (margin < 0) return invalid;
   const clear = probability >= thresholds.minProbability && margin >= thresholds.minMargin;
@@ -278,8 +308,15 @@ export function buildClassifyChatTool(config: ClassifyConfig, log: Log = console
         throw new Error("classify categories must have distinct names");
       }
       const failed = (reason: string) => ({
-        output: [{ type: "text" as const, text: `Classification failed (${reason}). Decide from the evidence yourself and say the classifier gave no answer.` }],
-        details: { classification: { classifier, outcome: "failed", reason } satisfies ClassificationDetails } as unknown as JsonValue,
+        output: [
+          {
+            type: "text" as const,
+            text: `Classification failed (${reason}). Decide from the evidence yourself and say the classifier gave no answer.`,
+          },
+        ],
+        details: {
+          classification: { classifier, outcome: "failed", reason } satisfies ClassificationDetails,
+        } as unknown as JsonValue,
         isError: true,
       });
       const model = api.models.getModelOfType("classifier", config.provider, config.name);
@@ -293,9 +330,14 @@ export function buildClassifyChatTool(config: ClassifyConfig, log: Log = console
       );
       if (result.stopReason !== "stop") {
         if (result.errorMessage) {
-          log.warn(`[agent-runtime] classify via ${classifier}: ${result.stopReason}: ${result.errorMessage.slice(0, 200)}`);
+          log.warn(
+            `[agent-runtime] classify via ${classifier}: ${result.stopReason}: ${result.errorMessage.slice(0, 200)}`,
+          );
         }
-        return { ...failed(failureReason(result, timedOut, config.timeoutMs)), ...(result.usage ? { usage: result.usage } : {}) };
+        return {
+          ...failed(failureReason(result, timedOut, config.timeoutMs)),
+          ...(result.usage ? { usage: result.usage } : {}),
+        };
       }
       const decision = decideClassification(result, names, config);
       if (decision.outcome === "failed") return failed(decision.reason);
@@ -306,15 +348,25 @@ export function buildClassifyChatTool(config: ClassifyConfig, log: Log = console
         category,
         probability: round(probability!),
         margin: round(margin!),
-        probabilities: probabilities!.map((entry) => ({ category: entry.category, probability: round(entry.probability) })),
+        probabilities: probabilities!.map((entry) => ({
+          category: entry.category,
+          probability: round(entry.probability),
+        })),
       };
-      const distribution = details.probabilities!.map((entry) => `${entry.category} ${entry.probability}`).join(", ");
+      const distribution = details
+        .probabilities!.map((entry) => `${entry.category} ${entry.probability}`)
+        .join(", ");
       const verdict =
         outcome === "classified"
           ? `Classified as ${category} (probability ${details.probability}, lead ${details.margin}).`
           : `Ambiguous: ${category} leads only weakly (probability ${details.probability}, lead ${details.margin}); treat it as weak evidence or ask the user.`;
       return {
-        output: [{ type: "text" as const, text: `${verdict} Probabilities: ${distribution}. Classifier: ${classifier}.` }],
+        output: [
+          {
+            type: "text" as const,
+            text: `${verdict} Probabilities: ${distribution}. Classifier: ${classifier}.`,
+          },
+        ],
         details: { classification: details } as unknown as JsonValue,
         ...(result.usage ? { usage: result.usage } : {}),
       };

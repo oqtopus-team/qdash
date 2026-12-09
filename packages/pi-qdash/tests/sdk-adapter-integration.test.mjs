@@ -61,13 +61,24 @@ async function profileFile(t, values) {
   const directory = await mkdtemp(join(tmpdir(), "pi-qdash-sdk-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const configPath = join(directory, "config.ini");
-  await writeFile(configPath, `[runtime]\n${Object.entries(values).map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join("\n")}\n`, { mode: 0o600 });
+  await writeFile(
+    configPath,
+    `[runtime]\n${Object.entries(values)
+      .map(([key, value]) => `${key} = ${JSON.stringify(value)}`)
+      .join("\n")}\n`,
+    { mode: 0o600 },
+  );
   return { profile: "runtime", configPath, useEnv: false };
 }
 
 function extensionTools() {
   const tools = new Map();
-  qdashExtension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, appendEntry() {} });
+  qdashExtension({
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on() {},
+    appendEntry() {},
+  });
   return tools;
 }
 
@@ -75,25 +86,52 @@ const approved = (toolCallId, toolName) => ({ hasUI: false, qdashWriteApproval: 
 const sdkRequests = (requests) => requests.filter((request) => !request.key.startsWith("GET /agent-sessions"));
 const posts = (requests, path) => requests.filter((request) => request.key === `POST ${path}`);
 
-const SPEC = { spec_version: 3, targets: { qids: ["0"] }, steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }] };
-const DISPATCHED = { execution_id: "exec-1", flow_run_id: "run-1", flow_run_url: "", qdash_ui_url: "", message: "started", steps: [] };
+const SPEC = {
+  spec_version: 3,
+  targets: { qids: ["0"] },
+  steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
+};
+const DISPATCHED = {
+  execution_id: "exec-1",
+  flow_run_id: "run-1",
+  flow_run_url: "",
+  qdash_ui_url: "",
+  message: "started",
+  steps: [],
+};
 const NO_PAUSE = { items: [], total: 0 };
 
 test("the registered raw GET tool forwards its query and returns the SDK response", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, { "GET /chips": [{ chips: ["sample-chip"] }] });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token" });
-  const result = await extensionTools().get("qdash_raw_get").execute("raw", {
-    ...connection, path: "/chips", query: { limit: 1 },
-  });
-  assert.deepEqual(requests.map(({ key, query }) => ({ key, query })), [
-    { key: "GET /chips", query: { limit: "1" } },
-  ]);
+  const result = await extensionTools()
+    .get("qdash_raw_get")
+    .execute("raw", {
+      ...connection,
+      path: "/chips",
+      query: { limit: 1 },
+    });
+  assert.deepEqual(
+    requests.map(({ key, query }) => ({ key, query })),
+    [{ key: "GET /chips", query: { limit: "1" } }],
+  );
   assert.match(result.content[0].text, /sample-chip/);
 });
 
 test("the hosted profile's token, project, gateway headers and user agent reach the SDK's requests", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, {
-    "POST /calibration-pipelines/validate": [{ valid: true, problems: [], warnings: [], backend_name: "qubex", spec: SPEC, targets: { qids: ["0"] }, steps: [], task_run_count: 1 }],
+    "POST /calibration-pipelines/validate": [
+      {
+        valid: true,
+        problems: [],
+        warnings: [],
+        backend_name: "qubex",
+        spec: SPEC,
+        targets: { qids: ["0"] },
+        steps: [],
+        task_run_count: 1,
+      },
+    ],
   });
   const connection = await profileFile(t, {
     base_url: baseUrl,
@@ -103,9 +141,14 @@ test("the hosted profile's token, project, gateway headers and user agent reach 
     cf_access_client_secret: "cf-secret",
     user_agent: "qdash-agent-runtime/1",
   });
-  const result = await extensionTools().get("qdash_plan_pipeline").execute("t", { ...connection, chipId: "64Qv3", spec: SPEC });
+  const result = await extensionTools()
+    .get("qdash_plan_pipeline")
+    .execute("t", { ...connection, chipId: "64Qv3", spec: SPEC });
   assert.equal(result.details.valid, true);
-  assert.deepEqual(requests.map((request) => request.key), ["POST /calibration-pipelines/validate"]);
+  assert.deepEqual(
+    requests.map((request) => request.key),
+    ["POST /calibration-pipelines/validate"],
+  );
   const [validate] = requests;
   assert.equal(validate.headers.authorization, "Bearer user-token");
   assert.equal(validate.headers["x-project-id"], "p-1");
@@ -118,17 +161,30 @@ test("the hosted profile's token, project, gateway headers and user agent reach 
 test("qdash_run_pipeline checks pauses with the client, lists the session, and dispatches once with the SDK", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, {
     "GET /agent-sessions": [NO_PAUSE],
-    "GET /calibration-sessions": [{ items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }], has_more: false }],
-    "POST /calibration-pipelines/execute": [answered(201, { ...DISPATCHED, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1", replayed: false })],
+    "GET /calibration-sessions": [
+      { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }], has_more: false },
+    ],
+    "POST /calibration-pipelines/execute": [
+      answered(201, { ...DISPATCHED, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1", replayed: false }),
+    ],
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token", project_id: "p-1" });
   const params = { ...connection, chipId: "64Qv3", spec: SPEC, calibrationSessionId: "cs-1" };
-  const result = await extensionTools().get("qdash_run_pipeline").execute("call-1", params, undefined, undefined, approved("call-1", "qdash_run_pipeline"));
+  const result = await extensionTools()
+    .get("qdash_run_pipeline")
+    .execute("call-1", params, undefined, undefined, approved("call-1", "qdash_run_pipeline"));
   assert.equal(result.details.started, true);
   assert.equal(result.details.pipelineRunId, "cpr-1");
-  assert.deepEqual(requests.map((request) => request.key), ["GET /agent-sessions", "GET /calibration-sessions", "POST /calibration-pipelines/execute"]);
+  assert.deepEqual(
+    requests.map((request) => request.key),
+    ["GET /agent-sessions", "GET /calibration-sessions", "POST /calibration-pipelines/execute"],
+  );
   assert.deepEqual(requests[1].query, { chip_id: "64Qv3", mine: "true", limit: "100", skip: "0" });
-  assert.ok(requests.every((request) => request.headers["x-project-id"] === "p-1" && request.headers.authorization === "Bearer user-token"));
+  assert.ok(
+    requests.every(
+      (request) => request.headers["x-project-id"] === "p-1" && request.headers.authorization === "Bearer user-token",
+    ),
+  );
   const body = JSON.parse(requests[2].body);
   assert.equal(body.calibration_session_id, "cs-1");
   assert.match(body.idempotency_key, /call-1/);
@@ -138,29 +194,46 @@ test("qdash_run_pipeline checks pauses with the client, lists the session, and d
 test("qdash_run_pipeline launches into an open automatic session without reading its closing detail", async (t) => {
   // The detail route closes an open automatic session whose work ended; the launch must not read it.
   const automatic = { calibration_session_id: "cs-auto", chip_id: "64Qv3", status: "open", origin: "automatic" };
-  const others = Array.from({ length: 100 }, (_, index) => ({ calibration_session_id: `cs-${index}`, chip_id: "64Qv3", status: "closed" }));
+  const others = Array.from({ length: 100 }, (_, index) => ({
+    calibration_session_id: `cs-${index}`,
+    chip_id: "64Qv3",
+    status: "closed",
+  }));
   const { baseUrl, requests } = await fakeQDash(t, {
     "GET /agent-sessions": [NO_PAUSE],
-    "GET /calibration-sessions": [{ items: others, has_more: true }, { items: [automatic], has_more: false }],
-    "GET /calibration-sessions/cs-auto": [() => {
-      automatic.status = "closed";
-      return automatic;
-    }],
-    "POST /calibration-pipelines/execute": [() =>
-      automatic.status === "closed"
-        ? answered(409, { detail: "Calibration session cs-auto is closed; start a new one" })
-        : answered(201, { ...DISPATCHED, calibration_session_id: "cs-auto", pipeline_run_id: "cpr-1", replayed: false })],
+    "GET /calibration-sessions": [
+      { items: others, has_more: true },
+      { items: [automatic], has_more: false },
+    ],
+    "GET /calibration-sessions/cs-auto": [
+      () => {
+        automatic.status = "closed";
+        return automatic;
+      },
+    ],
+    "POST /calibration-pipelines/execute": [
+      () =>
+        automatic.status === "closed"
+          ? answered(409, { detail: "Calibration session cs-auto is closed; start a new one" })
+          : answered(201, {
+              ...DISPATCHED,
+              calibration_session_id: "cs-auto",
+              pipeline_run_id: "cpr-1",
+              replayed: false,
+            }),
+    ],
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token" });
   const params = { ...connection, chipId: "64Qv3", spec: SPEC, calibrationSessionId: "cs-auto" };
-  const result = await extensionTools().get("qdash_run_pipeline").execute("call-a", params, undefined, undefined, approved("call-a", "qdash_run_pipeline"));
+  const result = await extensionTools()
+    .get("qdash_run_pipeline")
+    .execute("call-a", params, undefined, undefined, approved("call-a", "qdash_run_pipeline"));
   assert.equal(result.details.started, true);
   assert.equal(automatic.status, "open");
-  assert.deepEqual(sdkRequests(requests).map((request) => `${request.key} ${request.query.skip ?? ""}`.trim()), [
-    "GET /calibration-sessions 0",
-    "GET /calibration-sessions 100",
-    "POST /calibration-pipelines/execute",
-  ]);
+  assert.deepEqual(
+    sdkRequests(requests).map((request) => `${request.key} ${request.query.skip ?? ""}`.trim()),
+    ["GET /calibration-sessions 0", "GET /calibration-sessions 100", "POST /calibration-pipelines/execute"],
+  );
 });
 
 test("qdash_run_pipeline dispatches nothing when the session is not the user's on that chip", async (t) => {
@@ -172,7 +245,9 @@ test("qdash_run_pipeline dispatches nothing when the session is not the user's o
     const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token" });
     const params = { ...connection, chipId: "64Qv3", spec: SPEC, calibrationSessionId: "cs-1" };
     await assert.rejects(
-      extensionTools().get("qdash_run_pipeline").execute("call-m", params, undefined, undefined, approved("call-m", "qdash_run_pipeline")),
+      extensionTools()
+        .get("qdash_run_pipeline")
+        .execute("call-m", params, undefined, undefined, approved("call-m", "qdash_run_pipeline")),
       /Calibration session preflight failed: cs-1 .*nothing dispatched/,
     );
     assert.equal(posts(requests, "/calibration-pipelines/execute").length, 0);
@@ -188,7 +263,9 @@ test("a preflight 503 reports no dispatch instead of advising a worker restart",
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token", retry_max_attempts: 1 });
   const params = { ...connection, chipId: "64Qv3", spec: SPEC, calibrationSessionId: "cs-1" };
   await assert.rejects(
-    extensionTools().get("qdash_run_pipeline").execute("call-p", params, undefined, undefined, approved("call-p", "qdash_run_pipeline")),
+    extensionTools()
+      .get("qdash_run_pipeline")
+      .execute("call-p", params, undefined, undefined, approved("call-p", "qdash_run_pipeline")),
     (error) => {
       assert.equal(error.name, "QDashPreflightError");
       assert.match(error.message, /nothing dispatched/);
@@ -203,21 +280,37 @@ test("a preflight 503 reports no dispatch instead of advising a worker restart",
 test("a pipeline answer without its recording is a result-unknown tool error, dispatched once", async (t) => {
   for (const [name, answer, extra] of [
     ["an old server", { ...DISPATCHED }, {}],
-    ["another session", { ...DISPATCHED, calibration_session_id: "cs-2", pipeline_run_id: "cpr-1" }, { calibrationSessionId: "cs-1" }],
-    ["a dropped decision", { ...DISPATCHED, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1" }, { calibrationSessionId: "cs-1", decisionId: "d-1" }],
+    [
+      "another session",
+      { ...DISPATCHED, calibration_session_id: "cs-2", pipeline_run_id: "cpr-1" },
+      { calibrationSessionId: "cs-1" },
+    ],
+    [
+      "a dropped decision",
+      { ...DISPATCHED, calibration_session_id: "cs-1", pipeline_run_id: "cpr-1" },
+      { calibrationSessionId: "cs-1", decisionId: "d-1" },
+    ],
   ]) {
     const { baseUrl, requests } = await fakeQDash(t, {
       "GET /agent-sessions": [NO_PAUSE],
-      "GET /calibration-sessions": [{ items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }], has_more: false }],
+      "GET /calibration-sessions": [
+        { items: [{ calibration_session_id: "cs-1", chip_id: "64Qv3", status: "open" }], has_more: false },
+      ],
       "POST /calibration-pipelines/execute": [answered(201, answer)],
     });
     const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token" });
     const params = { ...connection, chipId: "64Qv3", spec: SPEC, ...extra };
     await assert.rejects(
-      extensionTools().get("qdash_run_pipeline").execute("call-2", params, undefined, undefined, approved("call-2", "qdash_run_pipeline")),
+      extensionTools()
+        .get("qdash_run_pipeline")
+        .execute("call-2", params, undefined, undefined, approved("call-2", "qdash_run_pipeline")),
       (error) => {
         assert.match(error.message, /^Pipeline result unknown: .*Do not retry automatically/, name);
-        assert.match(error.message, /Do not start this run again; check execution exec-1 with qdash_get_execution, and tell the user\.$/, name);
+        assert.match(
+          error.message,
+          /Do not start this run again; check execution exec-1 with qdash_get_execution, and tell the user\.$/,
+          name,
+        );
         assert.equal(error.cause?.name, "QDashResultUnknownError", name);
         return true;
       },
@@ -233,7 +326,15 @@ test("a pipeline the server rejects with 422 reports its problems and is not sta
     "POST /calibration-pipelines/execute": [answered(422, { detail: { message: "invalid", problems } })],
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token" });
-  const result = await extensionTools().get("qdash_run_pipeline").execute("call-3", { ...connection, chipId: "64Qv3", spec: SPEC }, undefined, undefined, approved("call-3", "qdash_run_pipeline"));
+  const result = await extensionTools()
+    .get("qdash_run_pipeline")
+    .execute(
+      "call-3",
+      { ...connection, chipId: "64Qv3", spec: SPEC },
+      undefined,
+      undefined,
+      approved("call-3", "qdash_run_pipeline"),
+    );
   assert.equal(result.details.started, false);
   assert.equal(result.details.problemCount, 1);
   assert.equal(posts(requests, "/calibration-pipelines/execute").length, 1);
@@ -242,11 +343,20 @@ test("a pipeline the server rejects with 422 reports its problems and is not sta
 test("qdash_execute_flow dispatches a saved workflow once; an unrecorded answer is a result-unknown tool error", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, {
     "GET /agent-sessions": [NO_PAUSE],
-    "POST /flows/coherence_check/execute": [{ ...DISPATCHED, calibration_session_id: "auto-1", calibration_run_id: "cr-1" }, { ...DISPATCHED }],
+    "POST /flows/coherence_check/execute": [
+      { ...DISPATCHED, calibration_session_id: "auto-1", calibration_run_id: "cr-1" },
+      { ...DISPATCHED },
+    ],
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token", project_id: "p-1" });
   const tool = extensionTools().get("qdash_execute_flow");
-  const started = await tool.execute("call-4", { ...connection, name: "coherence_check", parameters: { qids: ["0"] } }, undefined, undefined, approved("call-4", "qdash_execute_flow"));
+  const started = await tool.execute(
+    "call-4",
+    { ...connection, name: "coherence_check", parameters: { qids: ["0"] } },
+    undefined,
+    undefined,
+    approved("call-4", "qdash_execute_flow"),
+  );
   assert.equal(started.details.started, true);
   assert.equal(started.details.calibrationRunId, "cr-1");
   const first = JSON.parse(posts(requests, "/flows/coherence_check/execute")[0].body);
@@ -254,7 +364,13 @@ test("qdash_execute_flow dispatches a saved workflow once; an unrecorded answer 
   assert.match(first.idempotency_key, /call-4/);
 
   await assert.rejects(
-    tool.execute("call-5", { ...connection, name: "coherence_check" }, undefined, undefined, approved("call-5", "qdash_execute_flow")),
+    tool.execute(
+      "call-5",
+      { ...connection, name: "coherence_check" },
+      undefined,
+      undefined,
+      approved("call-5", "qdash_execute_flow"),
+    ),
     /^Error: Workflow result unknown: .*reconcile the execution first\. Do not start this run again; check execution exec-1 with qdash_get_execution, and tell the user\.$/,
   );
   assert.equal(posts(requests, "/flows/coherence_check/execute").length, 2);
@@ -268,8 +384,20 @@ test("a dispatch acknowledged with truncated JSON is a result-unknown tool error
         "and page with skip until the rows are older than this launch, and tell the user\\.$",
     );
   const cases = [
-    ["qdash_run_pipeline", "/calibration-pipelines/execute", { chipId: "64Qv3", spec: SPEC }, /^Pipeline result unknown: .*may have started/, "chipId 64Qv3"],
-    ["qdash_execute_flow", "/flows/coherence_check/execute", { name: "coherence_check", parameters: { chip_id: "64Qv3" } }, /^Workflow result unknown: .*may have started/, "chipId 64Qv3"],
+    [
+      "qdash_run_pipeline",
+      "/calibration-pipelines/execute",
+      { chipId: "64Qv3", spec: SPEC },
+      /^Pipeline result unknown: .*may have started/,
+      "chipId 64Qv3",
+    ],
+    [
+      "qdash_execute_flow",
+      "/flows/coherence_check/execute",
+      { name: "coherence_check", parameters: { chip_id: "64Qv3" } },
+      /^Workflow result unknown: .*may have started/,
+      "chipId 64Qv3",
+    ],
     [
       "qdash_execute_flow",
       "/flows/coherence_check/execute",
@@ -331,10 +459,21 @@ test("qdash_save_metric_script validates with the client and creates the script 
     "POST /metric-scripts": [answered(201, saved)],
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token", project_id: "p-1" });
-  const result = await extensionTools().get("qdash_save_metric_script").execute("call-6", { ...connection, name: "T1", source: "src" }, undefined, undefined, approved("call-6", "qdash_save_metric_script"));
+  const result = await extensionTools()
+    .get("qdash_save_metric_script")
+    .execute(
+      "call-6",
+      { ...connection, name: "T1", source: "src" },
+      undefined,
+      undefined,
+      approved("call-6", "qdash_save_metric_script"),
+    );
   assert.equal(result.details.saved, true);
   assert.equal(result.details.scriptId, "ms_1");
-  assert.deepEqual(requests.map((request) => request.key), ["POST /metric-scripts/validate", "POST /metric-scripts"]);
+  assert.deepEqual(
+    requests.map((request) => request.key),
+    ["POST /metric-scripts/validate", "POST /metric-scripts"],
+  );
   assert.deepEqual(JSON.parse(requests[1].body), { name: "T1", source: "src" });
   assert.equal(requests[1].headers["x-project-id"], "p-1");
 });
@@ -342,12 +481,16 @@ test("qdash_save_metric_script validates with the client and creates the script 
 test("a username/password profile signs in once for every request of the call, with the password from password_env", async (t) => {
   const logins = [];
   const { baseUrl, requests } = await fakeQDash(t, {
-    "POST /auth/login": [({ text }) => {
-      logins.push(Object.fromEntries(new URLSearchParams(text)));
-      return { access_token: `jwt-${logins.length}`, token_type: "bearer" };
-    }],
+    "POST /auth/login": [
+      ({ text }) => {
+        logins.push(Object.fromEntries(new URLSearchParams(text)));
+        return { access_token: `jwt-${logins.length}`, token_type: "bearer" };
+      },
+    ],
     "GET /agent-sessions": [NO_PAUSE],
-    "POST /flows/coherence_check/execute": [{ ...DISPATCHED, calibration_session_id: "auto-1", calibration_run_id: "cr-1" }],
+    "POST /flows/coherence_check/execute": [
+      { ...DISPATCHED, calibration_session_id: "auto-1", calibration_run_id: "cr-1" },
+    ],
   });
   const previous = process.env.PI_QDASH_TEST_PASSWORD;
   process.env.PI_QDASH_TEST_PASSWORD = "s3cret";
@@ -355,8 +498,20 @@ test("a username/password profile signs in once for every request of the call, w
     if (previous === undefined) delete process.env.PI_QDASH_TEST_PASSWORD;
     else process.env.PI_QDASH_TEST_PASSWORD = previous;
   });
-  const connection = await profileFile(t, { base_url: baseUrl, username: "alice", password_env: "PI_QDASH_TEST_PASSWORD" });
-  const result = await extensionTools().get("qdash_execute_flow").execute("call-7", { ...connection, name: "coherence_check" }, undefined, undefined, approved("call-7", "qdash_execute_flow"));
+  const connection = await profileFile(t, {
+    base_url: baseUrl,
+    username: "alice",
+    password_env: "PI_QDASH_TEST_PASSWORD",
+  });
+  const result = await extensionTools()
+    .get("qdash_execute_flow")
+    .execute(
+      "call-7",
+      { ...connection, name: "coherence_check" },
+      undefined,
+      undefined,
+      approved("call-7", "qdash_execute_flow"),
+    );
   assert.equal(result.details.started, true);
   // The connection's reads and the SDK dispatch share one session, so one sign-in; the dispatch is sent once.
   assert.deepEqual(logins, [{ username: "alice", password: "s3cret" }]);
@@ -372,23 +527,67 @@ test("a 401 to the SDK's dispatch is reported once, not sent again", async (t) =
   });
   const connection = await profileFile(t, { base_url: baseUrl, api_token: "expired" });
   await assert.rejects(
-    extensionTools().get("qdash_execute_flow").execute("call-8", { ...connection, name: "coherence_check" }, undefined, undefined, approved("call-8", "qdash_execute_flow")),
-    (error) => error.name === "QDashAuthError" && error.statusCode === 401 && /Could not validate credentials/.test(error.message),
+    extensionTools()
+      .get("qdash_execute_flow")
+      .execute(
+        "call-8",
+        { ...connection, name: "coherence_check" },
+        undefined,
+        undefined,
+        approved("call-8", "qdash_execute_flow"),
+      ),
+    (error) =>
+      error.name === "QDashAuthError" &&
+      error.statusCode === 401 &&
+      /Could not validate credentials/.test(error.message),
   );
   assert.equal(sdkRequests(requests).length, 1);
 });
 
 test("a proxy profile is refused before anything is sent", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, {});
-  const connection = await profileFile(t, { base_url: baseUrl, api_token: "user-token", proxy: "http://proxy.example:3128" });
-  await assert.rejects(extensionTools().get("qdash_plan_pipeline").execute("t", { ...connection, chipId: "64Qv3", spec: SPEC }), /custom fetch/);
+  const connection = await profileFile(t, {
+    base_url: baseUrl,
+    api_token: "user-token",
+    proxy: "http://proxy.example:3128",
+  });
+  await assert.rejects(
+    extensionTools()
+      .get("qdash_plan_pipeline")
+      .execute("t", { ...connection, chipId: "64Qv3", spec: SPEC }),
+    /custom fetch/,
+  );
   assert.deepEqual(requests, []);
 });
 
 test("a host whose client has a custom fetch passes it to the SDK sessions through sdkSessionFactory", async (t) => {
   const { baseUrl, requests } = await fakeQDash(t, {
-    "GET /tasks/t-1/result": [{ task_id: "t-1", task_name: "CheckT1", qid: "6", chip_id: "C", status: "completed", execution_id: "e-1", output_parameters: {}, output_parameter_names: [], input_parameters: {}, run_parameters: {}, figure_path: [], json_figure_path: [], raw_data_path: [], re_executions: [] }],
-    "GET /executions/e-1": [{ name: "e", status: "completed", task: [{ task_id: "t-1", name: "CheckT1", qid: "6", status: "completed" }], note: {} }],
+    "GET /tasks/t-1/result": [
+      {
+        task_id: "t-1",
+        task_name: "CheckT1",
+        qid: "6",
+        chip_id: "C",
+        status: "completed",
+        execution_id: "e-1",
+        output_parameters: {},
+        output_parameter_names: [],
+        input_parameters: {},
+        run_parameters: {},
+        figure_path: [],
+        json_figure_path: [],
+        raw_data_path: [],
+        re_executions: [],
+      },
+    ],
+    "GET /executions/e-1": [
+      {
+        name: "e",
+        status: "completed",
+        task: [{ task_id: "t-1", name: "CheckT1", qid: "6", status: "completed" }],
+        note: {},
+      },
+    ],
     "GET /chips/C/qubits/6": [{ qid: "6", chip_id: "C", status: "ok", data: {} }],
   });
   const routed = [];
@@ -396,14 +595,25 @@ test("a host whose client has a custom fetch passes it to the SDK sessions throu
   const fetch = (input, init) => {
     const request = new Request(input, init);
     routed.push(request.url);
-    return globalThis.fetch(request.url.replace("http://qdash.internal", baseUrl), { method: request.method, headers: request.headers });
+    return globalThis.fetch(request.url.replace("http://qdash.internal", baseUrl), {
+      method: request.method,
+      headers: request.headers,
+    });
   };
-  const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.internal", apiToken: "user-token" }, { fetch }));
+  const client = new QDashConnection(
+    new QDash({ baseUrl: "http://qdash.internal", apiToken: "user-token" }, { fetch }),
+  );
   const tools = new Map();
-  registerTaskResultEvidenceTool({ registerTool: (tool) => tools.set(tool.name, tool) }, { makeClient: async () => client, sdk: sdkSessionFactory({ fetch }) });
+  registerTaskResultEvidenceTool(
+    { registerTool: (tool) => tools.set(tool.name, tool) },
+    { makeClient: async () => client, sdk: sdkSessionFactory({ fetch }) },
+  );
   const result = await tools.get("qdash_get_task_result_evidence").execute("t", { taskId: "t-1" });
   assert.equal(result.details.tool, "qdash_get_task_result_evidence");
-  assert.deepEqual(requests.map((request) => request.key), ["GET /tasks/t-1/result", "GET /executions/e-1", "GET /chips/C/qubits/6"]);
+  assert.deepEqual(
+    requests.map((request) => request.key),
+    ["GET /tasks/t-1/result", "GET /executions/e-1", "GET /chips/C/qubits/6"],
+  );
   assert.ok(routed.every((url) => url.startsWith("http://qdash.internal/")));
   assert.ok(requests.every((request) => request.headers.authorization === "Bearer user-token"));
 });

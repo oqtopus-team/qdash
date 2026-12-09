@@ -43,7 +43,8 @@ export function sumTurnUsage(entries: Iterable<Pick<EntryRecord, "model">>): Tur
       if (message.role !== "assistant") continue;
       const usage = (message as { usage?: MessageUsage }).usage;
       if (!usage) continue;
-      const parts = count(usage.input) + count(usage.output) + count(usage.cacheRead) + count(usage.cacheWrite);
+      const parts =
+        count(usage.input) + count(usage.output) + count(usage.cacheRead) + count(usage.cacheWrite);
       input += count(usage.input);
       output += count(usage.output);
       cacheRead += count(usage.cacheRead);
@@ -94,7 +95,9 @@ export async function turnUsage<C>(
   if (start !== undefined) {
     do {
       const page = await conversation.entries(
-        cursor ? { minEntryId: start, maxEntryId: answer } : { minEntryId: start, maxEntryId: answer, order: "ascending" },
+        cursor
+          ? { minEntryId: start, maxEntryId: answer }
+          : { minEntryId: start, maxEntryId: answer, order: "ascending" },
         PAGE_SIZE,
         cursor,
         context,

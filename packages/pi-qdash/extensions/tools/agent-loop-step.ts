@@ -55,15 +55,49 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       sessionId: Type.String(),
       taskName: Type.String({ description: "A task the session allows." }),
       qid: Type.String({ description: "One qubit the session allows." }),
-      parameterOverrides: Type.Optional(Type.Record(Type.String(), Type.Number(), { description: "Task inputs within the override bounds the session holds. A session qdash_create_agent_session created holds none, so leave this out there." })),
-      rationale: Type.String({ description: "Why this step, citing the evidence (results, evaluation, task knowledge, expert guidance)." }),
-      reconfigure: Type.Optional(Type.Boolean({ description: "Reconfigure the hardware before measuring; only when the session allows it." })),
-      sourceExecutionId: Type.Optional(Type.String({ description: "Execution the step was decided from, recorded for provenance." })),
-      repeatOfActionId: Type.Optional(Type.String({ description: "The finished action this step deliberately measures again with identical settings." })),
-      assessment: Type.Optional(Type.Union(ASSESSMENTS.map((value) => Type.Literal(value)), { description: "How you judged the result this step follows: pass, fail, or inconclusive. Omit when you did not judge one." })),
-      interpretation: Type.Optional(Type.String({ description: "Your concise reading of that result for the audit (2000 characters); defaults to rationale." })),
-      evidenceActionIds: Type.Optional(Type.Array(Type.String(), { description: "Actions of this session whose results the decision reads; defaults to the finished results no decision covers yet." })),
-      evaluationIds: Type.Optional(Type.Array(Type.String(), { description: "qcal_evaluate evaluations of those results." })),
+      parameterOverrides: Type.Optional(
+        Type.Record(Type.String(), Type.Number(), {
+          description:
+            "Task inputs within the override bounds the session holds. A session qdash_create_agent_session created holds none, so leave this out there.",
+        }),
+      ),
+      rationale: Type.String({
+        description: "Why this step, citing the evidence (results, evaluation, task knowledge, expert guidance).",
+      }),
+      reconfigure: Type.Optional(
+        Type.Boolean({ description: "Reconfigure the hardware before measuring; only when the session allows it." }),
+      ),
+      sourceExecutionId: Type.Optional(
+        Type.String({ description: "Execution the step was decided from, recorded for provenance." }),
+      ),
+      repeatOfActionId: Type.Optional(
+        Type.String({
+          description: "The finished action this step deliberately measures again with identical settings.",
+        }),
+      ),
+      assessment: Type.Optional(
+        Type.Union(
+          ASSESSMENTS.map((value) => Type.Literal(value)),
+          {
+            description:
+              "How you judged the result this step follows: pass, fail, or inconclusive. Omit when you did not judge one.",
+          },
+        ),
+      ),
+      interpretation: Type.Optional(
+        Type.String({
+          description: "Your concise reading of that result for the audit (2000 characters); defaults to rationale.",
+        }),
+      ),
+      evidenceActionIds: Type.Optional(
+        Type.Array(Type.String(), {
+          description:
+            "Actions of this session whose results the decision reads; defaults to the finished results no decision covers yet.",
+        }),
+      ),
+      evaluationIds: Type.Optional(
+        Type.Array(Type.String(), { description: "qcal_evaluate evaluations of those results." }),
+      ),
     }),
     async execute(
       toolCallId,
@@ -98,8 +132,13 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       // out. It is recorded before the dispatch, and the dispatch waits for QDash to confirm
       // it, so no measurement runs without its decision in the audit. Null when the step
       // follows no result and carries no assessment.
-      const audit = async (action: AgentActionResponse, evidence: string[], known: AgentDecisionResponse[] | null): Promise<DecisionOutcome | null> => {
-        if (!evidence.length && !params.evaluationIds?.length && !params.interpretation && !params.assessment) return null;
+      const audit = async (
+        action: AgentActionResponse,
+        evidence: string[],
+        known: AgentDecisionResponse[] | null,
+      ): Promise<DecisionOutcome | null> => {
+        if (!evidence.length && !params.evaluationIds?.length && !params.interpretation && !params.assessment)
+          return null;
         const evidenceActions = actionsById(evidence);
         return recordCallDecision(
           client,
@@ -124,13 +163,21 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
           ? {}
           : outcome.kind === "recorded"
             ? { decisionRecorded: true, decisionId: outcome.decision.decision_id }
-            : { decisionRecorded: false, decisionOutcome: outcome.kind, ...(outcome.quotaFull ? { auditFull: true } : {}) };
+            : {
+                decisionRecorded: false,
+                decisionOutcome: outcome.kind,
+                ...(outcome.quotaFull ? { auditFull: true } : {}),
+              };
       const dispatch = async (action: AgentActionResponse, how: string, outcome: DecisionOutcome | null) => {
         // Only a server that checks autonomous steps itself gets one dispatched.
         if (typeof action.autonomous !== "boolean") return refuse(UNVERIFIED_SERVER, { actionId: action.action_id });
         if (outcome !== null && outcome.kind !== "recorded") {
           const text = undispatchedText(outcome, action);
-          return toTextToolResult(text, { reason: text, ...actionSummary(action) }, { ...details, refused: true, actionId: action.action_id, ...auditDetails(outcome) });
+          return toTextToolResult(
+            text,
+            { reason: text, ...actionSummary(action) },
+            { ...details, refused: true, actionId: action.action_id, ...auditDetails(outcome) },
+          );
         }
         let executed: AgentActionResponse;
         try {
@@ -146,7 +193,10 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
         } catch (error) {
           const refusal = refusedByQDash(error);
           if (refusal === undefined) throw error;
-          return refuse(`QDash refused to dispatch action ${action.action_id}: ${refusal}. Nothing was dispatched; the action stays authorized. Read qdash_get_agent_session_context before the next step.${outcome ? `\n${outcome.line}` : ""}`, { actionId: action.action_id, ...auditDetails(outcome) });
+          return refuse(
+            `QDash refused to dispatch action ${action.action_id}: ${refusal}. Nothing was dispatched; the action stays authorized. Read qdash_get_agent_session_context before the next step.${outcome ? `\n${outcome.line}` : ""}`,
+            { actionId: action.action_id, ...auditDetails(outcome) },
+          );
         }
         const text = [
           `${how} action ${executed.action_id}: ${executed.task_name} on ${executed.qids.join(", ")}; execution ${executed.execution_status}${executed.execution_id ? ` ${executed.execution_id}` : ""}${executed.operation_id ? ` (operation ${executed.operation_id})` : ""}.`,
@@ -154,25 +204,47 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
           ...(outcome ? [outcome.line] : []),
           `Next: qdash_wait_agent_action with sessionId ${params.sessionId}, actionId ${executed.action_id}, waitForExecution true; then qdash_wait_execution, and read the result before choosing another step.`,
         ].join("\n");
-        return toTextToolResult(text, actionSummary(executed), { ...details, actionId: executed.action_id, dispatched: true, ...auditDetails(outcome) });
+        return toTextToolResult(text, actionSummary(executed), {
+          ...details,
+          actionId: executed.action_id,
+          dispatched: true,
+          ...auditDetails(outcome),
+        });
       };
       const rejectedText = (action: AgentActionResponse, lead: string, outcome: DecisionOutcome | null) =>
-        toTextToolResult(`${lead}${outcome ? `\n${outcome.line}` : ""}`, actionSummary(action), { ...details, refused: true, actionId: action.action_id, ...auditDetails(outcome) });
+        toTextToolResult(`${lead}${outcome ? `\n${outcome.line}` : ""}`, actionSummary(action), {
+          ...details,
+          refused: true,
+          actionId: action.action_id,
+          ...auditDetails(outcome),
+        });
 
       // The grant belongs to the user who approved the session, as QDash authenticates them.
-      const { context, actions, decisions, decisionsUnavailable, refusal } = await ownedSessionContext(client, params.sessionId, signal);
+      const { context, actions, decisions, decisionsUnavailable, refusal } = await ownedSessionContext(
+        client,
+        params.sessionId,
+        signal,
+      );
       if (refusal) return refuse(refusal, { state: context.state, createdBy: context.session.created_by });
       const byId = new Map(actions.map((action) => [action.action_id, action]));
       actionsById = (ids) => ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
       const unknownEvidence = (params.evidenceActionIds ?? []).filter((id) => !byId.has(id));
       if (unknownEvidence.length) {
-        return refuse(`${unknownEvidence.join(", ")} ${unknownEvidence.length === 1 ? "is not an action" : "are not actions"} of session ${params.sessionId}; nothing was proposed.`, { unknown: unknownEvidence });
+        return refuse(
+          `${unknownEvidence.join(", ")} ${unknownEvidence.length === 1 ? "is not an action" : "are not actions"} of session ${params.sessionId}; nothing was proposed.`,
+          { unknown: unknownEvidence },
+        );
       }
       // Without the session's decisions, the step cannot tell which results still need one.
       // It runs only when it follows no result and states no assessment, so nothing it would
       // record is lost; otherwise it stops before proposing, so no budget is used.
       if (decisionsUnavailable) {
-        const followsResult = actions.some((action) => action.action_type === "run_task" && action.decision === "authorized" && SETTLED_EXECUTION_STATUSES.has(String(action.execution_status).toLowerCase()));
+        const followsResult = actions.some(
+          (action) =>
+            action.action_type === "run_task" &&
+            action.decision === "authorized" &&
+            SETTLED_EXECUTION_STATUSES.has(String(action.execution_status).toLowerCase()),
+        );
         if (followsResult || params.evidenceActionIds?.length || params.interpretation || params.assessment) {
           const reason = decisionsUnavailable.unsupported
             ? "this QDash does not record audit decisions, and a step that follows a result needs its decision recorded first. Nothing was proposed or dispatched. Use the reviewed tools (qdash_submit_agent_action, qdash_execute_agent_action) with per-call approval, or a QDash release that records decisions."
@@ -186,13 +258,18 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       const replayed = actionOfCall(actions, key);
       if (replayed) {
         const outcome = await audit(replayed, evidence, decisions);
-        if (replayed.decision !== "authorized") return rejectedText(replayed, `Not run: QDash rejected this step earlier: ${replayed.reason}`, outcome);
+        if (replayed.decision !== "authorized")
+          return rejectedText(replayed, `Not run: QDash rejected this step earlier: ${replayed.reason}`, outcome);
         return dispatch(replayed, "Continued", outcome);
       }
 
       const decision = decideAgentStep(context, actions, params);
       if (decision.kind === "refuse") {
-        return toTextToolResult(`Not run: ${decision.reason}`, { state: context.state, reason: decision.reason, next: context.next }, { ...details, refused: true, state: context.state });
+        return toTextToolResult(
+          `Not run: ${decision.reason}`,
+          { state: context.state, reason: decision.reason, next: context.next },
+          { ...details, refused: true, state: context.state },
+        );
       }
       if (decision.kind === "reuse") {
         const action = actions.find((item) => item.action_id === decision.actionId)!;
@@ -219,7 +296,10 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       } catch (error) {
         const refusal = refusedByQDash(error);
         if (refusal === undefined) throw error;
-        return refuse(`QDash refused the step: ${refusal}. Nothing was recorded and no action budget was used. Read qdash_get_agent_session_context before choosing again.`, { state: context.state });
+        return refuse(
+          `QDash refused the step: ${refusal}. Nothing was recorded and no action budget was used. Read qdash_get_agent_session_context before choosing again.`,
+          { state: context.state },
+        );
       }
       if (proposed.decision === "authorized" && proposed.autonomous !== true) {
         return refuse(UNVERIFIED_SERVER, { actionId: proposed.action_id });
@@ -227,7 +307,11 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       byId.set(proposed.action_id, proposed);
       const outcome = await audit(proposed, evidence, decisions);
       if (proposed.decision !== "authorized") {
-        return rejectedText(proposed, `Not run: QDash rejected the step: ${proposed.reason}. The proposal used one action of the session budget; it was not executed.`, outcome);
+        return rejectedText(
+          proposed,
+          `Not run: QDash rejected the step: ${proposed.reason}. The proposal used one action of the session budget; it was not executed.`,
+          outcome,
+        );
       }
       return dispatch(proposed, "Dispatched", outcome);
     },
@@ -247,15 +331,29 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
     parameters: Type.Object({
       ...connectionParams,
       sessionId: Type.String(),
-      reason: Type.Union(INTERVENTION_REASONS.map((reason) => Type.Literal(reason)), {
-        description: "unknown_outcome, recovery_exhausted, evaluation_failed, platform_error, policy_limit, or agent_request.",
-      }),
+      reason: Type.Union(
+        INTERVENTION_REASONS.map((reason) => Type.Literal(reason)),
+        {
+          description:
+            "unknown_outcome, recovery_exhausted, evaluation_failed, platform_error, policy_limit, or agent_request.",
+        },
+      ),
       summary: Type.String({ description: "What happened, in at most a few sentences (2000 characters)." }),
       question: Type.String({ description: "The concrete question for the expert (2000 characters)." }),
       taskName: Type.Optional(Type.String()),
       qids: Type.Optional(Type.Array(Type.String())),
-      attemptActionIds: Type.Optional(Type.Array(Type.String(), { description: "Actions of this session the expert should look at, at most 20." })),
-      assessment: Type.Optional(Type.Union(ASSESSMENTS.map((value) => Type.Literal(value)), { description: "How you judged the latest result: pass, fail, or inconclusive. Omit when you did not judge one." })),
+      attemptActionIds: Type.Optional(
+        Type.Array(Type.String(), { description: "Actions of this session the expert should look at, at most 20." }),
+      ),
+      assessment: Type.Optional(
+        Type.Union(
+          ASSESSMENTS.map((value) => Type.Literal(value)),
+          {
+            description:
+              "How you judged the latest result: pass, fail, or inconclusive. Omit when you did not judge one.",
+          },
+        ),
+      ),
     }),
     async execute(
       toolCallId,
@@ -289,7 +387,11 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
         let refusal: string | null;
         ({ context, actions, decisions, refusal } = await ownedSessionContext(client, params.sessionId, signal));
         if (refusal) {
-          return toTextToolResult(`Not recorded: ${refusal}`, { state: context.state, reason: refusal }, { ...details, refused: true, state: context.state });
+          return toTextToolResult(
+            `Not recorded: ${refusal}`,
+            { state: context.state, reason: refusal },
+            { ...details, refused: true, state: context.state },
+          );
         }
         if (!context.may_request_human) {
           const reason =
@@ -298,13 +400,21 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
               : context.state === "in_flight"
                 ? `${context.next} Then record the intervention with the finished result.`
                 : context.next;
-          return toTextToolResult(`Not recorded: ${reason}`, { state: context.state, reason }, { ...details, refused: true, state: context.state });
+          return toTextToolResult(
+            `Not recorded: ${reason}`,
+            { state: context.state, reason },
+            { ...details, refused: true, state: context.state },
+          );
         }
       }
       const byId = new Map(actions.map((action) => [action.action_id, action]));
       const unknown = (params.attemptActionIds ?? []).filter((id) => !existing && !byId.has(id));
       if (unknown.length) {
-        return toTextToolResult(`Not recorded: ${unknown.join(", ")} ${unknown.length === 1 ? "is not an action" : "are not actions"} of session ${params.sessionId}.`, { unknown }, { ...details, refused: true });
+        return toTextToolResult(
+          `Not recorded: ${unknown.join(", ")} ${unknown.length === 1 ? "is not an action" : "are not actions"} of session ${params.sessionId}.`,
+          { unknown },
+          { ...details, refused: true },
+        );
       }
       const attempts = (params.attemptActionIds ?? []).slice(0, 20).flatMap((id) => {
         const action = byId.get(id);
@@ -341,7 +451,11 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
         } catch (error) {
           const refusal = refusedByQDash(error);
           if (refusal === undefined) throw error;
-          return toTextToolResult(`Not recorded: QDash refused the intervention: ${refusal}`, { reason: refusal }, { ...details, refused: true });
+          return toTextToolResult(
+            `Not recorded: QDash refused the intervention: ${refusal}`,
+            { reason: refusal },
+            { ...details, refused: true },
+          );
         }
       }
       // The escalation is a decision too: recorded after the intervention, so the session is
@@ -384,8 +498,18 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
       const decisionDetails =
         recorded.kind === "recorded"
           ? { decisionRecorded: true, decisionId: recorded.decision.decision_id }
-          : { decisionRecorded: false, decisionOutcome: recorded.kind, ...(recorded.quotaFull ? { auditFull: true } : {}) };
-      return toTextToolResult(text, intervention, { ...details, interventionId: intervention.intervention_id, paused, pageUrl: page, ...decisionDetails });
+          : {
+              decisionRecorded: false,
+              decisionOutcome: recorded.kind,
+              ...(recorded.quotaFull ? { auditFull: true } : {}),
+            };
+      return toTextToolResult(text, intervention, {
+        ...details,
+        interventionId: intervention.intervention_id,
+        paused,
+        pageUrl: page,
+        ...decisionDetails,
+      });
     },
   });
 }

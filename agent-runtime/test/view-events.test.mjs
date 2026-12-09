@@ -184,7 +184,9 @@ test("a window that moved past the stream names the gap, and its entries stream 
   const result = {
     id: 3,
     kind: "pi.tool-result",
-    model: [{ role: "toolResult", toolCallId: "g1", toolName: "bash", isError: false, content: [] }],
+    model: [
+      { role: "toolResult", toolCallId: "g1", toolName: "bash", isError: false, content: [] },
+    ],
   };
   const answer = {
     id: 4,
@@ -337,7 +339,12 @@ async function watchGated(conversation, context, gate) {
       return conversation.entries(...args);
     },
   };
-  const stream = new ViewEventStream(source, watch.value, (event) => out.push(...toNdjsonEvents(event)), context);
+  const stream = new ViewEventStream(
+    source,
+    watch.value,
+    (event) => out.push(...toNdjsonEvents(event)),
+    context,
+  );
   const idle = deferred();
   watch.start(async (call) => {
     if (call.kind !== "value") return;
@@ -450,7 +457,9 @@ test("an aborted turn drains its tool call's end", async () => {
   const { harness, conversation, context } = await openConversation({
     tools: [blocking],
     responses: [
-      fauxAssistantMessage([fauxToolCall("qdash_query", {}, { id: "q1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("qdash_query", {}, { id: "q1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("never")),
     ],
   });
@@ -467,7 +476,9 @@ test("an aborted turn drains its tool call's end", async () => {
 
     assert.deepEqual(assertOnce(out, "tool_start"), ["q1"]);
     const ends = out.filter((line) => line.type === "tool_end");
-    assert.deepEqual(ends, [{ type: "tool_end", name: "qdash_query", isError: true, id: "q1", entry_id: "13" }]);
+    assert.deepEqual(ends, [
+      { type: "tool_end", name: "qdash_query", isError: true, id: "q1", entry_id: "13" },
+    ]);
     assert.equal(answerOf(out), "");
   } finally {
     await harness.close(context);
@@ -518,7 +529,9 @@ async function openBurst() {
     replay: "safe",
     execute: async (params) => ({ output: [{ type: "text", text: String(params.n) }] }),
   });
-  const calls = Array.from({ length: CALLS }, (_, n) => fauxToolCall("echo", { n }, { id: `e${n}` }));
+  const calls = Array.from({ length: CALLS }, (_, n) =>
+    fauxToolCall("echo", { n }, { id: `e${n}` }),
+  );
   return openConversation({
     tools: [echo],
     history: "Earlier answer.",
@@ -557,7 +570,10 @@ test("a revision whose window dropped entries the stream had not seen reads them
     // The listener now gets the burst folded into one revision, its window moved past the stream.
     gate.resolve();
     await idle;
-    assert.ok(pushed.some((revision) => revision.before !== undefined), "window never dropped entries");
+    assert.ok(
+      pushed.some((revision) => revision.before !== undefined),
+      "window never dropped entries",
+    );
     assert.ok(reads.entries > 0, "the gap was not read");
     await stream.finish(watch);
     assertBurst(out);
@@ -597,12 +613,16 @@ test("a steer placed first after the watch's first value follows the newest answ
   const toolResult = (id) => ({
     id,
     kind: "pi.toolResult",
-    model: [{ role: "toolResult", toolCallId: "c" + id, toolName: "t", content: [], isError: false }],
+    model: [
+      { role: "toolResult", toolCallId: "c" + id, toolName: "t", content: [], isError: false },
+    ],
   });
   const placedAfter = (initial) => {
     const translator = new ViewEventTranslator(view(initial));
     const next = steerEntry(100, "late");
-    const placed = translator.advance(view([...initial, next])).find((event) => event.type === "steer_placed");
+    const placed = translator
+      .advance(view([...initial, next]))
+      .find((event) => event.type === "steer_placed");
     return placed.answer;
   };
   const older = answer(2, "Old answer.");
@@ -616,16 +636,28 @@ test("a steer placed first after the watch's first value follows the newest answ
   assert.equal(placedAfter([user, older, steerEntry(5)]), "");
   assert.equal(placedAfter([user, older, toolResult(5)]), "");
   assert.equal(placedAfter([user, older, { ...user, id: 5 }]), "");
-  for (const stop of ["toolUse", "error", "aborted"]) assert.equal(placedAfter([user, older, answer(5, "x", stop)]), "", stop);
+  for (const stop of ["toolUse", "error", "aborted"])
+    assert.equal(placedAfter([user, older, answer(5, "x", stop)]), "", stop);
   assert.equal(placedAfter([]), "");
 });
 
 test("a user's message after an answer leaves a steer placed next with no answer to follow", () => {
-  const done = { id: 2, kind: "pi.assistant", model: [{ role: "assistant", content: [{ type: "text", text: "A" }], stopReason: "stop" }] };
+  const done = {
+    id: 2,
+    kind: "pi.assistant",
+    model: [{ role: "assistant", content: [{ type: "text", text: "A" }], stopReason: "stop" }],
+  };
   const translator = new ViewEventTranslator(view([user, done]));
   const next = { id: 3, kind: "pi.user", model: [{ role: "user", content: "next" }] };
-  const steerEntry = { id: 4, kind: "qdash.steer", data: { requestId: "s" }, model: [{ role: "user", content: "s" }] };
-  const placed = translator.advance(view([user, done, next, steerEntry])).find((event) => event.type === "steer_placed");
+  const steerEntry = {
+    id: 4,
+    kind: "qdash.steer",
+    data: { requestId: "s" },
+    model: [{ role: "user", content: "s" }],
+  };
+  const placed = translator
+    .advance(view([user, done, next, steerEntry]))
+    .find((event) => event.type === "steer_placed");
   assert.equal(placed.answer, "");
 });
 
@@ -665,7 +697,12 @@ test("the turn's own message reports only an answer given since the watch starte
   {
     const initial = [userAt(1, "Q1"), answer(2, "A1")];
     const translator = new ViewEventTranslator(view(initial));
-    const steer = { id: 3, kind: "qdash.steer", data: { requestId: "s" }, model: [{ role: "user", content: "s" }] };
+    const steer = {
+      id: 3,
+      kind: "qdash.steer",
+      data: { requestId: "s" },
+      model: [{ role: "user", content: "s" }],
+    };
     const events = translator.advance(view([...initial, steer, answer(4, "A2"), userAt(5, "Q2")]));
     assert.equal(events.find((event) => event.type === "steer_placed").answer, "A1");
     assert.equal(placedUser(events).answer, "A2");
@@ -714,20 +751,34 @@ const fixedSource = (entries) => ({
 test("a tool result names its durable entry, whatever ID the model gave the call", () => {
   const translator = new ViewEventTranslator(view([user]));
   // A local model reuses one call ID in every round: the entries still tell the calls apart.
-  const out = lines(translator, view([user, asksFor(2, "call_0"), resultOf(3, "call_0")], { run: RUN }));
+  const out = lines(
+    translator,
+    view([user, asksFor(2, "call_0"), resultOf(3, "call_0")], { run: RUN }),
+  );
   assert.deepEqual(
     out.filter((line) => line.type === "tool_end"),
     [{ type: "tool_end", name: "qcal_evaluate", isError: false, id: "call_0", entry_id: "3" }],
   );
   const again = lines(
     translator,
-    view([user, asksFor(2, "call_0"), resultOf(3, "call_0"), asksFor(4, "call_0"), resultOf(5, "call_0")], {
-      run: RUN,
-    }),
+    view(
+      [
+        user,
+        asksFor(2, "call_0"),
+        resultOf(3, "call_0"),
+        asksFor(4, "call_0"),
+        resultOf(5, "call_0"),
+      ],
+      {
+        run: RUN,
+      },
+    ),
   );
   // The second round reuses the ID: it is a new call, started and ended under its own entry.
   assert.deepEqual(
-    again.filter((line) => line.type === "tool_start" || line.type === "tool_end").map((line) => [line.type, line.id, line.entry_id]),
+    again
+      .filter((line) => line.type === "tool_start" || line.type === "tool_end")
+      .map((line) => [line.type, line.id, line.entry_id]),
     [
       ["tool_start", "call_0", undefined],
       ["tool_end", "call_0", "5"],
@@ -758,7 +809,9 @@ test("a tool result committed before the turn's own message is marked as an earl
   );
   await stream.push(view(entries, {}));
   assert.deepEqual(
-    out.filter((line) => line.type === "tool_end" || line.type === "turn_start").map((line) => [line.type, line.id, line.before_turn]),
+    out
+      .filter((line) => line.type === "tool_end" || line.type === "turn_start")
+      .map((line) => [line.type, line.id, line.before_turn]),
     [
       ["tool_end", "a", true],
       ["turn_start", undefined, undefined],
@@ -778,10 +831,16 @@ test("a stream bounded to one turn translates nothing of the turn after it", asy
     asksFor(6, "call_1"),
     resultOf(7, "call_1"),
   ];
-  const running = { run: RUN, tools: [{ callId: "call_2", name: "qcal_evaluate", status: "running" }] };
+  const running = {
+    run: RUN,
+    tools: [{ callId: "call_2", name: "qcal_evaluate", status: "running" }],
+  };
   const out = [];
   const stream = new ViewEventStream(
-    { ...fixedSource(entries), watch: async () => ({ value: view(entries, running), stop: async () => ({ kind: "ended" }) }) },
+    {
+      ...fixedSource(entries),
+      watch: async () => ({ value: view(entries, running), stop: async () => ({ kind: "ended" }) }),
+    },
     { entries: [], docs: {}, before: 1 },
     (event) => out.push(...toNdjsonEvents(event)),
     BACKGROUND_CONTEXT,
@@ -792,7 +851,9 @@ test("a stream bounded to one turn translates nothing of the turn after it", asy
   await stream.push(view(entries, running));
   await stream.finish({ stop: async () => ({ kind: "ended" }) });
   assert.deepEqual(
-    out.filter((line) => line.type === "tool_start" || line.type === "tool_end").map((line) => [line.type, line.entry_id ?? line.id]),
+    out
+      .filter((line) => line.type === "tool_start" || line.type === "tool_end")
+      .map((line) => [line.type, line.entry_id ?? line.id]),
     [
       ["tool_start", "call_0"],
       ["tool_end", "3"],
@@ -802,21 +863,42 @@ test("a stream bounded to one turn translates nothing of the turn after it", asy
 });
 
 test("a bounded stream reads the turn's entries a moved window dropped, and no later ones", async () => {
-  const entries = [message(1, "A"), asksFor(2, "x"), resultOf(3, "x"), said(4, "answer A"), message(5, "B"), said(6, "answer B")];
+  const entries = [
+    message(1, "A"),
+    asksFor(2, "x"),
+    resultOf(3, "x"),
+    said(4, "answer A"),
+    message(5, "B"),
+    said(6, "answer B"),
+  ];
   const asked = [];
   const source = {
-    watch: async () => ({ value: view(entries.slice(4), {}, 4), stop: async () => ({ kind: "ended" }) }),
+    watch: async () => ({
+      value: view(entries.slice(4), {}, 4),
+      stop: async () => ({ kind: "ended" }),
+    }),
     entries: async (query) => {
       asked.push([query.minEntryId, query.maxEntryId]);
       return { items: entries.filter((e) => e.id >= query.minEntryId && e.id <= query.maxEntryId) };
     },
   };
   const out = [];
-  const stream = new ViewEventStream(source, { entries: [], docs: {}, before: 1 }, (event) => out.push(...toNdjsonEvents(event)), BACKGROUND_CONTEXT, undefined, undefined, 4);
+  const stream = new ViewEventStream(
+    source,
+    { entries: [], docs: {}, before: 1 },
+    (event) => out.push(...toNdjsonEvents(event)),
+    BACKGROUND_CONTEXT,
+    undefined,
+    undefined,
+    4,
+  );
   // The window starts at B: everything of A is behind it.
   await stream.push(view(entries.slice(4), {}, 4));
   await stream.finish({ stop: async () => ({ kind: "ended" }) });
   assert.deepEqual(asked, [[2, 4]]);
   assert.equal(answerOf(out), "answer A");
-  assert.deepEqual(out.filter((line) => line.type === "tool_end").map((line) => line.entry_id), ["3"]);
+  assert.deepEqual(
+    out.filter((line) => line.type === "tool_end").map((line) => line.entry_id),
+    ["3"],
+  );
 });

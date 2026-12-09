@@ -1,7 +1,7 @@
 import { RouterContextProvider } from "@tanstack/react-router";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatDockProvider, useChatDock } from "../ChatDockContext";
 import { AgentChatSessionProvider, useAgentChatSessionContext } from "../AgentChatSessionContext";

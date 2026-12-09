@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { NotificationsMenu } from "@/components/layout/NotificationsMenu";
 import { renderWithRouter } from "@/test/router";

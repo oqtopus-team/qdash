@@ -57,7 +57,8 @@ function readGraph(spec: unknown): { root: string; nodes: Map<string, Node> } | 
     const element = spec.elements[id];
     if (!isPlainObject(element) || typeof element.type !== "string") return undefined;
     const children = element.children ?? [];
-    if (!Array.isArray(children) || children.some((child) => typeof child !== "string")) return undefined;
+    if (!Array.isArray(children) || children.some((child) => typeof child !== "string"))
+      return undefined;
     if (children.length > 0 && !CONTAINERS.has(element.type)) return undefined;
     nodes.set(id, { type: element.type, children: children as string[] });
   }
@@ -105,7 +106,11 @@ function unusedId(nodes: Map<string, Node>): string {
 }
 
 export function normalizeUiTopology(spec: unknown): UiTopologyResult {
-  const unchanged = (problems: string[] = []): UiTopologyResult => ({ spec, repairs: [], problems });
+  const unchanged = (problems: string[] = []): UiTopologyResult => ({
+    spec,
+    repairs: [],
+    problems,
+  });
   const graph = readGraph(spec);
   if (!graph) return unchanged();
   const { root } = graph;
@@ -154,14 +159,20 @@ export function normalizeUiTopology(spec: unknown): UiTopologyResult {
     for (const p of redundant) {
       if (!drop.has(p)) drop.set(p, new Set());
       drop.get(p)!.add(child);
-      repairs.push(`removed "${child}" from "${p}".children; it is already inside "${kept[0]}" there`);
+      repairs.push(
+        `removed "${child}" from "${p}".children; it is already inside "${kept[0]}" there`,
+      );
     }
   }
   if (problems.length > 0) return unchanged(problems);
   for (const [p, children] of drop) {
     const node = nodes.get(p)!;
     node.children = node.children.filter((child) => !children.has(child));
-    for (const child of children) parentsOf.set(child, parentsOf.get(child)!.filter((q) => q !== p));
+    for (const child of children)
+      parentsOf.set(
+        child,
+        parentsOf.get(child)!.filter((q) => q !== p),
+      );
   }
 
   // 3. Orphans: tops of the forest other than the root, in element order.
@@ -198,5 +209,9 @@ export function normalizeUiTopology(spec: unknown): UiTopologyResult {
         : { type: "Stack", props: { direction: "vertical" }, children: node.children },
     ]),
   );
-  return { spec: { ...(spec as Record<string, unknown>), root: newRoot, elements }, repairs, problems: [] };
+  return {
+    spec: { ...(spec as Record<string, unknown>), root: newRoot, elements },
+    repairs,
+    problems: [],
+  };
 }

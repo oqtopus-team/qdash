@@ -2,10 +2,22 @@
 
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 
-import { CONTEXT_ENTRY_TYPE, contextStatusLine, qdashContext, saveGlobalContext, setQDashContext } from "./qdash-context.js";
+import {
+  CONTEXT_ENTRY_TYPE,
+  contextStatusLine,
+  qdashContext,
+  saveGlobalContext,
+  setQDashContext,
+} from "./qdash-context.js";
 import { makeClient } from "../connection/qdash-client.js";
 
-export type QDashContextUi = { ui: { theme?: Theme; setStatus: (key: string, value: string) => void; setWidget?: (key: string, lines: string[]) => void } };
+export type QDashContextUi = {
+  ui: {
+    theme?: Theme;
+    setStatus: (key: string, value: string) => void;
+    setWidget?: (key: string, lines: string[]) => void;
+  };
+};
 
 export type QDashContextSync = {
   /** Record the current context in the session and in the global context file. */

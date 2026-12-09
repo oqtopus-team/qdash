@@ -68,6 +68,13 @@ export function latestImages(entries: ReadonlyArray<EntryLike>, max = 1): ImageB
  * `selectEvaluationFigures`). When a message holds several figures (expected
  * figure first, measured last), the last `max` are kept.
  */
-export function latestFigures(entries: ReadonlyArray<EntryLike>, max = 1, taskName?: string): LatestFigures {
-  return selectEvaluationFigures(newestMessages(entries), { max, ...(taskName ? { taskName } : {}) });
+export function latestFigures(
+  entries: ReadonlyArray<EntryLike>,
+  max = 1,
+  taskName?: string,
+): LatestFigures {
+  return selectEvaluationFigures(newestMessages(entries), {
+    max,
+    ...(taskName ? { taskName } : {}),
+  });
 }

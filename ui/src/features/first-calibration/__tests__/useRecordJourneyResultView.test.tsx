@@ -1,6 +1,6 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useRecordJourneyResultView } from "@/features/first-calibration/useRecordJourneyResultView";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";

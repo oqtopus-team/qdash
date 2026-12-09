@@ -79,7 +79,12 @@ export async function loadAgentLoopContext(
   client: QDashConnection,
   sessionId: string,
   options: { withCandidates?: boolean; signal?: AbortSignal } = {},
-): Promise<{ context: AgentLoopContext; actions: AgentActionResponse[]; decisions: AgentDecisionResponse[] | null; decisionsUnavailable: DecisionsUnavailable | null }> {
+): Promise<{
+  context: AgentLoopContext;
+  actions: AgentActionResponse[];
+  decisions: AgentDecisionResponse[] | null;
+  decisionsUnavailable: DecisionsUnavailable | null;
+}> {
   const read = <T>(promise: Promise<T>, what: string) => withAbort(promise, options.signal, what);
   let session = await read(client.getAgentSession(sessionId), `Agent session ${sessionId}`);
   let actions: AgentActionResponse[] = [];
@@ -101,7 +106,10 @@ export async function loadAgentLoopContext(
     await Promise.all(
       candidateActionIds(actions).map(async (actionId) => {
         try {
-          candidates.set(actionId, await read(client.listAgentActionCandidates(sessionId, actionId), `Candidates of ${actionId}`));
+          candidates.set(
+            actionId,
+            await read(client.listAgentActionCandidates(sessionId, actionId), `Candidates of ${actionId}`),
+          );
         } catch (error) {
           if (options.signal?.aborted) throw error;
           candidates.set(actionId, { error: errorText(error) });
@@ -111,7 +119,14 @@ export async function loadAgentLoopContext(
   }
   const decisions = listed.items;
   return {
-    context: buildAgentLoopContext({ session, actions, interventions, candidates, snapshotConsistent: consistent, decisions }),
+    context: buildAgentLoopContext({
+      session,
+      actions,
+      interventions,
+      candidates,
+      snapshotConsistent: consistent,
+      decisions,
+    }),
     actions,
     decisions,
     decisionsUnavailable: listed.items === null ? listed.unavailable : null,
@@ -120,10 +135,16 @@ export async function loadAgentLoopContext(
 
 /** Why the session's decisions could not be listed: an older release (404/405) or a failed read. */
 type DecisionsUnavailable = { unsupported: boolean; reason: string };
-type DecisionList = { items: AgentDecisionResponse[]; unavailable?: undefined } | { items: null; unavailable: DecisionsUnavailable };
+type DecisionList =
+  | { items: AgentDecisionResponse[]; unavailable?: undefined }
+  | { items: null; unavailable: DecisionsUnavailable };
 
 /** The session's decisions, or why QDash did not list them. */
-export async function listDecisions(client: QDashConnection, sessionId: string, signal: AbortSignal | undefined): Promise<DecisionList> {
+export async function listDecisions(
+  client: QDashConnection,
+  sessionId: string,
+  signal: AbortSignal | undefined,
+): Promise<DecisionList> {
   try {
     return { items: await withAbort(client.listAgentDecisions(sessionId), signal, `Decisions of ${sessionId}`) };
   } catch (error) {
@@ -181,7 +202,12 @@ export async function recordCallDecision(
   const existing =
     known?.find((item) => item.idempotency_key === key) ??
     (fields.nextActionId ? known?.find((item) => item.next_action_id === fields.nextActionId) : undefined);
-  if (existing) return { kind: "recorded", line: `Audit: ${what} ${existing.decision_id} was already recorded for this step.`, decision: existing };
+  if (existing)
+    return {
+      kind: "recorded",
+      line: `Audit: ${what} ${existing.decision_id} was already recorded for this step.`,
+      decision: existing,
+    };
   try {
     const decision = await withAbort(
       client.recordAgentDecision(sessionId, {
@@ -196,17 +222,30 @@ export async function recordCallDecision(
       "Recording the decision",
     );
     const cited = decision.evidence_action_ids.length ? ` on ${decision.evidence_action_ids.join(", ")}` : "";
-    return { kind: "recorded", line: `Audit: recorded ${what} ${decision.decision_id}${cited} (next ${decision.next_action}).`, decision };
+    return {
+      kind: "recorded",
+      line: `Audit: recorded ${what} ${decision.decision_id}${cited} (next ${decision.next_action}).`,
+      decision,
+    };
   } catch (error) {
     if (signal?.aborted) throw error;
     const status = sdkStatusCode(error);
     const reason = errorText(error);
     if (status === 404 || status === 405) {
-      return { kind: "unsupported", line: `Audit: the ${what} was NOT recorded: this QDash does not record decisions.`, reason: "this QDash does not record decisions" };
+      return {
+        kind: "unsupported",
+        line: `Audit: the ${what} was NOT recorded: this QDash does not record decisions.`,
+        reason: "this QDash does not record decisions",
+      };
     }
     if (status !== undefined && status >= 400 && status < 500) {
       const quotaFull = status === 409 && QUOTA_FULL.test(reason);
-      return { kind: "refused", line: `Audit: the ${what} was NOT recorded: QDash refused it (${reason}).`, reason, quotaFull };
+      return {
+        kind: "refused",
+        line: `Audit: the ${what} was NOT recorded: QDash refused it (${reason}).`,
+        reason,
+        quotaFull,
+      };
     }
     return {
       kind: "uncertain",
@@ -217,7 +256,10 @@ export async function recordCallDecision(
 }
 
 /** Why a step whose decision was not recorded was not dispatched, and how to continue. */
-export function undispatchedText(outcome: Exclude<DecisionOutcome, { kind: "recorded" }>, action: AgentActionResponse): string {
+export function undispatchedText(
+  outcome: Exclude<DecisionOutcome, { kind: "recorded" }>,
+  action: AgentActionResponse,
+): string {
   const kept = `Action ${action.action_id} is authorized but was not dispatched; nothing ran.`;
   const again = `Call qdash_run_agent_session_step again with the same task, qubit, and overrides: it reuses action ${action.action_id} without using more of the action budget, and dispatches only once the decision is recorded.`;
   if (outcome.kind === "uncertain") {
@@ -233,7 +275,10 @@ export function undispatchedText(outcome: Exclude<DecisionOutcome, { kind: "reco
 }
 
 /** The user QDash authenticated this client as, or undefined when QDash cannot say. */
-export async function signedInUser(client: QDashConnection, signal: AbortSignal | undefined): Promise<string | undefined> {
+export async function signedInUser(
+  client: QDashConnection,
+  signal: AbortSignal | undefined,
+): Promise<string | undefined> {
   try {
     const user = await withAbort(client.getCurrentUser(), signal, "Signed-in user");
     return typeof user?.username === "string" && user.username ? user.username : undefined;
@@ -251,8 +296,17 @@ export async function ownedSessionContext(
   client: QDashConnection,
   sessionId: string,
   signal: AbortSignal | undefined,
-): Promise<{ context: AgentLoopContext; actions: AgentActionResponse[]; decisions: AgentDecisionResponse[] | null; decisionsUnavailable: DecisionsUnavailable | null; refusal: string | null }> {
-  const [loaded, username] = await Promise.all([loadAgentLoopContext(client, sessionId, { signal }), signedInUser(client, signal)]);
+): Promise<{
+  context: AgentLoopContext;
+  actions: AgentActionResponse[];
+  decisions: AgentDecisionResponse[] | null;
+  decisionsUnavailable: DecisionsUnavailable | null;
+  refusal: string | null;
+}> {
+  const [loaded, username] = await Promise.all([
+    loadAgentLoopContext(client, sessionId, { signal }),
+    signedInUser(client, signal),
+  ]);
   return { ...loaded, refusal: sessionOwnerRefusal(loaded.context.session, username) };
 }
 

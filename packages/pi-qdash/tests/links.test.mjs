@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dashboardPagePath, executionPagePath, forumPostPagePath, metricScriptPagePath, qdashObjectLinks, qdashWebBaseUrl } from "../.test-dist/lib/render/links.js";
+import {
+  dashboardPagePath,
+  executionPagePath,
+  forumPostPagePath,
+  metricScriptPagePath,
+  qdashObjectLinks,
+  qdashWebBaseUrl,
+} from "../.test-dist/lib/render/links.js";
 
 const client = { config: { baseUrl: "https://qdash.example/api" } };
 
@@ -29,13 +36,20 @@ test("an execution without a known chip uses the id-only route that redirects", 
 test("QDASH_WEB_URL overrides the web base derived from the API base URL", () => {
   assert.equal(qdashWebBaseUrl(client, {}), "https://qdash.example");
   assert.equal(qdashWebBaseUrl(client, { QDASH_WEB_URL: "https://qdash.lab.example/ " }), "https://qdash.lab.example");
-  assert.equal(qdashWebBaseUrl({ config: { baseUrl: "http://api:5715" } }, { QDASH_WEB_URL: "http://localhost:5714" }), "http://localhost:5714");
+  assert.equal(
+    qdashWebBaseUrl({ config: { baseUrl: "http://api:5715" } }, { QDASH_WEB_URL: "http://localhost:5714" }),
+    "http://localhost:5714",
+  );
   assert.equal(qdashWebBaseUrl({ config: { baseUrl: "http://api:5715" } }, { QDASH_WEB_URL: "" }), "http://api:5715");
 });
 
 test("metric scripts and dashboards link to their pages", () => {
   assert.equal(metricScriptPagePath("ms_1"), "/dashboards/scripts/ms_1");
   assert.equal(dashboardPagePath("cd/1"), "/dashboards/cd%2F1");
-  assert.deepEqual(qdashObjectLinks(client, { script_id: "ms_1" }), { metric_script: "https://qdash.example/dashboards/scripts/ms_1" });
-  assert.deepEqual(qdashObjectLinks(client, { dashboard_id: "cd_1" }), { dashboard: "https://qdash.example/dashboards/cd_1" });
+  assert.deepEqual(qdashObjectLinks(client, { script_id: "ms_1" }), {
+    metric_script: "https://qdash.example/dashboards/scripts/ms_1",
+  });
+  assert.deepEqual(qdashObjectLinks(client, { dashboard_id: "cd_1" }), {
+    dashboard: "https://qdash.example/dashboards/cd_1",
+  });
 });
