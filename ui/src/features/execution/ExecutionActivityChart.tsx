@@ -24,17 +24,11 @@ import {
   shortActivityDate,
   toActivityColumn,
 } from "./executionActivityBlocks";
-
-const ACTIVITY_WINDOWS = [7, 30, 90] as const;
-export type ActivityWindow = (typeof ACTIVITY_WINDOWS)[number];
-export const DEFAULT_ACTIVITY_WINDOW: ActivityWindow = 30;
-
-/**
- * Seven daily columns are too sparse to read, so the 7-day window asks for 6-hour buckets:
- * 28 columns, about as dense as the 30-day window.
- */
-const activityGranularity = (days: ActivityWindow): ActivityGranularity =>
-  days === 7 ? "6h" : "day";
+import {
+  ACTIVITY_WINDOWS,
+  type ActivityWindow,
+  executionActivityParams,
+} from "./executionListQueries";
 
 /** Tallest column in blocks; denser buckets are drawn with one block per several executions. */
 const MAX_BLOCKS = 20;
@@ -109,14 +103,14 @@ export function ExecutionActivityChart({
   onDateSelect,
 }: ExecutionActivityChartProps) {
   const palette = chartTheme(useIsDarkTheme());
-  const { data, isLoading, isError } = useGetExecutionActivity(
-    { chip_id: chipId, days, timezone: DEFAULT_TIMEZONE, granularity: activityGranularity(days) },
-    { query: { enabled: !!chipId, refetchInterval: 60_000 } },
-  );
+  const params = executionActivityParams(chipId, days);
+  const { data, isLoading, isError } = useGetExecutionActivity(params, {
+    query: { enabled: !!chipId, refetchInterval: 60_000 },
+  });
   const activity = data?.data;
   const buckets = useMemo(() => activity?.buckets ?? [], [activity]);
   const timeZone = activity?.timezone ?? DEFAULT_TIMEZONE;
-  const granularity: ActivityGranularity = activity?.granularity ?? activityGranularity(days);
+  const granularity: ActivityGranularity = activity?.granularity ?? params.granularity;
   const sixHour = granularity === "6h";
 
   const { scale, columns, rows, totals } = useMemo(() => {

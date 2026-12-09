@@ -181,7 +181,6 @@ vi.mock("@/components/ui/Toast", () => ({
 }));
 
 vi.mock("@/features/execution/ExecutionActivityChart", () => ({
-  DEFAULT_ACTIVITY_WINDOW: 30,
   ExecutionActivityChart: ({
     days,
     selectedDate,
