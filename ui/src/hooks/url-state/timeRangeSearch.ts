@@ -7,7 +7,7 @@ import { dateToDateTimeLocal } from "@/lib/utils/datetime";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The last `days` days up to now, as `datetime-local` values for `start` and `end`. */
-export function lastDaysRange(days: number): { start: string; end: string } {
+function lastDaysRange(days: number): { start: string; end: string } {
   const now = new Date();
   return {
     start: dateToDateTimeLocal(new Date(now.getTime() - days * DAY_MS)),

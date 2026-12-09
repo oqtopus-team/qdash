@@ -44,7 +44,6 @@ export function TimeSeriesView() {
     setSelectedParameter,
     setSelectedParameters,
     setSelectedTag,
-    isInitialized,
   } = useAnalysisUrlState();
 
   // Secondary axis state (derived from URL state)
@@ -144,14 +143,9 @@ export function TimeSeriesView() {
   // Fetch tags
   const { data: tagsResponse, isLoading: isLoadingTags } = useListTags();
 
-  // Set default chip when URL is initialized and no chip is selected
+  // Select the most recently installed chip when the URL names none
   useEffect(() => {
-    if (
-      isInitialized &&
-      !selectedChip &&
-      chipsResponse?.data?.chips &&
-      chipsResponse.data.chips.length > 0
-    ) {
+    if (!selectedChip && chipsResponse?.data?.chips && chipsResponse.data.chips.length > 0) {
       // Sort chips by installation date and select the most recent one
       const sortedChips = [...chipsResponse.data.chips].sort((a, b) => {
         const dateA = a.installed_at ? new Date(a.installed_at).getTime() : 0;
@@ -160,7 +154,7 @@ export function TimeSeriesView() {
       });
       setSelectedChip(sortedChips[0].chip_id);
     }
-  }, [isInitialized, selectedChip, chipsResponse, setSelectedChip]);
+  }, [selectedChip, chipsResponse, setSelectedChip]);
 
   // Set default parameter when metrics load
   useEffect(() => {

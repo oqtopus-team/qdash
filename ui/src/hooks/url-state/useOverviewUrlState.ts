@@ -1,46 +1,89 @@
 import { useCallback } from "react";
 
-import { parseAsString, parseAsStringLiteral, useQueryState } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
 
+import { dateTimeLocalToDate } from "@/lib/utils/datetime";
+
+import { timeRangeSearchShape, useTimeRangeSearch } from "./timeRangeSearch";
 import { SELECTION_MODES, type SelectionMode } from "./types";
 
-interface UseOverviewUrlStateResult {
-  selectedChip: string;
-  selectionMode: SelectionMode;
-  setSelectedChip: (chip: string) => void;
-  setSelectionMode: (mode: SelectionMode) => void;
-}
+/** The values the Overview page URL leaves out: the route strips them from every navigation. */
+export const OVERVIEW_SEARCH_DEFAULTS = { mode: "latest" } as const;
 
 /**
- * Chip and selection mode of the Overview page, in the `chip` and `mode` URL params the Metrics
- * page also uses; an unknown mode reads as `latest`, as on the Metrics page. It stays on `nuqs` until its route moves to `validateSearch` together with
- * `useRangeModeUrlState`, which the page also reads.
+ * The Overview page's URL: the chip, how each entity's value is picked (`mode`), and the `start`
+ * and `end` of the time range, in the params the Metrics page also uses. A missing, repeated or
+ * unknown `mode` reads as `latest`.
+ */
+export const overviewSearchSchema = z.object({
+  chip: z.string().optional().catch(undefined),
+  mode: z.enum(SELECTION_MODES).catch(OVERVIEW_SEARCH_DEFAULTS.mode),
+  ...timeRangeSearchShape,
+});
+
+type OverviewSearch = z.output<typeof overviewSearchSchema>;
+
+interface UseOverviewUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
+  selectedChip: string;
+  selectionMode: SelectionMode;
+  startDate: string;
+  endDate: string;
+  /** Both `start` and `end` are in the URL as valid datetime-local values. */
+  hasUrlRange: boolean;
+  setSelectedChip: (chip: string) => void;
+  setSelectionMode: (mode: SelectionMode) => void;
+  setStartDate: (date: string) => void;
+  setEndDate: (date: string) => void;
+  setQuickRange: (days: number) => void;
+}
+
+const overviewRoute = getRouteApi("/_auth/overview");
+
+/**
+ * Chip, selection mode and time range of the Overview page, kept in the URL so reload and a
+ * shared link restore them. Each change replaces the current history entry, as it did under
+ * `nuqs`.
  */
 export function useOverviewUrlState(): UseOverviewUrlStateResult {
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
-  const [selectionMode, setSelectionModeState] = useQueryState(
-    "mode",
-    parseAsStringLiteral(SELECTION_MODES),
+  const { chip, mode, start, end } = overviewRoute.useSearch();
+  const navigate = overviewRoute.useNavigate();
+
+  const update = useCallback(
+    (changes: Partial<OverviewSearch>) => {
+      void navigate({
+        search: (prev) => ({ ...prev, ...changes }),
+        replace: true,
+        hash: true,
+        resetScroll: false,
+      });
+    },
+    [navigate],
   );
+
+  const range = useTimeRangeSearch({ start, end }, update);
 
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      void setSelectedChipState(chip || null);
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setSelectionMode = useCallback(
-    (mode: SelectionMode) => {
-      void setSelectionModeState(mode === "latest" ? null : mode);
-    },
-    [setSelectionModeState],
-  );
+  const setSelectionMode = useCallback((next: SelectionMode) => update({ mode: next }), [update]);
 
   return {
-    selectedChip: selectedChip ?? "",
-    selectionMode: selectionMode ?? "latest",
+    selectedChip: chip ?? "",
+    selectionMode: mode,
+    startDate: range.startDate,
+    endDate: range.endDate,
+    hasUrlRange:
+      start !== undefined &&
+      end !== undefined &&
+      dateTimeLocalToDate(start) !== null &&
+      dateTimeLocalToDate(end) !== null,
     setSelectedChip,
     setSelectionMode,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
   };
 }

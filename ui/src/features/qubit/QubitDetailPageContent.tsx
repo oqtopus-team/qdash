@@ -20,7 +20,7 @@ import { TaskSelector } from "@/components/selectors/TaskSelector";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
-import { useQubitDetailUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import { useQubitDetailUrlState } from "@/hooks/url-state";
 import { dateToDateTimeLocal, toIsoSeconds } from "@/lib/utils/datetime";
 
 /**
@@ -31,17 +31,16 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
   const {
     selectedChip,
     selectedTask,
-    qubitViewMode,
+    qubitViewMode: viewMode,
+    startDate,
+    endDate,
     setSelectedChip,
     setSelectedTask,
-    setQubitViewMode,
-    isInitialized,
+    setQubitViewMode: setViewMode,
+    setStartDate,
+    setEndDate,
+    setQuickRange,
   } = useQubitDetailUrlState();
-
-  const viewMode = qubitViewMode as "dashboard" | "timeseries" | "history";
-  const setViewMode = setQubitViewMode;
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange } = useRangeModeUrlState();
   const [selectedCooldownId, setSelectedCooldownId] = useState<string | null>(null);
   const startAt = toIsoSeconds(startDate);
   const endAt = toIsoSeconds(endDate);
@@ -59,10 +58,10 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
 
   // Update selected chip if different from URL
   useEffect(() => {
-    if (isInitialized && chipId && chipId !== selectedChip) {
+    if (chipId && chipId !== selectedChip) {
       setSelectedChip(chipId);
     }
-  }, [isInitialized, chipId, selectedChip, setSelectedChip]);
+  }, [chipId, selectedChip, setSelectedChip]);
 
   // Get filtered tasks for qubit type
   const filteredTasks = (taskInfoData?.data?.tasks || []).filter(
@@ -71,13 +70,13 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
 
   // Set default task if none selected
   useEffect(() => {
-    if (isInitialized && !selectedTask && filteredTasks.length > 0) {
+    if (!selectedTask && filteredTasks.length > 0) {
       setSelectedTask(filteredTasks[0].name);
     }
-  }, [isInitialized, selectedTask, filteredTasks, setSelectedTask]);
+  }, [selectedTask, filteredTasks, setSelectedTask]);
 
   // Show skeleton during initial loading
-  if (!isInitialized || isChipLoading || isSettingsLoading || isTaskInfoLoading) {
+  if (isChipLoading || isSettingsLoading || isTaskInfoLoading) {
     return <QubitDetailPageSkeleton />;
   }
 

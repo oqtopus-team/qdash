@@ -48,8 +48,6 @@ vi.mock("@/hooks/url-state", () => ({
     selectionMode: "latest",
     setSelectedChip: vi.fn(),
     setSelectionMode: vi.fn(),
-  }),
-  useRangeModeUrlState: () => ({
     startDate: "2026-06-01T00:00",
     endDate: "2026-06-08T00:00",
     setStartDate: vi.fn(),

@@ -12,22 +12,15 @@ import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useAnalysisUrlState } from "@/hooks/url-state";
 
-type AnalyzeView = "timeseries" | "histogram" | "cdf" | "correlation";
-
 export function AnalysisPageContent() {
-  // URL state management for view type
-  const { analysisViewType, setAnalysisViewType, isInitialized } = useAnalysisUrlState();
-  const currentView = (analysisViewType || "timeseries") as AnalyzeView;
-  const setCurrentView = (view: string) => {
-    setAnalysisViewType(view);
-  };
+  const { analysisViewType: currentView, setAnalysisViewType } = useAnalysisUrlState();
 
   // Check loading state for initial skeleton
   const { isLoading: isChipsLoading } = useListChips();
   const { isLoading: isConfigLoading } = useMetricsConfig();
 
   // Show skeleton during initial loading
-  if (!isInitialized || isChipsLoading || isConfigLoading) {
+  if (isChipsLoading || isConfigLoading) {
     return <AnalysisPageSkeleton />;
   }
 
@@ -44,7 +37,7 @@ export function AnalysisPageContent() {
           ariaLabel="Analysis view"
           className="overflow-x-auto"
           value={currentView}
-          onValueChange={setCurrentView}
+          onValueChange={setAnalysisViewType}
           items={[
             { value: "timeseries", label: "Time Series" },
             { value: "histogram", label: "Histogram" },
