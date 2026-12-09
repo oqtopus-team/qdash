@@ -30,7 +30,6 @@ from qdash.datamodel.two_qubit_execution_mode import (
     TwoQubitExecutionMode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.service.results import TwoQubitResult, build_two_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets
@@ -86,9 +85,9 @@ def _cr_scheduler(session: ExecutionRuntime) -> CRScheduler:
     return CRScheduler(
         session.username,
         session.chip_id,
-        wiring_config_path=str(get_qubex_paths().wiring_yaml(session.chip_id)),
         project_id=session.project_id,
         mux_mapping=session.mux_mapping,
+        backend_name=session.backend_name,
     )
 
 

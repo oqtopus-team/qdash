@@ -20,7 +20,6 @@ from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     validate_one_qubit_execution_mode,
 )
-from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.engine import OneQubitScheduler
 from qdash.workflow.service._internal.scheduling_tasks import (
     calibrate_mux_qubits as _calibrate_mux_qubits,
@@ -80,9 +79,9 @@ class OneQubitStrategy(ABC):
         """
         ...
 
-    def _get_wiring_config_path(self, chip_id: str) -> str:
-        """Get the wiring config path for a chip."""
-        return str(get_qubex_paths().wiring_yaml(chip_id))
+    def _get_wiring_config_path(self, chip_id: str) -> str | None:
+        """An explicit wiring file for ``chip_id``; ``None`` uses the session backend's."""
+        return None
 
     def _scheduler(self, session: ExecutionRuntime) -> OneQubitScheduler:
         """One-qubit scheduler on the chip wiring and the session's pinned MUX mapping."""
@@ -90,6 +89,7 @@ class OneQubitStrategy(ABC):
             chip_id=session.chip_id,
             wiring_config_path=self._get_wiring_config_path(session.chip_id),
             mux_mapping=session.mux_mapping,
+            backend_name=session.backend_name,
         )
 
     def _filter_qids(self, qids: list[str], allowed_qids: list[str] | None) -> list[str]:

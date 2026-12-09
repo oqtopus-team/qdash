@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, ClassVar
 
 from typing_extensions import override
@@ -6,6 +7,10 @@ from typing_extensions import override
 from qdash.datamodel.task import TaskTypes
 from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.backends.fake.faults import raise_validation_fault
+from qdash.workflow.backends.qubex.configuration_mode import (
+    env_configuration_mode,
+    session_configuration_mode,
+)
 from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
 from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
@@ -16,6 +21,18 @@ class FakeBackend(BaseBackend):
     name: str = "fake"
     # Qubex tasks routed to the fake backend persist their outputs like fake tasks.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "fake")
+
+    @override
+    @classmethod
+    def default_wiring_config_path(cls, chip_id: str) -> Path:
+        """The simulator reads the same Qubex-compatible ``wiring.yaml`` as hardware."""
+        return get_qubex_paths().wiring_yaml(chip_id)
+
+    @override
+    @classmethod
+    def default_configuration_mode(cls) -> str | None:
+        """The same ``QUBEX_CONFIGURATION_MODE`` default as the Qubex backend."""
+        return env_configuration_mode()
 
     def __init__(self, config: Mapping[str, Any]) -> None:
         """Initialize the Fake backend with a configuration dictionary."""
@@ -50,6 +67,10 @@ class FakeBackend(BaseBackend):
 
         chip_id = self._config.get("chip_id", "64Q")
         qubex_paths = get_qubex_paths()
+        configuration_mode = session_configuration_mode(self._config)
+        layout_kwargs: dict[str, Any] = (
+            {"configuration_mode": configuration_mode} if configuration_mode is not None else {}
+        )
         self._exp = FakeExperiment(
             chip_id=chip_id,
             qubits=qubits or None,
@@ -59,11 +80,7 @@ class FakeBackend(BaseBackend):
             classifier_dir=self._config.get("classifier_dir", "."),
             readout_duration=self._config.get("readout_duration"),
             calib_note_path=self._config.get("note_path", str(qubex_paths.default_calib_note_path)),
-            **(
-                {"configuration_mode": self._config["configuration_mode"]}
-                if "configuration_mode" in self._config
-                else {}
-            ),
+            **layout_kwargs,
         )
         self._exp.connect()
 

@@ -20,6 +20,7 @@ from qdash.workflow.calibtasks.base import (
     BaseTask,
     PreProcessResult,
     RunResult,
+    batch_run_stub,
 )
 from qdash.workflow.calibtasks.qubex import context_restore
 from qdash.workflow.calibtasks.qubex.context_restore import (
@@ -395,6 +396,7 @@ class QubexTask(BaseTask):
         return artifacts
 
     @override
+    @batch_run_stub
     def batch_run(self, backend: "QubexBackend", qids: list[str]) -> RunResult:
         """Default implementation for batch run.
 

@@ -13,11 +13,12 @@ from qdash.common.execution_resources import (
     ExecutionResourceScope,
     resolve_execution_resource_scope,
 )
-from qdash.common.mux_mapping import MuxMappingError, check_qubex_mux_mapping
+from qdash.common.mux_mapping import MuxMappingError
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.workflow.backends.base import BaseBackend
 
 
 class RuntimeTopology:
@@ -49,15 +50,21 @@ class RuntimeTopology:
                 raise
         return self.resolved
 
-    def qubex_mux_mapping(self) -> MuxMapping:
-        """:attr:`mux_mapping`, checked against the layout Qubex drives.
+    def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None:
+        """The mapping an execution on ``backend`` schedules with.
+
+        A backend that ``requires_mux_mapping`` gets :attr:`mux_mapping` checked
+        by its ``validate_mux_mapping``; any other backend gets
+        :meth:`usable_mux_mapping`.
 
         Raises:
-            MuxMappingError: If the mapping cannot be resolved, or Qubex would
-                drive different MUXes or slots than QDash schedules.
+            MuxMappingError: If ``backend`` requires a mapping and it cannot be
+                resolved, or the backend cannot drive it.
         """
+        if not backend.requires_mux_mapping:
+            return self.usable_mux_mapping()
         mapping = self.mux_mapping
-        check_qubex_mux_mapping(mapping)
+        backend.validate_mux_mapping(mapping)
         return mapping
 
     def usable_mux_mapping(self) -> MuxMapping | None:

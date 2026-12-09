@@ -210,26 +210,32 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
     )
 
 
-# Concrete backends the engine may name. Lower an entry when you remove an import and
-# delete it at zero; never raise one.
-_ENGINE_CONCRETE_BACKEND_IMPORTS = (
+# Concrete backends and their task packages that workflow core code must not name. The
+# engine, service and worker reach a backend through `BaseBackend` hooks, the registry
+# (`backend_class`, `build_backend`) and `BaseTask`, so a custom backend runs without
+# editing them.
+_CONCRETE_BACKEND_IMPORTS = (
     "qdash.workflow.backends.qubex",
     "qdash.workflow.backends.fake",
+    "qdash.workflow.calibtasks.qubex",
+    "qdash.workflow.calibtasks.fake",
 )
-_ENGINE_CONCRETE_BACKEND_BASELINE: dict[str, int] = {
-    "src/qdash/workflow/engine/scheduler/wiring.py": 1,
-}
+_BACKEND_AGNOSTIC_ROOTS = (
+    "src/qdash/workflow/engine",
+    "src/qdash/workflow/service",
+    "src/qdash/workflow/worker",
+)
 
 
-def test_engine_does_not_grow_concrete_backend_imports() -> None:
-    """The engine reaches backends through `BaseBackend` and the registry, not by class."""
-    counts = _import_counts(["src/qdash/workflow/engine"], _ENGINE_CONCRETE_BACKEND_IMPORTS)
-    violations = _ratchet_violations(counts, _ENGINE_CONCRETE_BACKEND_BASELINE)
+def test_workflow_core_does_not_import_concrete_backends() -> None:
+    """The engine, service and worker never import a concrete backend or its tasks."""
+    violations = sorted(_import_counts(_BACKEND_AGNOSTIC_ROOTS, _CONCRETE_BACKEND_IMPORTS))
 
     assert not violations, (
-        "The workflow engine must not import a concrete backend. Depend on `BaseBackend` "
-        "and add a hook there, or build the backend through `qdash.workflow.backends`:\n"
-        + "\n".join(violations)
+        "Workflow core code must not import a concrete backend. Depend on `BaseBackend` "
+        "and add a class-level hook there (resolve the class with "
+        "`qdash.workflow.backends.backend_class`), or build the backend through "
+        "`qdash.workflow.backends`:\n" + "\n".join(violations)
     )
 
 

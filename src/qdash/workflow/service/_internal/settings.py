@@ -29,6 +29,7 @@ from typing_extensions import override
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     normalize_default_run_parameters,
     normalize_task_parameters,
@@ -93,16 +94,18 @@ class GitHubPolicy(BaseModel):
         """The policy the deployment configures for runs on ``backend_name``.
 
         Reads ``github.enabled`` (default ``true``) and ``github.branch``
-        (default ``"main"``) from ``config/app/workflow.yaml``. Only the qubex
-        backend reads and writes the configuration repository, so every other
-        backend, such as ``fake``, gets :meth:`disabled`.
+        (default ``"main"``) from ``config/app/workflow.yaml``. Only a backend
+        whose ``supports_config_sync()`` holds reads and writes the configuration
+        repository, so every other backend, such as ``fake``, gets :meth:`disabled`.
         """
         from qdash.common.config.loader import ConfigLoader
 
         github_settings = ConfigLoader.load_workflow().get("github") or {}
         if not isinstance(github_settings, dict):
             raise ValueError("workflow.github must be a mapping")  # noqa: TRY004  # invalid config value, like the branch check
-        if github_settings.get("enabled", True) is not True or backend_name != "qubex":
+        if github_settings.get("enabled", True) is not True:
+            return cls.disabled()
+        if not backend_class(backend_name).supports_config_sync():
             return cls.disabled()
         branch = github_settings.get("branch", "main")
         if not isinstance(branch, str) or not branch:

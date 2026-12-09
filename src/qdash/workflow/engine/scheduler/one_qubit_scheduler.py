@@ -153,18 +153,23 @@ class OneQubitScheduler:
         chip_id: str,
         wiring_config_path: str | Path | None = None,
         mux_mapping: MuxMapping | None = None,
+        *,
+        backend_name: str | None = None,
     ) -> None:
         """Initialize 1-qubit scheduler.
 
         Args:
             chip_id: Chip ID (e.g., "64Qv3", "144Qv2")
             wiring_config_path: Path to wiring.yaml configuration file.
-                If None, uses the default QubexPaths wiring path.
+                If None, uses the wiring file ``backend_name`` declares.
             mux_mapping: MUX membership resolved from the chip topology. If None,
                 the legacy convention applies (MUX N owns qubits 4N..4N+3).
+            backend_name: Backend whose wiring file applies when
+                ``wiring_config_path`` is None; the default backend if None.
         """
         self.chip_id = chip_id
         self.wiring_config_path = wiring_config_path
+        self.backend_name = backend_name
         self.mux_mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
         self._wiring_config: list[dict[str, Any]] | None = None
         self._mux_box_map: dict[int, set[str]] | None = None
@@ -175,7 +180,9 @@ class OneQubitScheduler:
     def _load_wiring_config(self) -> list[dict[str, Any]]:
         """Load wiring configuration from YAML file (cached per instance)."""
         if self._wiring_config is None:
-            self._wiring_config = load_wiring_config(self.chip_id, self.wiring_config_path)
+            self._wiring_config = load_wiring_config(
+                self.chip_id, self.wiring_config_path, backend_name=self.backend_name
+            )
         return self._wiring_config
 
     @staticmethod

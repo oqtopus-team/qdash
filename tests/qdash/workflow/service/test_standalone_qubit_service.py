@@ -269,7 +269,7 @@ def test_legacy_unbounded_chip_skips_membership_checks() -> None:
 def test_all_qubit_targets_include_mux_members_and_standalone_qubits() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         mapping = cast("MuxMapping", mux_mapping)
         return mapping.qids_for_muxes(self.mux_ids, self.exclude_qids)
@@ -293,7 +293,7 @@ def test_all_qubit_targets_may_exclude_every_mux_member() -> None:
 def test_all_qubit_targets_skip_muxes_emptied_by_prefixed_exclusions() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         return cast("MuxMapping", mux_mapping).qids_for_muxes(self.mux_ids, self.exclude_qids)
 
@@ -317,9 +317,10 @@ def test_all_mux_targets_reject_a_declared_mux_without_wiring(tmp_path) -> None:
             {"chip-x": [{"mux": 9, "ctrl": ["A-0", "A-1", "A-2", "A-3"], "read_out": "RA"}]}
         )
     )
-    paths = MagicMock()
-    paths.wiring_yaml.return_value = wiring
-    with patch("qdash.workflow.service.targets.get_qubex_paths", return_value=paths):
+    with patch(
+        "qdash.workflow.engine.scheduler.wiring.default_wiring_path",
+        return_value=wiring,
+    ):
         with pytest.raises(MuxMappingError, match=r"MUXes \[4\].*no row in the wiring"):
             AllMuxTargets().to_qids("chip-x", mux_mapping=_mapping())
         with pytest.raises(MuxMappingError, match=r"MUXes \[4\]"):
@@ -346,7 +347,7 @@ def test_all_qubit_targets_on_a_chip_without_mux_skip_wiring() -> None:
 def test_all_qubit_targets_without_topology_match_all_mux_targets() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         return []
 
@@ -359,7 +360,7 @@ def test_all_qubit_targets_without_topology_match_all_mux_targets() -> None:
 def test_all_mux_targets_select_only_declared_muxes() -> None:
     captured: list[list[int]] = []
 
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         captured.append(list(self.mux_ids))
         return []
 
@@ -440,7 +441,10 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
 def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
-    service = cast("ExecutionRuntime", SimpleNamespace(chip_id="chip-x", mux_mapping=_mapping()))
+    service = cast(
+        "ExecutionRuntime",
+        SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
+    )
 
     with pytest.raises(ValueError, match=r"standalone qubits \['6'\]"):
         ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "6"]))

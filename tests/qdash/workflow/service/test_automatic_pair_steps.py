@@ -53,10 +53,6 @@ def groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     Scheduler.calls = []
     monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", run)
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", Scheduler)
-    monkeypatch.setattr(
-        "qdash.workflow.service.steps.two_qubit.get_qubex_paths",
-        lambda: SimpleNamespace(wiring_yaml=lambda chip: "wiring.yaml"),
-    )
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)
     return ran
@@ -65,6 +61,7 @@ def groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 def _session() -> ExecutionRuntime:
     session = SimpleNamespace(
         chip_id="chip",
+        backend_name="qubex",
         username="alice",
         project_id="project",
         plan_digest=None,

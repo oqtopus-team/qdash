@@ -33,16 +33,8 @@ def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
     from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
     ensure_backend_tasks_loaded(backend_name)
-    # These implementations declare the interface but cannot execute a batch.
-    # Compare methods so inherited stubs are rejected regardless of class names.
-    unsupported: set[object] = {BaseTask.batch_run}
-    if backend_name in {"qubex", "fake"}:
-        from qdash.workflow.calibtasks.fake.base import FakeTask
-        from qdash.workflow.calibtasks.qubex.base import QubexTask
-
-        unsupported |= {QubexTask.batch_run, FakeTask.batch_run}
     return {
-        name: task_class.batch_run not in unsupported
+        name: task_class.supports_batch_run()
         for name, task_class in BaseTask.registry.get(backend_name, {}).items()
     }
 

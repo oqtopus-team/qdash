@@ -166,7 +166,11 @@ class BringUp(CalibrationStep):
             strategy = get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
         else:
-            qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+            qids = targets.to_qids(
+                session.chip_id,
+                mux_mapping=session.mux_mapping,
+                backend_name=session.backend_name,
+            )
             _, standalone_qids = session.mux_mapping.partition_qids(qids)
             if standalone_qids:
                 # Bring-up runs MUX-level tasks; a standalone qubit has no MUX.

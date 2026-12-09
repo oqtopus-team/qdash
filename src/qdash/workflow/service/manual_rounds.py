@@ -26,7 +26,7 @@ from qdash.common.manual_rounds import (
     qubit_candidate_issues,
     qubit_round_issues,
 )
-from qdash.workflow.backends.qubex.paths import get_qubex_paths
+from qdash.workflow.engine.scheduler.wiring import default_wiring_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,14 +39,21 @@ if TYPE_CHECKING:
 MANUAL_STAGE_RESULT = "1q_manual"
 
 
-def chip_wiring(chip_id: str, mux_mapping: MuxMapping | None = None) -> list[dict[str, Any]]:
+def chip_wiring(
+    chip_id: str,
+    mux_mapping: MuxMapping | None = None,
+    *,
+    backend_name: str | None = None,
+) -> list[dict[str, Any]]:
     """The MUX entries of the chip's wiring.yaml, as the schedulers read it.
 
-    A topology without any MUX needs no wiring: its qubits are all standalone.
+    The file is the one ``backend_name`` (default: the deployment's default
+    backend) declares. A topology without any MUX needs no wiring: its qubits
+    are all standalone.
     """
     if not needs_wiring(mux_mapping):
         return []
-    return load_wiring_entries(get_qubex_paths().wiring_yaml(chip_id), chip_id)
+    return load_wiring_entries(default_wiring_path(chip_id, backend_name), chip_id)
 
 
 def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
@@ -72,7 +79,9 @@ def check_qubit_rounds(
     topology raises ``MuxMappingError`` before any target runs.
     """
     mapping = session.mux_mapping
-    issues = qubit_round_issues(rounds, chip_wiring(session.chip_id, mapping), mapping)
+    issues = qubit_round_issues(
+        rounds, chip_wiring(session.chip_id, mapping, backend_name=session.backend_name), mapping
+    )
     if candidates is not None:
         issues.extend(qubit_candidate_issues(rounds, candidates))
     if issues:
@@ -93,7 +102,7 @@ def check_pair_rounds(
     mapping = session.mux_mapping
     issues = pair_round_issues(
         rounds,
-        chip_wiring(session.chip_id, mapping),
+        chip_wiring(session.chip_id, mapping, backend_name=session.backend_name),
         chip_coupling_ids(session.project_id, session.chip_id),
         mapping,
     )

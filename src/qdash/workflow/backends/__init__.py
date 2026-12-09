@@ -9,6 +9,12 @@ BaseBackend
     Abstract base class defining the backend interface.
     All backends must implement connect(), disconnect(), is_connected,
     version() and get_instance(). Optional hooks with no-op defaults:
+    - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
+      the backend cannot drive before anything is reserved
+    - default_wiring_config_path(): The chip's wiring.yaml for the schedulers
+    - config_repository_layout() / supports_config_sync() / synced_config_layout():
+      Files synced with the GitHub config repo, and whether sync runs
+    - default_configuration_mode() / task_configuration_mode(): Control layouts
     - prepare_for_execution(): Prepare state before the execution connects
     - accepts_task(): Decide whether to persist a task's outputs
     - create_params_updater(): Return the writer for backend params files
@@ -27,11 +33,13 @@ QubexBackend (``backends/qubex/``)
 create_backend
     Factory function to create backends by name.
 
-register_backend / available_backends (``backends/registry.py``)
+register_backend / available_backends / backend_class (``backends/registry.py``)
     Contract-validated registry. Every backend, built in or not, is loaded
     from an ``adapter`` in ``config/app/backend.yaml``; ``qubex`` and ``fake``
     fall back to their QDash adapters when the entry omits one. In process,
     ``register_backend()`` enables a backend under any other name.
+    ``backend_class()`` returns the class whose class-level hooks describe a
+    backend name without building it.
 
 This package never imports ``qdash.workflow.calibtasks``; calibration tasks
 depend on it, not the other way round.
@@ -96,13 +104,18 @@ Adding a New Backend
    parameter also receives the chip's MUX mapping.
 """
 
-from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.workflow.backends.base import (
+    BackendSessionConfig,
+    BaseBackend,
+    ConfigRepositoryLayout,
+)
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.registry import (
     BackendFactory,
     BackendRegistrationError,
     available_backends,
+    backend_class,
     register_backend,
 )
 
@@ -111,8 +124,10 @@ __all__ = [
     "BackendRegistrationError",
     "BackendSessionConfig",
     "BaseBackend",
+    "ConfigRepositoryLayout",
     "FakeBackend",
     "available_backends",
+    "backend_class",
     "create_backend",
     "register_backend",
 ]

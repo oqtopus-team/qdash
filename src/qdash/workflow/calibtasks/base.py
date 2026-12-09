@@ -1,7 +1,7 @@
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
-from typing import Any, ClassVar
+from collections.abc import Callable, Mapping
+from typing import Any, ClassVar, TypeVar
 
 from qdash.datamodel.task import (
     SWEEP_VALUE_TYPES,
@@ -24,10 +24,24 @@ __all__ = [
     "PreProcessResult",
     "RunParameterModel",
     "RunResult",
+    "batch_run_stub",
 ]
 
 
 logger = logging.getLogger(__name__)
+
+_BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
+_BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
+
+
+def batch_run_stub(method: _BatchRun) -> _BatchRun:
+    """Mark a ``batch_run`` that declares the interface but cannot run a batch.
+
+    A backend's task base class decorates its placeholder ``batch_run`` so that
+    :meth:`BaseTask.supports_batch_run` is false until a task overrides it.
+    """
+    setattr(method, _BATCH_RUN_STUB_MARKER, True)
+    return method
 
 
 class BaseTask(ABC):
@@ -353,7 +367,13 @@ class BaseTask(ABC):
 
         """
 
+    @classmethod
+    def supports_batch_run(cls) -> bool:
+        """Whether this task overrides ``batch_run`` with a working implementation."""
+        return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
+
     @abstractmethod
+    @batch_run_stub
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 

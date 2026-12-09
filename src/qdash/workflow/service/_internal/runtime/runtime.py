@@ -69,6 +69,7 @@ from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMappingSnapshot
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     INPUT,
@@ -341,13 +342,9 @@ class ExecutionRuntime(ExecutionDataAccess):
             return
 
         self.qids = qids
-        # Reject a MUX layout Qubex cannot drive before any lock, Execution
-        # or hardware session exists.
-        execution_mux_mapping = (
-            self._topology.qubex_mux_mapping()
-            if self.backend_name == "qubex"
-            else self._topology.usable_mux_mapping()
-        )
+        # Reject a MUX layout the backend cannot drive before any lock,
+        # Execution or hardware session exists.
+        execution_mux_mapping = self._topology.backend_mux_mapping(backend_class(self.backend_name))
         flow_run_id = read_flow_run_id_from_context()
 
         execution_id = self._ensure_execution_id()
@@ -358,6 +355,7 @@ class ExecutionRuntime(ExecutionDataAccess):
             chip_id=self.chip_id,
             execution_id=execution_id,
             project_id=self.project_id,
+            backend_name=self.backend_name,
         )
 
         # A pipeline reserves its complete plan before any step starts. Later

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
 
-from qdash.common.config.backend import load_backend_config
+from qdash.common.config.backend import get_default_backend, load_backend_config
 from qdash.workflow.backends.base import BaseBackend
 
 if TYPE_CHECKING:
@@ -257,6 +257,24 @@ def _instantiate(
     if _accepts_mux_mapping(target):
         return target(config, mux_mapping=mux_mapping)
     return target(config)
+
+
+def backend_class(name: str | None = None) -> type[BaseBackend]:
+    """The class whose class-level hooks describe backend ``name``, without building it.
+
+    ``name`` defaults to the deployment's default backend. A name served by a
+    factory, or not configured at all, gets ``BaseBackend`` and so its default
+    hooks; ``build_backend`` still rejects an unknown name when the run connects.
+    """
+    if name is None:
+        name = get_default_backend()
+    source = _backend_sources().get(name)
+    if source is None:
+        return BaseBackend
+    target = _load_target(source)
+    if isinstance(target, type) and issubclass(target, BaseBackend):
+        return target
+    return BaseBackend
 
 
 def build_backend(

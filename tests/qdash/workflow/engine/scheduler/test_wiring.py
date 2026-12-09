@@ -1,19 +1,21 @@
 """Both schedulers load ``wiring.yaml`` through one shared loader.
 
 The loader supports the chip-keyed and the group-keyed formats, an explicit
-path or the default QubexPaths path, and each scheduler caches the result per
+path or the wiring file the backend declares, and each scheduler caches the result per
 instance.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
+from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
@@ -45,14 +47,45 @@ def test_group_keyed_format_flattens_groups_in_file_order(tmp_path: Path) -> Non
     assert load_wiring_config("chip-x", path) == [MUX_2, MUX_0, MUX_1]
 
 
-def test_default_path_comes_from_qubex_paths(tmp_path: Path) -> None:
+def test_default_path_comes_from_the_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     path = _write(tmp_path / "wiring.yaml", {"chip-x": [MUX_0]})
-    paths = MagicMock()
-    paths.wiring_yaml.return_value = path
+    requested: list[str] = []
 
-    with patch("qdash.workflow.engine.scheduler.wiring.get_qubex_paths", return_value=paths):
-        assert load_wiring_config("chip-x", None) == [MUX_0]
-    paths.wiring_yaml.assert_called_once_with("chip-x")
+    class WiredBackend(BaseBackend):
+        @override
+        @classmethod
+        def default_wiring_config_path(cls, chip_id: str) -> Path:
+            requested.append(chip_id)
+            return path
+
+    monkeypatch.setattr(
+        "qdash.workflow.backends.registry.backend_class",
+        lambda name=None: WiredBackend if name == "wired" else BaseBackend,
+    )
+
+    assert load_wiring_config("chip-x", None, backend_name="wired") == [MUX_0]
+    assert requested == ["chip-x"]
+
+
+def test_backend_without_wiring_raises_file_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "qdash.workflow.backends.registry.backend_class", lambda name=None: BaseBackend
+    )
+
+    with pytest.raises(FileNotFoundError, match="'custom' declares no wiring configuration"):
+        load_wiring_config("chip-x", None, backend_name="custom")
+
+
+def test_qubex_and_fake_default_to_the_qubex_wiring_file() -> None:
+    from qdash.workflow.backends.fake import FakeBackend
+    from qdash.workflow.backends.qubex import QubexBackend
+    from qdash.workflow.backends.qubex.paths import get_qubex_paths
+
+    expected = get_qubex_paths().wiring_yaml("chip-x")
+    assert QubexBackend.default_wiring_config_path("chip-x") == expected
+    assert FakeBackend.default_wiring_config_path("chip-x") == expected
 
 
 def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:

@@ -36,6 +36,8 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         session_config["muxes"] = config.muxes
     if config.configuration_mode is not None:
         session_config["configuration_mode"] = config.configuration_mode
+    if config.backend_options:
+        session_config["backend_options"] = dict(config.backend_options)
 
     backend = create_backend(
         backend=config.backend_name,

@@ -61,7 +61,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     record = Recorder()
     monkeypatch.setattr(scheduling_tasks, "run_qubit_calibrations_parallel", record.qubits)
     monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", record.pairs)
-    monkeypatch.setattr(manual_module, "chip_wiring", lambda chip_id, mux_mapping=None: WIRING)
+    monkeypatch.setattr(manual_module, "chip_wiring", lambda chip_id, mux_mapping=None, **_: WIRING)
     monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     for module in ("manual_rounds", "steps.one_qubit", "steps.two_qubit"):
@@ -79,6 +79,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
 def _session() -> ExecutionRuntime:
     session = SimpleNamespace(
         chip_id="chip",
+        backend_name="qubex",
         project_id="project",
         plan_digest=None,
         stages=[],
@@ -163,7 +164,7 @@ def test_mux_targets_must_match_the_rounds_exactly(
     session = _session()
     mappings: list[Any] = []
 
-    def to_qids(self: MuxTargets, chip: str, *, mux_mapping: Any = None) -> list[str]:
+    def to_qids(self: MuxTargets, chip: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
         mappings.append(mux_mapping)
         return ["0", "1", "2", "3", "8", "9"]
 
@@ -257,16 +258,17 @@ def test_automatic_steps_keep_the_default_group_cap(monkeypatch: pytest.MonkeyPa
             return SimpleNamespace(parallel_groups=[])
 
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", Scheduler)
-    monkeypatch.setattr(
-        "qdash.workflow.service.steps.two_qubit.get_qubex_paths",
-        lambda: SimpleNamespace(wiring_yaml=lambda chip: "w"),
-    )
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)
     session = cast(
         "ExecutionRuntime",
         SimpleNamespace(
-            chip_id="c", username="u", project_id="p", plan_digest=None, mux_mapping=pinned
+            chip_id="c",
+            backend_name="qubex",
+            username="u",
+            project_id="p",
+            plan_digest=None,
+            mux_mapping=pinned,
         ),
     )
     ctx = StepContext(candidate_qids=["0", "1"])

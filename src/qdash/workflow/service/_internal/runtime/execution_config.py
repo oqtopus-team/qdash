@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import CalibConfig
 from qdash.workflow.engine.execution.record import ExecutionRecord
 
@@ -29,11 +30,11 @@ def build_calib_config(
 ) -> CalibConfig:
     """The runner configuration for ``qids`` under ``settings``.
 
-    ``configuration_mode`` overrides the environment-backed default of
-    :class:`CalibConfig`; ``None`` keeps that default. A worker skips Execution
-    creation because it borrows its owner's.
+    ``configuration_mode`` overrides the backend's
+    ``default_configuration_mode()``; ``None`` keeps that default. A worker
+    skips Execution creation because it borrows its owner's.
     """
-    config = CalibConfig(
+    return CalibConfig(
         username=settings.username,
         chip_id=settings.chip_id,
         qids=qids,
@@ -50,10 +51,12 @@ def build_calib_config(
         task_parameters=settings.task_defaults,
         force_update_params=settings.force_update_params,
         mux_mapping=mux_mapping,
+        configuration_mode=(
+            configuration_mode
+            if configuration_mode is not None
+            else backend_class(settings.backend_name).default_configuration_mode()
+        ),
     )
-    if configuration_mode is not None:
-        config.configuration_mode = configuration_mode
-    return config
 
 
 def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader | None:

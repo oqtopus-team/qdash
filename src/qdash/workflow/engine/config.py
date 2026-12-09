@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +32,11 @@ class CalibConfig:
         enable_github_pull: Whether to pull config from GitHub
         enable_provenance_tracking: Whether to track data provenance for lineage
         connect_backend: Whether to connect hardware during session initialization
-        configuration_mode: Qubex control layout for the session
+        configuration_mode: Control layout for the session. ``None`` leaves the
+            choice to the backend; ``ExecutionRuntime`` fills in the backend's
+            ``default_configuration_mode()`` so its workers inherit one value.
+        backend_options: Backend-specific session settings, passed to the
+            backend unchanged as ``backend_options`` in its session config
         task_parameters: Task-scoped run parameters, input overrides, and
             ``update_calibration_parameters`` in the canonical form of
             :mod:`qdash.workflow.engine.task_parameters`
@@ -63,9 +66,8 @@ class CalibConfig:
     skip_execution: bool = False  # Isolated worker borrowing its step's Execution
     connect_backend: bool = True  # Parent may delegate all hardware work to isolated workers
     force_update_params: bool = False  # Force backend params update regardless of R² validation
-    configuration_mode: str | None = field(
-        default_factory=lambda: os.environ.get("QUBEX_CONFIGURATION_MODE")
-    )
+    configuration_mode: str | None = None
+    backend_options: dict[str, Any] = field(default_factory=dict)
     default_run_parameters: dict[str, Any] = field(
         default_factory=dict
     )  # Shared fallback run parameters for all tasks.
