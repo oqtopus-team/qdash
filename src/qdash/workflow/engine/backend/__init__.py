@@ -27,6 +27,11 @@ QubexBackend (``engine/backend/qubex/``)
 create_backend
     Factory function to create backends by name.
 
+register_backend / available_backends (``engine/backend/registry.py``)
+    Contract-validated registry. Built-in ``qubex`` and ``fake`` backends
+    always own their names; other packages add backends through the
+    ``qdash.backends`` entry point group or ``register_backend()``.
+
 Backend Interface
 -----------------
 ::
@@ -71,20 +76,38 @@ Usage Example
 
 Adding a New Backend
 --------------------
-1. Create a package ``engine/backend/your_backend/`` that re-exports the backend class
-2. Implement the ``BaseBackend`` interface and override the hooks it needs
-3. Register in ``engine/backend/factory.py``
+1. Implement the ``BaseBackend`` interface in your own package and override the
+   hooks it needs. Its constructor (or a factory function) takes the session
+   config mapping.
+2. Declare it as an entry point so QDash discovers it without core changes::
+
+       [project.entry-points."qdash.backends"]
+       my_backend = "my_package.backend:MyBackend"
+
+   Names are lowercase identifiers and cannot be ``qubex`` or ``fake``.
 """
 
 from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
 from qdash.workflow.engine.backend.factory import create_backend
 from qdash.workflow.engine.backend.fake import FakeBackend
+from qdash.workflow.engine.backend.registry import (
+    BACKEND_ENTRY_POINT_GROUP,
+    BackendFactory,
+    BackendRegistrationError,
+    available_backends,
+    register_backend,
+)
 
 __all__ = [
+    "BACKEND_ENTRY_POINT_GROUP",
+    "BackendFactory",
+    "BackendRegistrationError",
     "BackendSessionConfig",
     "BaseBackend",
     "FakeBackend",
+    "available_backends",
     "create_backend",
+    "register_backend",
 ]
 
 # QubexBackend is not exported here; import it from qdash.workflow.engine.backend.qubex.
