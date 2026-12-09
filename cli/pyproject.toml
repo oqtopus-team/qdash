@@ -9,6 +9,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    # PEP 440 ordering for update checks, pre-releases included.
+    "packaging>=24.0",
     "pydantic>=2.7.0",
     "rich>=13.0.0",
     "typer>=0.15.0",

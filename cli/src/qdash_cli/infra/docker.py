@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, ConfigDict
 
 from qdash_cli.domain.env import parse_port
-from qdash_cli.domain.models import DEFAULT_UI_PORT, EnvConfig, StartupFailure
+from qdash_cli.domain.models import DEFAULT_UI_PORT, EnvConfig, ServiceStatus, StartupFailure
 
 if TYPE_CHECKING:
     from qdash_cli.domain.events import Events
@@ -107,6 +107,46 @@ def _entries(output: str) -> list[object] | None:
         except json.JSONDecodeError:
             return None
     return entries
+
+
+def _ports(publishers: object) -> tuple[int, ...]:
+    if not isinstance(publishers, list):
+        return ()
+    ports = {
+        item["PublishedPort"]
+        for item in publishers
+        if isinstance(item, dict)
+        and isinstance(item.get("PublishedPort"), int)
+        and item["PublishedPort"] > 0
+    }
+    return tuple(sorted(ports))
+
+
+def _text(entry: dict[str, object], key: str) -> str:
+    value = entry.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def parse_compose_ps(output: str) -> list[ServiceStatus] | None:
+    """Parse ``docker compose ps --format json`` output, or return None when unreadable."""
+    entries = _entries(output)
+    if entries is None:
+        return None
+    services: list[ServiceStatus] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        services.append(
+            ServiceStatus(
+                name=_text(entry, "Name"),
+                service=_text(entry, "Service"),
+                state=_text(entry, "State"),
+                health=_text(entry, "Health"),
+                status=_text(entry, "Status"),
+                published_ports=_ports(entry.get("Publishers")),
+            )
+        )
+    return services
 
 
 def parse_compose_ls(output: str) -> list[ComposeProject] | None:

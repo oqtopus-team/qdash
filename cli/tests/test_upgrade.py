@@ -92,9 +92,12 @@ def test_upgrade_validates_tag(harness, installed):
     assert "invalid image tag" in harness.err
 
 
-def test_upgrade_requires_to(harness, installed):
-    assert harness("upgrade", str(installed)) == 2
-    assert "--to" in harness.err
+def test_upgrade_without_to_offline_asks_for_to(harness, installed):
+    before = (installed / ".env").read_text()
+    assert harness("upgrade", str(installed)) == 1
+    assert "pass the version explicitly with --to <VERSION>" in harness.err
+    assert (installed / ".env").read_text() == before
+    assert harness.runner.calls == []
 
 
 def test_upgrade_interrupted_pull_restores_env(harness, installed, monkeypatch):

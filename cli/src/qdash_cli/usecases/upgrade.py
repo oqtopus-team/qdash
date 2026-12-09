@@ -14,6 +14,7 @@ from qdash_cli.domain.enums import EnvKey
 from qdash_cli.domain.env import update_env_text
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import BackupOptions, UpgradeOptions, UpgradePlan, UpgradeResult
+from qdash_cli.infra.github import LATEST_RELEASE_URL, latest_release_tag
 from qdash_cli.infra.project import Project
 from qdash_cli.usecases.backup import ARCHIVE, WRITER_SERVICES, execute_backup, plan_backup
 from qdash_cli.usecases.lifecycle import start
@@ -28,16 +29,36 @@ if TYPE_CHECKING:
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
 
 
+def latest_release(runtime: RuntimeContext) -> str:
+    """Return the image tag of the latest QDash release on GitHub."""
+    tag = latest_release_tag(runtime)
+    if tag is None:
+        raise CliError(
+            f"cannot find the latest QDash release ({LATEST_RELEASE_URL} is unreachable or "
+            "has no tag); pass the version explicitly with --to <VERSION>"
+        )
+    if _TAG.fullmatch(tag) is None:
+        raise CliError(
+            f"the latest QDash release tag {tag!r} is not an image tag; "
+            "pass the version explicitly with --to <VERSION>"
+        )
+    return tag
+
+
 def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePlan:
-    """Validate the upgrade and return its steps, without changing anything."""
-    if _TAG.fullmatch(options.to) is None:
-        raise CliError(f"invalid image tag {options.to!r}")
+    """Validate the upgrade and return its steps, without changing anything.
+
+    Without ``options.to`` the target is the latest QDash release on GitHub.
+    """
+    target = options.to if options.to is not None else latest_release(runtime)
+    if _TAG.fullmatch(target) is None:
+        raise CliError(f"invalid image tag {target!r}")
     # Compose prefers the shell's QDASH_VERSION over .env, which would pull the wrong tag.
     exported = runtime.environ.get(EnvKey.QDASH_VERSION)
-    if exported is not None and exported != options.to:
+    if exported is not None and exported != target:
         raise CliError(
             f"QDASH_VERSION={exported} is exported in this shell and overrides .env for "
-            f"Docker Compose; run `unset QDASH_VERSION` and retry the upgrade to {options.to}"
+            f"Docker Compose; run `unset QDASH_VERSION` and retry the upgrade to {target}"
         )
     project = Project.at(options.directory)
     project.require_files()
@@ -62,12 +83,13 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
     return UpgradePlan(
         directory=project.root,
         previous_version=config.qdash_version or "latest",
-        target_version=options.to,
+        target_version=target,
         mongo_version=config.mongo_version,
         backup=backup,
         pull_display=project.describe(project.compose("pull")),
         up_display=project.describe(project.compose("up", "-d")),
         wait=options.wait,
+        target_discovered=options.to is None,
     )
 
 
@@ -101,9 +123,18 @@ def rollback_steps(project: Project, previous: str, backup_dir: Path | None) -> 
     return tuple(steps)
 
 
-def run_upgrade(options: UpgradeOptions, runtime: RuntimeContext, events: Events) -> UpgradeResult:
-    """Upgrade the installation; with ``dry_run`` only plan it."""
-    plan = plan_upgrade(options, runtime)
+def run_upgrade(
+    options: UpgradeOptions,
+    runtime: RuntimeContext,
+    events: Events,
+    plan: UpgradePlan | None = None,
+) -> UpgradeResult:
+    """Upgrade the installation; with ``dry_run`` only plan it.
+
+    Pass the ``plan`` already shown to the user, so the target cannot change in between.
+    """
+    if plan is None:
+        plan = plan_upgrade(options, runtime)
     if options.dry_run:
         return UpgradeResult(plan=plan, exit_code=0)
     project = Project.at(options.directory)

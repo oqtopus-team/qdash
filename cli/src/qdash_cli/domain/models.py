@@ -7,6 +7,7 @@ values stay out of ``EnvConfig``'s repr and JSON, and passwords are ``SecretStr`
 
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -17,6 +18,8 @@ from qdash_cli.domain.env import compose_profiles, expand, parse_env, parse_port
 DEFAULT_ENV_NAME = "qdash"
 DEFAULT_UI_PORT = 5714
 DEFAULT_TIMEOUT = 600.0
+# compose.yaml's default CLIENT_URL; init leaves it unset unless asked for another.
+DEFAULT_CLIENT_URL = "http://localhost:${UI_PORT}"
 AI_SETTINGS = (
     EnvKey.OPENAI_API_KEY,
     EnvKey.ANTHROPIC_API_KEY,
@@ -172,18 +175,64 @@ class BackupOptions(_Frozen):
 
 
 class UpgradeOptions(_Frozen):
-    """``qdash upgrade``."""
+    """``qdash upgrade``; without ``to``, the latest QDash release on GitHub."""
 
     directory: Path = Path()
-    to: str
+    to: str | None = None
     skip_backup: bool = False
     dry_run: bool = False
     wait: bool = True
     timeout: float = DEFAULT_TIMEOUT
 
 
+class SelfUpdateOptions(_Frozen):
+    """``qdash self-update``; without ``version``, the latest qdash-cli on PyPI."""
+
+    version: str | None = None
+    check: bool = False
+    dry_run: bool = False
+
+
+class ErrorOutput(_Frozen):
+    """The ``--json`` document written to standard error when a command fails."""
+
+    error: str
+    exit_code: int
+    # Warnings raised before the failure; with --json they are only reported here.
+    warnings: tuple[str, ...] = ()
+
+
+class WarningsOutput(_Frozen):
+    """The ``--json`` document on standard error when a successful command warned."""
+
+    warnings: tuple[str, ...]
+
+
+class InitPlan(_Frozen):
+    """What ``init`` would write; it holds no secret, so ``--dry-run`` can show it."""
+
+    directory: Path
+    env_name: str
+    backend: Backend
+    ui_port: int
+    port_was_auto_selected: bool
+    busy_default_port: bool
+    client_url: str
+    qdash_version: str
+    profiles: tuple[Profile, ...]
+    admin_username: str
+    files_to_write: tuple[Path, ...]
+    directories_to_create: tuple[Path, ...]
+    preserved_keys: tuple[str, ...]
+    warnings: tuple[str, ...]
+
+
 class InitResult(_Frozen):
-    """What ``init`` wrote; ``admin_password`` is shown once and never serialized."""
+    """What ``init`` wrote.
+
+    ``admin_password`` is shown once to a person and never serialized: the JSON names
+    ``admin_password_stored_in`` instead, the ``.env`` that holds it as QDASH_ADMIN_PASSWORD.
+    """
 
     directory: Path
     compose_path: Path
@@ -195,7 +244,8 @@ class InitResult(_Frozen):
     qdash_version: str
     profiles: tuple[Profile, ...]
     admin_username: str
-    admin_password: SecretStr
+    admin_password: SecretStr = Field(exclude=True, repr=False)
+    admin_password_stored_in: Path
     busy_default_port: bool = False
     preserved_keys: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
@@ -240,6 +290,25 @@ class LifecycleResult(_Frozen):
     """``down``, ``status``, or ``logs``: the exit status of the ``docker compose`` command."""
 
     exit_code: int
+
+
+class ServiceStatus(_Frozen):
+    """One container of ``docker compose ps``."""
+
+    name: str
+    service: str
+    state: str
+    health: str
+    status: str
+    published_ports: tuple[int, ...] = ()
+
+
+class StatusResult(_Frozen):
+    """``qdash status --json``: the containers of one installation."""
+
+    directory: Path
+    project: str
+    services: tuple[ServiceStatus, ...]
 
 
 class UpResult(_Frozen):
@@ -289,6 +358,8 @@ class UpgradePlan(_Frozen):
     pull_display: str
     up_display: str
     wait: bool
+    # True when the target came from the latest GitHub release rather than --to.
+    target_discovered: bool = False
 
 
 class UpgradeResult(_Frozen):
@@ -300,3 +371,33 @@ class UpgradeResult(_Frozen):
     error: str | None = None
     failure: StartupFailure | None = None
     rollback: tuple[str, ...] = ()
+
+
+class UpdateCheckResult(_Frozen):
+    """Whether PyPI has a newer qdash-cli; ``source`` is pypi, cache, or unavailable."""
+
+    current_version: str
+    latest_version: str | None
+    update_available: bool
+    source: str
+    checked_at: datetime | None = None
+
+
+class SelfUpdatePlan(_Frozen):
+    """The ``uv`` command that replaces the installed qdash-cli."""
+
+    current_version: str
+    target_version: str
+    command: tuple[str, ...]
+    command_display: str
+
+
+class SelfUpdateResult(_Frozen):
+    """``qdash self-update``; ``updated`` is True only after ``uv`` succeeded."""
+
+    current_version: str
+    latest_version: str | None
+    update_available: bool
+    updated: bool = False
+    dry_run: bool = False
+    plan: SelfUpdatePlan | None = None

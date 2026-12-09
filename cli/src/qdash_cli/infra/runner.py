@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_STDERR_FD = 2
+
+
 @dataclass(frozen=True)
 class CommandResult:
     """Exit status and captured output of one command."""
@@ -48,8 +51,15 @@ class CommandRunner(Protocol):
         ...
 
 
+@dataclass(frozen=True)
 class SubprocessRunner:
-    """CommandRunner on :mod:`subprocess`; never uses a shell."""
+    """CommandRunner on :mod:`subprocess`; never uses a shell.
+
+    With ``stdout_to_stderr``, interactive commands write to standard error, which keeps
+    standard output for the one ``--json`` document.
+    """
+
+    stdout_to_stderr: bool = False
 
     def which(self, program: str) -> str | None:
         """Return the absolute path of ``program`` on PATH, or None."""
@@ -81,7 +91,9 @@ class SubprocessRunner:
             command = self._resolve(argv)
         except FileNotFoundError:
             return 127
-        return subprocess.run(command, cwd=cwd, check=False).returncode  # noqa: S603
+        # The descriptor, not sys.stderr: a replaced sys.stderr may have no file behind it.
+        stdout = _STDERR_FD if self.stdout_to_stderr else None
+        return subprocess.run(command, cwd=cwd, stdout=stdout, check=False).returncode  # noqa: S603
 
     def run_to_file(
         self, argv: Sequence[str], output: Path, *, cwd: Path | None = None

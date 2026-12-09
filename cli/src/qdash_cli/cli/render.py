@@ -15,12 +15,17 @@ from qdash_cli.domain.models import (
     DEFAULT_UI_PORT,
     BackupResult,
     DoctorReport,
+    ErrorOutput,
+    InitPlan,
     InitResult,
     InstanceSummary,
+    SelfUpdateResult,
     StartupFailure,
+    UpdateCheckResult,
     UpgradePlan,
     UpgradeResult,
     UpResult,
+    WarningsOutput,
 )
 
 _STATUS_STYLE = {
@@ -36,28 +41,60 @@ def _console(*, stderr: bool) -> Console:
 
 
 class Renderer:
-    """Writes results to standard output and problems to standard error."""
+    """Writes results to standard output and problems to standard error.
 
-    def __init__(self, out: Console | None = None, err: Console | None = None) -> None:
+    With ``json_mode`` standard output carries one JSON document and nothing else:
+    progress messages are dropped, and standard error gets at most one JSON document,
+    an :class:`ErrorOutput` on failure or a :class:`WarningsOutput` after warnings.
+    Warnings are held until then, so no plain text precedes either document.
+    """
+
+    def __init__(
+        self, out: Console | None = None, err: Console | None = None, *, json_mode: bool = False
+    ) -> None:
         """Use the given consoles, or ones bound to this process's streams."""
         self.out = out or _console(stderr=False)
         self.err = err or _console(stderr=True)
+        self.json_mode = json_mode
+        self.pending_warnings: list[str] = []
 
     def line(self, message: str = "") -> None:
         """Write one line to standard output."""
         self.out.out(message)
 
     def info(self, message: str) -> None:
-        """Write a progress message."""
-        self.out.out(message)
+        """Write a progress message; ``--json`` drops it."""
+        if not self.json_mode:
+            self.out.out(message)
 
     def warning(self, message: str) -> None:
-        """Write ``warning: <message>`` to standard error."""
-        self.err.out(f"warning: {message}", style="yellow")
+        """Write ``warning: <message>`` to standard error; ``--json`` holds it for later."""
+        if self.json_mode:
+            self.pending_warnings.append(message)
+        else:
+            self.err.out(f"warning: {message}", style="yellow")
 
-    def error(self, message: str) -> None:
-        """Write ``error: <message>`` to standard error."""
-        self.err.out(f"error: {message}", style="bold red")
+    def error(self, message: str, exit_code: int = 1) -> None:
+        """Report a failed command: ``error: <message>``, or an ErrorOutput for ``--json``."""
+        if self.json_mode:
+            document = ErrorOutput(
+                error=message, exit_code=exit_code, warnings=tuple(self.pending_warnings)
+            )
+            self.pending_warnings.clear()
+            self.err.out(document.model_dump_json(indent=2))
+        else:
+            self.err.out(f"error: {message}", style="bold red")
+
+    def flush_warnings(self) -> None:
+        """Write the held ``--json`` warnings as one WarningsOutput document, if any."""
+        if self.json_mode and self.pending_warnings:
+            document = WarningsOutput(warnings=tuple(self.pending_warnings))
+            self.pending_warnings.clear()
+            self.err.out(document.model_dump_json(indent=2))
+
+    def notice(self, message: str) -> None:
+        """Write an unobtrusive line to standard error."""
+        self.err.out(message, style="dim")
 
     def problem(self, message: str) -> None:
         """Write a line of failure detail to standard error."""
@@ -105,6 +142,51 @@ class Renderer:
         self.line("Next steps:")
         self.line(f"  qdash doctor {result.directory}")
         self.line(f"  qdash up {result.directory}")
+
+    def init_plan(self, plan: InitPlan) -> None:
+        """List what ``init --dry-run`` would write."""
+        for warning in plan.warnings:
+            self.warning(warning)
+        for path in plan.files_to_write:
+            mode = " (mode 600)" if path.name == ".env" else ""
+            self.line(f"[dry-run] write {path}{mode}")
+        for directory in plan.directories_to_create:
+            self.line(f"[dry-run] mkdir -p {directory}")
+        self.line(f"Compose project (ENV): {plan.env_name}")
+        chosen = " (first free port)" if plan.port_was_auto_selected else ""
+        self.line(
+            f"Backend: {plan.backend}   UI port: {plan.ui_port}{chosen}   "
+            f"Image tag: {plan.qdash_version}"
+        )
+        self.line(f"Browser-facing URL: {plan.client_url}")
+        self.line(f"Administrator username: {plan.admin_username}")
+        if plan.profiles:
+            self.line(f"Profiles: {', '.join(plan.profiles)}")
+        if plan.preserved_keys:
+            self.line(f"Kept from the existing .env: {', '.join(plan.preserved_keys)}")
+        self.line("Passwords are generated when init runs without --dry-run.")
+
+    def update_notice(self, check: UpdateCheckResult) -> None:
+        """Point at ``qdash self-update`` when PyPI has a newer qdash-cli."""
+        self.notice(
+            f"Update available: qdash-cli {check.current_version} -> {check.latest_version}. "
+            "Run 'qdash self-update' to upgrade."
+        )
+
+    def self_update(self, result: SelfUpdateResult, *, check: bool) -> None:
+        """Report ``qdash self-update``."""
+        plan = result.plan
+        if result.updated and plan is not None:
+            self.line(f"Updated qdash-cli from {plan.current_version} to {plan.target_version}.")
+        elif plan is not None:
+            self.line(f"[dry-run] {plan.command_display}")
+        elif check and result.update_available:
+            self.line(
+                f"Update available: qdash-cli {result.current_version} -> "
+                f"{result.latest_version}. Run 'qdash self-update' to upgrade."
+            )
+        else:
+            self.line(f"qdash-cli {result.current_version} is up to date.")
 
     def doctor(self, report: DoctorReport) -> None:
         """Show the checks as a table."""
