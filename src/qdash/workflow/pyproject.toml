@@ -6,8 +6,6 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "prefect[dask]==3.9.6",
     "pymongo==4.18.3",
-    "slack-sdk==3.41.0",
-    "python-dotenv>=1.2.2",
     "numpy>=1.26.0",
     "pint>=0.24",
     "scipy",
@@ -16,14 +14,13 @@ dependencies = [
     "qubex[backend]",
     "filelock>=3.17.0",
     "gitpython>=3.1.62",
-    "reportlab>=4.4.1",
+    # Not imported directly; keeps the security floor on matplotlib's Pillow dependency.
     "pillow>=12.2.0",
     "ruamel.yaml>=0.18.0",
     "pydantic",
     "pydantic-settings",
-    "openai",
-    "fastapi",
-    "uvicorn[standard]",
+    # Not imported directly; keeps the security floor on pydantic-settings' python-dotenv.
+    "python-dotenv>=1.2.2",
     "typing-extensions>=4.12.0",
 ]
 
