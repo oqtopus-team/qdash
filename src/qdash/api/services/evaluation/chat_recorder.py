@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import TYPE_CHECKING, Any, Protocol
-
-from pymongo.errors import DuplicateKeyError
+from typing import TYPE_CHECKING, Protocol
 
 from qdash.api.services.evaluation.assets import store_assets
 from qdash.api.services.evaluation.models import ChatCallKey
@@ -17,15 +15,20 @@ from qdash.api.services.evaluation.serialization import (
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.evaluation import EvaluationPlannerModel
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+from qdash.repository.evaluation import (
+    ChatTurnRecord,
+    EvaluationRunRecord,
+    MongoEvaluationRepository,
+    TaskEvaluationRecord,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.evaluation.models import EvaluationRecord
     from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 logger = logging.getLogger(__name__)
+
+_evaluations = MongoEvaluationRepository()
 
 
 class ChatEvaluationStore(Protocol):
@@ -46,7 +49,7 @@ class ChatEvaluationStore(Protocol):
     ) -> None: ...
 
 
-def same_chat_call(stored: EvaluationDocument, project_id: str, run_id: str) -> tuple[str, str]:
+def same_chat_call(stored: TaskEvaluationRecord, project_id: str, run_id: str) -> tuple[str, str]:
     """The IDs of a chat evaluation already stored for this call, refusing a foreign one."""
     if stored.project_id != project_id or stored.run_id != run_id:
         msg = f"evaluation {stored.evaluation_id} belongs to another chat call"
@@ -54,14 +57,11 @@ def same_chat_call(stored: EvaluationDocument, project_id: str, run_id: str) -> 
     return stored.run_id, stored.evaluation_id
 
 
-def find_chat_turn(
-    *, username: str, session_id: str, request_id: str
-) -> AgentChatTurnDocument | None:
+def find_chat_turn(*, username: str, session_id: str, request_id: str) -> ChatTurnRecord | None:
     """The admission record of one chat turn, if its first request stored one."""
-    turn = AgentChatTurnDocument.find_one(
-        {"username": username, "session_id": session_id, "request_id": request_id}
-    ).run()
-    return turn if isinstance(turn, AgentChatTurnDocument) else None
+    return _evaluations.find_chat_turn(
+        username=username, session_id=session_id, request_id=request_id
+    )
 
 
 def admit_chat_turn(
@@ -72,24 +72,18 @@ def admit_chat_turn(
     request_id: str,
     planner_model: str,
     task_id: str | None,
-) -> AgentChatTurnDocument:
+) -> ChatTurnRecord:
     """Store what the turn is admitted with, or read what its first request stored."""
-    turn = AgentChatTurnDocument(
-        username=username,
-        session_id=session_id,
-        request_id=request_id,
-        project_id=project_id,
-        planner_model=planner_model,
-        task_id=task_id,
+    return _evaluations.insert_chat_turn_or_stored(
+        ChatTurnRecord(
+            username=username,
+            session_id=session_id,
+            request_id=request_id,
+            project_id=project_id,
+            planner_model=planner_model,
+            task_id=task_id,
+        )
     )
-    try:
-        turn.insert()
-    except DuplicateKeyError:
-        stored = find_chat_turn(username=username, session_id=session_id, request_id=request_id)
-        if stored is None:
-            raise
-        return stored
-    return turn
 
 
 def record_chat_evaluation(
@@ -107,7 +101,7 @@ def record_chat_evaluation(
         return None
     if call_key is not None:
         run_id, evaluation_id = call_key.ids(project_id, username)
-        stored = EvaluationDocument.find_one({"evaluation_id": evaluation_id}).run()
+        stored = _evaluations.find_evaluation(evaluation_id)
         if stored is not None:
             return same_chat_call(stored, project_id, run_id)
     else:
@@ -120,7 +114,7 @@ def record_chat_evaluation(
     evaluator = evaluator_from_record(record)
     store_assets(project_id, record)
     requested = now()
-    run = EvaluationRunDocument(
+    run = EvaluationRunRecord(
         run_id=run_id,
         project_id=project_id,
         chip_id=doc.chip_id,
@@ -138,7 +132,7 @@ def record_chat_evaluation(
         model=output.model,
         evaluator=evaluator,
     )
-    evaluation = EvaluationDocument(
+    evaluation = TaskEvaluationRecord(
         evaluation_id=evaluation_id,
         run_id=run.run_id,
         project_id=project_id,
@@ -162,23 +156,14 @@ def record_chat_evaluation(
         planner=EvaluationPlannerModel(model=planner_model),
     )
     if call_key is None:
-        run.insert()
-        evaluation.insert()
+        _evaluations.insert_run(run)
+        _evaluations.insert_evaluation(evaluation)
         return run.run_id, evaluation.evaluation_id
     # Another stream of the turn may store the same call at the same time:
     # the unique IDs let exactly one write win, and the first write is kept.
-    try:
-        run.insert()
-    except DuplicateKeyError:
-        existing_run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
-        if existing_run is None or existing_run.project_id != project_id:
-            raise
-    try:
-        evaluation.insert()
-    except DuplicateKeyError:
-        stored = EvaluationDocument.find_one({"evaluation_id": evaluation_id}).run()
-        if stored is None:
-            raise
+    _evaluations.insert_run_or_keep(run)
+    stored = _evaluations.insert_evaluation_or_stored(evaluation)
+    if stored is not None:
         return same_chat_call(stored, project_id, run_id)
     return run_id, evaluation_id
 
@@ -189,14 +174,11 @@ def attach_chat_answer(
     """Keep the planner's final answer with the evaluations it made in the turn."""
     if not evaluation_ids or not answer:
         return
-    query: dict[str, Any] = {"evaluation_id": {"$in": evaluation_ids}}
-    if project_id is not None:
-        query["project_id"] = project_id
-    for doc in EvaluationDocument.find(query).to_list():
+    for doc in _evaluations.list_by_ids(evaluation_ids, project_id=project_id):
         if doc.planner is None or doc.planner.answer == answer:
             continue
         doc.planner = doc.planner.model_copy(update={"answer": answer})
-        doc.save()
+        _evaluations.save_evaluation(doc)
 
 
 class ChatEvaluationRecorder:

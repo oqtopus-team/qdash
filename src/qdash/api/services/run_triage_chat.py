@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from qdash.agent.config import ModelConfig
     from qdash.agent.contracts import ChatThinkingLevel
     from qdash.datamodel.execution_triage import ExecutionTriageToolStep
-    from qdash.dbmodel.run import RunDocument
+    from qdash.repository.run_dispatch import RunRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -73,7 +73,7 @@ def triage_chat_result(outcome: str | TriageChatResult) -> TriageChatResult:
     return outcome if isinstance(outcome, TriageChatResult) else TriageChatResult(answer=outcome)
 
 
-def create_chat_session(username: str, session_id: str, run: RunDocument) -> None:
+def create_chat_session(username: str, session_id: str, run: RunRecord) -> None:
     # Not a task chat (no taskName) or an investigation; the extra keys name the run.
     create_triage_chat_session(
         username,
@@ -115,7 +115,7 @@ async def run_triage_chat(chat: TriageChat) -> TriageChatResult:
     from qdash.api.services.chat_transcript import transcript_digest
     from qdash.api.services.triage_tool_trace import ToolTrace
     from qdash.datamodel.triage_report import submitted_triage_report
-    from qdash.dbmodel.agent_chat_session import AgentChatMessage
+    from qdash.repository.agent_chat_session import AgentChatMessage
 
     config = load_agent_config()
     available: set[tuple[str, str]] | None = None

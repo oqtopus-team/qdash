@@ -21,13 +21,13 @@ from typing import TYPE_CHECKING
 from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
 from qdash.api.services.triage_structured_report import finding_task_ids
 from qdash.datamodel.execution_triage import ExecutionTriageEvidenceTask
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.datamodel.triage_report import TriageFinding
-    from qdash.dbmodel.execution_triage import ExecutionTriageDocument
+    from qdash.repository.execution_triage import ExecutionTriageRecord
 
 REPORT_LIMIT = 16_000
 MAX_EVIDENCE_TASKS = 12
@@ -55,7 +55,7 @@ def _first_citation(task_id: str, text: str) -> int | None:
 
 
 def evidence_tasks(
-    doc: ExecutionTriageDocument,
+    doc: ExecutionTriageRecord,
     summary: str | None,
     findings: Sequence[TriageFinding] = (),
 ) -> list[ExecutionTriageEvidenceTask]:
@@ -66,13 +66,13 @@ def evidence_tasks(
     other evidence); the report's follow in citation order. Only task results of the
     diagnosed execution are kept, each once, at most ``MAX_EVIDENCE_TASKS``.
     """
-    results = TaskResultHistoryDocument.find(
+    results = MongoTaskResultHistoryRepository().find(
         {
             "project_id": doc.project_id,
             "chip_id": doc.chip_id,
             "execution_id": doc.execution_id,
         }
-    ).run()
+    )
     by_id = {result.task_id: result for result in results}
     text = summary or ""
     cited = sorted(

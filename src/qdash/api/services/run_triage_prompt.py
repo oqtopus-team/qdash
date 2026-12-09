@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from qdash.api.services.run_triage_gate import TriageGateResult
     from qdash.datamodel.run_triage import RunTriageConfig
-    from qdash.dbmodel.run import RunDocument
+    from qdash.repository.run_dispatch import RunRecord
 
 logger = logging.getLogger(__name__)
 
@@ -266,14 +266,14 @@ Use only task IDs, execution IDs, task names, headings, and example IDs you read
 result or the task knowledge; never invent one, and leave a link out rather than guess it."""
 
 
-def triage_chat_message(run: RunDocument) -> str:
+def triage_chat_message(run: RunRecord) -> str:
     """The short message the chat shows as the user's; the opening carries the detail."""
     return TRIAGE_CHAT_MESSAGE.format(run=run.run_name or run.run_id)
 
 
 def build_triage_opening(
     *,
-    run: RunDocument,
+    run: RunRecord,
     gate: TriageGateResult,
     config: RunTriageConfig,
     agent_session_id: str | None,
@@ -506,7 +506,7 @@ def _executions_of(gate: TriageGateResult) -> str:
     return ", ".join(f"`{execution_id}`" for execution_id in seen) or "not recorded"
 
 
-def _end_of(run: RunDocument) -> str:
+def _end_of(run: RunRecord) -> str:
     return run.flow_end_state.value if run.flow_end_state is not None else "not recorded"
 
 

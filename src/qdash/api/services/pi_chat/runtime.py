@@ -28,7 +28,10 @@ from qdash.api.services.agent_chat import (
 )
 from qdash.api.services.pi_chat.config import FORK_TIMEOUT, RUNTIME_URL, runtime_headers
 from qdash.api.services.pi_chat.payload import target_payload, turn_start_payload
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.repository.agent_chat_session import (
+    AgentChatSessionRecord,
+    MongoAgentChatSessionRepository,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.chat_types import (
@@ -44,10 +47,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _find_session(username: str, session_id: str) -> AgentChatSessionDocument | None:
+def _find_session(username: str, session_id: str) -> AgentChatSessionRecord | None:
     """Find one persisted session from synchronous ODM code."""
-    query = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id})
-    return query.run()
+    return MongoAgentChatSessionRepository().find(username, session_id)
 
 
 def _ensure_agent_session(username: str, session_id: str) -> None:
@@ -57,17 +59,10 @@ def _ensure_agent_session(username: str, session_id: str) -> None:
     if store_in_use(username, session_id):
         # A deleted chat whose branches still use its store; it is not recreated.
         return
-    from pymongo.errors import DuplicateKeyError
-
-    try:
-        AgentChatSessionDocument(
-            username=username,
-            session_id=session_id,
-            title="Analysis",
-        ).insert()
-    except DuplicateKeyError:
-        # Another request restored the same cached session first.
-        return
+    # False when another request restored the same cached session first.
+    MongoAgentChatSessionRepository().insert_if_absent(
+        username=username, session_id=session_id, title="Analysis"
+    )
 
 
 async def ensure_agent_session(username: str, session_id: str) -> None:

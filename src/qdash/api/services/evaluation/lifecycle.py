@@ -7,19 +7,23 @@ import os
 from datetime import timedelta
 
 from qdash.common.utils.datetime import ensure_timezone, now
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+from qdash.repository.evaluation import (
+    EvaluationRunRecord,
+    MongoEvaluationRepository,
+    TaskEvaluationRecord,
+)
 
 STALE_AFTER = timedelta(
     seconds=max(60, int(os.environ.get("EVALUATION_STALE_AFTER_SECONDS", "1800")))
 )
 HEARTBEAT_SECONDS = max(5, int(os.environ.get("EVALUATION_HEARTBEAT_SECONDS", "30")))
 
+_evaluations = MongoEvaluationRepository()
 
-def find_run(run_id: str) -> EvaluationRunDocument | None:
+
+def find_run(run_id: str) -> EvaluationRunRecord | None:
     """The run with this ID, in any project."""
-    run = EvaluationRunDocument.find_one({"run_id": run_id}).run()
-    return run if isinstance(run, EvaluationRunDocument) else None
+    return _evaluations.find_run(run_id)
 
 
 async def heartbeat(run_id: str) -> None:
@@ -29,16 +33,16 @@ async def heartbeat(run_id: str) -> None:
         if run is None or run.status != "running":
             return
         run.heartbeat_at = now()
-        run.save()
+        _evaluations.save_run(run)
         await asyncio.sleep(HEARTBEAT_SECONDS)
 
 
-def fail(doc: EvaluationDocument, error: str) -> None:
+def fail(doc: TaskEvaluationRecord, error: str) -> None:
     """Close one evaluation as failed with a bounded error message."""
     doc.status = "failed"
     doc.error = error[:2000]
     doc.completed_at = now()
-    doc.save()
+    _evaluations.save_evaluation(doc)
 
 
 def refresh_run(run_id: str) -> None:
@@ -46,7 +50,7 @@ def refresh_run(run_id: str) -> None:
     run = find_run(run_id)
     if run is None:
         return
-    evaluations = EvaluationDocument.find({"run_id": run_id}).to_list()
+    evaluations = _evaluations.list_run_evaluations([run_id])
     run.total = len(evaluations)
     run.completed_count = sum(1 for doc in evaluations if doc.status == "completed")
     run.failed_count = sum(1 for doc in evaluations if doc.status == "failed")
@@ -58,10 +62,10 @@ def refresh_run(run_id: str) -> None:
     if not unfinished and run.status == "running":
         run.status = "completed"
         run.completed_at = now()
-    run.save()
+    _evaluations.save_run(run)
 
 
-def reconcile_run(run: EvaluationRunDocument, *, owned: bool) -> bool:
+def reconcile_run(run: EvaluationRunRecord, *, owned: bool) -> bool:
     """Close unfinished work that no process can own after its lease expires.
 
     `owned` is whether this process still runs the run in the background. Returns
@@ -73,9 +77,7 @@ def reconcile_run(run: EvaluationRunDocument, *, owned: bool) -> bool:
     heartbeat_at = ensure_timezone(run.heartbeat_at or run.requested_at)
     if heartbeat_at is not None and heartbeat_at > cutoff:
         return False
-    unfinished = EvaluationDocument.find(
-        {"run_id": run.run_id, "status": {"$in": ["pending", "running"]}}
-    ).to_list()
+    unfinished = _evaluations.list_run_evaluations([run.run_id], statuses=["pending", "running"])
     if not unfinished:
         refresh_run(run.run_id)
         return True
@@ -84,10 +86,10 @@ def reconcile_run(run: EvaluationRunDocument, *, owned: bool) -> bool:
         doc.status = "interrupted"
         doc.error = "evaluation worker stopped before completion; retry the run"
         doc.completed_at = completed_at
-        doc.save()
+        _evaluations.save_evaluation(doc)
     refresh_run(run.run_id)
     refreshed = find_run(run.run_id)
     if refreshed is not None:
         refreshed.status = "interrupted"
-        refreshed.save()
+        _evaluations.save_run(refreshed)
     return True

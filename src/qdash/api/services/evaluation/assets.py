@@ -5,12 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
-from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from pymongo.errors import DuplicateKeyError
-
-from qdash.dbmodel.evaluation_asset import EvaluationAssetDocument
+from qdash.repository.evaluation import EvaluationAssetRecord, MongoEvaluationRepository
 
 if TYPE_CHECKING:
     from qdash.api.services.evaluation.models import EvaluationRecord
@@ -39,22 +36,17 @@ def store_assets(project_id: str, record: EvaluationRecord) -> None:
         if hashlib.sha256(raw).hexdigest() != sha256:
             logger.warning("discarding evaluation figure with a mismatched SHA-256")
             continue
-        existing = EvaluationAssetDocument.find_one(
-            {"project_id": project_id, "sha256": sha256}
-        ).run()
-        if existing is None:
-            # Another worker may persist the same content-addressed image first.
-            with suppress(DuplicateKeyError):
-                EvaluationAssetDocument(
-                    project_id=project_id,
-                    sha256=sha256,
-                    mime_type=str(figure.get("mime_type") or "application/octet-stream"),
-                    bytes=len(raw),
-                    base64_data=figure["data"],
-                ).insert()
+        MongoEvaluationRepository().insert_asset_once(
+            EvaluationAssetRecord(
+                project_id=project_id,
+                sha256=sha256,
+                mime_type=str(figure.get("mime_type") or "application/octet-stream"),
+                bytes=len(raw),
+                base64_data=figure["data"],
+            )
+        )
 
 
-def load_asset(project_id: str, sha256: str) -> EvaluationAssetDocument | None:
+def load_asset(project_id: str, sha256: str) -> EvaluationAssetRecord | None:
     """The stored figure of the project with this SHA-256, if any."""
-    asset = EvaluationAssetDocument.find_one({"project_id": project_id, "sha256": sha256}).run()
-    return asset if isinstance(asset, EvaluationAssetDocument) else None
+    return MongoEvaluationRepository().find_asset(project_id, sha256)

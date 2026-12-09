@@ -1,10 +1,11 @@
 """Tests for the status and ID queries of MongoExecutionHistoryRepository."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.repository.execution_history import MongoExecutionHistoryRepository
+from qdash.repository.execution_history import ExecutionListRow, MongoExecutionHistoryRepository
 
 OPEN = ("running", "scheduled")
 
@@ -64,3 +65,56 @@ def test_list_by_ids_stays_in_the_project(init_db: Any) -> None:
     docs = repo.list_by_ids(project_id="proj-1", execution_ids=["e-1", "e-3"])
 
     assert _ids(docs) == ["e-1"]
+
+
+def _started(execution_id: str, start_at: datetime, project_id: str = "proj-1") -> None:
+    _execution(execution_id, "completed", project_id=project_id)
+    ExecutionHistoryDocument.get_collection().update_one(
+        {"execution_id": execution_id}, {"$set": {"start_at": start_at}}
+    )
+
+
+def test_heads_and_counts_by_chip_leave_out_excluded_executions(init_db: Any) -> None:
+    day = datetime(2026, 12, 1, tzinfo=UTC)
+    _started("e-1", day + timedelta(hours=1))
+    _started("e-2", day + timedelta(hours=2))
+    _started("e-3", day + timedelta(hours=2))
+    _started("e-4", day + timedelta(hours=3))
+    _started("e-5", day + timedelta(days=1))
+    _started("e-6", day + timedelta(hours=4), project_id="proj-2")
+    repo = MongoExecutionHistoryRepository()
+    window = (day, day + timedelta(days=1))
+
+    heads = repo.list_heads_by_chip(
+        project_id="proj-1", chip_id="chip-1", started_between=window, excluding=["e-4"], limit=2
+    )
+
+    assert [head["execution_id"] for head in heads] == ["e-3", "e-2"]
+    assert set(heads[0]) == {"execution_id", "start_at"}
+    assert repo.count_by_chip(project_id="proj-1", chip_id="chip-1", started_between=window) == 4
+    assert (
+        repo.count_by_chip(
+            project_id="proj-1", chip_id="chip-1", started_between=window, excluding=["e-4"]
+        )
+        == 3
+    )
+    assert repo.count_by_chip(project_id="proj-1", chip_id="chip-1") == 5
+
+
+def test_list_rows_by_ids_reads_list_rows_of_the_project(init_db: Any) -> None:
+    _execution("e-1", "completed")
+    _execution("e-2", "completed", project_id="proj-2")
+    repo = MongoExecutionHistoryRepository()
+
+    rows = repo.list_rows_by_ids(project_id="proj-1", execution_ids=["e-1", "e-2"])
+
+    assert [row.execution_id for row in rows] == ["e-1"]
+    assert isinstance(rows[0], ExecutionListRow)
+
+
+def test_find_runs_a_service_built_query(init_db: Any) -> None:
+    _execution("e-1", "completed")
+    _execution("e-2", "failed")
+    repo = MongoExecutionHistoryRepository()
+
+    assert _ids(repo.find({"project_id": "proj-1", "status": "failed"})) == ["e-2"]

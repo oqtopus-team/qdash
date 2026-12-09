@@ -14,7 +14,7 @@ too.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pymongo.errors import DuplicateKeyError
 
@@ -32,6 +32,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from datetime import timedelta
 
+# The stored diagnosis this repository returns and accepts. Services name it through this
+# alias so they depend on the repository's contract, not on the persistence model.
+ExecutionTriageRecord: TypeAlias = ExecutionTriageDocument
+
 ERROR_LIMIT = 2_000
 _ACTIVE = [status.value for status in ACTIVE_EXECUTION_TRIAGE_STATUSES]
 
@@ -46,6 +50,10 @@ class ExecutionTriagePage:
 
 class MongoExecutionTriageRepository:
     """Store and read execution diagnoses."""
+
+    def insert(self, doc: ExecutionTriageDocument) -> None:
+        """Insert a settled diagnosis, which holds no scope."""
+        doc.insert()
 
     def start(self, doc: ExecutionTriageDocument) -> bool:
         """Insert a diagnosis; False when an active one of its scope already exists."""
@@ -184,4 +192,4 @@ def _failed(error: str) -> dict[str, Any]:
     }
 
 
-__all__ = ["ExecutionTriagePage", "MongoExecutionTriageRepository"]
+__all__ = ["ExecutionTriagePage", "ExecutionTriageRecord", "MongoExecutionTriageRepository"]

@@ -28,7 +28,7 @@ from qdash.api.services.agent_chat import turns
 from qdash.api.services.chat_transcript import TurnTranscript
 from qdash.api.services.pi_chat import TURN_BOUNDARY_UNKNOWN, parse_sse
 from qdash.api.services.runtime_presentation import STREAM_LOST
-from qdash.dbmodel.agent_chat_session import AgentChatMessage
+from qdash.repository.agent_chat_session import AgentChatMessage
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable

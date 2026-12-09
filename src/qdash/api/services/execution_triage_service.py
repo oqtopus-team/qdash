@@ -2,7 +2,7 @@
 
 It reuses the post-run triage's parts and differs from it in what it needs: any execution
 that ended can be diagnosed, whether or not a calibration run launched it, for the whole
-execution or for one qubit or task result. Lifecycle of one ``ExecutionTriageDocument``:
+execution or for one qubit or task result. Lifecycle of one ``ExecutionTriageRecord``:
 
 - The request first resolves the chat model the Agent turn would run: an explicit choice must
   be one of the configured ``chat_models`` (400 otherwise); without one, the first chat model
@@ -92,11 +92,16 @@ from qdash.datamodel.execution_triage import (
     execution_triage_scope_key,
 )
 from qdash.datamodel.run_triage import RunTriageStatus
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_triage import ExecutionTriageDocument
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.repository.execution_triage import MongoExecutionTriageRepository
+from qdash.repository.execution_history import (
+    ExecutionHistoryRecord,
+    MongoExecutionHistoryRepository,
+)
+from qdash.repository.execution_triage import (
+    ExecutionTriageRecord,
+    MongoExecutionTriageRepository,
+)
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from qdash.agent.contracts import ChatThinkingLevel
@@ -121,7 +126,7 @@ CLEAN_SUMMARY = "Nothing to diagnose: no task result in scope failed or reported
 class _Started:
     """A flagged diagnosis recorded ``pending``, with what its background turn needs."""
 
-    doc: ExecutionTriageDocument
+    doc: ExecutionTriageRecord
     opening: str
     message: str
     # The requesting user's token, held in memory for the turn only; never stored.
@@ -221,7 +226,7 @@ class ExecutionTriageService:
         thinking: ChatThinkingLevel | None,
         evaluation_model: str | None = None,
         include_provenance: bool = True,
-    ) -> ExecutionTriageDocument | _Started:
+    ) -> ExecutionTriageRecord | _Started:
         execution = _ended_execution(project_id, execution_id)
         results = gate_results(execution, qid=qid, task_id=task_id)
         if (qid is not None or task_id is not None) and not results:
@@ -232,7 +237,7 @@ class ExecutionTriageService:
         self._repository.fail_stale(project_id, execution_id, TRIAGE_STALE_AFTER)
         gate = evaluate_triage_gate(results)
         timestamp = now()
-        doc = ExecutionTriageDocument(
+        doc = ExecutionTriageRecord(
             evaluation_id=f"etr_{uuid4().hex}",
             project_id=project_id,
             execution_id=execution_id,
@@ -251,7 +256,7 @@ class ExecutionTriageService:
             doc.status = RunTriageStatus.SKIPPED_CLEAN
             doc.summary = CLEAN_SUMMARY
             doc.completed_at = timestamp
-            doc.insert()
+            self._repository.insert(doc)
             return doc
         try:
             access_token = authorized_token(username, project_id)
@@ -427,7 +432,7 @@ class ExecutionTriageService:
         doc = self._current(project_id, evaluation_id)
         return ExecutionDiagnosisBundleResponse.model_validate(doc, from_attributes=True)
 
-    def _current(self, project_id: str, evaluation_id: str) -> ExecutionTriageDocument:
+    def _current(self, project_id: str, evaluation_id: str) -> ExecutionTriageRecord:
         """The stored diagnosis, recorded ``failed`` first when it went stale; 404 if none."""
         doc = self._repository.find(project_id, evaluation_id)
         if (
@@ -554,7 +559,7 @@ async def resolve_evaluation_model(
 
 
 def gate_results(
-    execution: ExecutionHistoryDocument, *, qid: str | None = None, task_id: str | None = None
+    execution: ExecutionHistoryRecord, *, qid: str | None = None, task_id: str | None = None
 ) -> list[GateTaskResult]:
     """The execution's task results in scope, as the gate reads them, in the order they ran."""
     query: dict[str, str] = {
@@ -566,7 +571,9 @@ def gate_results(
         query["qid"] = qid
     if task_id is not None:
         query["task_id"] = task_id
-    docs = TaskResultHistoryDocument.find(query).sort([("start_at", SortDirection.ASCENDING)]).run()
+    docs = MongoTaskResultHistoryRepository().find(
+        query, sort=[("start_at", SortDirection.ASCENDING)]
+    )
     return [
         GateTaskResult(
             task_id=doc.task_id,
@@ -582,13 +589,11 @@ def gate_results(
     ]
 
 
-def _execution(project_id: str, execution_id: str) -> ExecutionHistoryDocument | None:
-    return ExecutionHistoryDocument.find_one(
-        {"project_id": project_id, "execution_id": execution_id}
-    ).run()
+def _execution(project_id: str, execution_id: str) -> ExecutionHistoryRecord | None:
+    return MongoExecutionHistoryRepository().find_by_id(project_id, execution_id)
 
 
-def _ended_execution(project_id: str, execution_id: str) -> ExecutionHistoryDocument:
+def _ended_execution(project_id: str, execution_id: str) -> ExecutionHistoryRecord:
     execution = _execution(project_id, execution_id)
     if execution is None:
         raise _execution_not_found(execution_id)

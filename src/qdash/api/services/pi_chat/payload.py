@@ -31,9 +31,9 @@ def turn_start_payload(start: ChatTurnStart) -> ChatTurnStartDict:
 
 def user_instructions(username: str) -> str | None:
     """The user's own Agent instructions, when they set any (chat only)."""
-    from qdash.dbmodel.user import UserDocument
+    from qdash.repository.user import MongoUserRepository
 
-    user = UserDocument.find_one({"username": username}).run()
+    user = MongoUserRepository().find_by_username(username)
     return ((user.agent_instructions or "").strip() or None) if user is not None else None
 
 
