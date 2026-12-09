@@ -54,6 +54,7 @@ from qdash.api.schemas.task_file import (
     TaskInfo,
 )
 from qdash.common.config.backend import (
+    BackendConfig,
     get_default_backend,
     get_task_category,
     get_task_groups,
@@ -77,6 +78,19 @@ TASK_METADATA_CACHE_VERSION: Final = 6
 
 class CatalogUnavailableError(ValueError):
     """The generated catalog is missing, unreadable, or lacks the requested backend."""
+
+
+def _fallback_default_backend() -> str:
+    """The default backend when ``backend.yaml`` cannot be loaded.
+
+    ``DEFAULT_BACKEND`` still wins because ``get_default_backend`` reads it
+    before the file; only when the file is the failing source does the
+    built-in ``BackendConfig`` default apply.
+    """
+    try:
+        return get_default_backend()
+    except Exception:
+        return BackendConfig().default_backend
 
 
 def _catalog_backend_tasks(catalog: TaskCatalog, backend: str) -> list[TaskInfo]:
@@ -238,7 +252,7 @@ class TaskFileService:
             )
         except Exception as e:
             logger.warning("Failed to load backend config: %s", e)
-            return BackendConfigResponse()
+            return BackendConfigResponse(default_backend=_fallback_default_backend())
 
     def list_task_info(
         self,

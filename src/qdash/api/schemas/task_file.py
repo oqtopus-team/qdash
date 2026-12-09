@@ -70,6 +70,6 @@ class BackendDefinitionResponse(BaseModel):
 class BackendConfigResponse(BaseModel):
     """Response model for backend configuration."""
 
-    default_backend: str = "qubex"
+    default_backend: str
     backends: dict[str, BackendDefinitionResponse] = {}
     categories: dict[str, list[str]] = {}

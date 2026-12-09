@@ -8,6 +8,6 @@
  */
 export interface GetTaskKnowledgeRequest {
     task_name: string;
-    /** Backend name */
-    backend?: string;
+    /** Backend name; omit to use the configured default backend */
+    backend?: string | null;
 }

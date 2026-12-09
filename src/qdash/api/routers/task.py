@@ -318,7 +318,10 @@ async def get_task_evaluation_prompts(
 def get_task_knowledge(
     task_name: str,
     service: TaskServiceDep,
-    backend: Annotated[str, Query(description="Backend name")] = "qubex",
+    backend: Annotated[
+        str | None,
+        Query(description="Backend name; omit to use the configured default backend"),
+    ] = None,
 ) -> TaskKnowledgeResponse:
     """Get structured domain knowledge for a calibration task.
 
@@ -331,8 +334,10 @@ def get_task_knowledge(
         The task name (e.g. "CheckT1", "CheckRabi").
     service : TaskService
         The task service instance.
-    backend : str
-        The backend name (default "qubex").
+    backend : str | None
+        The backend name. Omitted means the configured default backend
+        (``DEFAULT_BACKEND`` or ``backend.yaml``). Task knowledge is not
+        backend-specific, so the value does not change the response.
 
     Returns
     -------

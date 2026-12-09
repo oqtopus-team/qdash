@@ -53,7 +53,7 @@ def _get_task_names_cached() -> tuple[str, ...]:
         default_backend = get_default_backend()
     except Exception as e:
         logger.warning("Failed to load default backend: %s", e)
-        default_backend = "qubex"
+        return ()
 
     try:
         return tuple(get_task_file_service().task_names(default_backend))

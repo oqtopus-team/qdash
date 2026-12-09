@@ -1,0 +1,44 @@
+"""CalibConfig resolves an omitted backend from the deployment's configuration."""
+
+import pytest
+
+from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.workflow.engine.config import CalibConfig
+
+
+def _config(**overrides: object) -> CalibConfig:
+    return CalibConfig(
+        username="alice",
+        chip_id="chip-1",
+        qids=["0"],
+        execution_id="exec-1",
+        project_id="project-1",
+        **overrides,  # ty: ignore[invalid-argument-type]
+    )
+
+
+def test_omitted_backend_name_uses_default_backend_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+    clear_backend_config_cache()
+
+    assert _config().backend_name == "custom_sim"
+
+
+def test_default_backend_is_resolved_per_config_not_at_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+    first = _config()
+    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+
+    assert (first.backend_name, _config().backend_name) == ("custom_sim", "fake")
+
+
+def test_explicit_backend_name_wins_over_default_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+
+    assert _config(backend_name="qubex").backend_name == "qubex"
