@@ -58,7 +58,7 @@ See [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-life
 
 ## Step Records
 
-Every reached step creates one Execution. `ExecutionStep` is the shared authoring definition;
+Every reached step creates one Execution. `ExecutionStep` is the shared step definition;
 the internal runtime retains calibration and transform categories. Calibration steps use
 `owned_execution`; transforms use `transform_execution` to record start, end, status and output
 without a backend connection, task records, data directories, chip-history updates or GitHub sync.
@@ -143,7 +143,7 @@ overlay in `tests/qdash/api/services/test_task_file_service_extra_paths.py`.
 ## Load tasks from an installed package
 
 An installed Python package can register a backend's tasks without a mounted directory, the same
-way an `adapter` provides its backend. To write such a package, see [Plugin Authoring](/developer-guide/workflow/plugin-authoring/). List the modules under the backend's `task_modules` in
+way an `adapter` provides its backend. To write such a package, see [Plugins](/developer-guide/workflow/plugins/). List the modules under the backend's `task_modules` in
 `config/app/backend.yaml`, or declare a `qdash.calibtasks` entry point named after the backend in
 the package metadata:
 
@@ -225,7 +225,7 @@ QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides whi
 enabled. The contract ships in the `qdash-plugin-sdk` package (`sdks/plugin-python/`) as
 `qdash.plugin_sdk`, with `BaseTask`, the parameter specs, the result types, and `Unit`. It depends
 only on Pydantic, so a plugin imports it without the QDash server. QDash's own backends and tasks
-import the same classes from `qdash.plugin_sdk`. [Plugin Authoring](/developer-guide/workflow/plugin-authoring/) describes how to write, register, and test a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
+import the same classes from `qdash.plugin_sdk`. [Plugins](/developer-guide/workflow/plugins/) describes how to write, register, and test a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
 under its name. To add a backend without changing QDash or packaging a distribution, put its
 implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
 point an `adapter` at it the same way:

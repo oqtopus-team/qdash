@@ -47,6 +47,9 @@ Google style, applied to this repository:
   pages name what the application shows in bold and nothing from the code.
 - **Say it once.** A fact lives on one page; other pages link to it. Within a page, do not
   restate in a later section what an earlier one established.
+- **Do not write "authoring".** Not in titles, headings, file names, or prose: use a plain verb
+  (writing, creating) or a short noun (Plugins, Workflow Quickstart). Keep it only when citing
+  an external tool's own output or an existing code identifier, such as `_authoring.py`.
 - **Cut hedges and filler.** "Note that", "it is important to", "basically", "simply", "you
   might want to" go. State the rule or the fact.
 - **Caveats next to the feature,** in a sentence, not in a separate Notes or Limitations
