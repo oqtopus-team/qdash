@@ -13,11 +13,8 @@ from qdash.common.execution_resources import (
     ExecutionResourceScope,
     resolve_execution_resource_scope,
 )
-from qdash.common.mux_mapping import (
-    MuxMappingError,
-    check_qubex_mux_mapping,
-    resolve_chip_mux_mapping,
-)
+from qdash.common.mux_mapping import MuxMappingError, check_qubex_mux_mapping
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping

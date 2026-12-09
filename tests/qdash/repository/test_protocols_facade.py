@@ -16,6 +16,7 @@ EXPECTED_PROTOCOLS = {
     "ExecutionCounterRepository",
     "ExecutionLockRepository",
     "ExecutionRepository",
+    "NetCDFArtifact",
     "QubitCalibrationRepository",
     "TaskRepository",
     "TaskResultHistoryRepository",

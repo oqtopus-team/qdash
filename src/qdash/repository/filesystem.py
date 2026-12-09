@@ -4,15 +4,21 @@ This module provides concrete implementations of the CalibDataSaver protocol
 using the local filesystem as the backend.
 """
 
+from __future__ import annotations
+
 import json
 import logging
 from pathlib import Path
-from typing import Any
-
-import numpy as np
-import plotly.graph_objs as go
+from typing import TYPE_CHECKING, Any
 
 from qdash.common.visualization.figure_metadata import figure_role_suffix
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import plotly.graph_objs as go
+
+    from qdash.repository.protocols import NetCDFArtifact
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +182,7 @@ class FilesystemCalibDataSaver:
 
     def save_raw_data(
         self,
-        raw_data: list[Any],
+        raw_data: Sequence[NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
@@ -187,7 +193,7 @@ class FilesystemCalibDataSaver:
         Parameters
         ----------
         raw_data : list
-            List of Qubex data models or NumPy-compatible arrays to save
+            NetCDF-savable artifacts; callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str
@@ -218,13 +224,7 @@ class FilesystemCalibDataSaver:
         for i, data in enumerate(raw_data):
             nc_filename = self._build_filename(task_name, task_type, qid, "raw", "nc", i)
             nc_path = self._resolve_conflict(raw_data_dir / nc_filename)
-            save_netcdf = getattr(data, "save_netcdf", None)
-            if callable(save_netcdf):
-                save_netcdf(nc_path)
-            else:
-                from qdash.common.raw_data import ArrayRawData
-
-                ArrayRawData(data=np.asarray(data)).save_netcdf(nc_path)
+            data.save_netcdf(nc_path)
             paths.append(str(nc_path))
 
         return paths

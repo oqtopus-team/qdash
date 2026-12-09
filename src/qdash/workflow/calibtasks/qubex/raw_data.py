@@ -12,7 +12,7 @@ import numpy as np
 from qubex.core import DataModel
 from qubex.measurement.classifiers import StateClassifier
 
-from qdash.common.raw_data import PreFitRawData, StateClassifierRawData
+from qdash.workflow.calibtasks.raw_data import PreFitRawData, StateClassifierRawData
 
 _AXIS_NAMES = (
     "sweep_range",

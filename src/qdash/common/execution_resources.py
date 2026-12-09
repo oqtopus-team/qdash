@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from qdash.common.config.path_resolver import resolve_config_base_path
-from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_chip_mux_mapping
+from qdash.common.mux_mapping import MuxMapping
 from qdash.common.wiring_resources import mux_module_resources
 
 if TYPE_CHECKING:
@@ -29,15 +29,15 @@ def resolve_execution_resource_scope(
     chip_id: str,
     parameters: Mapping[str, Any],
     *,
-    project_id: str | None = None,
     mux_mapping: MuxMapping | None = None,
 ) -> ExecutionResourceScope:
     """Resolve flow parameters into a conservative hardware resource scope.
 
     Explicit MUX targets and qubit/coupling targets are mapped to their wiring
-    modules and channels through the chip's MUX mapping (``mux_mapping``, or
-    the chip topology resolved in ``project_id``; without either the legacy
-    ``qid // 4`` convention applies). Unresolved targets, mapping or wiring
+    modules and channels through the chip's MUX mapping (``mux_mapping``;
+    without it the legacy ``qid // 4`` convention applies). Callers resolve a
+    stored chip's mapping with ``qdash.repository.chip_mux_mapping`` and claim
+    the whole chip when that fails. Unresolved targets, mapping or wiring
     claim the whole chip. So does any standalone qubit (one the topology lists
     in no MUX): ``wiring.yaml`` maps only MUXes to hardware, so the modules a
     standalone qubit shares with other targets are unknown.
@@ -46,14 +46,7 @@ def resolve_execution_resource_scope(
     if not normalized_chip_id:
         return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
     if mux_mapping is None:
-        try:
-            mux_mapping = (
-                resolve_chip_mux_mapping(project_id, normalized_chip_id)
-                if project_id is not None and project_id != ""
-                else MuxMapping.legacy()
-            )
-        except MuxMappingError:
-            return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
+        mux_mapping = MuxMapping.legacy()
     mux_ids = _target_mux_ids(parameters, mux_mapping)
     if mux_ids is None:
         return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)

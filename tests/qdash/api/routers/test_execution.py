@@ -15,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 from pymongo.database import Database as PyMongoDatabase
 
-from qdash.common.raw_data import PreFitRawData
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
@@ -23,6 +22,7 @@ from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.workflow.calibtasks.raw_data import PreFitRawData
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 

@@ -10,9 +10,11 @@ from qdash.api.services.flow.execution import (
     EXECUTION_IN_PROGRESS_DETAIL,
     ExecutionCoordinator,
     FlowDispatchError,
+    _resource_scope,
 )
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import ExecutionResourceScope
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.config import Settings
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.repository import MongoExecutionLockRepository
@@ -127,15 +129,23 @@ class TestExecutionCoordinatorEnsureAvailable:
     def test_checks_the_scope_the_claim_would_take(self):
         lock = _lock()
         scope = ExecutionResourceScope("chip-1", ("mux:0",), exclusive=False)
-        with patch(
-            "qdash.api.services.flow.execution.resolve_execution_resource_scope",
-            return_value=scope,
-        ) as resolve_scope:
+        mapping = MuxMapping.legacy()
+        with (
+            patch(
+                "qdash.api.services.flow.execution.resolve_chip_mux_mapping",
+                return_value=mapping,
+            ) as resolve_mapping,
+            patch(
+                "qdash.api.services.flow.execution.resolve_execution_resource_scope",
+                return_value=scope,
+            ) as resolve_scope,
+        ):
             _coordinator(lock=lock).ensure_available(
                 project_id="proj-1", chip_id="chip-1", parameters={"qid": "0"}, workflow=False
             )
 
-        resolve_scope.assert_called_once_with("chip-1", {"qid": "0"}, project_id="proj-1")
+        resolve_mapping.assert_called_once_with("proj-1", "chip-1")
+        resolve_scope.assert_called_once_with("chip-1", {"qid": "0"}, mux_mapping=mapping)
         lock.has_conflict.assert_called_once_with("proj-1", scope)
 
     def test_a_workflow_checks_the_whole_chip(self):
@@ -206,6 +216,30 @@ class TestExecutionCoordinatorEnsureAvailable:
             resources=("mux:1",),
             exclusive=False,
         )
+
+
+class TestResourceScope:
+    def test_an_unusable_chip_topology_claims_the_whole_chip(self):
+        with (
+            patch(
+                "qdash.api.services.flow.execution.resolve_chip_mux_mapping",
+                side_effect=MuxMappingError("Topology 'gone' not found"),
+            ),
+            patch(
+                "qdash.api.services.flow.execution.resolve_execution_resource_scope"
+            ) as resolve_scope,
+        ):
+            scope = _resource_scope("proj-1", " chip-1 ", {"qid": "0"}, workflow=False)
+
+        assert scope == ExecutionResourceScope("chip-1", (), exclusive=True)
+        resolve_scope.assert_not_called()
+
+    def test_a_blank_chip_skips_the_chip_lookup(self):
+        with patch("qdash.api.services.flow.execution.resolve_chip_mux_mapping") as resolve_mapping:
+            scope = _resource_scope("proj-1", " ", {"qid": "0"}, workflow=False)
+
+        resolve_mapping.assert_not_called()
+        assert scope == ExecutionResourceScope("", (), exclusive=True)
 
 
 class TestExecutionCoordinatorClaim:
@@ -628,10 +662,17 @@ class TestExecutionCoordinatorDispatchRun:
         lock = _lock()
         scope = ExecutionResourceScope("chip-1", ("mux:0", "channel:Q00"), exclusive=False)
 
-        with patch(
-            "qdash.api.services.flow.execution.resolve_execution_resource_scope",
-            return_value=scope,
-        ) as resolve_scope:
+        mapping = MuxMapping.legacy()
+        with (
+            patch(
+                "qdash.api.services.flow.execution.resolve_chip_mux_mapping",
+                return_value=mapping,
+            ) as resolve_mapping,
+            patch(
+                "qdash.api.services.flow.execution.resolve_execution_resource_scope",
+                return_value=scope,
+            ) as resolve_scope,
+        ):
             await _coordinator(lock=lock, executions=MagicMock(), prefect=prefect).dispatch_run(
                 project_id="proj-1",
                 username="user-1",
@@ -642,7 +683,8 @@ class TestExecutionCoordinatorDispatchRun:
             )
 
         # The project is needed to resolve the chip topology's MUX mapping.
-        resolve_scope.assert_called_once_with("chip-1", {"qid": "Q00"}, project_id="proj-1")
+        resolve_mapping.assert_called_once_with("proj-1", "chip-1")
+        resolve_scope.assert_called_once_with("chip-1", {"qid": "Q00"}, mux_mapping=mapping)
         lock.try_lock.assert_called_once_with(
             project_id="proj-1",
             execution_id="20240101-001",

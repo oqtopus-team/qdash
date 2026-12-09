@@ -232,41 +232,6 @@ def test_slot_without_control_port_claims_the_chip(wiring_file: Path) -> None:
     assert resolve_execution_resource_scope("chip-1", {"qid": "4"}, mux_mapping=mapping).exclusive
 
 
-def test_project_scoped_lookup_failure_claims_the_chip(
-    wiring_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from qdash.common.mux_mapping import MuxMappingError
-
-    _write_two_mux_wiring(wiring_file)
-
-    def unresolved(_project_id: str, _chip_id: str):
-        raise MuxMappingError("Topology 'gone' not found")
-
-    monkeypatch.setattr(execution_resources, "resolve_chip_mux_mapping", unresolved)
-
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, project_id="project-1")
-
-    assert scope.exclusive
-
-
-def test_project_scoped_lookup_uses_the_chip_topology(
-    wiring_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_two_mux_wiring(wiring_file)
-    calls: list[tuple[str, str]] = []
-
-    def resolved(project_id: str, chip_id: str):
-        calls.append((project_id, chip_id))
-        return _explicit_mapping()
-
-    monkeypatch.setattr(execution_resources, "resolve_chip_mux_mapping", resolved)
-
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "2"}, project_id="project-1")
-
-    assert calls == [("project-1", "chip-1")]
-    assert {r for r in scope.resources if r.startswith("mux:")} == {"mux:9"}
-
-
 def test_standalone_targets_reserve_the_whole_chip(wiring_file: Path) -> None:
     """Wiring maps only MUXes, so a standalone qubit's hardware sharing is unknown."""
     from qdash.common.mux_mapping import MuxMapping

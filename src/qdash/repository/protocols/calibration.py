@@ -1,10 +1,21 @@
 """Calibration data, note, qubit, and coupling repository protocols."""
 
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
+
+
+@runtime_checkable
+class NetCDFArtifact(Protocol):
+    """A raw-data artifact that writes itself as one NetCDF file (a Qubex ``DataModel``)."""
+
+    def save_netcdf(self, path: Path) -> object:
+        """Write the artifact to ``path``."""
+        ...
 
 
 @runtime_checkable
@@ -42,7 +53,7 @@ class CalibDataSaver(Protocol):
 
     def save_raw_data(
         self,
-        raw_data: list[Any],
+        raw_data: Sequence[NetCDFArtifact],
         task_name: str,
         task_type: str,
         qid: str,
@@ -53,7 +64,7 @@ class CalibDataSaver(Protocol):
         Parameters
         ----------
         raw_data : list
-            List of Qubex data models or NumPy-compatible arrays to save
+            NetCDF-savable artifacts; callers wrap plain arrays first
         task_name : str
             The name of the task
         task_type : str
