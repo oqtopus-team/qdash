@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";
+import { AxiosError, AxiosHeaders } from "axios";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { FileWorkspace } from "@/lib/fileWorkspace";
@@ -46,6 +47,18 @@ function apiError(status: number, data: unknown) {
   });
 }
 
+// The 404 a workspace that is not configured answers with.
+function notFound() {
+  const config = { headers: new AxiosHeaders() };
+  return new AxiosError("Request failed with status code 404", "ERR_BAD_REQUEST", config, null, {
+    status: 404,
+    statusText: "Not Found",
+    headers: {},
+    config,
+    data: { detail: "Not Found" },
+  });
+}
+
 function renderPage(getContent: FileWorkspace["getContent"]) {
   const workspace = {
     key: "config",
@@ -57,7 +70,8 @@ function renderPage(getContent: FileWorkspace["getContent"]) {
     getTree: async () => [{ name: "settings.yaml", path: "settings.yaml", type: "file" }],
     getContent,
   } as unknown as FileWorkspace;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The page sets its own retry policy; retrying without delay keeps failures fast.
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   renderWithRouter(
     <QueryClientProvider client={client}>
       <FilesPageContent workspace={workspace} />
@@ -92,6 +106,18 @@ describe("FilesPageContent file loading", () => {
     );
     expect(screen.queryByText(/Error ID/)).toBeNull();
     await expectNoA11yViolations();
+  });
+
+  it("does not retry a file read the workspace answers with 404", async () => {
+    const getContent = vi.fn<FileWorkspace["getContent"]>(async () => {
+      throw notFound();
+    });
+    renderPage(getContent);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Failed to load settings.yaml: Not Found",
+    );
+    expect(getContent).toHaveBeenCalledTimes(1);
   });
 
   it("opens a file that loads in the editor", async () => {

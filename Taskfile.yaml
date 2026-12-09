@@ -262,12 +262,13 @@ tasks:
       # Caddy reaches this listener at QDASH_DEV_HOST (see compose.dev-local.yaml):
       # host loopback through Docker Desktop or OrbStack on macOS, the Docker host
       # gateway on Linux, and custom_net in the DevContainer. QDASH_DEV_BIND overrides.
+      # This API is not in the api container, so it cannot reach the socket of the
+      # metric-runner container: run metric scripts as local subprocesses (development only).
+      # Keep apostrophes out of the single-quoted script below; one ends the quoted string.
       - |
         /bin/sh -c '
         mkdir -p .tmp
         echo "$$" > .tmp/dev-api-local.pid
-        # This API is not in the api container, so it cannot reach the metric-runner
-        # container's socket: run metric scripts as local subprocesses (development only).
         export METRIC_RUNNER_MODE="${METRIC_RUNNER_MODE:-local}"
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ]; then
           bind="${QDASH_DEV_BIND:-0.0.0.0}"

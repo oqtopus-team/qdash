@@ -32,6 +32,7 @@ import { useToast } from "@/components/ui/Toast";
 import {
   type FileWorkspace,
   resolveWorkspaceImagePath,
+  retryWorkspaceQuery,
   workspaceQueryKeys,
 } from "@/lib/fileWorkspace";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -109,6 +110,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
   } = useQuery({
     queryKey: workspaceQueryKeys.tree(workspace),
     queryFn: workspace.getTree,
+    retry: retryWorkspaceQuery,
   });
 
   const {
@@ -119,6 +121,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
     queryKey: workspaceQueryKeys.content(workspace, selectedFile),
     queryFn: () => workspace.getContent(selectedFile || ""),
     enabled: !!selectedFile,
+    retry: retryWorkspaceQuery,
   });
 
   const git = useGitWorkspace(workspace, { onPulled: () => setPullConfirmationOpen(false) });
