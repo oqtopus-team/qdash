@@ -2,7 +2,9 @@ import { useCallback, useMemo } from "react";
 
 import { useQueryState, parseAsString } from "nuqs";
 
-import { dateTimeLocalToDate, dateToDateTimeLocal } from "@/lib/utils/datetime";
+import { dateTimeLocalToDate } from "@/lib/utils/datetime";
+
+import { lastDaysRange } from "./timeRangeSearch";
 
 interface UseRangeModeUrlStateResult {
   startDate: string;
@@ -23,14 +25,7 @@ export function useRangeModeUrlState(): UseRangeModeUrlStateResult {
   const [startDate, setStartDateState] = useQueryState("start", parseAsString);
   const [endDate, setEndDateState] = useQueryState("end", parseAsString);
 
-  const defaults = useMemo(() => {
-    const now = new Date();
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    return {
-      start: dateToDateTimeLocal(sevenDaysAgo),
-      end: dateToDateTimeLocal(now),
-    };
-  }, []);
+  const defaults = useMemo(() => lastDaysRange(7), []);
 
   const setStartDate = useCallback(
     (date: string) => {
@@ -48,10 +43,9 @@ export function useRangeModeUrlState(): UseRangeModeUrlStateResult {
 
   const setQuickRange = useCallback(
     (days: number) => {
-      const now = new Date();
-      const past = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-      setStartDateState(dateToDateTimeLocal(past));
-      setEndDateState(dateToDateTimeLocal(now));
+      const range = lastDaysRange(days);
+      setStartDateState(range.start);
+      setEndDateState(range.end);
     },
     [setStartDateState, setEndDateState],
   );

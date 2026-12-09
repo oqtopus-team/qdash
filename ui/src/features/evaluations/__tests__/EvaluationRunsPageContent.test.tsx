@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
-import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { EVALUATION_RUNS_SEARCH_DEFAULTS, evaluationRunsSearchSchema } from "@/hooks/url-state";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
-import { renderWithRouter } from "@/test/router";
+import { renderAtRoute, type UrlUpdate } from "@/test/router";
 import type { EvaluationRunSummary } from "@/schemas";
 
 import { EvaluationRunsPageContent } from "../EvaluationRunsPageContent";
@@ -101,21 +101,26 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
   return { data: pageOf(answer, params), status: 200, statusText: "OK", headers: {}, config };
 };
 
-function setup(searchParams = "") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
-  const view = renderWithRouter(
+function page(client: QueryClient) {
+  return (
     <QueryClientProvider client={client}>
-      <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
-        <EvaluationRunsPageContent />
-      </NuqsTestingAdapter>
-    </QueryClientProvider>,
+      <EvaluationRunsPageContent />
+    </QueryClientProvider>
   );
-  return { ...view, client, onUrlUpdate };
 }
 
-const lastUrl = (onUrlUpdate: ReturnType<typeof setup>["onUrlUpdate"]) =>
-  last(onUrlUpdate.mock.calls)?.[0];
+async function setup(searchParams = "") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = await renderAtRoute(page(client), {
+    url: `/evaluations?${searchParams}`,
+    path: "/evaluations/",
+    validateSearch: evaluationRunsSearchSchema,
+    searchDefaults: EVALUATION_RUNS_SEARCH_DEFAULTS,
+  });
+  return { ...view, client };
+}
+
+const lastUrl = (urlUpdates: UrlUpdate[]) => last(urlUpdates);
 
 beforeEach(() => {
   AXIOS_INSTANCE.defaults.adapter = fakeAdapter;
@@ -132,7 +137,7 @@ afterEach(() => {
 describe("EvaluationRunsPageContent filters and pages", () => {
   it("restores chip, task and page from the URL and requests only that page", async () => {
     reply = () => runs(60);
-    setup("chip=64Qv1&task=CheckT1&page=2");
+    await setup("chip=64Qv1&task=CheckT1&page=2");
 
     expect(await screen.findByText("Task26")).toBeInTheDocument();
     expect(screen.queryByText("Task25")).not.toBeInTheDocument();
@@ -144,7 +149,7 @@ describe("EvaluationRunsPageContent filters and pages", () => {
 
   it("moves between pages with history entries and returns to page 1 on a filter change", async () => {
     reply = () => runs(60);
-    const { onUrlUpdate } = setup();
+    const { urlUpdates } = await setup();
     await screen.findByText("Task1");
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
 
@@ -153,20 +158,20 @@ describe("EvaluationRunsPageContent filters and pages", () => {
     expect(screen.queryByText("Task1")).not.toBeInTheDocument();
     expect(last(requests)).toEqual({ skip: 25, limit: 25 });
     await waitFor(() =>
-      expect(lastUrl(onUrlUpdate)).toMatchObject({
-        queryString: "?page=2",
-        options: { history: "push" },
+      expect(lastUrl(urlUpdates)).toEqual({
+        searchStr: "?page=2",
+        history: "push",
       }),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Pick chip 64Qv2" }));
-    await waitFor(() => expect(lastUrl(onUrlUpdate)?.queryString).toBe("?chip=64Qv2"));
+    await waitFor(() => expect(lastUrl(urlUpdates)?.searchStr).toBe("?chip=64Qv2"));
     await waitFor(() => expect(last(requests)).toEqual({ chip_id: "64Qv2", skip: 0, limit: 25 }));
   });
 
   it("browses past the newest 200 runs to the end of the history", async () => {
     reply = () => runs(230);
-    setup("page=9");
+    await setup("page=9");
 
     expect(await screen.findByText("Task201")).toBeInTheDocument();
     expect(last(requests)).toEqual({ skip: 200, limit: 25 });
@@ -182,18 +187,18 @@ describe("EvaluationRunsPageContent filters and pages", () => {
   });
 
   it.each(["page=abc", "page=0", "page=-4"])("treats %j as the first page", async (search) => {
-    setup(search);
+    await setup(search);
     await screen.findByText("Task1");
     expect(last(requests)).toEqual({ skip: 0, limit: 25 });
   });
 
   it("corrects a page past the end to the last page with runs without a history entry", async () => {
-    const { onUrlUpdate } = setup("page=5");
+    const { urlUpdates } = await setup("page=5");
 
     await waitFor(() =>
-      expect(lastUrl(onUrlUpdate)).toMatchObject({
-        queryString: "?page=2",
-        options: { history: "replace" },
+      expect(lastUrl(urlUpdates)).toEqual({
+        searchStr: "?page=2",
+        history: "replace",
       }),
     );
     expect(await screen.findByText("Task30")).toBeInTheDocument();
@@ -203,12 +208,12 @@ describe("EvaluationRunsPageContent filters and pages", () => {
 
   it("corrects a page of a list with no runs to the first page", async () => {
     reply = () => [];
-    const { onUrlUpdate } = setup("page=3");
+    const { urlUpdates } = await setup("page=3");
 
     await waitFor(() =>
-      expect(lastUrl(onUrlUpdate)).toMatchObject({
-        queryString: "",
-        options: { history: "replace" },
+      expect(lastUrl(urlUpdates)).toEqual({
+        searchStr: "",
+        history: "replace",
       }),
     );
     expect(await screen.findByText("No evaluation runs")).toBeInTheDocument();
@@ -217,11 +222,11 @@ describe("EvaluationRunsPageContent filters and pages", () => {
 
   it("shows an empty state for the filters with a way to clear them", async () => {
     reply = (params) => (params.chip_id ? [] : runs(3));
-    const { onUrlUpdate } = setup("chip=missing");
+    const { urlUpdates } = await setup("chip=missing");
 
     expect(await screen.findByText("No evaluation runs match these filters")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() => expect(lastUrl(onUrlUpdate)?.queryString).toBe(""));
+    await waitFor(() => expect(lastUrl(urlUpdates)?.searchStr).toBe(""));
     expect(await screen.findByText("Task3")).toBeInTheDocument();
   });
 });
@@ -229,7 +234,7 @@ describe("EvaluationRunsPageContent filters and pages", () => {
 describe("EvaluationRunsPageContent scope", () => {
   it("switches to execution diagnoses, keeping the chip and dropping the task filter", async () => {
     reply = () => runs(3);
-    const { onUrlUpdate } = setup("chip=64Qv1&task=CheckT1&page=2");
+    const { urlUpdates } = await setup("chip=64Qv1&task=CheckT1&page=2");
     expect(screen.getByRole("tab", { name: "Task Evaluations" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -240,12 +245,12 @@ describe("EvaluationRunsPageContent scope", () => {
     expect(await screen.findByTestId("execution-diagnoses")).toHaveTextContent("chip=64Qv1 page=1");
     expect(screen.queryByRole("button", { name: "Pick task CheckRabi" })).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(lastUrl(onUrlUpdate)?.queryString).toBe("?chip=64Qv1&task=CheckT1&scope=executions"),
+      expect(lastUrl(urlUpdates)?.searchStr).toBe("?chip=64Qv1&task=CheckT1&scope=executions"),
     );
   });
 
-  it("lists no task evaluation runs while diagnoses are shown", () => {
-    setup("scope=executions");
+  it("lists no task evaluation runs while diagnoses are shown", async () => {
+    await setup("scope=executions");
 
     expect(screen.getByTestId("execution-diagnoses")).toBeInTheDocument();
     expect(requests).toEqual([]);
@@ -255,7 +260,7 @@ describe("EvaluationRunsPageContent scope", () => {
 describe("EvaluationRunsPageContent comparison picks", () => {
   it("keeps a pick listed in the compare bar while another page is shown", async () => {
     reply = () => runs(60);
-    setup();
+    await setup();
     fireEvent.click(await screen.findByLabelText(/Compare Task1 run/));
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -278,7 +283,7 @@ describe("EvaluationRunsPageContent comparison picks", () => {
   it("keeps picks across a filter change and back to their page", async () => {
     reply = (params) =>
       params.chip_id ? [run(90, { chip_id: "64Qv2", task_name: "Other" })] : runs(60);
-    setup();
+    await setup();
     fireEvent.click(await screen.findByLabelText(/Compare Task2 run/));
 
     fireEvent.click(screen.getByRole("button", { name: "Pick chip 64Qv2" }));
@@ -298,27 +303,15 @@ describe("EvaluationRunsPageContent comparison picks", () => {
   });
 
   it("drops picks made in another project", async () => {
-    const { rerender, client } = setup();
+    const { rerender, client } = await setup();
     fireEvent.click(await screen.findByLabelText(/Compare Task1 run/));
     expect(screen.getByTestId("compare-bar")).toBeInTheDocument();
 
     mocks.projectId = "project-b";
-    rerender(
-      <QueryClientProvider client={client}>
-        <NuqsTestingAdapter hasMemory>
-          <EvaluationRunsPageContent />
-        </NuqsTestingAdapter>
-      </QueryClientProvider>,
-    );
+    rerender(page(client));
     expect(screen.queryByTestId("compare-bar")).not.toBeInTheDocument();
     mocks.projectId = "project-a";
-    rerender(
-      <QueryClientProvider client={client}>
-        <NuqsTestingAdapter hasMemory>
-          <EvaluationRunsPageContent />
-        </NuqsTestingAdapter>
-      </QueryClientProvider>,
-    );
+    rerender(page(client));
     expect(screen.queryByTestId("compare-bar")).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Compare Task1 run/)).not.toBeChecked();
   });
@@ -327,7 +320,7 @@ describe("EvaluationRunsPageContent comparison picks", () => {
 describe("EvaluationRunsPageContent failures", () => {
   it("retries a failed first load in place and disables the retry while it runs", async () => {
     reply = () => "error";
-    setup();
+    await setup();
 
     const retry = await screen.findByRole("button", { name: "Try Again" });
     expect(screen.getByText("Could not load evaluation runs")).toBeInTheDocument();
@@ -343,7 +336,7 @@ describe("EvaluationRunsPageContent failures", () => {
   });
 
   it("keeps the loaded runs when a background refetch fails and offers a retry", async () => {
-    const { client } = setup();
+    const { client } = await setup();
     await screen.findByText("Task1");
 
     reply = () => "error";

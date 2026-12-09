@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { METRICS_SEARCH_DEFAULTS, metricsSearchSchema } from "@/hooks/url-state";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { renderAtRoute } from "@/test/router";
 
 import { MetricsPageContent } from "../MetricsPageContent";
 
@@ -65,14 +66,18 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
   return { data: answer, status: 200, statusText: "OK", headers: {}, config };
 };
 
-function setup() {
+async function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  await renderAtRoute(
     <QueryClientProvider client={client}>
-      <NuqsTestingAdapter searchParams="chip=64Qv1" hasMemory>
-        <MetricsPageContent />
-      </NuqsTestingAdapter>
+      <MetricsPageContent />
     </QueryClientProvider>,
+    {
+      url: "/metrics?chip=64Qv1",
+      path: "/metrics",
+      validateSearch: metricsSearchSchema,
+      searchDefaults: METRICS_SEARCH_DEFAULTS,
+    },
   );
   return client;
 }
@@ -99,7 +104,7 @@ afterEach(() => {
 describe("MetricsPageContent failures", () => {
   it("retries a failed metrics configuration in place", async () => {
     configReply = () => "error";
-    setup();
+    await setup();
     expect(await screen.findByText("Could not load the metrics configuration")).toBeInTheDocument();
 
     const reply = held<unknown>();
@@ -114,7 +119,7 @@ describe("MetricsPageContent failures", () => {
 
   it("retries a failed first metrics load in place", async () => {
     metricsReply = () => "error";
-    setup();
+    await setup();
     expect(await screen.findByText("Could not load metrics data")).toBeInTheDocument();
 
     metricsReply = () => metrics(12);
@@ -123,7 +128,7 @@ describe("MetricsPageContent failures", () => {
   });
 
   it("keeps the loaded values when a background refetch fails", async () => {
-    const client = setup();
+    const client = await setup();
     expect(await screen.findByTestId("qubit-grid")).toHaveTextContent("Q0=10");
 
     metricsReply = () => "error";

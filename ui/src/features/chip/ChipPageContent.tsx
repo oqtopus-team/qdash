@@ -81,7 +81,6 @@ export function ChipPageContent() {
     setEndDate,
     setQuickRange,
     setViewMode,
-    isInitialized,
   } = useChipUrlState();
 
   const {
@@ -163,7 +162,7 @@ export function ChipPageContent() {
   // the navigation that the created chip started.
   useEffect(() => {
     if (journey.leavingForGuide) return;
-    if (!isInitialized || !chipListSettled || !projectChips) return;
+    if (!chipListSettled || !projectChips) return;
     if (urlChip && projectChips.some((chip) => chip.chip_id === urlChip)) return;
     if (projectChips.length === 0) {
       if (urlChip) setSelectedChip("");
@@ -179,14 +178,7 @@ export function ChipPageContent() {
       return dateB - dateA;
     });
     setSelectedChip(sortedChips[0].chip_id);
-  }, [
-    isInitialized,
-    urlChip,
-    projectChips,
-    chipListSettled,
-    setSelectedChip,
-    journey.leavingForGuide,
-  ]);
+  }, [urlChip, projectChips, chipListSettled, setSelectedChip, journey.leavingForGuide]);
 
   const [expandedMuxes, setExpandedMuxes] = useState<{
     [key: string]: boolean;
@@ -225,8 +217,6 @@ export function ChipPageContent() {
 
   // Update selected task when view mode changes only if no task is selected from URL
   useEffect(() => {
-    if (!isInitialized) return; // Wait for URL state to be initialized
-
     const taskList = taskInfoData?.data?.tasks || [];
 
     // Only set defaults if no task is selected or if the current task doesn't match the view mode
@@ -265,7 +255,7 @@ export function ChipPageContent() {
         }
       }
     }
-  }, [activeViewMode, taskInfoData?.data?.tasks, isInitialized, selectedTask, setSelectedTask]);
+  }, [activeViewMode, taskInfoData?.data?.tasks, selectedTask, setSelectedTask]);
   const {
     data: muxData,
     isLoading: isLoadingMux,
@@ -442,7 +432,7 @@ export function ChipPageContent() {
   };
 
   // Show skeleton during initial loading
-  if (!isInitialized || isChipsLoading) {
+  if (isChipsLoading) {
     return <ChipPageSkeleton />;
   }
 

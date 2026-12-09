@@ -1,4 +1,4 @@
-export { useChipUrlState } from "./useChipUrlState";
+export { CHIP_SEARCH_DEFAULTS, chipSearchSchema, useChipUrlState } from "./useChipUrlState";
 export {
   EXECUTION_SEARCH_DEFAULTS,
   executionSearchSchema,
@@ -9,9 +9,20 @@ export { useCorrelationUrlState } from "./useCorrelationUrlState";
 export { useQubitTimeSeriesUrlState } from "./useQubitTimeSeriesUrlState";
 export { useCDFUrlState } from "./useCDFUrlState";
 export { useHistogramUrlState } from "./useHistogramUrlState";
-export { useMetricsUrlState } from "./useMetricsUrlState";
+export {
+  METRICS_SEARCH_DEFAULTS,
+  metricsSearchSchema,
+  useMetricsUrlState,
+} from "./useMetricsUrlState";
+export { useOverviewUrlState } from "./useOverviewUrlState";
+export { useQubitDetailUrlState } from "./useQubitDetailUrlState";
 export { useRangeModeUrlState } from "./useRangeModeUrlState";
-export { useEvaluationRunsUrlState, type EvaluationScope } from "./useEvaluationRunsUrlState";
+export {
+  EVALUATION_RUNS_SEARCH_DEFAULTS,
+  type EvaluationScope,
+  evaluationRunsSearchSchema,
+  useEvaluationRunsUrlState,
+} from "./useEvaluationRunsUrlState";
 export {
   INBOX_FILTERS,
   INBOX_SEARCH_DEFAULTS,
