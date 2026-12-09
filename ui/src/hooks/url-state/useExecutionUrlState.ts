@@ -18,7 +18,10 @@ export const EXECUTION_SEARCH_DEFAULTS = { date: "latest", flat: false, page: 1 
  */
 export const executionSearchSchema = z.object({
   chip: z.string().optional().catch(undefined),
-  date: z.string().refine(isExecutionDay).catch(EXECUTION_SEARCH_DEFAULTS.date),
+  date: z
+    .string()
+    .refine((value) => value === EXECUTION_SEARCH_DEFAULTS.date || isExecutionDay(value))
+    .catch(EXECUTION_SEARCH_DEFAULTS.date),
   flat: searchFlag,
   page: searchPage,
 });

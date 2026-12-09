@@ -78,7 +78,7 @@ interface RenderAtRouteOptions extends RenderWithRouterOptions {
  * `renderWithRouter`, a navigation that stays on the page really changes the URL, so a hook
  * that reads the route's search sees the result. A navigation to another page is only recorded
  * on the `navigate` spy, as the page has no route to go to. `urlUpdates` lists each history
- * change; `back` goes one entry back.
+ * change; `goTo` moves to another URL of the page and `back` goes one entry back.
  */
 export async function renderAtRoute(
   ui: ReactElement,
@@ -131,6 +131,13 @@ export async function renderAtRoute(
       </RouterContextProvider>
     );
   }
+  /** Move to `nextUrl` as a link outside the router, such as a project switch, would. */
+  async function goTo(nextUrl: string, history: "push" | "replace" = "push") {
+    await act(async () => {
+      router.history[history](nextUrl);
+      await router.load();
+    });
+  }
   async function back() {
     await act(async () => {
       router.history.back();
@@ -138,5 +145,5 @@ export async function renderAtRoute(
     });
   }
   const rendered = render(ui, { ...options, wrapper: RouterWrapper });
-  return { ...rendered, router, navigate, urlUpdates, back };
+  return { ...rendered, router, navigate, urlUpdates, goTo, back };
 }

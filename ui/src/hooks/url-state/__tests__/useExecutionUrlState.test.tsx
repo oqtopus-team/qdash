@@ -27,9 +27,18 @@ describe("executionSearchSchema", () => {
     ).toEqual({ chip: undefined, ...EXECUTION_SEARCH_DEFAULTS });
   });
 
-  it("reads its own output unchanged, as a navigation hands it back", () => {
-    const search = { chip: "CHIP01", date: "20261120", flat: true, page: 3 };
-    expect(executionSearchSchema.parse(search)).toEqual(search);
+  it.each([
+    { chip: "CHIP01", date: "20261120", flat: true, page: 3 },
+    { chip: "CHIP01", ...EXECUTION_SEARCH_DEFAULTS },
+    EXECUTION_SEARCH_DEFAULTS,
+  ])("reads its own output %j unchanged, as a navigation hands it back", (search) => {
+    expect(executionSearchSchema.safeParse(search)).toEqual({ success: true, data: search });
+  });
+
+  it("accepts the latest day as a valid value, not as a caught failure", () => {
+    const strict = executionSearchSchema.shape.date.unwrap();
+    expect(strict.safeParse("latest").success).toBe(true);
+    expect(strict.safeParse("20261301").success).toBe(false);
   });
 });
 

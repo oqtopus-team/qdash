@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -165,6 +166,7 @@ export function ExecutionPageContent() {
   } = useExecutionUrlState();
 
   const { projectId } = useProject();
+  const router = useRouter();
   const [expandedSessions, setExpandedSessions] = useState<ReadonlySet<string>>(new Set());
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -367,8 +369,8 @@ export function ExecutionPageContent() {
     // when the new project's default chip is picked. The first project to load, and Back to an
     // entry of another project (which names its own chip), keep the view the URL holds.
     projectSwitched.current =
-      previous !== null && !new URLSearchParams(window.location.search).get("chip");
-  }, [projectId]);
+      previous !== null && !new URLSearchParams(router.latestLocation.searchStr).get("chip");
+  }, [projectId, router]);
 
   const toggleSession = (sessionId: string) => {
     setExpandedSessions((current) => {

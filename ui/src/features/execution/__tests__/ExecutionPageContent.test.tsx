@@ -1137,7 +1137,6 @@ describe("ExecutionPageContent view kept in the URL", () => {
     groupedError = false;
     currentProjectId = "project-1";
     chipList = DEFAULT_CHIPS;
-    window.history.replaceState(null, "", "/execution");
   });
 
   afterEach(() => {
@@ -1240,21 +1239,29 @@ describe("ExecutionPageContent view kept in the URL", () => {
   });
 
   it("drops the day and page when the project is switched", async () => {
-    // The switch has removed the chip from the URL, and the new project's chips are loading.
+    const { rerender, goTo } = await render(
+      <ExecutionPageContent />,
+      `?chip=chip-1&date=${BUSY_DAY}&page=2`,
+    );
+    // The switch adds an entry without the chip, and the new project's chips are loading.
     chipList = null;
-    const { rerender } = await render(<ExecutionPageContent />, `?date=${BUSY_DAY}&page=2`);
-    window.history.replaceState(null, "", "/execution?project=project-2");
+    await goTo(`/execution?date=${BUSY_DAY}&page=2&project=project-2`);
     currentProjectId = "project-2";
     rerender(<ExecutionPageContent />);
-    expect(urlUpdates).toHaveLength(0);
+    expect(urlUpdates).toHaveLength(1);
 
     // Its default chip is picked with the old day and page dropped, in one update.
     chipList = DEFAULT_CHIPS;
     rerender(<ExecutionPageContent />);
-    await waitFor(() => expect(lastQuery()).toBe("?chip=chip-1"));
-    expect(urlUpdates).toHaveLength(1);
-    expect(lastUpdate()?.history).toBe("replace");
-    expect(latestCall(mockListGroups)?.[0]).toMatchObject({ skip: 0 });
+    await waitFor(() =>
+      expect(lastUpdate()).toEqual({
+        searchStr: "?project=project-2&chip=chip-1",
+        history: "replace",
+      }),
+    );
+    expect(urlUpdates).toHaveLength(2);
+    expect(latestCall(mockListGroups)?.[0]).toMatchObject({ chip_id: "chip-1", skip: 0 });
+    expect(latestCall(mockListGroups)?.[0].date).toBeUndefined();
   });
 
   it("asks for no list while the chip is not one of the open project's", async () => {
@@ -1277,22 +1284,28 @@ describe("ExecutionPageContent view kept in the URL", () => {
   });
 
   it("keeps the view when Back returns to an entry of another project", async () => {
-    const { rerender } = await render(
+    const { rerender, goTo, back } = await render(
       <ExecutionPageContent />,
-      `?chip=chip-1&date=${BUSY_DAY}&page=2`,
+      `?chip=chip-1&date=${BUSY_DAY}&page=2&project=project-1`,
     );
-
-    // Back restores an entry that names its own chip with its project.
-    window.history.replaceState(
-      null,
-      "",
-      `/execution?chip=chip-1&date=${BUSY_DAY}&page=2&project=project-2`,
-    );
+    // Switching to project-2 adds an entry without the chip; once that project's chips load,
+    // its default chip is picked.
+    chipList = null;
+    await goTo(`/execution?date=${BUSY_DAY}&page=2&project=project-2`);
     currentProjectId = "project-2";
     rerender(<ExecutionPageContent />);
+    chipList = DEFAULT_CHIPS;
+    rerender(<ExecutionPageContent />);
+    await waitFor(() => expect(lastQuery()).toBe("?project=project-2&chip=chip-1"));
+    const updatesBeforeBack = urlUpdates.length;
 
-    expect(urlUpdates).toHaveLength(0);
+    // Back restores the earlier entry, which names its own chip with its project.
+    await back();
+    currentProjectId = "project-1";
+    rerender(<ExecutionPageContent />);
+
+    expect(urlUpdates).toHaveLength(updatesBeforeBack);
     expect(latestCall(mockListGroups)?.[0]).toMatchObject({ date: BUSY_DAY, skip: 20 });
-    expect(latestCall(mockListGroups)?.[1].query.queryKey).toContain("project-2");
+    expect(latestCall(mockListGroups)?.[1].query.queryKey).toContain("project-1");
   });
 });
