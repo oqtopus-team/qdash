@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -118,7 +118,7 @@ export function CreateChipModal({
   const createConfig = watch("createConfig");
   const wiringSource = watch("wiringSource");
   const toast = useToast();
-  const router = useRouter();
+  const navigate = useNavigate();
 
   // Systems in the Qubex configuration tree whose wiring a new chip can copy
   const { data: configSourcesData, isError: isConfigSourcesError } = useListChipConfigSources({
@@ -258,9 +258,9 @@ export function CreateChipModal({
                     action: {
                       label: "Open template",
                       onClick: () =>
-                        router.push(
-                          newFlowTemplateHref(FAKE_PRESET_ID, templateId, data.data.chip_id),
-                        ),
+                        void navigate({
+                          href: newFlowTemplateHref(FAKE_PRESET_ID, templateId, data.data.chip_id),
+                        }),
                     },
                   }
                 : undefined,

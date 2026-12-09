@@ -114,7 +114,6 @@ export function HelpAnimation({ media, caption }: { media: HelpMedia; caption: s
   return (
     <figure className="flex flex-col gap-2">
       <div className="overflow-hidden rounded-lg border border-base-content/10 bg-white">
-        {/* eslint-disable-next-line @next/next/no-img-element -- the GIF must stay animated */}
         <img
           src={src}
           alt={media.alt}

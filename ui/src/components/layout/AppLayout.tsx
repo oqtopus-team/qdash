@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { FolderLock, Settings, ShieldCheck } from "lucide-react";
 
@@ -47,15 +47,15 @@ function ProjectAccessState() {
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           {isAdmin && (
-            <Link href="/admin" className="btn btn-primary">
+            <AppLink href="/admin" className="btn btn-primary">
               <ShieldCheck data-icon="inline-start" aria-hidden="true" />
               Open Admin
-            </Link>
+            </AppLink>
           )}
-          <Link href="/settings" className="btn btn-outline">
+          <AppLink href="/settings" className="btn btn-outline">
             <Settings data-icon="inline-start" aria-hidden="true" />
             Open Settings
-          </Link>
+          </AppLink>
         </div>
       </div>
     </div>
@@ -84,8 +84,8 @@ function AppMain({ children }: { children: React.ReactNode }) {
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const { user, username } = useAuth();
   const { currentProject, projectId, loading: projectLoading, projects } = useProject();
   const isPublicPage = PUBLIC_PATHS.includes(pathname);
@@ -98,9 +98,9 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   useEffect(() => {
     if (!isPublicPage && user?.must_change_password && pathname !== "/settings") {
-      router.replace("/settings");
+      void navigate({ href: "/settings", replace: true });
     }
-  }, [isPublicPage, pathname, router, user?.must_change_password]);
+  }, [isPublicPage, pathname, navigate, user?.must_change_password]);
 
   // Public pages (login, etc.) - render without sidebar/navbar
   if (isPublicPage) {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosResponse } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,9 +10,9 @@ import {
   storedJourney,
 } from "@/components/features/first-calibration/__tests__/journeyTestUtils";
 import { NewFlowPageContent } from "@/components/features/workflow/NewFlowPageContent";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
   saveFlow: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -26,15 +26,10 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, string | null>,
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push, back: vi.fn() }),
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function MockEditor({ value }: { value: string }) {
-      return <pre data-testid="editor">{value}</pre>;
-    },
+vi.mock("@monaco-editor/react", () => ({
+  default: function MockEditor({ value }: { value: string }) {
+    return <pre data-testid="editor">{value}</pre>;
+  },
 }));
 
 vi.mock("nuqs", () => ({
@@ -120,8 +115,8 @@ function renderPage() {
       <NewFlowPageContent />
     </QueryClientProvider>
   );
-  const view = render(page());
-  return { rerender: () => view.rerender(page()) };
+  const view = renderWithRouter(page(), { url: "/workflow/new" });
+  return { navigate: view.navigate, rerender: () => view.rerender(page()) };
 }
 
 function nameInput() {
@@ -163,11 +158,15 @@ describe("NewFlowPageContent", () => {
 
   it("creates the flow without overwriting and reports it to the guide", async () => {
     mocks.saveFlow.mockResolvedValue({ data: { name: "first_calibration" } });
-    renderPage();
+    const { navigate } = renderPage();
 
     await save();
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/workflow/first_calibration"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "/workflow/first_calibration" }),
+      ),
+    );
     expect(mocks.saveFlow).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "first_calibration",
@@ -189,7 +188,7 @@ describe("NewFlowPageContent", () => {
     expect(summary).toHaveTextContent("2. CheckRabi");
     expect(summary).toHaveTextContent("MUX 0–15 of chip-a");
     // The editor keeps the template's code; the guide never rewrites or saves it.
-    expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE);
+    expect((await screen.findByTestId("editor")).textContent).toBe(FAKE_TEMPLATE_CODE);
     expect(mocks.saveFlow).not.toHaveBeenCalled();
   });
 
@@ -208,7 +207,7 @@ describe("NewFlowPageContent", () => {
 
   it("keeps the inputs and asks for another name when the name is taken", async () => {
     mocks.saveFlow.mockRejectedValue(conflict("first_calibration"));
-    renderPage();
+    const { navigate } = renderPage();
     // The template sets the description when it loads; type after that.
     await waitFor(() => expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE));
     fireEvent.change(screen.getByPlaceholderText("Describe your flow..."), {
@@ -226,7 +225,7 @@ describe("NewFlowPageContent", () => {
     expect(
       (screen.getByPlaceholderText("Describe your flow...") as HTMLTextAreaElement).value,
     ).toBe("My first run");
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     expect(storedJourney("project-1").flowName).toBeNull();
 
     // Editing the name clears the conflict so the next save starts clean.
@@ -250,7 +249,7 @@ describe("NewFlowPageContent", () => {
       await pending.promise;
     });
 
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(view.navigate).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(storedJourney("project-1").flowName).toBeNull();
     expect(storedJourney("project-2").flowName).toBeNull();
@@ -361,7 +360,7 @@ describe("NewFlowPageContent metadata form", () => {
 
   it("submits the trimmed metadata and the normalized tags", async () => {
     mocks.saveFlow.mockResolvedValue({ data: { name: "daily_t1" } });
-    renderPage();
+    const { navigate } = renderPage();
     await waitForTemplate();
     fireEvent.change(nameInput(), { target: { value: "  daily_t1 " } });
     fireEvent.change(screen.getByPlaceholderText("Describe your flow..."), {
@@ -375,7 +374,11 @@ describe("NewFlowPageContent metadata form", () => {
 
     await clickSave();
 
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/workflow/daily_t1"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "/workflow/daily_t1" }),
+      ),
+    );
     expect(mocks.saveFlow).toHaveBeenCalledWith({
       create_only: true,
       name: "daily_t1",

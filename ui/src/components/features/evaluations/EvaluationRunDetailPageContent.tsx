@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RotateCcw, Square, XCircle } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -130,11 +130,11 @@ function RunPromptPanel({
 
 /** One evaluation run: its progress, what judged it, and every record with verdict controls. */
 export function EvaluationRunDetailPageContent({ runId }: { runId: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const cancelRun = useCancelEvaluationRun();
   const retryRun = useRetryEvaluationRun();
-  const goBack = () => router.push("/evaluations");
+  const goBack = () => navigate({ href: "/evaluations" });
   const {
     data: response,
     isLoading,
@@ -211,7 +211,7 @@ export function EvaluationRunDetailPageContent({ runId }: { runId: string }) {
             chipId={run.chip_id}
             taskName={run.task_name}
             excludeRunId={run.run_id}
-            onPick={(other) => router.push(compareHref(run.run_id, other))}
+            onPick={(other) => navigate({ href: compareHref(run.run_id, other) })}
             className="max-w-xs"
           />
           <CopyLinkButton />

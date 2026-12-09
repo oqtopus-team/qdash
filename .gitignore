@@ -198,8 +198,8 @@ compose.override.yaml
 memo_store.toml
 prefect.db-shm
 prefect.db-wal
+# Build output of the former Next.js UI, still present in older checkouts.
 .next
-next-env.d.ts
 # tailwind.config.js
 postgres_data/
 mongo_data/*

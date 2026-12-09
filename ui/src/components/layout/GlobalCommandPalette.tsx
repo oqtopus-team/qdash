@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleHelp, Search } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useReducer, useRef, useState } from "react";
 
@@ -59,8 +59,8 @@ function placeholderFor(view: PaletteView | null, pageScope: PageScope | null): 
  * an empty input removes the last scope, and Ctrl/Cmd+Backspace clears every scope and the text.
  */
 export function GlobalCommandPalette() {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const { user } = useAuth();
   const { canEdit, projectId, projects } = useProject();
   const [shortcut, setShortcut] = useState("Ctrl K");
@@ -119,7 +119,7 @@ export function GlobalCommandPalette() {
       const newTab = newTabRef.current;
       closePalette();
       if (newTab) window.open(href, "_blank", "noopener,noreferrer");
-      else router.push(href);
+      else navigate({ href });
     },
     close: closePalette,
     enter: (next, options) => dispatch({ type: "enter", view: next, replace: options?.replace }),

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import {
   getGetCalibrationSessionQueryKey,
@@ -51,12 +51,12 @@ function CalibrationSessionRow({ calibrationSessionId }: { calibrationSessionId:
         {agents === 1 ? "" : "s"}
         {active > 0 ? ` · ${active} running or waiting` : ""}
       </span>
-      <Link
+      <AppLink
         href={calibrationSessionHref(calibrationSessionId, projectId)}
         className="link link-hover ml-auto shrink-0 text-base-content/60"
       >
         Open
-      </Link>
+      </AppLink>
     </li>
   );
 }

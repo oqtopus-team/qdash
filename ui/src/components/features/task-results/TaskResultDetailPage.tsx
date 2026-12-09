@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, RefreshCw, ExternalLink, CheckCircle, UserRound, Pencil } from "lucide-react";
 import { useGetTaskResult } from "@/client/task/task";
 import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
@@ -57,6 +57,7 @@ function StatusBadge({ status }: { status: string }) {
 
 export function TaskResultDetailPage({ taskId }: { taskId: string }) {
   const router = useRouter();
+  const navigate = useNavigate();
   // Task result
   const { data: taskResultResponse, isLoading: taskResultLoading } = useGetTaskResult(taskId, {
     query: {
@@ -99,7 +100,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
         description="The requested task result does not exist or has been removed."
         emoji="magnifying-glass"
         action={
-          <button onClick={() => router.back()} className="btn btn-sm btn-ghost">
+          <button onClick={() => router.history.back()} className="btn btn-sm btn-ghost">
             <ArrowLeft data-icon="inline-start" />
             Go back
           </button>
@@ -119,7 +120,7 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
     <div className="max-w-4xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-3 mb-6">
-        <button onClick={() => router.back()} className="btn btn-sm btn-ghost btn-square">
+        <button onClick={() => router.history.back()} className="btn btn-sm btn-ghost btn-square">
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div className="flex items-center gap-3 flex-wrap flex-1 min-w-0">
@@ -137,7 +138,9 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
             <CopyLinkButton />
             {canReExecute && (
               <button
-                onClick={() => router.push(`/tasks?sourceTaskId=${encodeURIComponent(taskId)}`)}
+                onClick={() =>
+                  navigate({ href: `/tasks?sourceTaskId=${encodeURIComponent(taskId)}` })
+                }
                 className="btn btn-sm btn-primary"
               >
                 <RefreshCw data-icon="inline-start" />

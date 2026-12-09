@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { X } from "lucide-react";
 import { useQueryState } from "nuqs";
@@ -234,7 +234,7 @@ export function CalibrationSessionListPageContent() {
                 className={`rounded-box border border-base-200 bg-base-100 p-3 shadow-sm sm:p-4 ${calibrationSessionBorderStyle(session.status)}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <Link
+                  <AppLink
                     href={calibrationSessionDetailHref(
                       session.calibration_session_id,
                       projectId,
@@ -243,7 +243,7 @@ export function CalibrationSessionListPageContent() {
                     className="link link-hover line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere"
                   >
                     {session.objective}
-                  </Link>
+                  </AppLink>
                   <span className="flex shrink-0 items-center gap-1">
                     {session.origin === "automatic" ? (
                       <span

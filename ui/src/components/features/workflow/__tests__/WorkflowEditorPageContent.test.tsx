@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +12,7 @@ import {
 import { WorkflowEditorPageContent } from "@/components/features/workflow/WorkflowEditorPageContent";
 import { deleteFlow, saveFlow } from "@/client/flow/flow";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 import {
   createFakeEditor,
   createFakeMonaco,
@@ -35,7 +36,6 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastWarning: vi.fn(),
   projectId: "project-1",
-  push: vi.fn(),
   disabledReason: null as string | null,
   // Saved source per workflow, when a test changes it from the default.
   flowCode: {} as Record<string, string>,
@@ -49,14 +49,8 @@ const mocks = vi.hoisted(() => ({
   chatPage: null as null | { applyCode?: (code: string) => void | boolean },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push, back: vi.fn(), replace: vi.fn() }),
-  useParams: () => ({ name: "first_calibration" }),
-  useSearchParams: () => new URLSearchParams(),
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
+vi.mock("@monaco-editor/react", () => ({
+  default:
     /** Monaco stand-in: a text area that registers the editor commands on mount. */
     function MockEditor({
       value,
@@ -234,11 +228,11 @@ function renderEditor() {
   });
   const page = () => (
     <QueryClientProvider client={client}>
-      <WorkflowEditorPageContent />
+      <WorkflowEditorPageContent name="first_calibration" />
     </QueryClientProvider>
   );
-  const view = render(page());
-  return { client, rerender: () => view.rerender(page()) };
+  const view = renderWithRouter(page(), { url: "/workflow/first_calibration" });
+  return { client, navigate: view.navigate, rerender: () => view.rerender(page()) };
 }
 
 async function confirmExecute() {
@@ -278,7 +272,7 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     mocks.executeFlow.mockResolvedValue({
       data: { execution_id: "20261105-001", flow_run_id: "run-1" },
     });
-    renderEditor();
+    const { navigate } = renderEditor();
 
     await confirmExecute();
 
@@ -294,8 +288,10 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     expect(storedJourney("project-1").executionId).toBe("20261105-001");
     expect(mocks.toastSuccess).toHaveBeenCalled();
     // The guide's run opens on its execution page, once, without a banner click.
-    expect(mocks.push).toHaveBeenCalledTimes(1);
-    expect(mocks.push).toHaveBeenCalledWith("/execution/chip-a/20261105-001");
+    expect(navigate).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/execution/chip-a/20261105-001" }),
+    );
   });
 
   it("sends no key for a run without a chip, which QDash cannot record before launch", async () => {
@@ -344,13 +340,13 @@ describe("WorkflowEditorPageContent run callbacks", () => {
 
   it("stays on the editor when starting the run fails", async () => {
     mocks.executeFlow.mockRejectedValue(new Error("deployment missing"));
-    renderEditor();
+    const { navigate } = renderEditor();
 
     await confirmExecute();
 
     expect(await screen.findByText(/Failed to execute flow/)).toBeInTheDocument();
     expect(storedJourney("project-1").executionId).toBeNull();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("records but does not navigate when the guide was paused while the run started", async () => {
@@ -358,7 +354,7 @@ describe("WorkflowEditorPageContent run callbacks", () => {
       data: { execution_id: string; flow_run_id: string };
     }>();
     mocks.executeFlow.mockReturnValue(pending.promise);
-    renderEditor();
+    const { navigate } = renderEditor();
 
     await confirmExecute();
     storeJourney("project-1", {
@@ -374,7 +370,7 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     });
 
     expect(mocks.toastSuccess).toHaveBeenCalled();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("keeps a run outside the guide on the editor", async () => {
@@ -383,13 +379,13 @@ describe("WorkflowEditorPageContent run callbacks", () => {
     mocks.executeFlow.mockResolvedValue({
       data: { execution_id: "20261105-003", flow_run_id: "run-3" },
     });
-    renderEditor();
+    const { navigate } = renderEditor();
 
     await confirmExecute();
 
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalled());
     expect(storedJourney("project-1").executionId).toBeNull();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("ignores a run that answers after the user switched project", async () => {
@@ -427,7 +423,7 @@ describe("WorkflowEditorPageContent execution help", () => {
   });
 
   it("opens and closes the help over the editor without saving or running the flow", async () => {
-    renderEditor();
+    const { navigate } = renderEditor();
     const editor = await screen.findByTestId("editor");
     // The header button and the mobile action menu both open the same dialog.
     const triggers = screen.getAllByRole("button", { name: "Execution help" });
@@ -448,7 +444,7 @@ describe("WorkflowEditorPageContent execution help", () => {
     expect(screen.getByTestId("editor")).toBe(editor);
     expect(saveFlow).not.toHaveBeenCalled();
     expect(mocks.executeFlow).not.toHaveBeenCalled();
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("opens from the mobile action menu", async () => {
@@ -483,7 +479,7 @@ describe("WorkflowEditorPageContent split editor", () => {
   const pane = (side: "Left" | "Right") => screen.getByRole("region", { name: new RegExp(side) });
 
   async function openSplitWith(flowName: string) {
-    renderEditor();
+    const view = renderEditor();
     await screen.findByTestId("editor");
     fireEvent.click(screen.getByRole("button", { name: "Open split editor" }));
     // The new right pane is active and waits for a workflow from the Explorer.
@@ -493,6 +489,7 @@ describe("WorkflowEditorPageContent split editor", () => {
     await waitFor(() =>
       expect(within(pane("Right")).getByLabelText("Code")).toHaveValue(`# ${flowName}\n`),
     );
+    return view;
   }
 
   it("opens a different workflow in each pane and saves the right pane's workflow", async () => {
@@ -594,36 +591,40 @@ describe("WorkflowEditorPageContent split editor", () => {
   });
 
   it("does not open one workflow in both panes", async () => {
-    await openSplitWith("other_flow");
+    const { navigate } = await openSplitWith("other_flow");
 
     // Picking the left pane's workflow while the right pane is active focuses the left pane.
     fireEvent.click(screen.getByRole("button", { name: "Explorer first_calibration" }));
 
     expect(screen.getByRole("region", { name: "Right editor: other_flow.py" })).toBeVisible();
     expect(screen.getByTestId("explorer")).toHaveAttribute("data-current", "first_calibration");
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("keeps the right pane's workflow when the left pane opens another", async () => {
-    await openSplitWith("other_flow");
+    const { navigate } = await openSplitWith("other_flow");
     fireEvent.click(within(pane("Left")).getByRole("button", { name: /first_calibration\.py/ }));
 
     fireEvent.click(screen.getByRole("button", { name: "Explorer third_flow" }));
 
-    expect(mocks.push).toHaveBeenCalledWith("/workflow/third_flow?split=other_flow");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/workflow/third_flow?split=other_flow" }),
+    );
   });
 
   it("asks before the single editor opens another workflow over unsaved changes", async () => {
-    renderEditor();
+    const { navigate } = renderEditor();
     await screen.findByTestId("editor");
     fireEvent.click(screen.getByTitle("Click to edit"));
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "# changed\n" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Explorer other_flow" }));
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
 
-    expect(mocks.push).toHaveBeenCalledWith("/workflow/other_flow");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/workflow/other_flow" }),
+    );
   });
 
   it("keeps edits made while a save is pending and refreshes both workflow lists", async () => {
@@ -667,7 +668,7 @@ describe("WorkflowEditorPageContent split editor", () => {
 
   it("asks before deleting a workflow that failed to load over a right-pane draft", async () => {
     vi.mocked(deleteFlow).mockResolvedValue({} as Awaited<ReturnType<typeof deleteFlow>>);
-    const { client } = renderEditor();
+    const { client, navigate } = renderEditor();
     await screen.findByTestId("editor");
     fireEvent.click(screen.getByRole("button", { name: "Open split editor" }));
     fireEvent.click(screen.getByRole("button", { name: "Explorer other_flow" }));
@@ -714,7 +715,9 @@ describe("WorkflowEditorPageContent split editor", () => {
     });
     expect(deleteFlow).toHaveBeenCalledTimes(1);
     expect(deleteFlow).toHaveBeenCalledWith("first_calibration");
-    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith("/workflow"));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/workflow" })),
+    );
   });
 });
 

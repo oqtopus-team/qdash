@@ -1,21 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskResultsPageContent } from "@/components/features/task-results/TaskResultsPageContent";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  params: new URLSearchParams(),
   items: [] as Array<Record<string, unknown>>,
   total: 0,
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
-  usePathname: () => "/task-results",
-  // A stable reference per test, like the real hook between navigations.
-  useSearchParams: () => mocks.params,
 }));
 
 vi.mock("@/client/task-result/task-result", () => ({
@@ -65,6 +57,13 @@ vi.mock("@/components/features/task-results/TaskResultPreviewSidebar", async (im
   };
 });
 
+/** Render the page at `/task-results` with the given query string. */
+function renderPage(search = "") {
+  return renderWithRouter(<TaskResultsPageContent />, {
+    url: search ? `/task-results?${search}` : "/task-results",
+  });
+}
+
 const failedItem = {
   task_id: "task-9",
   task_name: "CheckRabi",
@@ -80,8 +79,6 @@ const failedItem = {
 };
 
 beforeEach(() => {
-  mocks.push.mockReset();
-  mocks.params = new URLSearchParams();
   mocks.items = [];
   mocks.total = 0;
 });
@@ -92,7 +89,7 @@ afterEach(() => {
 
 describe("TaskResultsPageContent", () => {
   it("shows persistent labels that name the filter controls", () => {
-    render(<TaskResultsPageContent />);
+    renderPage();
 
     expect(screen.getByLabelText("Chip")).toHaveAttribute("id", "task-result-filter-chip");
     expect(screen.getByLabelText("Execution")).toHaveAttribute(
@@ -107,7 +104,7 @@ describe("TaskResultsPageContent", () => {
   });
 
   it("has no blocking accessibility violations in the filter form, closed and with a list open", async () => {
-    render(<TaskResultsPageContent />);
+    renderPage();
     fireEvent.click(screen.getByRole("button", { name: /More filters/ }));
     await act(async () => {
       await expectNoA11yViolations();
@@ -121,31 +118,32 @@ describe("TaskResultsPageContent", () => {
   });
 
   it("keeps filter edits as a draft until Apply is pressed", () => {
-    render(<TaskResultsPageContent />);
+    const { navigate } = renderPage();
     expect(screen.queryByText("Unapplied changes")).not.toBeInTheDocument();
 
     const taskInput = screen.getByLabelText("Task");
     fireEvent.keyDown(taskInput, { key: "ArrowDown" });
     fireEvent.click(screen.getByText("CheckT1"));
 
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByText("Unapplied changes")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(mocks.push).toHaveBeenCalledWith("/task-results?task_name=CheckT1");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/task-results?task_name=CheckT1" }),
+    );
   });
 
   it("offers a reset action when applied filters return no results", () => {
-    mocks.params = new URLSearchParams("status=failed&task_name=CheckRabi");
-    render(<TaskResultsPageContent />);
+    const { navigate } = renderPage("status=failed&task_name=CheckRabi");
 
     expect(screen.getByText("No task results match these filters")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(mocks.push).toHaveBeenCalledWith("/task-results");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/task-results" }));
   });
 
   it("does not offer a reset action when no filter is applied", () => {
-    render(<TaskResultsPageContent />);
+    renderPage();
 
     expect(screen.getByText("No task results yet")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
@@ -155,7 +153,7 @@ describe("TaskResultsPageContent", () => {
   it("shows the result range once beside the status controls", () => {
     mocks.items = [failedItem];
     mocks.total = 1;
-    render(<TaskResultsPageContent />);
+    renderPage();
 
     expect(screen.getAllByText("Showing 1-1 of 1")).toHaveLength(1);
     expect(screen.queryByText(/^results$/)).not.toBeInTheDocument();
@@ -167,16 +165,18 @@ describe("TaskResultsPageContent", () => {
   });
 
   it("applies a status tab immediately", () => {
-    render(<TaskResultsPageContent />);
+    const { navigate } = renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: /^Failed/ }));
-    expect(mocks.push).toHaveBeenCalledWith("/task-results?status=failed");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/task-results?status=failed" }),
+    );
   });
 
   it("opens the preview from the keyboard but not from a nested link", () => {
     mocks.items = [failedItem];
     mocks.total = 1;
-    render(<TaskResultsPageContent />);
+    renderPage();
 
     const row = screen.getByRole("button", {
       name: "Preview CheckRabi task result for 12",

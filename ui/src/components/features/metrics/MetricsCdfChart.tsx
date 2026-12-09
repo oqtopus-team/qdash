@@ -1,12 +1,12 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { ChevronDown, Minimize2, MoveHorizontal } from "lucide-react";
 import { memo, useId, useMemo, useState } from "react";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";
 
-const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
+const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
 interface MetricDataItem {
   value: number | null;

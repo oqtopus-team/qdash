@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import {
@@ -330,7 +330,7 @@ export function EvaluationRequestModal({
   onChat,
   onRequested,
 }: EvaluationRequestModalProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [action, setAction] = useState<AskAction>("evaluate");
@@ -412,7 +412,7 @@ export function EvaluationRequestModal({
           description: skipped ? `${skipped} skipped (no evaluable result)` : undefined,
           action: {
             label: "Open run",
-            onClick: () => router.push(`/evaluations/${runId}`),
+            onClick: () => navigate({ href: `/evaluations/${runId}` }),
           },
         },
       );

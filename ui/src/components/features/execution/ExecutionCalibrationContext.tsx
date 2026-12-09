@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { Wrench } from "lucide-react";
 
@@ -108,12 +108,12 @@ export function ExecutionCalibrationNotice({
         ) : null}
       </div>
       {link ? (
-        <Link
+        <AppLink
           href={calibrationSessionDetailHref(link.calibration_session_id, projectId, sessionReturn)}
           className="link link-hover whitespace-nowrap"
         >
           Open calibration session
-        </Link>
+        </AppLink>
       ) : null}
     </div>
   );

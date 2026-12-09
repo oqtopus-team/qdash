@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { CalendarDays, ClipboardList, Crosshair, Tag, UserRound } from "lucide-react";
 
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
@@ -126,7 +126,7 @@ export function ForumDetailSidebar({
           Target
         </div>
         {post.task_id && (
-          <Link
+          <AppLink
             href={`/task-results/${encodeURIComponent(post.task_id)}`}
             className="btn btn-outline btn-sm w-full justify-start gap-2 normal-case"
             title={post.task_id}
@@ -137,10 +137,10 @@ export function ForumDetailSidebar({
                 ? `${post.task_result.task_name} · Q${post.task_result.qid} · ${post.task_result.status}`
                 : `Task result ${post.task_id.slice(0, 8)}`}
             </span>
-          </Link>
+          </AppLink>
         )}
         {targetContext && (
-          <Link
+          <AppLink
             href={dashboardTargetHref(targetContext)}
             className="btn btn-outline btn-sm w-full justify-start gap-2 normal-case"
           >
@@ -149,7 +149,7 @@ export function ForumDetailSidebar({
               {formatTargetLabel(targetContext.targetType, targetContext.targetId)} ·{" "}
               {targetContext.chipId}
             </span>
-          </Link>
+          </AppLink>
         )}
         {canManageMetadata ? (
           <div className="space-y-2">
@@ -220,7 +220,7 @@ export function ForumDetailSidebar({
             {relatedTaskResults.length > 0 ? (
               <div className="space-y-1.5">
                 {relatedTaskResults.map((task) => (
-                  <Link
+                  <AppLink
                     key={task.task_id}
                     href={`/task-results/${task.task_id}`}
                     className="block rounded-md border border-base-300 px-2 py-1.5 text-xs hover:border-primary/50"
@@ -232,7 +232,7 @@ export function ForumDetailSidebar({
                       <span className="badge badge-xs badge-ghost">{task.status}</span>
                     </div>
                     <div className="mt-0.5 truncate text-base-content/55">{task.task_name}</div>
-                  </Link>
+                  </AppLink>
                 ))}
               </div>
             ) : (
@@ -244,7 +244,7 @@ export function ForumDetailSidebar({
             {relatedThreads.length > 0 ? (
               <div className="space-y-1.5">
                 {relatedThreads.map((thread) => (
-                  <Link
+                  <AppLink
                     key={thread.id}
                     href={`/forum/${thread.id}`}
                     className="block rounded-md border border-base-300 px-2 py-1.5 text-xs hover:border-primary/50"
@@ -255,21 +255,21 @@ export function ForumDetailSidebar({
                     <div className="mt-0.5 text-base-content/55">
                       {getForumStatus(thread.status).label}
                     </div>
-                  </Link>
+                  </AppLink>
                 ))}
               </div>
             ) : (
               <div className="text-xs text-base-content/45">No related threads</div>
             )}
           </div>
-          <Link
+          <AppLink
             href={dashboardTargetHref(targetContext)}
             className="btn btn-outline btn-xs w-full justify-start"
           >
             {targetContext.targetType === "qubit"
               ? "Open qubit dashboard"
               : "Open coupling dashboard"}
-          </Link>
+          </AppLink>
         </section>
       )}
 

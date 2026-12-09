@@ -1,20 +1,18 @@
 "use client";
 
 import { X } from "lucide-react";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 import { useGetProvenanceLineage } from "@/client/provenance/provenance";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
 // React Flow, its stylesheet and dagre load only when a lineage graph is opened.
-const ProvenanceGraph = dynamic(() => import("./ProvenanceGraph").then((m) => m.ProvenanceGraph), {
-  ssr: false,
-  loading: () => (
-    <div className="flex justify-center py-12">
-      <span className="loading loading-spinner loading-lg" aria-label="Loading graph" />
-    </div>
-  ),
-});
+const ProvenanceGraph = lazyComponent(
+  async () => ({ default: (await import("./ProvenanceGraph")).ProvenanceGraph }),
+  <div className="flex justify-center py-12">
+    <span className="loading loading-spinner loading-lg" aria-label="Loading graph" />
+  </div>,
+);
 
 /** Deep enough to reach the seed values of a full calibration chain. */
 const FULL_DEPTH = 20;

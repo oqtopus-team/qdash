@@ -6,12 +6,11 @@ import { PlotCard } from "@/components/charts/PlotCard";
 
 const plotProps = vi.hoisted(() => [] as Array<{ layout: Partial<Layout> }>);
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function PlotStub(props: { layout: Partial<Layout> }) {
-      plotProps.push(props);
-      return <div data-testid="plot" />;
-    },
+vi.mock("@/components/charts/Plot", () => ({
+  default: function PlotStub(props: { layout: Partial<Layout> }) {
+    plotProps.push(props);
+    return <div data-testid="plot" />;
+  },
 }));
 
 const layout: Partial<Layout> = {
@@ -46,20 +45,20 @@ describe("PlotCard", () => {
     setViewportWidth(originalWidth);
   });
 
-  it("renders a single plot with the caller layout on wide viewports", () => {
+  it("renders a single plot with the caller layout on wide viewports", async () => {
     setViewportWidth(1280);
     render(<PlotCard title="Time Series Plot" plotData={plotData} layout={layout} />);
 
     expect(screen.getByRole("heading", { name: "Time Series Plot" })).toBeInTheDocument();
-    expect(screen.getAllByTestId("plot")).toHaveLength(1);
+    expect(await screen.findAllByTestId("plot")).toHaveLength(1);
     expect(lastLayout()).toBe(layout);
   });
 
-  it("enables automargin for both y axes when the legend is hidden on narrow viewports", () => {
+  it("enables automargin for both y axes when the legend is hidden on narrow viewports", async () => {
     setViewportWidth(375);
     render(<PlotCard title="Time Series Plot" plotData={plotData} layout={layout} />);
 
-    expect(screen.getAllByTestId("plot")).toHaveLength(1);
+    expect(await screen.findAllByTestId("plot")).toHaveLength(1);
     const mobile = lastLayout();
     expect(mobile?.showlegend).toBe(false);
     expect(mobile?.xaxis?.automargin).toBe(true);
@@ -71,11 +70,12 @@ describe("PlotCard", () => {
     expect(mobile?.title).toEqual({ text: "T1 & T2 echo", font: { size: 14 } });
   });
 
-  it("does not add a secondary axis to single-axis layouts on narrow viewports", () => {
+  it("does not add a secondary axis to single-axis layouts on narrow viewports", async () => {
     setViewportWidth(375);
     const { yaxis2: _unused, ...singleAxis } = layout;
     render(<PlotCard title="Histogram" plotData={plotData} layout={singleAxis} />);
 
+    await screen.findAllByTestId("plot");
     expect(lastLayout()).not.toHaveProperty("yaxis2");
   });
 

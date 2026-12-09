@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { AlertCircle, Plus, RotateCcw, Settings, Tag, XCircle } from "lucide-react";
 
 import { useListCooldowns } from "@/client/cooldown/cooldown";
@@ -111,7 +111,7 @@ export function ForumPageContent() {
                 Labels
               </button>
             )}
-            <Link
+            <AppLink
               className="btn btn-primary btn-sm"
               href={
                 listReturnQuery
@@ -121,7 +121,7 @@ export function ForumPageContent() {
             >
               <Plus data-icon="inline-start" />
               New Thread
-            </Link>
+            </AppLink>
           </div>
         }
       />
@@ -277,10 +277,10 @@ export function ForumPageContent() {
                 Clear filters
               </button>
             ) : (
-              <Link href="/forum/new" className="btn btn-sm btn-primary">
+              <AppLink href="/forum/new" className="btn btn-sm btn-primary">
                 <Plus data-icon="inline-start" aria-hidden="true" />
                 New thread
-              </Link>
+              </AppLink>
             )
           }
         />

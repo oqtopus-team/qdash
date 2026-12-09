@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CreateChipModal } from "@/components/features/chip/modals/CreateChipModal";
+import { renderWithRouter } from "@/test/router";
 
 const FAKE_PRESET = {
   preset_id: "fake",
@@ -36,7 +37,6 @@ const SOURCE_8Q = {
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
-  push: vi.fn(),
   toastSuccess: vi.fn(),
   mutationOptions: undefined as
     | { onSuccess: (data: unknown) => void; onError: (err: Error) => void }
@@ -56,10 +56,6 @@ const mocks = vi.hoisted(() => ({
     presets: [] as unknown[],
     deployment_backend: "qubex" as string | undefined,
   },
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -114,7 +110,6 @@ describe("CreateChipModal", () => {
   afterEach(() => {
     cleanup();
     mocks.mutate.mockReset();
-    mocks.push.mockReset();
     mocks.toastSuccess.mockReset();
     mocks.configSources.available = true;
     mocks.configSources.sources = [SOURCE_64Q];
@@ -125,7 +120,7 @@ describe("CreateChipModal", () => {
   });
 
   it("validates the chip ID inline", async () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
 
     expect(await screen.findByText("Chip ID is required")).toBeTruthy();
@@ -135,7 +130,7 @@ describe("CreateChipModal", () => {
   it("waits for configuration availability before submitting", async () => {
     mocks.isLoadingSources = true;
     const onClose = vi.fn();
-    const { rerender } = render(<CreateChipModal isOpen onClose={onClose} />);
+    const { rerender } = renderWithRouter(<CreateChipModal isOpen onClose={onClose} />);
     const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
     fireEvent.change(input, { target: { value: "chip-01" } });
     expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
@@ -166,7 +161,7 @@ describe("CreateChipModal", () => {
   it("blocks submission on configuration errors and recovers after a successful query", async () => {
     mocks.isConfigSourcesError = true;
     const onClose = vi.fn();
-    const { rerender } = render(<CreateChipModal isOpen onClose={onClose} />);
+    const { rerender } = renderWithRouter(<CreateChipModal isOpen onClose={onClose} />);
     const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
     fireEvent.change(input, { target: { value: "chip-01" } });
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -198,7 +193,7 @@ describe("CreateChipModal", () => {
   });
 
   it("submits the normalized chip and selected topology", async () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
     fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
       target: { value: "  chip-01  " },
     });
@@ -217,7 +212,7 @@ describe("CreateChipModal", () => {
   });
 
   it("creates configuration from the selected backend template", async () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
     expect(screen.getByRole("option", { name: "Start from template" })).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
       target: { value: "new-chip" },
@@ -239,7 +234,7 @@ describe("CreateChipModal", () => {
   });
 
   it("copies wiring from the selected system", async () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
     fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
       target: { value: "64Qv4" },
     });
@@ -262,7 +257,7 @@ describe("CreateChipModal", () => {
   });
 
   it("creates only the chip record when configuration is turned off", async () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
     fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
       target: { value: "64Qv4" },
     });
@@ -283,7 +278,7 @@ describe("CreateChipModal", () => {
 
   it("explains when no configuration tree is mounted", async () => {
     mocks.configSources.available = false;
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
     expect(screen.getByText(/No Qubex configuration tree is mounted/)).toBeTruthy();
     expect(screen.queryByLabelText("Wiring")).toBeNull();
@@ -297,7 +292,7 @@ describe("CreateChipModal", () => {
     }
 
     it("starts in Create new mode", () => {
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       expect(screen.getByRole("tab", { name: "Create new" })).toHaveAttribute(
         "aria-selected",
@@ -310,7 +305,7 @@ describe("CreateChipModal", () => {
     it("registers the selected system as the chip without creating configuration", async () => {
       const onClose = vi.fn();
       const onSuccess = vi.fn();
-      render(<CreateChipModal isOpen onClose={onClose} onSuccess={onSuccess} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={onClose} onSuccess={onSuccess} />);
       useExistingConfig();
 
       // The system ID is the chip ID, so no Chip ID field or wiring controls are offered.
@@ -353,7 +348,7 @@ describe("CreateChipModal", () => {
 
     it("returns to Create new mode when the dialog closes", () => {
       const onClose = vi.fn();
-      render(<CreateChipModal isOpen onClose={onClose} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={onClose} />);
       useExistingConfig();
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -366,7 +361,9 @@ describe("CreateChipModal", () => {
 
     it("disables configurations already registered in the project", async () => {
       mocks.configSources.sources = [SOURCE_64Q, SOURCE_16Q];
-      render(<CreateChipModal isOpen onClose={vi.fn()} existingChipIds={["64Qv3", "other"]} />);
+      renderWithRouter(
+        <CreateChipModal isOpen onClose={vi.fn()} existingChipIds={["64Qv3", "other"]} />,
+      );
       useExistingConfig();
 
       const registered = screen.getByRole("option", {
@@ -393,7 +390,7 @@ describe("CreateChipModal", () => {
 
     it("clears a failed registration's error when another configuration is chosen", async () => {
       mocks.configSources.sources = [SOURCE_64Q, SOURCE_16Q];
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       useExistingConfig();
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
       await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
@@ -408,7 +405,7 @@ describe("CreateChipModal", () => {
     });
 
     it("blocks submission when every configuration is already registered", async () => {
-      render(<CreateChipModal isOpen onClose={vi.fn()} existingChipIds={["64Qv3"]} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} existingChipIds={["64Qv3"]} />);
       useExistingConfig();
 
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -426,7 +423,7 @@ describe("CreateChipModal", () => {
 
     it("picks the topology that fits the selected configuration and keeps manual choices", async () => {
       mocks.configSources.sources = [SOURCE_64Q, SOURCE_16Q, SOURCE_8Q];
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       useExistingConfig();
       const configSelect = screen.getByLabelText("Existing configuration");
       const topologySelect = screen.getByLabelText("Topology Template");
@@ -458,7 +455,7 @@ describe("CreateChipModal", () => {
   });
 
   it("keeps the hardware form unless the deployment is fake", () => {
-    render(<CreateChipModal isOpen onClose={vi.fn()} />);
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
     expect(screen.getByLabelText("Topology Template")).toBeTruthy();
     expect(screen.queryByText("Fake backend")).toBeNull();
@@ -473,7 +470,7 @@ describe("CreateChipModal", () => {
 
     it("creates the fixed 16-qubit virtual chip from the chip ID alone", async () => {
       fakeDeployment();
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       // No hardware choice, topology picker, wiring or backend control
       expect(screen.queryByRole("radio")).toBeNull();
@@ -507,7 +504,7 @@ describe("CreateChipModal", () => {
 
     it("registers an existing configuration as is, while Create new keeps the preset", async () => {
       fakeDeployment();
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       // Create new is the default and creates the virtual device from its preset.
       expect(screen.getByText("Fake backend")).toBeTruthy();
@@ -546,7 +543,7 @@ describe("CreateChipModal", () => {
 
     it("registers an existing configuration even without the virtual device preset", async () => {
       mocks.configSources.deployment_backend = "fake";
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
 
       fireEvent.click(screen.getByRole("tab", { name: "Use existing config" }));
@@ -567,7 +564,7 @@ describe("CreateChipModal", () => {
 
     it("wraps a long chip ID in the generated directory name", () => {
       fakeDeployment();
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       const longId = "fake-chip-with-a-very-long-identifier-that-must-wrap-0123456789";
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
         target: { value: longId },
@@ -583,7 +580,7 @@ describe("CreateChipModal", () => {
     it("blocks creation when no configuration tree is mounted", async () => {
       fakeDeployment();
       mocks.configSources.available = false;
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
       fireEvent.change(input, { target: { value: "fake-16q" } });
 
@@ -601,7 +598,7 @@ describe("CreateChipModal", () => {
 
     it("blocks creation when the API does not offer the virtual device", async () => {
       mocks.configSources.deployment_backend = "fake";
-      render(<CreateChipModal isOpen onClose={vi.fn()} />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
       fireEvent.change(input, { target: { value: "fake-16q" } });
 
@@ -617,7 +614,9 @@ describe("CreateChipModal", () => {
     it("offers the fake calibration template for the created chip", () => {
       fakeDeployment();
       const onSuccess = vi.fn();
-      render(<CreateChipModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />);
+      const { navigate } = renderWithRouter(
+        <CreateChipModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />,
+      );
       const config = {
         status: "created",
         path: "fake-16q",
@@ -637,14 +636,16 @@ describe("CreateChipModal", () => {
       expect(message).toBe(config.message);
       expect(options.action.label).toBe("Open template");
       options.action.onClick();
-      expect(mocks.push).toHaveBeenCalledWith(
-        "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-16q",
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-16q",
+        }),
       );
     });
 
     it("leaves the next step to the first calibration guide when it adopts the chip", () => {
       fakeDeployment();
-      render(<CreateChipModal isOpen onClose={vi.fn()} guidedByJourney />);
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} guidedByJourney />);
       const config = {
         status: "created",
         path: "fake-16q",

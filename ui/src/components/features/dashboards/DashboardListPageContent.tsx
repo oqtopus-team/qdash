@@ -2,8 +2,8 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Copy, Plus, Trash2 } from "lucide-react";
@@ -60,9 +60,9 @@ function DashboardRow({
       data-dashboard-id={dashboard.dashboard_id}
     >
       <div className="min-w-0 flex-1">
-        <Link href={href} className="link link-hover block truncate font-medium">
+        <AppLink href={href} className="link link-hover block truncate font-medium">
           {dashboard.name}
-        </Link>
+        </AppLink>
         {dashboard.description && (
           <p className="mt-0.5 line-clamp-2 text-xs text-base-content/70">
             {dashboard.description}
@@ -152,7 +152,7 @@ const TAB_LABELS: Record<ListTab, string> = { dashboards: "Dashboards", scripts:
  * metric scripts their panels evaluate.
  */
 export function DashboardListPageContent() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -193,7 +193,7 @@ export function DashboardListPageContent() {
           void invalidateList();
           setCreateOpen(false);
           toast.success("Dashboard created");
-          router.push(`/dashboards/${response.data.dashboard_id}`);
+          void navigate({ href: `/dashboards/${response.data.dashboard_id}` });
         },
         onError: (mutationError) =>
           setCreateError(getApiErrorMessage(mutationError, "Failed to create the dashboard")),
@@ -211,7 +211,7 @@ export function DashboardListPageContent() {
           toast.success(`Duplicated as "${response.data.name}"`, {
             action: {
               label: "Open",
-              onClick: () => router.push(`/dashboards/${copyId}`),
+              onClick: () => navigate({ href: `/dashboards/${copyId}` }),
             },
           });
         },
@@ -257,7 +257,7 @@ export function DashboardListPageContent() {
   // Creating with the Agent opens an unsaved draft beside the Agent panel; nothing is sent or
   // saved until the user asks and then saves. The form below stays for a manual start.
   const createWithAi = () => {
-    router.push(NEW_DASHBOARD_PATH);
+    void navigate({ href: NEW_DASHBOARD_PATH });
     dock?.openGeneralChat();
   };
 

@@ -1,16 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { usePacedText } from "../ToolStepDetails";
 
 import { ChatTraceSummary, LiveTrace } from "../ChatTrace";
+import { renderWithRouter } from "@/test/router";
 
 afterEach(cleanup);
 
 describe("ChatTrace", () => {
   it("shows which model judged a plot and what it was sent", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -41,7 +42,7 @@ describe("ChatTrace", () => {
   });
 
   it("flags a fallback judge and says nothing for ordinary tools", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -72,7 +73,7 @@ describe("ChatTrace", () => {
   });
 
   it("shows a classify call as a tool step while the classifier works", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -104,7 +105,7 @@ describe("ChatTrace", () => {
   });
 
   it("shows what the classifier chose, which model it was, and every category's share", () => {
-    render(
+    renderWithRouter(
       <ChatTraceSummary
         trace={{
           durationMs: 2000,
@@ -152,7 +153,7 @@ describe("ChatTrace", () => {
   });
 
   it("marks an unclear answer and a failed classification", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -199,7 +200,7 @@ describe("ChatTrace", () => {
   });
 
   it("shows code being written live, with the file it goes to", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -227,7 +228,7 @@ describe("ChatTrace", () => {
   });
 
   it("shows a finished command with its output and exit status", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -259,7 +260,7 @@ describe("ChatTrace", () => {
   });
 
   it("shows a code mode script with its output and the tool calls it made", () => {
-    render(
+    renderWithRouter(
       <ChatTraceSummary
         trace={{
           durationMs: 3000,
@@ -285,7 +286,7 @@ describe("ChatTrace", () => {
   });
 
   it("folds a live code mode step, showing its failure until it is opened", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {
@@ -318,7 +319,7 @@ describe("ChatTrace", () => {
   });
 
   it("folds a finished workspace step in the summary until it is opened", () => {
-    render(
+    renderWithRouter(
       <ChatTraceSummary
         trace={{
           durationMs: 3000,
@@ -371,7 +372,7 @@ describe("ChatTrace", () => {
   });
 
   it("puts a row's status and time beside its title, before the preview", () => {
-    render(
+    renderWithRouter(
       <LiveTrace
         steps={[
           {

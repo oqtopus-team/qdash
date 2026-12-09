@@ -6,6 +6,7 @@ import { Check, Copy, Eye, EyeOff, Info, Loader2, Play } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { copyText } from "@/lib/utils/clipboard";
 
 type CurlMode = "standard" | "cloudflare";
@@ -18,12 +19,8 @@ type TestResult = {
 
 const TEST_PATH = "/auth/me";
 
-function getConfiguredApiUrl() {
-  return process.env.NEXT_PUBLIC_API_URL || "/api";
-}
-
 function resolveApiUrl() {
-  const normalizedApiUrl = getConfiguredApiUrl().replace(/\/$/, "");
+  const normalizedApiUrl = API_BASE_URL.replace(/\/$/, "");
 
   if (/^https?:\/\//.test(normalizedApiUrl)) {
     return normalizedApiUrl;
@@ -69,7 +66,7 @@ export function ApiAccessTokenPanel() {
   const [curlMode, setCurlMode] = useState<CurlMode>("standard");
   const [showToken, setShowToken] = useState(false);
   const [showCfSecret, setShowCfSecret] = useState(false);
-  const [apiUrl, setApiUrl] = useState(() => getConfiguredApiUrl().replace(/\/$/, ""));
+  const [apiUrl, setApiUrl] = useState(() => API_BASE_URL.replace(/\/$/, ""));
   const [cfAccessClientId, setCfAccessClientId] = useState("");
   const [cfAccessClientSecret, setCfAccessClientSecret] = useState("");
   const [requestProjectId, setRequestProjectId] = useState("");

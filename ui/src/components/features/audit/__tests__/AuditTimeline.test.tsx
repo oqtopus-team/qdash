@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentAuditEvent } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import {
   AuditTimeline,
@@ -58,7 +59,7 @@ function setup(scope?: AuditScope) {
     return cursor ? page(SECOND, null) : page(FIRST, "snap-1:2");
   });
   const exportAll = vi.fn(async () => page([...FIRST, ...SECOND], null));
-  render(
+  renderWithRouter(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -134,7 +135,7 @@ describe("AuditTimeline", () => {
 
 describe("AuditTimeline event disclosure", () => {
   function renderEvents(events: AgentAuditEvent[]) {
-    render(
+    renderWithRouter(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >

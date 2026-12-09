@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import {
@@ -27,7 +27,7 @@ export function TaskResultHistoryNavigation({
   chipId,
   qid,
 }: TaskResultHistoryNavigationProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const isCoupling = qid.includes("-");
   const canLoadHistory = Boolean(chipId && taskName && qid);
   const params = { chip_id: chipId ?? "", task: taskName };
@@ -64,7 +64,8 @@ export function TaskResultHistoryNavigation({
         className="btn btn-sm btn-outline join-item"
         disabled={!previousTaskId || isLoading}
         onClick={() =>
-          previousTaskId && router.push(`/task-results/${encodeURIComponent(previousTaskId)}`)
+          previousTaskId &&
+          navigate({ href: `/task-results/${encodeURIComponent(previousTaskId)}` })
         }
         aria-label="Previous result"
         title="Previous result for the same task and target"
@@ -76,7 +77,9 @@ export function TaskResultHistoryNavigation({
         type="button"
         className="btn btn-sm btn-outline join-item"
         disabled={!nextTaskId || isLoading}
-        onClick={() => nextTaskId && router.push(`/task-results/${encodeURIComponent(nextTaskId)}`)}
+        onClick={() =>
+          nextTaskId && navigate({ href: `/task-results/${encodeURIComponent(nextTaskId)}` })
+        }
         aria-label="Next result"
         title="Next result for the same task and target"
       >

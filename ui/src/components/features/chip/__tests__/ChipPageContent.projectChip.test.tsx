@@ -1,8 +1,9 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { withNuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChipPageContent } from "@/components/features/chip/ChipPageContent";
+import { renderWithRouter } from "@/test/router";
 
 type Chip = {
   chip_id: string;
@@ -13,8 +14,6 @@ type Chip = {
 const mocks = vi.hoisted(() => ({
   /** The project the app works in; requests carry it. */
   projectId: "project-2" as string | null,
-  /** The query string Next reports, which names the project of the URL. */
-  search: "project=project-2",
   /** The current project's chip list; undefined while it loads. */
   chips: undefined as Chip[] | undefined,
   chipsFetching: false,
@@ -24,11 +23,6 @@ const mocks = vi.hoisted(() => ({
   /** Tasks the task-files API lists; undefined while it loads. */
   tasks: undefined as { name: string; task_type: string }[] | undefined,
   hasMux: true,
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
@@ -135,7 +129,7 @@ function renderPage(searchParams: string) {
     hasMemory: true,
     onUrlUpdate: (event) => urlUpdates.push(event),
   });
-  const view = render(tree(), { wrapper });
+  const view = renderWithRouter(tree(), { url: `/chip?${searchParams}`, wrapper });
   return { rerender: () => view.rerender(tree()) };
 }
 
@@ -158,7 +152,6 @@ async function flush() {
 describe("ChipPageContent chip of the current project", () => {
   beforeEach(() => {
     mocks.projectId = "project-2";
-    mocks.search = "project=project-2";
     mocks.chips = PROJECT_2_CHIPS;
     mocks.chipsFetching = false;
     mocks.leavingForGuide = false;
@@ -235,7 +228,6 @@ describe("ChipPageContent chip of the current project", () => {
 
   it("leaves the chip alone while Back restores another project's entry", async () => {
     // The URL already names project 1 again; the list on screen is still project 2's.
-    mocks.search = "project=project-1";
     renderPage("project=project-1&chip=from-project-1");
     await flush();
     expect(urlUpdates).toEqual([]);
@@ -265,7 +257,6 @@ describe("ChipPageContent task of the 1q view", () => {
 
   beforeEach(() => {
     mocks.projectId = "project-2";
-    mocks.search = "project=project-2";
     mocks.chips = PROJECT_2_CHIPS;
     mocks.chipsFetching = false;
     mocks.leavingForGuide = false;
@@ -311,7 +302,6 @@ describe("ChipPageContent task of the 1q view", () => {
 describe("ChipPageContent MUX summary", () => {
   beforeEach(() => {
     mocks.projectId = "project-2";
-    mocks.search = "project=project-2";
     mocks.chips = PROJECT_2_CHIPS;
     mocks.chipsFetching = false;
     mocks.leavingForGuide = false;

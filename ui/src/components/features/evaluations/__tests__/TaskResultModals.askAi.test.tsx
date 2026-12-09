@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -8,6 +8,7 @@ import { ExecutionTaskDetailModal } from "@/components/features/execution/Execut
 import { CouplingMetricHistoryModal } from "@/components/features/metrics/CouplingMetricHistoryModal";
 import { QubitMetricHistoryModal } from "@/components/features/metrics/QubitMetricHistoryModal";
 import type { Task } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => {
   const task = (qid: string) => ({
@@ -145,7 +146,7 @@ const cases: {
     name: "TaskHistoryModal",
     qid: "3",
     render: () =>
-      render(
+      renderWithRouter(
         <TaskHistoryModal chipId="64Q" qid="3" taskName="CheckRabi" isOpen onClose={vi.fn()} />,
       ),
     chat: () => mocks.focusTaskChat,
@@ -154,7 +155,7 @@ const cases: {
     name: "CouplingTaskHistoryModal",
     qid: "0-1",
     render: () =>
-      render(
+      renderWithRouter(
         <CouplingTaskHistoryModal
           chipId="64Q"
           couplingId="0-1"
@@ -169,14 +170,16 @@ const cases: {
     name: "QubitMetricHistoryModal",
     qid: "3",
     render: () =>
-      render(<QubitMetricHistoryModal chipId="64Q" qid="3" metricName="t1" metricUnit="us" />),
+      renderWithRouter(
+        <QubitMetricHistoryModal chipId="64Q" qid="3" metricName="t1" metricUnit="us" />,
+      ),
     chat: () => mocks.openMiniChat,
   },
   {
     name: "CouplingMetricHistoryModal",
     qid: "0-1",
     render: () =>
-      render(
+      renderWithRouter(
         <CouplingMetricHistoryModal
           chipId="64Q"
           couplingId="0-1"
@@ -190,7 +193,7 @@ const cases: {
     name: "ExecutionTaskDetailModal",
     qid: "3",
     render: () =>
-      render(
+      renderWithRouter(
         <ExecutionTaskDetailModal
           isOpen
           chipId="64Q"

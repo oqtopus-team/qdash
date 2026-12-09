@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useState, useEffect, useMemo } 
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { Query, QueryClient } from "@tanstack/react-query";
-import { usePathname } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
 
 import { useAuth } from "./AuthContext";
 
@@ -84,7 +84,7 @@ function resetProjectScopedQueries(queryClient: QueryClient) {
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { user, accessToken, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const [urlProjectId, setUrlProjectId] = useState<string | null>(null);
   const [urlProjectInitialized, setUrlProjectInitialized] = useState(false);
   const [currentProject, setCurrentProject] = useState<ProjectResponse | null>(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { ExternalLink, X, XCircle } from "lucide-react";
 
 import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
@@ -216,12 +216,12 @@ export function TaskResultPreviewSidebar({
             )}
             <p className="mt-1 font-mono text-xs text-base-content/50">{taskId}</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <Link href={`/task-results/${taskId}`} className="btn btn-primary btn-sm">
+              <AppLink href={`/task-results/${taskId}`} className="btn btn-primary btn-sm">
                 <ExternalLink data-icon="inline-start" />
                 Open full page
-              </Link>
+              </AppLink>
               {showExecutionLink && taskResult?.chip_id && taskResult?.execution_id && (
-                <Link
+                <AppLink
                   href={`/execution/${encodeURIComponent(taskResult.chip_id)}/${encodeURIComponent(
                     taskResult.execution_id,
                   )}`}
@@ -229,7 +229,7 @@ export function TaskResultPreviewSidebar({
                 >
                   <ExternalLink data-icon="inline-start" />
                   Execution
-                </Link>
+                </AppLink>
               )}
             </div>
           </div>

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PageContextProvider } from "@/contexts/ChatDockContext";
 import type { DashboardResponse, DashboardPanelResponse } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { DashboardPageContent } from "../DashboardPageContent";
 import { COLUMN_PITCH, installGridEnvironment, pointerDrag, ROW_PITCH } from "./gridEnvironment";
@@ -20,15 +21,10 @@ const mocks = vi.hoisted(() => ({
   preview: null as unknown,
   previewError: null as unknown,
   previewedTemplates: [] as string[],
-  replace: vi.fn(),
   toastError: vi.fn(),
   withDock: true,
   openGeneralChat: vi.fn(),
   provider: null as PageContextProvider | null,
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
 }));
 
 vi.mock("@/components/ui/Toast", async (importOriginal) => {
@@ -178,10 +174,11 @@ function dashboard(overrides: Partial<DashboardResponse> = {}): DashboardRespons
 
 function renderPage(dashboardId: string | null = "dash-1") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <DashboardPageContent dashboardId={dashboardId} />
     </QueryClientProvider>,
+    { url: `/dashboards/${dashboardId ?? "new"}` },
   );
 }
 
@@ -864,7 +861,7 @@ describe("DashboardPageContent for a new dashboard", () => {
     mocks.create.mockImplementation((_variables, options) =>
       options.onSuccess({ data: { dashboard_id: "dash-9", name: "Collisions" } }),
     );
-    renderPage(null);
+    const { navigate } = renderPage(null);
     expect(mocks.previewedTemplates).toEqual([]);
 
     // The Agent's answer to the first suggestion: the starter template, no panels of its own.
@@ -915,7 +912,9 @@ describe("DashboardPageContent for a new dashboard", () => {
       panels: [],
       visibility: "private",
     });
-    expect(mocks.replace).toHaveBeenCalledWith("/dashboards/dash-9");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/dashboards/dash-9", replace: true }),
+    );
   });
 
   it("pins previewed script panels to the project's script when it already exists", async () => {
@@ -938,14 +937,14 @@ describe("DashboardPageContent for a new dashboard", () => {
     mocks.create.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 500, data: { detail: "database unavailable" } } }),
     );
-    renderPage(null);
+    const { navigate } = renderPage(null);
     applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.toastError).toHaveBeenCalledWith("database unavailable");
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByTestId("template-preview-grid")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Dashboard name" })).toHaveValue("Collisions");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
@@ -969,7 +968,7 @@ describe("DashboardPageContent for a new dashboard", () => {
     mocks.create.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 422, data: { detail: "panel 'x' is invalid" } } }),
     );
-    renderPage(null);
+    const { navigate } = renderPage(null);
     applyDraft({ panels: [proposedPanel] });
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -981,7 +980,7 @@ describe("DashboardPageContent for a new dashboard", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(mocks.create).toHaveBeenCalledTimes(1);
-    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByText("Proposed note")).toBeInTheDocument();
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });

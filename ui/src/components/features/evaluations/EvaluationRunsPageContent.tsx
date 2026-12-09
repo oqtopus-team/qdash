@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, ChevronRight, RefreshCw, X, XCircle } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useEffect, useMemo, useState } from "react";
 
 import { useListEvaluationRuns } from "@/client/evaluation/evaluation";
@@ -86,7 +86,7 @@ function RunCard({
           aria-label={`Compare ${run.task_name} run of ${formatDateTime(run.requested_at)}`}
         />
       </label>
-      <Link
+      <AppLink
         href={`/evaluations/${run.run_id}`}
         className={`block min-w-0 flex-1 rounded-lg border bg-base-100 p-4 transition-colors hover:border-primary/50 hover:bg-base-200/40 ${
           selected ? "border-primary" : "border-base-300"
@@ -164,7 +164,7 @@ function RunCard({
           <RunProgress run={run} />
           <ChevronRight className="hidden h-5 w-5 text-base-content/40 lg:block" />
         </div>
-      </Link>
+      </AppLink>
     </div>
   );
 }
@@ -222,13 +222,13 @@ function CompareBar({
           Clear
         </button>
         {ready ? (
-          <Link
+          <AppLink
             href={compareHref(picked[0].run_id, picked[1].run_id)}
             className="btn btn-primary btn-sm"
           >
             <ArrowLeftRight data-icon="inline-start" />
             Compare
-          </Link>
+          </AppLink>
         ) : (
           <button type="button" className="btn btn-primary btn-sm" disabled>
             <ArrowLeftRight data-icon="inline-start" />

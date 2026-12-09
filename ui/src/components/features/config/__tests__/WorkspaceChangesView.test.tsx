@@ -6,8 +6,8 @@ import type { FileWorkspace } from "@/lib/fileWorkspace";
 
 import { WorkspaceChangesView, changedPaths, gitStatusEntries } from "../WorkspaceChangesView";
 
-vi.mock("next/dynamic", () => ({
-  default: () => (props: { filename: string; newContent: string; oldContent: string }) => (
+vi.mock("@/components/ui/PierreDiffViewer", () => ({
+  PierreDiffViewer: (props: { filename: string; newContent: string; oldContent: string }) => (
     <div data-testid="diff">
       {props.filename}: {props.oldContent} → {props.newContent}
     </div>

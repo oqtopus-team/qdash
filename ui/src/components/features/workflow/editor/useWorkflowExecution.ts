@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,7 +33,7 @@ export interface LastRun {
  * it. `onRunStopped` is called once when that run fails or is cancelled.
  */
 export function useWorkflowExecution({ onRunStopped }: { onRunStopped: () => void }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -118,14 +118,15 @@ export function useWorkflowExecution({ onRunStopped }: { onRunStopped: () => voi
           ? {
               action: {
                 label: "Open calibration session",
-                onClick: () => router.push(calibrationSessionHref(calibrationSessionId, null)),
+                onClick: () =>
+                  navigate({ href: calibrationSessionHref(calibrationSessionId, null) }),
               },
             }
           : {}),
       });
       // The guide's run opens on its execution page, where the guide follows its progress.
       if (followedByJourney && execId && typeof runChipId === "string") {
-        router.push(executionHref(runChipId, execId));
+        void navigate({ href: executionHref(runChipId, execId) });
       }
     },
     onSettled: () =>

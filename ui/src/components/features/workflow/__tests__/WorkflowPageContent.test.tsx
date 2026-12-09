@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WorkflowPageContent } from "@/components/features/workflow/WorkflowPageContent";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 function flow(
   name: string,
@@ -55,17 +56,10 @@ vi.mock("@/components/ui/Toast", () => ({
 vi.mock("@/components/features/workflow/FlowSchedulesSection", () => ({
   FlowSchedulesSection: () => <div data-testid="schedules" />,
 }));
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...rest }: React.ComponentProps<"a">) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  renderWithRouter(
     <QueryClientProvider client={client}>
       <WorkflowPageContent />
     </QueryClientProvider>,

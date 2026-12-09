@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { ExternalLink, MessageSquare, Pencil, X } from "lucide-react";
 
 import { useGetForumPost, useGetForumPostReplies } from "@/client/forum/forum";
@@ -137,7 +137,7 @@ export function ForumThreadPreviewSidebar({
                   </span>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <Link
+                  <AppLink
                     href={
                       returnQuery
                         ? `/forum/${post.id}?from=${encodeURIComponent(returnQuery)}`
@@ -147,7 +147,7 @@ export function ForumThreadPreviewSidebar({
                   >
                     <ExternalLink data-icon="inline-start" />
                     Open full page
-                  </Link>
+                  </AppLink>
                   {canManageMetadata && (
                     <button
                       type="button"

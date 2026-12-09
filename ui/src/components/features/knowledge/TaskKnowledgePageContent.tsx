@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { Image as ImageIcon, Tag } from "lucide-react";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -25,11 +25,11 @@ const CATEGORY_ORDER = [
 ];
 
 function TaskCard({ item }: { item: TaskKnowledgeSummaryResponse }) {
-  const router = useRouter();
+  const navigate = useNavigate();
 
   return (
     <div
-      onClick={() => router.push(`/knowledge/${item.name}`)}
+      onClick={() => navigate({ href: `/knowledge/${item.name}` })}
       className="bg-base-100 rounded-lg border border-base-300 cursor-pointer hover:border-primary/50 transition-colors"
     >
       <div className="p-4">

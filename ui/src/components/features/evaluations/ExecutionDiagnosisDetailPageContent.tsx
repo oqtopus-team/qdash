@@ -1,8 +1,8 @@
 "use client";
 
 import { Bot, ExternalLink, XCircle } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { useGetExecutionDiagnosis } from "@/client/evaluation/evaluation";
@@ -46,9 +46,9 @@ function LinkedQubit({ chipId, qid }: { chipId: string; qid: string }) {
   const href = qubitPageHref(chipId, qid);
   if (!href) return <QubitTile qid={qid} />;
   return (
-    <Link href={href} aria-label={`Open qubit ${qid}`} className="rounded hover:opacity-80">
+    <AppLink href={href} aria-label={`Open qubit ${qid}`} className="rounded hover:opacity-80">
       <QubitTile qid={qid} />
-    </Link>
+    </AppLink>
   );
 }
 
@@ -67,9 +67,9 @@ function ScopeBadge({
   const href = taskId ? taskResultHref(taskId) : qid ? qubitPageHref(chipId, qid) : null;
   if (!href) return <span className="badge badge-outline badge-sm">{label}</span>;
   return (
-    <Link href={href} className="badge badge-outline badge-sm link-hover">
+    <AppLink href={href} className="badge badge-outline badge-sm link-hover">
       {label}
-    </Link>
+    </AppLink>
   );
 }
 
@@ -95,13 +95,16 @@ function Breadcrumbs({
     <nav aria-label="Breadcrumb" className="breadcrumbs max-w-full py-0 text-sm">
       <ul>
         <li>
-          <Link href={EVALUATIONS_HREF}>AI Evaluations</Link>
+          <AppLink href={EVALUATIONS_HREF}>AI Evaluations</AppLink>
         </li>
         {executionHref && executionLabel ? (
           <li className="min-w-0">
-            <Link href={executionHref} className="inline-block max-w-[16rem] truncate align-bottom">
+            <AppLink
+              href={executionHref}
+              className="inline-block max-w-[16rem] truncate align-bottom"
+            >
               {executionLabel}
-            </Link>
+            </AppLink>
           </li>
         ) : null}
         <li className="min-w-0">
@@ -121,7 +124,7 @@ function Breadcrumbs({
  */
 export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluationId: string }) {
   const { projectId } = useProject();
-  const router = useRouter();
+  const navigate = useNavigate();
   const agentEnabled = useAgentEnabled();
   const [requesting, setRequesting] = useState(false);
   const {
@@ -188,10 +191,10 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={executionHref} className="btn btn-ghost btn-sm">
+          <AppLink href={executionHref} className="btn btn-ghost btn-sm">
             <ExternalLink data-icon="inline-start" aria-hidden="true" />
             Open execution
-          </Link>
+          </AppLink>
           <DiagnosisChatLink triage={triage} />
           <DiagnosisBundleDownloadButton
             evaluationId={triage.evaluation_id}
@@ -238,9 +241,9 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
         <Stat
           label="Execution"
           value={
-            <Link href={executionHref} className="link link-hover font-mono">
+            <AppLink href={executionHref} className="link link-hover font-mono">
               {triage.execution_id}
-            </Link>
+            </AppLink>
           }
         />
         <Stat label="Chip" value={triage.chip_id} />
@@ -315,7 +318,7 @@ export function ExecutionDiagnosisDetailPageContent({ evaluationId }: { evaluati
         qid={triage.qid ?? undefined}
         taskId={triage.task_id ?? undefined}
         // The new diagnosis has its own report, which polls while it runs.
-        onStarted={(created) => router.push(executionDiagnosisHref(created.evaluation_id))}
+        onStarted={(created) => navigate({ href: executionDiagnosisHref(created.evaluation_id) })}
       />
     </PageContainer>
   );

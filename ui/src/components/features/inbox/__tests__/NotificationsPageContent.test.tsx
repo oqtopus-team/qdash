@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
 import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { renderWithRouter } from "@/test/router";
 import type { NotificationResponse } from "@/schemas";
 
 import { NotificationsPageContent } from "../NotificationsPageContent";
@@ -88,7 +89,7 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
 function setup(searchParams = "") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
-  render(
+  renderWithRouter(
     <QueryClientProvider client={client}>
       <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
         <NotificationsPageContent />

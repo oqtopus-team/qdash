@@ -1,13 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EvaluationItem, EvaluationRunDetailResponse, EvaluationRunSummary } from "@/schemas";
 
-import { EvaluationComparePageContent } from "../EvaluationComparePageContent";
+import { renderWithRouter } from "@/test/router";
 
-const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+import { EvaluationComparePageContent } from "../EvaluationComparePageContent";
 
 const query = { a: "evr_a" as string | null, b: "evr_b" as string | null };
 const setQuery = vi.fn();
@@ -102,7 +101,7 @@ function item(runId: string, qid: string, diagnosis: Record<string, unknown>): E
 /** Renders the compare page. */
 function renderPage() {
   const client = new QueryClient();
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <EvaluationComparePageContent />
     </QueryClientProvider>,
@@ -111,7 +110,6 @@ function renderPage() {
 
 afterEach(() => {
   cleanup();
-  push.mockClear();
   setQuery.mockClear();
   query.a = "evr_a";
   query.b = "evr_b";

@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Task } from "@/schemas";
 
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { ExecutionTaskDetailModal } from "../ExecutionTaskDetailModal";
 
@@ -48,7 +49,7 @@ afterEach(() => {
 });
 
 function renderModal(tasks: Task[], executionStatus = "completed") {
-  render(
+  renderWithRouter(
     <ExecutionTaskDetailModal
       isOpen
       chipId="64Q"
@@ -58,6 +59,7 @@ function renderModal(tasks: Task[], executionStatus = "completed") {
       tasks={tasks}
       onClose={() => {}}
     />,
+    { url: "/execution/64Q/exec-1" },
   );
 }
 

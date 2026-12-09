@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { TaskResultEvaluations } from "../TaskResultEvaluations";
 
@@ -27,7 +29,7 @@ afterEach(() => {
 });
 
 function renderSection() {
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={new QueryClient()}>
       <TaskResultEvaluations
         taskId="t1"

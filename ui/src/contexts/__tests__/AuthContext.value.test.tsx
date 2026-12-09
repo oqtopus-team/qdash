@@ -1,7 +1,8 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { renderWithRouter } from "@/test/router";
 
 const mutations = vi.hoisted(() => ({
   login: vi.fn(),
@@ -37,7 +38,7 @@ describe("AuthProvider value", () => {
         <Probe />
       </AuthProvider>
     );
-    const { rerender } = render(tree());
+    const { rerender } = renderWithRouter(tree());
     await waitFor(() => expect(seen[seen.length - 1]?.loading).toBe(false));
     const before = seen[seen.length - 1];
 

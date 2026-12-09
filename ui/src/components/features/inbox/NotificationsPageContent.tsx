@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { AtSign, CheckCheck, Inbox, MessageSquare, RefreshCw, StickyNote } from "lucide-react";
 
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -52,7 +52,7 @@ function NotificationRow({
   const unread = notification.read_at == null;
 
   return (
-    <Link
+    <AppLink
       href={notification.target_url}
       onClick={() => onOpen(notification)}
       className={`block border-b border-base-300 px-4 py-3 transition-colors hover:bg-base-200/70 ${
@@ -82,7 +82,7 @@ function NotificationRow({
           </div>
         </div>
       </div>
-    </Link>
+    </AppLink>
   );
 }
 

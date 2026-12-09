@@ -3,34 +3,55 @@ import { describe, expect, it } from "vitest";
 import { readRuntimeConfig } from "@/lib/runtimeConfig";
 
 describe("readRuntimeConfig", () => {
-  it("reads ENV and DEFAULT_THEME", () => {
-    expect(readRuntimeConfig({ ENV: "lab-01", DEFAULT_THEME: "dark" })).toEqual({
+  it("reads the settings /runtime-config.js provides", () => {
+    expect(
+      readRuntimeConfig(
+        { env: "lab-01", defaultTheme: "dark", apiUrl: "https://api.example", timezone: "UTC" },
+        {},
+      ),
+    ).toEqual({
       env: "lab-01",
       defaultTheme: "dark",
+      apiUrl: "https://api.example",
+      timezone: "UTC",
     });
   });
 
-  it("prefers the unprefixed names over the NEXT_PUBLIC_* names", () => {
+  it("prefers the runtime settings over the build-time VITE_* values", () => {
     expect(
-      readRuntimeConfig({
-        ENV: "lab-01",
-        NEXT_PUBLIC_ENV: "legacy",
-        DEFAULT_THEME: "dark",
-        NEXT_PUBLIC_DEFAULT_THEME: "synthwave",
-      }),
-    ).toEqual({ env: "lab-01", defaultTheme: "dark" });
+      readRuntimeConfig(
+        { env: "lab-01", defaultTheme: "dark" },
+        { VITE_ENV: "build", VITE_DEFAULT_THEME: "synthwave", VITE_API_URL: "/backend" },
+      ),
+    ).toEqual({ env: "lab-01", defaultTheme: "dark", apiUrl: "/backend", timezone: "Asia/Tokyo" });
   });
 
-  it("accepts the NEXT_PUBLIC_* names of existing .env files", () => {
+  it("falls back to the VITE_* values without a runtime config", () => {
     expect(
-      readRuntimeConfig({
-        NEXT_PUBLIC_ENV: "legacy",
-        NEXT_PUBLIC_DEFAULT_THEME: "synthwave",
+      readRuntimeConfig(undefined, {
+        VITE_ENV: "build",
+        VITE_DEFAULT_THEME: "synthwave",
+        VITE_API_URL: "/backend",
+        VITE_TIMEZONE: "UTC",
       }),
-    ).toEqual({ env: "legacy", defaultTheme: "synthwave" });
+    ).toEqual({ env: "build", defaultTheme: "synthwave", apiUrl: "/backend", timezone: "UTC" });
   });
 
-  it("defaults to no environment and the light theme", () => {
-    expect(readRuntimeConfig({})).toEqual({ env: "", defaultTheme: "light" });
+  it("treats empty runtime values as unset", () => {
+    expect(readRuntimeConfig({ env: "", defaultTheme: "", apiUrl: "", timezone: "" }, {})).toEqual({
+      env: "",
+      defaultTheme: "light",
+      apiUrl: "/api",
+      timezone: "Asia/Tokyo",
+    });
+  });
+
+  it("defaults to no environment, the light theme, /api and Tokyo time", () => {
+    expect(readRuntimeConfig(undefined, {})).toEqual({
+      env: "",
+      defaultTheme: "light",
+      apiUrl: "/api",
+      timezone: "Asia/Tokyo",
+    });
   });
 });

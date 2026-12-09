@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DashboardPanelResponse, MetricInfo, MetricScriptSummary } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { choiceValue } from "../metricChoices";
 import { PanelEditorDialog } from "../PanelEditorDialog";
@@ -121,7 +122,7 @@ const ZX90_CHOICE = choiceValue({
 
 function renderEditor(panel: DashboardPanelResponse | null = null, dashboardShared = false) {
   const onSave = vi.fn();
-  render(
+  renderWithRouter(
     <PanelEditorDialog
       open
       panel={panel}

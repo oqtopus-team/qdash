@@ -1,9 +1,8 @@
-import type { ReactNode } from "react";
-
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SharedChatPageContent } from "@/components/features/chat/SharedChatPageContent";
+import { renderWithRouter } from "@/test/router";
 
 type QueryOptions = {
   request?: unknown;
@@ -20,21 +19,6 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(),
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-  }: {
-    children: ReactNode;
-    href: string;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  ),
-}));
 vi.mock("@/components/features/agent-session/useLinkedProject", () => ({
   useLinkedProject: () => mocks.linked,
   projectRequest: (projectId: string) => ({ headers: { "X-Project-Id": projectId } }),
@@ -125,7 +109,7 @@ afterEach(() => {
 
 describe("SharedChatPageContent", () => {
   it("reads the share in the linked project", () => {
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     const [shareId, options] = mocks.shareArgs as [string, QueryOptions];
     expect(shareId).toBe("chatshare_abc");
     expect(options.request).toEqual({ headers: { "X-Project-Id": "project-1" } });
@@ -134,7 +118,7 @@ describe("SharedChatPageContent", () => {
   });
 
   it("renders the snapshot read-only, without chat controls", () => {
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByRole("heading", { name: "Calibrate Q5" })).toBeInTheDocument();
     expect(screen.getByText("by alice")).toBeInTheDocument();
     expect(screen.getByText("Shared with project")).toBeInTheDocument();
@@ -169,7 +153,7 @@ describe("SharedChatPageContent", () => {
     window.history.replaceState(null, "", opened);
     mocks.copyText.mockResolvedValue(undefined);
     try {
-      render(<SharedChatPageContent shareId="chatshare_abc" />);
+      renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
       await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Link copied"));
       expect(mocks.copyText).toHaveBeenCalledWith(
@@ -185,7 +169,7 @@ describe("SharedChatPageContent", () => {
     mocks.revoke.mockImplementation((_vars: unknown, options: MutateOptions) =>
       options.onSuccess?.(),
     );
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByRole("note")).toHaveTextContent(/update it from the chat's Share dialog/);
     fireEvent.click(screen.getByRole("button", { name: "Stop sharing" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Stop sharing" }).slice(-1)[0]);
@@ -200,13 +184,13 @@ describe("SharedChatPageContent", () => {
       isError: true,
       error: { isAxiosError: true, response: { status: 404 } },
     };
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByText("This shared chat is not available")).toBeInTheDocument();
   });
 
   it("reports a linked project the user cannot open, without asking for the share", () => {
     mocks.linked = { status: "unavailable", projectId: "secret-project" };
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByRole("alert")).toHaveTextContent(/secret-project/);
     const [, options] = mocks.shareArgs as [string, QueryOptions];
     expect(options.query.enabled).toBe(false);
@@ -214,7 +198,7 @@ describe("SharedChatPageContent", () => {
 
   it("waits for the linked project before loading", () => {
     mocks.linked = { status: "pending" };
-    render(<SharedChatPageContent shareId="chatshare_abc" />);
+    renderWithRouter(<SharedChatPageContent shareId="chatshare_abc" />);
     expect(screen.getByLabelText("Loading shared chat")).toBeInTheDocument();
     const [, options] = mocks.shareArgs as [string, QueryOptions];
     expect(options.query.enabled).toBe(false);

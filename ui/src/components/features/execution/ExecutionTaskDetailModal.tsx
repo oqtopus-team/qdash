@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-react";
 
 import type { Task } from "@/schemas";
@@ -271,12 +271,12 @@ export function ExecutionTaskDetailModal({
           {selectedTask.task_id && (
             <div className="flex items-center gap-2">
               <span className="font-medium">Task ID:</span>
-              <Link
+              <AppLink
                 href={`/task-results/${selectedTask.task_id}`}
                 className="font-mono truncate link link-primary"
               >
                 {selectedTask.task_id}
-              </Link>
+              </AppLink>
             </div>
           )}
           {selectedTask.start_at != null && (

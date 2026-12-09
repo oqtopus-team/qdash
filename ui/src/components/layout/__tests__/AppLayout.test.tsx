@@ -1,15 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { renderWithRouter } from "@/test/router";
 
-const mockPathname = vi.hoisted(() => vi.fn(() => "/workflow/new"));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => mockPathname(),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-}));
+/** The URL the layout is rendered at. */
+let currentUrl = "/workflow/new";
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
@@ -61,21 +58,22 @@ vi.mock("@/components/features/first-calibration/LazyFirstCalibrationCoachmarks"
 }));
 
 function renderLayout() {
-  return render(
+  return renderWithRouter(
     <AppLayout>
       <div data-testid="page">Page</div>
     </AppLayout>,
+    { url: currentUrl },
   );
 }
 
 describe("AppLayout navigation chrome", () => {
   afterEach(() => {
     cleanup();
-    mockPathname.mockReturnValue("/workflow/new");
+    currentUrl = "/workflow/new";
   });
 
   it("renders no navigation chrome on the login page", () => {
-    mockPathname.mockReturnValue("/login");
+    currentUrl = "/login";
     renderLayout();
 
     expect(screen.getByTestId("page")).toBeTruthy();
@@ -230,7 +228,7 @@ describe("AppLayout navigation chrome", () => {
   });
 
   it("highlights More on an overflow route", () => {
-    mockPathname.mockReturnValue("/metrics");
+    currentUrl = "/metrics";
     const { container } = renderLayout();
 
     const tabBar = container.querySelector('nav#mobile-tab-bar[aria-label="Primary navigation"]');

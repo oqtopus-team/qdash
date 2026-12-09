@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter, useParams, useSearchParams } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useCallback, useState, useEffect, useRef } from "react";
 import type { FieldErrors } from "react-hook-form";
 
@@ -106,9 +107,8 @@ const PROPERTY_INPUT_IDS: Record<FlowPropertyField, { side: string; modal: strin
  * properties modal, per pane in split view. Saving, by button, Cmd/Ctrl+S or the command palette,
  * validates that pane's properties while the editor is unlocked and reveals the first invalid one.
  */
-export function WorkflowEditorPageContent() {
-  const router = useRouter();
-  const params = useParams();
+export function WorkflowEditorPageContent({ name: routeName }: { name: string }) {
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   // `?space=<creator>`: the Workflow page opened this editor to browse that creator's tree.
   const initialSpace = searchParams.get("space");
@@ -116,7 +116,6 @@ export function WorkflowEditorPageContent() {
   const initialSplit = searchParams.get("split");
   const queryClient = useQueryClient();
   const toast = useToast();
-  const routeName = params.name as string;
   const { capture: captureJourneyContext } = useFirstCalibrationJourney();
 
   const [deleteTarget, setDeleteTarget] = useState<Pane | null>(null);
@@ -223,7 +222,7 @@ export function WorkflowEditorPageContent() {
     onSuccess: (_response, flowName) => {
       toast.success(`${flowName} deleted successfully!`);
       if (flowName === routeName) {
-        router.push("/workflow");
+        void navigate({ href: "/workflow" });
         return;
       }
       // The right pane's workflow is gone; the left pane stays open.
@@ -602,7 +601,7 @@ export function WorkflowEditorPageContent() {
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button onClick={() => router.push("/workflow")} className="btn btn-ghost">
+          <button onClick={() => navigate({ href: "/workflow" })} className="btn btn-ghost">
             ← Back to Flows
           </button>
           <button

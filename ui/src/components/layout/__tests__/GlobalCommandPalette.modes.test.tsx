@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
 import { AVAILABLE_THEMES } from "@/constants/themes";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 import {
   chip,
   chipRequests,
@@ -14,11 +15,9 @@ import {
   knowledgeRequests,
   mockCanEdit,
   mockForumPosts,
-  mockPathname,
   mockProjects,
   openGeneralChat,
   openPalette,
-  push,
   resetCommandPaletteDoubles,
   sessionRequests,
   setTheme,
@@ -27,10 +26,6 @@ import {
   type,
 } from "./commandPaletteTestUtils";
 
-vi.mock(
-  "next/navigation",
-  async () => (await import("./commandPaletteTestUtils")).mockModules["next/navigation"],
-);
 vi.mock(
   "@/hooks/useMetricsConfig",
   async () => (await import("./commandPaletteTestUtils")).mockModules["@/hooks/useMetricsConfig"],
@@ -94,6 +89,15 @@ vi.mock(
   async () => (await import("./commandPaletteTestUtils")).mockModules["@/components/ui/Toast"],
 );
 
+/**
+ * Render the palette at `url`. Page context commands read `window.location` as well as the
+ * router, so the browser URL moves with it.
+ */
+function renderPalette(url = "/inbox") {
+  window.history.replaceState({}, "", url);
+  return renderWithRouter(<GlobalCommandPalette />, { url });
+}
+
 describe("GlobalCommandPalette modes and scopes", () => {
   afterEach(() => {
     cleanup();
@@ -108,7 +112,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
       ["Ctrl+Enter", { ctrlKey: true }],
     ])("opens the selected page in a new tab with %s", async (_label, modifier) => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const input = openPalette();
       type(input, "Settings");
       await waitFor(() =>
@@ -120,14 +124,14 @@ describe("GlobalCommandPalette modes and scopes", () => {
       fireEvent.keyDown(input, { key: "Enter", keyCode: 13, ...modifier });
 
       expect(open).toHaveBeenCalledWith("/settings", "_blank", "noopener,noreferrer");
-      expect(push).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
       open.mockRestore();
     });
 
     it("opens a page in a new tab on a modifier click and navigates on a plain click", () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Overview" }), {
         ctrlKey: true,
@@ -136,14 +140,14 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Overview" }));
-      expect(push).toHaveBeenCalledWith("/overview");
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/overview" }));
       expect(open).toHaveBeenCalledOnce();
       open.mockRestore();
     });
 
     it("runs an action normally when Cmd+Enter selects something that is not a link", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, "agent");
       await waitFor(() =>
@@ -159,7 +163,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
     it("does not carry the modifier of an action into the next navigation", async () => {
       const open = vi.spyOn(window, "open").mockReturnValue(null);
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const input = openPalette();
       type(input, "agent");
       await waitFor(() =>
@@ -172,7 +176,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Open navigation search" }));
       fireEvent.click(screen.getByRole("option", { name: "Overview" }));
-      expect(push).toHaveBeenCalledWith("/overview");
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/overview" }));
 
       // A Cmd+click on a drill-down command keeps the palette open; Enter afterwards navigates.
       const reopened = openPalette();
@@ -185,7 +189,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
         ),
       );
       fireEvent.keyDown(reopened, { key: "Enter", keyCode: 13 });
-      expect(push).toHaveBeenLastCalledWith("/settings");
+      expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/settings" }));
       expect(open).not.toHaveBeenCalled();
       open.mockRestore();
     });
@@ -193,7 +197,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
   describe("modes", () => {
     it("opens in command mode with Cmd+Shift+K and Ctrl+Shift+K", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       openPalette({ metaKey: true, shiftKey: true });
 
       expect(chip("> Commands")).toBeTruthy();
@@ -207,7 +211,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("turns a prefix typed into an empty input into a mode chip and keeps the text clean", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, ">");
 
@@ -222,7 +226,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("treats a prefix as text once the input has other text", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, "a");
       type(input, "a>");
@@ -231,7 +235,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("enters the mode of a pasted query that starts with a prefix", async () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, ">theme");
 
@@ -247,7 +251,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     it.each(["foo/bar", "t1#1", "a@b", "why?"])(
       "keeps the punctuation in the ordinary query %s as text",
       (query) => {
-        render(<GlobalCommandPalette />);
+        renderPalette();
         const input = openPalette();
         type(input, query);
 
@@ -257,8 +261,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     );
 
     it("enters a mode from inside a page scope and keeps the page chip", () => {
-      mockPathname.mockReturnValue("/overview");
-      render(<GlobalCommandPalette />);
+      renderPalette("/overview");
       const input = openPalette();
       type(input, "/");
 
@@ -272,28 +275,36 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
     it("searches workflows, tasks, knowledge, and dashboards in / mode", () => {
       mockCanEdit.mockReturnValue(true);
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       type(openPalette(), "/");
 
       expect(chip("/ Files")).toBeTruthy();
       fireEvent.click(screen.getByRole("option", { name: /daily cal/ }));
-      expect(push).toHaveBeenLastCalledWith("/workflow/daily%20cal");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/workflow/daily%20cal" }),
+      );
 
       type(openPalette(), "/");
       fireEvent.click(screen.getByRole("option", { name: /CheckRabi/ }));
-      expect(push).toHaveBeenLastCalledWith("/tasks?backend=qubex&task=CheckRabi");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/tasks?backend=qubex&task=CheckRabi" }),
+      );
 
       type(openPalette(), "/");
       fireEvent.click(screen.getByRole("option", { name: /CheckT1/ }));
-      expect(push).toHaveBeenLastCalledWith("/knowledge/CheckT1");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/knowledge/CheckT1" }),
+      );
 
       type(openPalette(), "/");
       fireEvent.click(screen.getByRole("option", { name: /Fridge health/ }));
-      expect(push).toHaveBeenLastCalledWith("/dashboards/dash%2F1");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/dashboards/dash%2F1" }),
+      );
     });
 
     it("leaves workflows and task definitions out of / mode for viewers", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       type(openPalette(), "/");
 
       expect(flowRequests).toHaveBeenLastCalledWith(false);
@@ -304,7 +315,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("finds forum threads, calibration sessions, and executions in # mode", () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       type(openPalette(), "#");
 
       expect(chip("# Items")).toBeTruthy();
@@ -318,20 +329,23 @@ describe("GlobalCommandPalette modes and scopes", () => {
       expect(executionRequests).toHaveBeenLastCalledWith({ chip_id: "64Qv3", limit: 20 }, true);
 
       fireEvent.click(screen.getByRole("option", { name: /#42 Readout drift/ }));
-      expect(push).toHaveBeenLastCalledWith("/forum/post-1");
+      expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/forum/post-1" }));
 
       type(openPalette(), "#");
       fireEvent.click(screen.getByRole("option", { name: /Retune Q3/ }));
-      expect(push).toHaveBeenLastCalledWith("/calibration-sessions/session-1");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/calibration-sessions/session-1" }),
+      );
 
       type(openPalette(), "#");
       fireEvent.click(screen.getByRole("option", { name: /Morning run/ }));
-      expect(push).toHaveBeenLastCalledWith("/executions/exec-1");
+      expect(navigate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ href: "/executions/exec-1" }),
+      );
     });
 
     it("lists executions of the chip in the URL without asking for the chip list", () => {
-      window.history.replaceState({}, "", "/inbox?chip=chip-9");
-      render(<GlobalCommandPalette />);
+      renderPalette("/inbox?chip=chip-9");
       type(openPalette(), "#");
 
       expect(chipRequests).toHaveBeenLastCalledWith(false);
@@ -339,7 +353,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("debounces the forum search before asking the server", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, "#");
       vi.useFakeTimers();
@@ -357,7 +371,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("keeps a thread the server matched by its body across cached queries", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       type(input, "#");
       vi.useFakeTimers();
@@ -385,7 +399,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("switches projects in @ mode and marks the current one", () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const input = openPalette();
       type(input, "@");
 
@@ -398,12 +412,12 @@ describe("GlobalCommandPalette modes and scopes", () => {
       fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
       expect(switchProject).toHaveBeenCalledWith("project-2");
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(push).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it("explains that there is nothing to switch to with a single project", () => {
       mockProjects.mockReturnValue([{ project_id: "project-1", name: "Current lab" }]);
-      render(<GlobalCommandPalette />);
+      renderPalette();
       openPalette();
       expect(screen.queryByRole("option", { name: "Switch project…" })).toBeNull();
 
@@ -413,7 +427,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("opens the project switcher from Switch project…", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Switch project…" }));
 
@@ -424,7 +438,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("lists the modes in ? mode and switches to the chosen one", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       type(openPalette(), "?");
 
       expect(chip("? Modes")).toBeTruthy();
@@ -442,7 +456,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("drills down into the theme list and marks the current theme", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Change theme…" }));
 
@@ -465,7 +479,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
 
     it("fetches nothing on demand while the palette is closed or the mode does not need it", () => {
       mockCanEdit.mockReturnValue(true);
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const requests = [
         taskInfoRequests,
         flowRequests,
@@ -490,9 +504,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("has no accessibility violations with scope chips shown", async () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks");
-      render(<GlobalCommandPalette />);
+      renderPalette("/tasks");
       type(openPalette(), ">");
 
       expect(chip("Tasks")).toBeTruthy();
@@ -507,9 +519,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
       ["/overview", "Overview", /ZX90 Gate Fidelity/],
       ["/metrics", "Metrics", /ZX90 Gate Fidelity/],
     ])("activates the %s scope and lists its items first", (path, label, firstItem) => {
-      mockPathname.mockReturnValue(path);
-      window.history.replaceState({}, "", path);
-      render(<GlobalCommandPalette />);
+      renderPalette(path);
       openPalette();
 
       expect(chip(label)).toBeTruthy();
@@ -518,9 +528,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("does not apply the page scope when opened in command mode", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks");
-      render(<GlobalCommandPalette />);
+      renderPalette("/tasks");
       openPalette({ ctrlKey: true, shiftKey: true });
 
       expect(chip("Tasks")).toBeNull();
@@ -528,9 +536,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("removes one scope per Backspace in an empty input", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks");
-      render(<GlobalCommandPalette />);
+      renderPalette("/tasks");
       const input = openPalette();
       type(input, "?");
       fireEvent.click(screen.getByRole("option", { name: /Commands/ }));
@@ -553,9 +559,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("keeps the scope while Backspace edits search text", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks");
-      render(<GlobalCommandPalette />);
+      renderPalette("/tasks");
       const input = openPalette();
       type(input, "Rabi");
       fireEvent.keyDown(input, { key: "Backspace" });
@@ -566,9 +570,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
       ["Cmd+Backspace", { metaKey: true }],
       ["Ctrl+Backspace", { ctrlKey: true }],
     ])("clears every scope and the search text with %s", (_label, modifier) => {
-      mockPathname.mockReturnValue("/metrics");
-      window.history.replaceState({}, "", "/metrics");
-      render(<GlobalCommandPalette />);
+      renderPalette("/metrics");
       const input = openPalette();
       type(input, "@");
       type(input, "lab");
@@ -582,9 +584,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("removes a scope with its chip button and keeps focus in the input", () => {
-      mockPathname.mockReturnValue("/overview");
-      window.history.replaceState({}, "", "/overview");
-      render(<GlobalCommandPalette />);
+      renderPalette("/overview");
       const input = openPalette();
       fireEvent.click(chip("Overview") as HTMLElement);
 
@@ -594,7 +594,6 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("jumps to the selected overview metric", async () => {
-      mockPathname.mockReturnValue("/overview");
       const target = document.createElement("div");
       target.id = "overview-coupling-metric-zx90_gate_fidelity";
       const scrollIntoView = vi.fn();
@@ -603,7 +602,7 @@ describe("GlobalCommandPalette modes and scopes", () => {
       });
       document.body.appendChild(target);
 
-      render(<GlobalCommandPalette />);
+      renderPalette("/overview");
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: /ZX90 Gate Fidelity.*Coupling/ }));
 
@@ -618,56 +617,49 @@ describe("GlobalCommandPalette modes and scopes", () => {
     });
 
     it("switches the selected metric on the metrics page", () => {
-      mockPathname.mockReturnValue("/metrics");
-      window.history.replaceState({}, "", "/metrics?project=project-1&chip=chip-1");
-
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette("/metrics?project=project-1&chip=chip-1");
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: /ZX90 Gate Fidelity.*Coupling/ }));
 
-      expect(push).toHaveBeenCalledWith(
-        "/metrics?project=project-1&chip=chip-1&type=coupling&metric=zx90_gate_fidelity",
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: "/metrics?project=project-1&chip=chip-1&type=coupling&metric=zx90_gate_fidelity",
+        }),
       );
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("opens the selected task workbench using the configured default backend", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks");
-
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette("/tasks");
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: /CheckRabi.*qubit/i }));
 
-      expect(push).toHaveBeenCalledWith("/tasks?backend=qubex&task=CheckRabi");
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "/tasks?backend=qubex&task=CheckRabi" }),
+      );
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("uses the active URL backend and preserves project and chip while clearing old execution state", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState(
-        {},
-        "",
+      const { navigate } = renderPalette(
         "/tasks?project=project-1&chip=chip-1&backend=custom&task=CheckT1&execution=old-run&executionChip=old-chip&executionTarget=0",
       );
-      render(<GlobalCommandPalette />);
       expect(taskInfoRequests).not.toHaveBeenCalled();
       openPalette();
       expect(taskInfoRequests).toHaveBeenLastCalledWith({ backend: "custom" }, true);
       fireEvent.click(screen.getByRole("option", { name: /CheckRabi.*qubit/i }));
-      expect(push).toHaveBeenCalledWith(
-        "/tasks?project=project-1&chip=chip-1&backend=custom&task=CheckRabi",
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: "/tasks?project=project-1&chip=chip-1&backend=custom&task=CheckRabi",
+        }),
       );
     });
 
-    it("updates task commands when the backend in the URL changes", () => {
-      mockPathname.mockReturnValue("/tasks");
-      window.history.replaceState({}, "", "/tasks?backend=first");
-      const { rerender } = render(<GlobalCommandPalette />);
+    it("updates task commands when the backend in the URL changes", async () => {
+      const { setUrl } = renderPalette("/tasks?backend=first");
       openPalette();
       expect(taskInfoRequests).toHaveBeenLastCalledWith({ backend: "first" }, true);
-      window.history.replaceState({}, "", "/tasks?backend=second");
-      rerender(<GlobalCommandPalette />);
+      await setUrl("/tasks?backend=second");
       expect(taskInfoRequests).toHaveBeenLastCalledWith({ backend: "second" }, true);
     });
   });

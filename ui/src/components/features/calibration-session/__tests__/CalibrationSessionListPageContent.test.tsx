@@ -1,9 +1,10 @@
 import axios from "axios";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CalibrationSessionListPageContent } from "@/components/features/calibration-session/CalibrationSessionListPageContent";
+import { renderWithRouter } from "@/test/router";
 
 const state = vi.hoisted(() => ({
   linked: { status: "ready", projectId: "lab-a" } as Record<string, string>,
@@ -13,13 +14,6 @@ const state = vi.hoisted(() => ({
   calls: [] as Array<{ params: Record<string, unknown>; project: unknown; enabled: boolean }>,
 }));
 
-vi.mock("next/link", () => ({
-  default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
 vi.mock("@/components/features/agent-session/useLinkedProject", () => ({
   useLinkedProject: () => state.linked,
   projectRequest: (projectId: string) => ({ headers: { "X-Project-Id": projectId } }),
@@ -71,10 +65,11 @@ const SESSION = {
 const lastParams = () => state.calls[state.calls.length - 1]?.params;
 
 function renderPage(searchParams = "") {
-  return render(
+  return renderWithRouter(
     <NuqsTestingAdapter searchParams={searchParams} hasMemory>
       <CalibrationSessionListPageContent />
     </NuqsTestingAdapter>,
+    { url: searchParams ? `/calibration-sessions?${searchParams}` : "/calibration-sessions" },
   );
 }
 

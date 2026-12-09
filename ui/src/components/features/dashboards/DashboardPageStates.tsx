@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { ArrowLeft, Bot, Plus } from "lucide-react";
 
@@ -15,10 +15,10 @@ export function NotFoundState() {
         message="It was deleted, or its owner has not shared it with the project."
       />
       <div className="mt-4 flex justify-center">
-        <Link href="/dashboards" className="btn btn-sm">
+        <AppLink href="/dashboards" className="btn btn-sm">
           <ArrowLeft data-icon="inline-start" aria-hidden="true" />
           All dashboards
-        </Link>
+        </AppLink>
       </div>
     </PageContainer>
   );

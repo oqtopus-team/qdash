@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo } from "react";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { useQuery } from "@tanstack/react-query";
 import type { Data, Layout, PlotMouseEvent } from "plotly.js";
 
 // Plotly is large; load it only in the browser when a figure is actually shown.
-const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
+const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
 /**
  * How a figure is sized.

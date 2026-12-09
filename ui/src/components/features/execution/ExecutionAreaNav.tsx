@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { EXECUTION_VIEWS } from "@/components/layout/navigation";
 import {
@@ -43,14 +43,14 @@ export function ExecutionViewSwitch({
               ? executionListHref({ chipId, projectId })
               : calibrationSessionListHref({ chip: chipId }, projectId);
           return (
-            <Link
+            <AppLink
               key={view.href}
               href={href}
               aria-current={active ? "page" : undefined}
               className={`tab ${active ? "tab-active" : ""}`}
             >
               {view.label}
-            </Link>
+            </AppLink>
           );
         })}
       </div>
@@ -78,13 +78,13 @@ export function ExecutionBreadcrumbs({ crumbs }: { crumbs: ExecutionCrumb[] }) {
             className={crumb.label.length > SHORT_CRUMB ? "min-w-0" : "shrink-0"}
           >
             {crumb.href ? (
-              <Link
+              <AppLink
                 href={crumb.href}
                 title={crumb.title}
                 className="inline-block max-w-[16rem] truncate align-bottom sm:max-w-[24rem]"
               >
                 {crumb.label}
-              </Link>
+              </AppLink>
             ) : (
               <span
                 title={crumb.title}

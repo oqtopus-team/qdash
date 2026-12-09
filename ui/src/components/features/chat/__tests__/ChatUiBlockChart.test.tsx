@@ -7,10 +7,6 @@ import { ChatPlotlyChart } from "../ChatPlotlyChart";
 import { ChatUiBlock } from "../ChatUiBlock";
 
 // Exercise the real Plot wrapper, including rejected asynchronous renders.
-vi.mock("next/dynamic", async () => {
-  const { default: Plot } = await import("@/components/charts/Plot");
-  return { default: () => Plot };
-});
 vi.mock("plotly.js-dist-min", () => ({
   default: {
     react: vi.fn().mockRejectedValue(new Error("plotly failed")),

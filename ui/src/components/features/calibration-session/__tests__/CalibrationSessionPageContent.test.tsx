@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CalibrationSessionPageContent } from "@/components/features/calibration-session/CalibrationSessionPageContent";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
@@ -137,10 +138,15 @@ const DETAIL = {
 };
 
 function renderPage(searchParams = "") {
-  return render(
+  return renderWithRouter(
     <NuqsTestingAdapter searchParams={searchParams}>
       <CalibrationSessionPageContent calibrationSessionId="cs-1" />
     </NuqsTestingAdapter>,
+    {
+      url: searchParams
+        ? `/calibration-sessions/cs-1?${searchParams}`
+        : "/calibration-sessions/cs-1",
+    },
   );
 }
 
@@ -634,8 +640,8 @@ describe("CalibrationSessionPageContent", () => {
     it("drops return values it does not know and keeps links on Execution-area routes", () => {
       renderPage("from=https://evil.example&status=bogus&page=-4&mine=maybe&chip=//evil.example");
       expect(crumbLinks()).toEqual([
-        ["Execution", "/execution?chip=%2F%2Fevil.example&project=lab-a"],
-        ["Calibration sessions", "/calibration-sessions?chip=%2F%2Fevil.example&project=lab-a"],
+        ["Execution", "/execution?chip=//evil.example&project=lab-a"],
+        ["Calibration sessions", "/calibration-sessions?chip=//evil.example&project=lab-a"],
       ]);
     });
 

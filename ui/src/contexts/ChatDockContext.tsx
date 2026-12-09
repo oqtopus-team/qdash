@@ -10,7 +10,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { usePathname } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import type {
   EditProposal,
@@ -181,7 +181,7 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     isOpenRef.current = isOpen;
   }, [isOpen]);
   const [miniOpen, setMiniOpen] = useState(false);
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const pageProvider = useRef<PageContextProvider | null>(null);
   const [canApplyCode, setCanApplyCode] = useState(false);
   const pageListeners = useRef(new Set<() => void>());

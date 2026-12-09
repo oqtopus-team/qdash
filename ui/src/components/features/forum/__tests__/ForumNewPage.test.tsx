@@ -1,39 +1,33 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { ForumNewPage } from "../ForumNewPage";
 
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
-  push: vi.fn(),
   triggerAiReply: vi.fn(),
   invalidateQueries: vi.fn(),
-  params: new URLSearchParams(),
   snapshot: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mocks.push }),
-  useSearchParams: () => mocks.params,
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    /** Stand-in editor that reports changes and exposes the snapshot getter. */
-    function MockEditor(props: {
-      legacyMarkdown?: string;
-      onChange: (blocks: Record<string, unknown>[], markdown: string) => void;
-      snapshotRef?: { current: (() => Promise<unknown>) | null };
-    }) {
-      if (props.snapshotRef) props.snapshotRef.current = mocks.snapshot;
-      return (
-        <textarea
-          aria-label="Content editor"
-          defaultValue={props.legacyMarkdown}
-          onChange={(event) => props.onChange([{ id: "b1" }], event.target.value)}
-        />
-      );
-    },
+vi.mock("@/components/features/forum/ForumBlockEditor", () => ({
+  /** Stand-in editor that reports changes and exposes the snapshot getter. */
+  ForumBlockEditor: function MockEditor(props: {
+    legacyMarkdown?: string;
+    onChange: (blocks: Record<string, unknown>[], markdown: string) => void;
+    snapshotRef?: { current: (() => Promise<unknown>) | null };
+  }) {
+    if (props.snapshotRef) props.snapshotRef.current = mocks.snapshot;
+    return (
+      <textarea
+        aria-label="Content editor"
+        defaultValue={props.legacyMarkdown}
+        onChange={(event) => props.onChange([{ id: "b1" }], event.target.value)}
+      />
+    );
+  },
 }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -79,6 +73,13 @@ vi.mock("@/hooks/useImageUpload", () => ({
   useImageUpload: () => ({ uploadImage: vi.fn() }),
 }));
 
+/** The query string the page is opened with. */
+let searchParams = new URLSearchParams();
+
+function renderPage() {
+  return renderWithRouter(<ForumNewPage />, { url: `/forum/new?${searchParams}` });
+}
+
 /** Clicks the Post button. */
 function submit() {
   fireEvent.click(screen.getByRole("button", { name: "Post" }));
@@ -86,22 +87,21 @@ function submit() {
 
 describe("ForumNewPage", () => {
   beforeEach(() => {
-    mocks.params = new URLSearchParams();
+    searchParams = new URLSearchParams();
     mocks.snapshot.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     cleanup();
     mocks.mutateAsync.mockReset();
-    mocks.push.mockReset();
     mocks.triggerAiReply.mockReset();
     mocks.invalidateQueries.mockReset();
     mocks.snapshot.mockReset();
   });
 
   it("shows an inline error for an empty title and does not submit", async () => {
-    render(<ForumNewPage />);
-    fireEvent.change(screen.getByLabelText("Content editor"), {
+    renderPage();
+    fireEvent.change(await screen.findByLabelText("Content editor"), {
       target: { value: "hello" },
     });
     submit();
@@ -114,7 +114,7 @@ describe("ForumNewPage", () => {
   });
 
   it("shows an error when the content is empty", async () => {
-    render(<ForumNewPage />);
+    renderPage();
     fireEvent.change(screen.getByLabelText("Thread title"), {
       target: { value: "Title" },
     });
@@ -125,9 +125,9 @@ describe("ForumNewPage", () => {
   });
 
   it("rejects whitespace-only content", async () => {
-    render(<ForumNewPage />);
+    renderPage();
     fireEvent.change(screen.getByLabelText("Thread title"), { target: { value: "Title" } });
-    fireEvent.change(screen.getByLabelText("Content editor"), {
+    fireEvent.change(await screen.findByLabelText("Content editor"), {
       target: { value: "   " },
     });
     submit();
@@ -137,9 +137,9 @@ describe("ForumNewPage", () => {
   });
 
   it("disables the label picker while the thread is being created", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     mocks.mutateAsync.mockReturnValue(new Promise(() => {}));
-    render(<ForumNewPage />);
+    renderPage();
     expect(screen.getByTestId("label-picker").dataset.disabled).toBe("false");
     submit();
 
@@ -148,9 +148,9 @@ describe("ForumNewPage", () => {
   });
 
   it("cancels non-composing Enter in the title", () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-5" } });
-    render(<ForumNewPage />);
+    renderPage();
     const notCancelled = fireEvent.keyDown(screen.getByLabelText("Thread title"), {
       key: "Enter",
     });
@@ -160,7 +160,7 @@ describe("ForumNewPage", () => {
   });
 
   it("does not cancel composing Enter in the title", () => {
-    render(<ForumNewPage />);
+    renderPage();
     const notCancelled = fireEvent.keyDown(screen.getByLabelText("Thread title"), {
       key: "Enter",
       isComposing: true,
@@ -171,11 +171,11 @@ describe("ForumNewPage", () => {
   });
 
   it("ignores repeated submissions while the editor snapshot is pending", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     const snapshot = Promise.withResolvers<undefined>();
     mocks.snapshot.mockReturnValue(snapshot.promise);
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-1" } });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     submit();
     submit();
 
@@ -184,27 +184,27 @@ describe("ForumNewPage", () => {
     await act(async () => snapshot.resolve(undefined));
 
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("ignores repeated submissions after creation while navigation is pending", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-1" } });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     await act(async () => submit());
-    expect(mocks.push).toHaveBeenCalledWith("/forum/post-1");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/forum/post-1" }));
 
     await act(async () => submit());
 
     expect(mocks.snapshot).toHaveBeenCalledTimes(1);
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("allows retrying after correcting a validation error", async () => {
-    mocks.params = new URLSearchParams({ content: "C" });
+    searchParams = new URLSearchParams({ content: "C" });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-1" } });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     await act(async () => submit());
     expect(screen.getByText("Title is required")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Thread title"), { target: { value: "T" } });
@@ -212,28 +212,28 @@ describe("ForumNewPage", () => {
     await act(async () => submit());
 
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(mocks.push).toHaveBeenCalledWith("/forum/post-1");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/forum/post-1" }));
   });
 
   it("allows retrying after a failed create request", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     mocks.mutateAsync
       .mockRejectedValueOnce(new Error("Request failed"))
       .mockResolvedValueOnce({ data: { id: "post-1" } });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     await act(async () => submit());
     expect(screen.getByRole("alert")).toBeTruthy();
 
     await act(async () => submit());
 
     expect(mocks.mutateAsync).toHaveBeenCalledTimes(2);
-    expect(mocks.push).toHaveBeenCalledWith("/forum/post-1");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/forum/post-1" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("clears the category error once a valid category is chosen", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C", category: "Bad" });
-    render(<ForumNewPage />);
+    searchParams = new URLSearchParams({ title: "T", content: "C", category: "Bad" });
+    renderPage();
     submit();
 
     expect(await screen.findByText(/Category must be lowercase/)).toBeTruthy();
@@ -242,11 +242,11 @@ describe("ForumNewPage", () => {
   });
 
   it("rejects content longer than 8000 characters", async () => {
-    render(<ForumNewPage />);
+    renderPage();
     fireEvent.change(screen.getByLabelText("Thread title"), {
       target: { value: "Title" },
     });
-    fireEvent.change(screen.getByLabelText("Content editor"), {
+    fireEvent.change(await screen.findByLabelText("Content editor"), {
       target: { value: "a".repeat(8001) },
     });
     submit();
@@ -256,13 +256,13 @@ describe("ForumNewPage", () => {
   });
 
   it("submits a normalized payload and redirects", async () => {
-    mocks.params = new URLSearchParams({ from: "status=open" });
+    searchParams = new URLSearchParams({ from: "status=open" });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-1" } });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     fireEvent.change(screen.getByLabelText("Thread title"), {
       target: { value: "  Hello  " },
     });
-    fireEvent.change(screen.getByLabelText("Content editor"), {
+    fireEvent.change(await screen.findByLabelText("Content editor"), {
       target: { value: "  body  " },
     });
     submit();
@@ -286,7 +286,9 @@ describe("ForumNewPage", () => {
       }),
     );
     await waitFor(() =>
-      expect(mocks.push).toHaveBeenCalledWith("/forum/post-1?from=status%3Dopen"),
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ href: "/forum/post-1?from=status%3Dopen" }),
+      ),
     );
     expect(mocks.triggerAiReply).not.toHaveBeenCalled();
   });
@@ -297,7 +299,7 @@ describe("ForumNewPage", () => {
       blocks: [{ id: "s1" }],
     });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-2" } });
-    render(<ForumNewPage />);
+    renderPage();
     fireEvent.change(screen.getByLabelText("Thread title"), {
       target: { value: "Title" },
     });
@@ -321,7 +323,7 @@ describe("ForumNewPage", () => {
   });
 
   it("prefills the form from search params and sends the target", async () => {
-    mocks.params = new URLSearchParams({
+    searchParams = new URLSearchParams({
       title: "Prefilled",
       content: "Some body",
       category: "coupling",
@@ -332,7 +334,7 @@ describe("ForumNewPage", () => {
       task_id: "task-1",
     });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-3" } });
-    render(<ForumNewPage />);
+    renderPage();
 
     expect((screen.getByLabelText("Thread title") as HTMLInputElement).value).toBe("Prefilled");
     expect((screen.getByLabelText("Target ID") as HTMLInputElement).value).toBe("0-1");
@@ -355,13 +357,13 @@ describe("ForumNewPage", () => {
   });
 
   it("omits the target when the target id is empty", async () => {
-    mocks.params = new URLSearchParams({
+    searchParams = new URLSearchParams({
       title: "T",
       content: "C",
       chip_id: "64Qv3",
     });
     mocks.mutateAsync.mockResolvedValue({ data: { id: "post-4" } });
-    render(<ForumNewPage />);
+    renderPage();
     submit();
 
     await waitFor(() =>
@@ -376,16 +378,16 @@ describe("ForumNewPage", () => {
   });
 
   it("shows the server error as an alert separate from field errors", async () => {
-    mocks.params = new URLSearchParams({ title: "T", content: "C" });
+    searchParams = new URLSearchParams({ title: "T", content: "C" });
     mocks.mutateAsync.mockRejectedValue({
       response: { data: { detail: "Thread rejected" } },
     });
-    render(<ForumNewPage />);
+    const { navigate } = renderPage();
     submit();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Thread rejected");
     expect(screen.getByLabelText("Thread title").getAttribute("aria-invalid")).toBe("false");
-    expect(mocks.push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

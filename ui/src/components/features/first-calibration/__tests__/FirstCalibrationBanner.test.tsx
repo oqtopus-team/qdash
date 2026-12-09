@@ -1,17 +1,20 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FirstCalibrationBanner } from "@/components/features/first-calibration/FirstCalibrationBanner";
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";
+import { renderWithRouter } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
-  pathname: "/execution/chip-a/20261105-001",
   execution: undefined as Record<string, unknown> | undefined,
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => mocks.pathname,
-}));
+/** The URL the banner is rendered at. */
+let currentUrl = "/execution/chip-a/20261105-001";
+
+function renderBanner() {
+  return renderWithRouter(<FirstCalibrationBanner />, { url: currentUrl });
+}
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ username: "alice" }),
@@ -83,7 +86,7 @@ function storeJourney(overrides: Record<string, unknown> = {}) {
 
 describe("FirstCalibrationBanner", () => {
   beforeEach(() => {
-    mocks.pathname = "/execution/chip-a/20261105-001";
+    currentUrl = "/execution/chip-a/20261105-001";
     mocks.execution = {
       name: "run",
       status: "running",
@@ -102,20 +105,20 @@ describe("FirstCalibrationBanner", () => {
   });
 
   it("renders nothing without a journey", () => {
-    const { container } = render(<FirstCalibrationBanner />);
+    const { container } = renderBanner();
     expect(container).toBeEmptyDOMElement();
   });
 
   it("leaves Home to the journey card", () => {
     storeJourney();
-    mocks.pathname = "/home";
-    const { container } = render(<FirstCalibrationBanner />);
+    currentUrl = "/home";
+    const { container } = renderBanner();
     expect(container).toBeEmptyDOMElement();
   });
 
   it("follows the run without linking to the page that is already open", () => {
     storeJourney();
-    render(<FirstCalibrationBanner />);
+    renderBanner();
 
     expect(screen.getByRole("region", { name: "First calibration guide" })).toBeTruthy();
     expect(screen.getByText(/Step 3 of 5/)).toBeTruthy();
@@ -125,8 +128,8 @@ describe("FirstCalibrationBanner", () => {
 
   it("links to the run from other pages", () => {
     storeJourney();
-    mocks.pathname = "/workflow/first_calibration";
-    render(<FirstCalibrationBanner />);
+    currentUrl = "/workflow/first_calibration";
+    renderBanner();
 
     expect(screen.getByRole("link", { name: "Follow progress" })).toHaveAttribute(
       "href",
@@ -141,7 +144,7 @@ describe("FirstCalibrationBanner", () => {
       status: "failed",
       message: "Box unreachable",
     };
-    render(<FirstCalibrationBanner />);
+    renderBanner();
 
     expect(screen.getByText("The run failed: Box unreachable")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Run again" })).toHaveAttribute(
@@ -165,7 +168,7 @@ describe("FirstCalibrationBanner", () => {
         },
       ],
     };
-    render(<FirstCalibrationBanner />);
+    renderBanner();
 
     expect(screen.getByText(/Step 4 of 5/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open CheckT1 result" })).toHaveAttribute(
@@ -176,7 +179,7 @@ describe("FirstCalibrationBanner", () => {
 
   it("pauses the journey on exit so Home can resume it", () => {
     storeJourney();
-    render(<FirstCalibrationBanner />);
+    renderBanner();
 
     fireEvent.click(screen.getByRole("button", { name: "Exit guide" }));
 

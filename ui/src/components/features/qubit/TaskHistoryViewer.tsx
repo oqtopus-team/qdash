@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -390,10 +390,10 @@ export function TaskHistoryViewer({
                   </div>
                 </div>
 
-                <Link className="btn btn-primary btn-sm" href={taskResultHref(selectedTask)}>
+                <AppLink className="btn btn-primary btn-sm" href={taskResultHref(selectedTask)}>
                   <ExternalLink data-icon="inline-start" />
                   Open result
-                </Link>
+                </AppLink>
               </div>
 
               <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
@@ -430,12 +430,12 @@ export function TaskHistoryViewer({
                     </div>
                     <div className="mt-1 flex items-center gap-2">
                       <span className="font-medium">Task ID:</span>
-                      <Link
+                      <AppLink
                         href={taskResultHref(selectedTask)}
                         className="link link-primary truncate font-mono"
                       >
                         {selectedTask.task_id || selectedTask.taskId}
-                      </Link>
+                      </AppLink>
                     </div>
                   </div>
 

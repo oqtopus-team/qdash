@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useState } from "react";
 
 import type { ReactNode } from "react";
@@ -125,9 +125,9 @@ function EventLinks({ event, sessionId }: { event: AgentAuditEvent; sessionId: s
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
       {links.map((link) => (
-        <Link key={link.href} href={link.href} className="link link-hover">
+        <AppLink key={link.href} href={link.href} className="link link-hover">
           {link.label}
-        </Link>
+        </AppLink>
       ))}
     </div>
   );

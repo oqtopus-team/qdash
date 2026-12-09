@@ -9,12 +9,11 @@ const plotProps = vi.hoisted(() => ({
   calls: [] as Record<string, unknown>[],
 }));
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function PlotStub(props: Record<string, unknown>) {
-      plotProps.calls.push(props);
-      return <div data-testid="plot" />;
-    },
+vi.mock("@/components/charts/Plot", () => ({
+  default: function PlotStub(props: Record<string, unknown>) {
+    plotProps.calls.push(props);
+    return <div data-testid="plot" />;
+  },
 }));
 
 const figure = {

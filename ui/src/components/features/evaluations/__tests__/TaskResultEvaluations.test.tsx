@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { TaskResultEvaluations } from "../TaskResultEvaluations";
 
@@ -22,14 +24,13 @@ const project = vi.hoisted(() => ({ canEdit: true }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => project }));
 const openTaskChat = vi.fn();
 vi.mock("@/contexts/ChatDockContext", () => ({ useChatDock: () => ({ openTaskChat }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
 
 /** Renders the evaluations section with optional props. */
 function renderSection(props: Partial<Parameters<typeof TaskResultEvaluations>[0]> = {}) {
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={new QueryClient()}>
       <TaskResultEvaluations taskId="t1" {...props} />
     </QueryClientProvider>,

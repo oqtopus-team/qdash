@@ -1,15 +1,15 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatNotifier, chatToastId } from "@/components/features/chat/ChatNotifier";
 import type { ChatTurnEvent } from "@/types/agentChat";
+import { renderWithRouter } from "@/test/router";
 
 const state = vi.hoisted(() => ({
   listeners: new Set<(event: ChatTurnEvent) => void>(),
   activeSessionId: null as string | null,
   isOpen: false,
   miniOpen: false,
-  pathname: "/execution",
   sessions: new Set(["s1", "s2"]),
   switchSession: vi.fn(),
   openSidebar: vi.fn(),
@@ -18,7 +18,6 @@ const state = vi.hoisted(() => ({
   closed: [] as string[],
 }));
 
-vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({
     subscribeChatEvents: (listener: (event: ChatTurnEvent) => void) => {
@@ -66,12 +65,15 @@ const event = (over: Partial<ChatTurnEvent> = {}): ChatTurnEvent => ({
 
 const emit = (e: ChatTurnEvent) => act(() => state.listeners.forEach((l) => l(e)));
 
+function renderNotifier() {
+  return renderWithRouter(<ChatNotifier owner="alice" project="p1" />, { url: "/execution" });
+}
+
 beforeEach(() => {
   state.listeners.clear();
   state.activeSessionId = null;
   state.isOpen = false;
   state.miniOpen = false;
-  state.pathname = "/execution";
   state.shown = [];
   state.closed = [];
   state.switchSession.mockClear();
@@ -82,7 +84,7 @@ afterEach(cleanup);
 
 describe("chat notifications", () => {
   it("shows one toast per moment of a turn, keyed so a repeat updates it", () => {
-    render(<ChatNotifier owner="alice" project="p1" />);
+    renderNotifier();
     emit(event());
     emit(event({ kind: "approval" }));
     expect(state.shown.map((t) => [t.type, t.title, t.options.id])).toEqual([
@@ -98,7 +100,7 @@ describe("chat notifications", () => {
   });
 
   it("opens the chat the toast is about, and sends nothing", () => {
-    render(<ChatNotifier owner="alice" project="p1" />);
+    renderNotifier();
     emit(event({ sessionId: "s2", requestId: "r2" }));
     const action = state.shown[0].options.action as { label: string; onClick: () => void };
     expect(action.label).toBe("Open chat");
@@ -109,7 +111,7 @@ describe("chat notifications", () => {
   });
 
   it("shows nothing for another user, another project, or a chat already on screen", () => {
-    const view = render(<ChatNotifier owner="alice" project="p1" />);
+    const view = renderNotifier();
     emit(event({ owner: "bob" }));
     emit(event({ projectId: "p2" }));
     state.activeSessionId = "s1";
@@ -120,7 +122,7 @@ describe("chat notifications", () => {
   });
 
   it("does not open a chat after the user changed", () => {
-    const view = render(<ChatNotifier owner="alice" project="p1" />);
+    const view = renderNotifier();
     emit(event());
     view.rerender(<ChatNotifier owner="bob" project="p1" />);
     const action = state.shown[0].options.action as { onClick: () => void };
@@ -129,7 +131,7 @@ describe("chat notifications", () => {
   });
 
   it("does not open a stale toast after the project changes or becomes unknown", () => {
-    const view = render(<ChatNotifier owner="alice" project="p1" />);
+    const view = renderNotifier();
     emit(event());
     const action = state.shown[0].options.action as { onClick: () => void };
     for (const project of ["p2", null]) {
@@ -141,12 +143,11 @@ describe("chat notifications", () => {
     expect(state.sendMessage).not.toHaveBeenCalled();
   });
 
-  it("takes a chat's toasts away once that chat is on screen", () => {
-    const view = render(<ChatNotifier owner="alice" project="p1" />);
+  it("takes a chat's toasts away once that chat is on screen", async () => {
+    const view = renderNotifier();
     emit(event({ kind: "question" }));
     state.activeSessionId = "s1";
-    state.pathname = "/chat";
-    view.rerender(<ChatNotifier owner="alice" project="p1" />);
+    await view.setUrl("/chat");
     expect(state.closed).toEqual(["chat:r1:question"]);
   });
 });

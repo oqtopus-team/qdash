@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 
 import { AlertCircle, CheckCircle2, Clock3, ExternalLink, HelpCircle, Loader2 } from "lucide-react";
 
@@ -227,10 +227,10 @@ export function QubitTaskCard({
 
         <div className="flex justify-end sm:self-stretch">
           {taskResultHref ? (
-            <Link className="btn btn-ghost btn-sm sm:self-center" href={taskResultHref}>
+            <AppLink className="btn btn-ghost btn-sm sm:self-center" href={taskResultHref}>
               <ExternalLink data-icon="inline-start" />
               Result
-            </Link>
+            </AppLink>
           ) : (
             <button
               className="btn btn-ghost btn-sm sm:self-center"

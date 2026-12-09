@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatAgentSessionStatus } from "@/components/features/chat/ChatAgentSessionStatus";
+import { renderWithRouter } from "@/test/router";
 
 const api = vi.hoisted(() => ({
   session: null as null | Record<string, unknown>,
@@ -82,7 +83,7 @@ describe("the agent session a chat works on", () => {
     api.actions = [action("completed")];
     api.candidates = [{ parameter_name: "qubit_frequency" }];
     const onContinue = vi.fn();
-    render(
+    renderWithRouter(
       <ChatAgentSessionStatus agentSessionId="as-1" chatTurn="none" onContinue={onContinue} />,
     );
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -104,7 +105,9 @@ describe("the agent session a chat works on", () => {
   it("does not offer Continue while the chat's own turn decides", () => {
     api.session = { session_id: "as-1", status: "active" };
     api.actions = [action("completed")];
-    render(<ChatAgentSessionStatus agentSessionId="as-1" chatTurn="live" onContinue={vi.fn()} />);
+    renderWithRouter(
+      <ChatAgentSessionStatus agentSessionId="as-1" chatTurn="live" onContinue={vi.fn()} />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent("Waiting for the agent's next decision");
     expect(screen.getByTestId("chat-agent-session")).toHaveTextContent(
       "the agent decides in the turn running in this chat",
@@ -115,7 +118,7 @@ describe("the agent session a chat works on", () => {
   it("names a running measurement and an open question to the expert as the next actors", () => {
     api.session = { session_id: "as-1", status: "active" };
     api.actions = [action("running")];
-    const { unmount } = render(
+    const { unmount } = renderWithRouter(
       <ChatAgentSessionStatus agentSessionId="as-1" chatTurn="none" onContinue={vi.fn()} />,
     );
     expect(screen.getByRole("status")).toHaveTextContent("Measurement running");
@@ -127,14 +130,18 @@ describe("the agent session a chat works on", () => {
       active_intervention_id: "i1",
     };
     api.intervention = { intervention_id: "i1", status: "open" };
-    render(<ChatAgentSessionStatus agentSessionId="as-1" chatTurn="none" onContinue={vi.fn()} />);
+    renderWithRouter(
+      <ChatAgentSessionStatus agentSessionId="as-1" chatTurn="none" onContinue={vi.fn()} />,
+    );
     expect(screen.getByRole("status")).toHaveTextContent("Waiting for the expert");
     expect(screen.queryByTestId("continue-agent-session")).toBeNull();
   });
 
   it("shows nothing for a session QDash does not find in this project", () => {
     api.sessionError = true;
-    const { container } = render(<ChatAgentSessionStatus agentSessionId="as-x" chatTurn="none" />);
+    const { container } = renderWithRouter(
+      <ChatAgentSessionStatus agentSessionId="as-x" chatTurn="none" />,
+    );
     expect(container).toBeEmptyDOMElement();
   });
 });

@@ -41,8 +41,8 @@ On success, invalidate every affected view with the exported query-key helpers, 
 ## Shared Request Behavior
 
 `ui/src/lib/api/custom-instance.ts` supplies cancellation, bearer authentication, and the active
-project header. The default URL is `/api`; host configuration can use `NEXT_PUBLIC_API_URL`.
-Docker builds use the same-origin `/api` proxy. Do not create a second Axios instance to bypass
+project header. The base URL is `apiUrl` of the runtime configuration (`ui/src/lib/runtimeConfig.ts`),
+by default the same-origin `/api` that Caddy proxies. Do not create a second Axios instance to bypass
 authorization or project errors.
 
 A generated key may lack the project ID even though its data is project-scoped. For such queries,

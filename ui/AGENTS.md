@@ -1,7 +1,7 @@
 # QDash UI
 
-This directory holds the Next.js web UI. Follow the repository-root `AGENTS.md` for shared
-policies, generated-code rules, checks, and commits. Read the
+This directory holds the web UI, a Vite single-page app routed by TanStack Router. Follow the
+repository-root `AGENTS.md` for shared policies, generated-code rules, checks, and commits. Read the
 [UI guidelines](../docs/src/content/docs/developer-guide/ui/guidelines.mdx),
 [UI architecture](../docs/src/content/docs/developer-guide/ui/architecture.mdx),
 [UI testing](../docs/src/content/docs/developer-guide/ui/testing.mdx), and
@@ -14,7 +14,7 @@ policies, generated-code rules, checks, and commits. Read the
   portal, dismissal, or positioning behavior.
 - Build multi-field forms with React Hook Form and a Zod schema through
   `@hookform/resolvers/zod`. Mirror the backend schema's limits, such as lengths and ranges.
-- Keep routes in `src/app/` thin. Decompose a feature under `src/components/features/<feature>/`:
+- Keep routes in `src/routes/` thin. Decompose a feature under `src/components/features/<feature>/`:
   data and interaction logic in hooks, sections in subcomponents, and a `*PageContent` entry.
 - Derive values from props, URL state, or query data during render; do not mirror them into
   `useState` and resync with `useEffect`.

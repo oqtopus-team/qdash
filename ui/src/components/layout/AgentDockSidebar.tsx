@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
-import { usePathname } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { useLocation } from "@tanstack/react-router";
 import { Bot } from "lucide-react";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
@@ -17,9 +17,11 @@ import {
 } from "@/lib/chatSidebarWidth";
 
 // The chat UI (markdown, charts, the composer) loads the first time the sidebar opens.
-const DockedChatPanel = dynamic(
-  () => import("@/components/features/chat/DockedChatPanel").then((m) => m.DockedChatPanel),
-  { ssr: false, loading: () => <ChatPanelLoading /> },
+const DockedChatPanel = lazyComponent(
+  async () => ({
+    default: (await import("@/components/features/chat/DockedChatPanel")).DockedChatPanel,
+  }),
+  <ChatPanelLoading />,
 );
 
 function ChatPanelLoading() {
@@ -133,7 +135,7 @@ export const AGENT_TAB_WIDTH = "2rem";
  */
 export function useAgentTabShown(): boolean {
   const { isOpen } = useChatDock();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   return pathname !== "/chat" && !isOpen;
 }
 
@@ -154,7 +156,7 @@ function useAgentActivity(): "working" | "reconnecting" | null {
 
 export function AgentDockSidebar() {
   const { isOpen, openGeneralChat, closeSidebar } = useChatDock();
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const activity = useAgentActivity();
   const { width, limit, dragging, startDrag, reset, onKeyDown } = useSidebarWidth();
 

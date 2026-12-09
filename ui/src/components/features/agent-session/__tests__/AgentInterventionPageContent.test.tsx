@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { renderWithRouter } from "@/test/router";
 
 import { AgentInterventionPageContent } from "../AgentInterventionPageContent";
 import { interventionActionState, interventionHref } from "../interventionLabels";
@@ -158,7 +159,10 @@ function setup() {
       <AgentInterventionPageContent sessionId="ses-1" interventionId="int-1" />
     </QueryClientProvider>
   );
-  const view = render(page());
+  // The page reads its project link from the browser URL, so the router starts there too.
+  const view = renderWithRouter(page(), {
+    url: `${window.location.pathname}${window.location.search}`,
+  });
   return { rerender: () => view.rerender(page()) };
 }
 

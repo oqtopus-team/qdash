@@ -1,14 +1,13 @@
 import { Profiler, useEffect, useRef, useState } from "react";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatDockProvider, useChatDock } from "@/contexts/ChatDockContext";
+import { renderWithRouter } from "@/test/router";
 import type { PageContext } from "@/types/agentChat";
 import { ChatThread } from "../ChatThread";
 
-// The real dock and thread; only the route, the sessions, and the network are stubbed.
-const { nav } = vi.hoisted(() => ({ nav: { pathname: "/workflow/flow_a" } }));
-
-vi.mock("next/navigation", () => ({ usePathname: () => nav.pathname }));
+// The real dock and thread; the route comes from a test router, and only the sessions and the
+// network are stubbed.
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({ activeSession: null, requestSessions: () => {} }),
 }));
@@ -109,14 +108,15 @@ const pageItem = () =>
   within(screen.getByRole("list", { name: "Agent context" })).getByRole("listitem");
 
 beforeEach(() => {
-  nav.pathname = "/workflow/flow_a";
   threadRenders = 0;
 });
 afterEach(cleanup);
 
 describe("ChatThread page context with the real dock", () => {
-  it("tracks the editor as it loads, switches panes, and unregisters", () => {
-    const { rerender } = render(<Tree withEditor />);
+  it("tracks the editor as it loads, switches panes, and unregisters", async () => {
+    const { rerender, setUrl } = renderWithRouter(<Tree withEditor />, {
+      url: "/workflow/flow_a",
+    });
     // Registered but still loading: the page is named, its code is not sent.
     expect(pageItem()).toHaveTextContent("Page/workflow/flow_a");
     expect(pageItem()).not.toHaveTextContent("with editor code");
@@ -143,21 +143,20 @@ describe("ChatThread page context with the real dock", () => {
     });
 
     // Leaving the editor unregisters it; the route alone is described.
-    nav.pathname = "/metrics";
     rerender(<Tree withEditor={false} />);
+    await setUrl("/metrics");
     expect(pageItem()).toHaveTextContent("Page/metrics");
     expect(pageItem()).not.toHaveTextContent("with editor code");
     expect(dock.currentPage()?.flow).toBeUndefined();
 
     // On the chat page there is no page to describe.
-    nav.pathname = "/chat";
-    rerender(<Tree withEditor={false} />);
+    await setUrl("/chat");
     expect(screen.queryByRole("list", { name: "Agent context" })).toBeNull();
     expect(dock.currentPage()).toBeNull();
   });
 
   it("shows code proposed into the editor as sent on the next turn", () => {
-    render(<Tree withEditor />);
+    renderWithRouter(<Tree withEditor />, { url: "/workflow/flow_a" });
     act(() => editor.set({ ready: true, code: "old" }));
     let applied = false;
     act(() => {

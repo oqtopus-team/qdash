@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { TaskKnowledgeDetailPage } from "../TaskKnowledgeDetailPage";
 
@@ -10,7 +12,6 @@ const { axiosGet, downloadArchive, toastError } = vi.hoisted(() => ({
   toastError: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ canEdit: false }) }));
 vi.mock("@/lib/api/custom-instance", () => ({
   AXIOS_INSTANCE: { get: axiosGet },
@@ -29,7 +30,7 @@ vi.mock("@/components/ui/MarkdownContent", () => ({
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <TaskKnowledgeDetailPage taskName="CheckT1" />
     </QueryClientProvider>,

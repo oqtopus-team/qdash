@@ -21,10 +21,6 @@ vi.mock("@/contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: "light", setTheme: mocks.setTheme }),
 }));
 
-vi.mock("next/image", () => ({
-  default: ({ alt }: { alt: string }) => <span role="img" aria-label={alt} />,
-}));
-
 /** Fills the login form fields with the given values. */
 function fillForm(username: string, password: string) {
   fireEvent.change(screen.getByLabelText("User ID"), { target: { value: username } });
@@ -48,7 +44,7 @@ describe("LoginPageContent", () => {
   });
 
   it("shows the configured environment next to the product name", () => {
-    vi.stubEnv("NEXT_PUBLIC_ENV", "staging-lab-01");
+    vi.stubEnv("VITE_ENV", "staging-lab-01");
     render(<LoginPageContent />);
 
     const badge = screen.getByTitle("Environment: staging-lab-01");
@@ -56,8 +52,8 @@ describe("LoginPageContent", () => {
     expect(badge.closest("section")?.getAttribute("aria-label")).toBe("QDash");
   });
 
-  it("renders no environment badge when NEXT_PUBLIC_ENV is unset", () => {
-    vi.stubEnv("NEXT_PUBLIC_ENV", "");
+  it("renders no environment badge when VITE_ENV is unset", () => {
+    vi.stubEnv("VITE_ENV", "");
     render(<LoginPageContent />);
 
     expect(screen.queryByTitle(/^Environment:/)).toBeNull();

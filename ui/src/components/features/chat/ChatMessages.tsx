@@ -37,6 +37,7 @@ import { editTargetCode } from "@/lib/agentEditTarget";
 import { ImagePreviewDialog } from "@/components/ui/ImagePreviewDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/Toast";
+import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { copyText } from "@/lib/utils/clipboard";
 import { BUG_REPORT_URL, buildChatErrorReport, classifyChatError } from "@/lib/chatErrorReport";
 import {
@@ -226,19 +227,18 @@ function ImageSentBadge({ imagesSent }: { imagesSent: BlocksResult["images_sent"
   if (experiment_figure) parts.push("実験結果画像");
   if (expected_images.length > 0) parts.push(`参照画像${expected_images.length}枚`);
 
-  const baseURL = process.env.NEXT_PUBLIC_API_URL || "/api";
   const sources = [
     ...(experiment_figure
       ? experiment_figure_paths.map((fp) => ({
           key: fp,
           alt: "実験結果",
-          src: `${baseURL}/executions/figure?path=${encodeURIComponent(fp)}`,
+          src: `${API_BASE_URL}/executions/figure?path=${encodeURIComponent(fp)}`,
         }))
       : []),
     ...expected_images.map((img) => ({
       key: `expected-${img.index}`,
       alt: img.alt_text,
-      src: `${baseURL}/agent/expected-image?task_name=${encodeURIComponent(task_name)}&index=${img.index}`,
+      src: `${API_BASE_URL}/agent/expected-image?task_name=${encodeURIComponent(task_name)}&index=${img.index}`,
     })),
   ];
 
@@ -256,7 +256,6 @@ function ImageSentBadge({ imagesSent }: { imagesSent: BlocksResult["images_sent"
             onClick={() => setPreviewSrc(src)}
             className="flex-shrink-0 rounded-lg border border-base-300 overflow-hidden hover:border-primary/50 transition-colors cursor-pointer"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- runtime-generated API preview */}
             <img
               src={src}
               alt={alt}
@@ -487,7 +486,6 @@ export const UserMessage = memo(function UserMessage({
       {message.attachments?.length ? (
         <div className="flex flex-wrap justify-end gap-1.5 max-w-[85%]">
           {message.attachments.map((src, i) => (
-            // eslint-disable-next-line @next/next/no-img-element -- data URL kept for this browser session
             <img
               key={i}
               src={src}

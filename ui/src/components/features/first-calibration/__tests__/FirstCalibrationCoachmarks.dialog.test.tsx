@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FirstCalibrationCoachmarks } from "@/components/features/first-calibration/FirstCalibrationCoachmarks";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
+import { renderWithRouter } from "@/test/router";
 
 import { storeJourney, storedJourney } from "./journeyTestUtils";
 
@@ -10,15 +11,15 @@ import { storeJourney, storedJourney } from "./journeyTestUtils";
 // trap, outside-click handling and aria-hidden scope, not only against a stand-in.
 
 const mocks = vi.hoisted(() => ({
-  pathname: "/chip",
-  search: "",
   toastInfo: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => mocks.pathname,
-  useSearchParams: () => new URLSearchParams(mocks.search),
-}));
+/** The URL the guide is rendered at. */
+let currentUrl = "/chip";
+
+function render(ui: React.ReactElement) {
+  return renderWithRouter(ui, { url: currentUrl });
+}
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ username: "alice" }),
@@ -189,8 +190,7 @@ const NEW_FLOW = (
 
 describe("FirstCalibrationCoachmarks in a modal dialog", () => {
   beforeEach(() => {
-    mocks.pathname = "/chip";
-    mocks.search = "";
+    currentUrl = "/chip";
     vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
       () => [{ width: 10, height: 10 }] as unknown as DOMRectList,
     );
@@ -295,8 +295,7 @@ describe("FirstCalibrationCoachmarks in a modal dialog", () => {
 
   it("moves through explanations with Next by keyboard, then stops at the action", async () => {
     storeJourney("project-1", { chipId: "chip-a" });
-    mocks.pathname = "/workflow/new";
-    mocks.search = "journey=first-calibration";
+    currentUrl = "/workflow/new?journey=first-calibration";
     render(
       <>
         <FirstCalibrationCoachmarks />

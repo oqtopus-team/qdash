@@ -2,8 +2,8 @@
 
 import { type ReactNode, useMemo, useState } from "react";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy, Trash2 } from "lucide-react";
@@ -70,9 +70,9 @@ function ScriptRow({ script, canCopy, canDelete, copying, onCopy, onDelete }: Sc
       data-script-id={script.script_id}
     >
       <div className="min-w-0 flex-1">
-        <Link href={href} className="link link-hover block truncate font-medium">
+        <AppLink href={href} className="link link-hover block truncate font-medium">
           {script.name}
-        </Link>
+        </AppLink>
         {script.description && (
           <p className="mt-0.5 line-clamp-2 text-xs text-base-content/70">{script.description}</p>
         )}
@@ -152,7 +152,7 @@ function ScriptGroup({
 
 /** Metric scripts the caller owns and those shared with the project, with copy and delete. */
 export function MetricScriptList({ newButton }: { newButton: ReactNode }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -186,7 +186,7 @@ export function MetricScriptList({ newButton }: { newButton: ReactNode }) {
           toast.success(`Copied as "${response.data.name}"`, {
             action: {
               label: "Open",
-              onClick: () => router.push(`/dashboards/scripts/${copyId}`),
+              onClick: () => navigate({ href: `/dashboards/scripts/${copyId}` }),
             },
           });
         },

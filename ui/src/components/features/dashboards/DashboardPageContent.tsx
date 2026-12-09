@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
@@ -79,7 +79,7 @@ function ignorePanelCommand() {}
  * user applies a proposal to the draft and saves it here.
  */
 export function DashboardPageContent({ dashboardId }: { dashboardId: string | null }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
   const { canEdit } = useProject();
@@ -289,7 +289,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
           setCreated(true);
           void queryClient.invalidateQueries({ queryKey: getListDashboardsQueryKey() });
           toast.success("Dashboard created");
-          router.replace(`/dashboards/${response.data.dashboard_id}`);
+          void navigate({ href: `/dashboards/${response.data.dashboard_id}`, replace: true });
         },
         // The draft stays so the user can fix what QDash refused.
         onError: (error) =>
@@ -305,7 +305,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
         onSuccess: (response) => {
           void queryClient.invalidateQueries({ queryKey: getListDashboardsQueryKey() });
           toast.success(`Duplicated as "${response.data.name}"`);
-          router.push(`/dashboards/${response.data.dashboard_id}`);
+          void navigate({ href: `/dashboards/${response.data.dashboard_id}` });
         },
         onError: (error) =>
           toast.error(getApiErrorMessage(error, "Failed to duplicate the dashboard")),
@@ -321,7 +321,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
           void queryClient.invalidateQueries({ queryKey: getListDashboardsQueryKey() });
           setPendingConfirm(null);
           toast.success("Dashboard deleted");
-          router.push("/dashboards");
+          void navigate({ href: "/dashboards" });
         },
         onError: (error) => {
           setPendingConfirm(null);

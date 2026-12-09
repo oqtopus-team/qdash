@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { renderWithRouter } from "@/test/router";
 
 import { AgentSessionPageContent } from "../AgentSessionPageContent";
 
@@ -158,10 +159,12 @@ const fakeAdapter: AxiosAdapter = async (config) => {
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  // The linked project is read from the window's URL, so the router starts at the same URL.
+  renderWithRouter(
     <QueryClientProvider client={client}>
       <AgentSessionPageContent sessionId="ses-1" />
     </QueryClientProvider>,
+    { url: `${window.location.pathname}${window.location.search}` },
   );
 }
 

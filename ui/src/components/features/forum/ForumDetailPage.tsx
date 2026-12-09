@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 
@@ -36,7 +37,7 @@ const REPLY_PAGE_SIZE = 100;
 
 /** Page showing a forum thread with its replies and metadata controls. */
 export function ForumDetailPage({ postId }: { postId: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -346,10 +347,10 @@ export function ForumDetailPage({ postId }: { postId: string }) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-16">
         <p className="text-base-content/60">Forum thread not found</p>
-        <Link href={forumReturnHref} className="btn btn-sm btn-ghost">
+        <AppLink href={forumReturnHref} className="btn btn-sm btn-ghost">
           <ArrowLeft data-icon="inline-start" />
           Back to Forum
-        </Link>
+        </AppLink>
       </div>
     );
   }
@@ -373,7 +374,7 @@ export function ForumDetailPage({ postId }: { postId: string }) {
         onStartEditTitle={handleStartEditTitle}
         onSaveTitle={handleSaveTitle}
         onCancelEditTitle={() => setEditingTitle(false)}
-        onBack={() => router.push(forumReturnHref)}
+        onBack={() => navigate({ href: forumReturnHref })}
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">

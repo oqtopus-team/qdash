@@ -2,11 +2,11 @@ import Axios, { AxiosHeaders } from "axios";
 
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 
+import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { getAccessToken, getProjectId } from "@/lib/auth/session";
 
 export const AXIOS_INSTANCE = Axios.create({
-  // Caddy serves the API at /api on the UI's origin (config/caddy/Caddyfile).
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "/api",
+  baseURL: API_BASE_URL,
 });
 
 // Add request interceptor

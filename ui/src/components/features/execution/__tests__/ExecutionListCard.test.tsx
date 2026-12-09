@@ -5,12 +5,6 @@ import type { ExecutionResponseSummary } from "@/schemas";
 
 import { ExecutionListCard } from "../ExecutionListCard";
 
-vi.mock("next/link", () => ({
-  default: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
-}));
-
 const START = "2026-12-06T00:00:00Z";
 
 beforeEach(() => {

@@ -4,7 +4,7 @@ import React, { useId, useMemo } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RotateCcw, Sparkles } from "lucide-react";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 
@@ -20,7 +20,7 @@ import {
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 
 // Plotly references `window` at import time, so we can't SSR it. Load lazily on the client.
-const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
+const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
 type ReanalyzeKind = "resonator" | "qubit";
 

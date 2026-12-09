@@ -1,25 +1,20 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
 import { subscribeOpenKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
+import { renderWithRouter } from "@/test/router";
 import {
   chip,
   error,
   mockCanEdit,
-  mockPathname,
   openGeneralChat,
   openPalette,
-  push,
   resetCommandPaletteDoubles,
   success,
   type,
 } from "./commandPaletteTestUtils";
 
-vi.mock(
-  "next/navigation",
-  async () => (await import("./commandPaletteTestUtils")).mockModules["next/navigation"],
-);
 vi.mock(
   "@/hooks/useMetricsConfig",
   async () => (await import("./commandPaletteTestUtils")).mockModules["@/hooks/useMetricsConfig"],
@@ -83,6 +78,12 @@ vi.mock(
   async () => (await import("./commandPaletteTestUtils")).mockModules["@/components/ui/Toast"],
 );
 
+/** Renders the palette at `url`, which the browser and the router both report. */
+function renderPalette(url = "/inbox") {
+  window.history.replaceState({}, "", url);
+  return renderWithRouter(<GlobalCommandPalette />, { url });
+}
+
 function mockClipboard(writeText: ReturnType<typeof vi.fn>) {
   vi.stubGlobal(
     "navigator",
@@ -105,18 +106,18 @@ describe("GlobalCommandPalette", () => {
 
   describe("opening and the default list", () => {
     it("opens with the platform shortcut and navigates to a selected page", () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       openPalette();
       expect(screen.getByRole("dialog")).toBeTruthy();
 
       fireEvent.click(screen.getByRole("option", { name: "Overview" }));
 
-      expect(push).toHaveBeenCalledWith("/overview");
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/overview" }));
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("ignores shortcut repeats and IME composition", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       fireEvent.keyDown(window, { key: "k", metaKey: true, isComposing: true });
       expect(screen.queryByRole("dialog")).toBeNull();
       fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -126,7 +127,7 @@ describe("GlobalCommandPalette", () => {
 
     it("lists create actions first and focuses the search input", () => {
       mockCanEdit.mockReturnValue(true);
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
 
       expect(document.activeElement).toBe(input);
@@ -137,7 +138,7 @@ describe("GlobalCommandPalette", () => {
     });
 
     it("keeps themes and projects behind drill-down commands instead of the root list", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       openPalette();
 
       expect(screen.queryByRole("option", { name: "Use dark theme" })).toBeNull();
@@ -148,7 +149,7 @@ describe("GlobalCommandPalette", () => {
     });
 
     it("hides pages unavailable to the current user", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       fireEvent.click(screen.getByRole("button", { name: "Open navigation search" }));
 
       expect(screen.queryByRole("option", { name: "Workflow" })).toBeNull();
@@ -158,40 +159,40 @@ describe("GlobalCommandPalette", () => {
 
     it("opens the new workflow editor without saving anything for an editor", () => {
       mockCanEdit.mockReturnValue(true);
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       fireEvent.keyDown(openPalette(), { key: "Enter", keyCode: 13 });
 
-      expect(push).toHaveBeenCalledOnce();
-      expect(push).toHaveBeenCalledWith("/workflow/new");
+      expect(navigate).toHaveBeenCalledOnce();
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/workflow/new" }));
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("offers a viewer only the thread action, since workflows need write access", () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const input = openPalette();
 
       expect(screen.queryByRole("option", { name: /Create new workflow/ })).toBeNull();
       const [first] = screen.getAllByRole("option");
       expect(first.textContent).toContain("Create new thread");
       fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
-      expect(push).toHaveBeenCalledWith("/forum/new");
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/forum/new" }));
     });
 
     it("keeps the forum list filters when creating a thread from the forum", () => {
-      mockPathname.mockReturnValue("/forum");
-      window.history.replaceState({}, "", "/forum?status=open&category=question");
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette("/forum?status=open&category=question");
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: /Create new thread/ }));
 
-      expect(push).toHaveBeenCalledWith(
-        `/forum/new?from=${encodeURIComponent("status=open&category=question")}`,
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: `/forum/new?from=${encodeURIComponent("status=open&category=question")}`,
+        }),
       );
     });
 
     it("moves through results with the arrow keys and runs the selection with Enter", async () => {
       mockCanEdit.mockReturnValue(true);
-      render(<GlobalCommandPalette />);
+      renderPalette();
       const input = openPalette();
 
       fireEvent.keyDown(input, { key: "ArrowDown" });
@@ -213,7 +214,7 @@ describe("GlobalCommandPalette", () => {
     });
 
     it("closes with Escape and returns focus to the trigger", async () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const trigger = screen.getByRole("button", {
         name: "Open navigation search",
       });
@@ -226,14 +227,14 @@ describe("GlobalCommandPalette", () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(trigger));
-      expect(push).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
     });
 
     it("returns focus to the element focused before the shortcut opened the palette", async () => {
       const field = document.createElement("input");
       document.body.appendChild(field);
       field.focus();
-      render(<GlobalCommandPalette />);
+      renderPalette();
 
       openPalette({ ctrlKey: true });
       expect(document.activeElement).toBe(screen.getByRole("combobox"));
@@ -245,7 +246,7 @@ describe("GlobalCommandPalette", () => {
     });
 
     it("starts fresh each time it opens", () => {
-      render(<GlobalCommandPalette />);
+      renderPalette();
       type(openPalette(), ">");
       expect(chip("> Commands")).toBeTruthy();
       fireEvent.keyDown(window, { key: "k", metaKey: true });
@@ -261,8 +262,7 @@ describe("GlobalCommandPalette", () => {
     it("copies the full page link including filters and confirms completion", async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       mockClipboard(writeText);
-      window.history.replaceState({}, "", "/metrics?project=project-1&chip=chip-1#results");
-      render(<GlobalCommandPalette />);
+      renderPalette("/metrics?project=project-1&chip=chip-1#results");
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Copy current page link" }));
       await waitFor(() => expect(success).toHaveBeenCalledWith("Page link copied"));
@@ -272,7 +272,7 @@ describe("GlobalCommandPalette", () => {
 
     it("keeps the palette open and reports a clipboard failure", async () => {
       mockClipboard(vi.fn().mockRejectedValue(new Error("Permission denied")));
-      render(<GlobalCommandPalette />);
+      renderPalette();
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Copy current page link" }));
       await waitFor(() => expect(error).toHaveBeenCalledOnce());
@@ -301,7 +301,7 @@ describe("GlobalCommandPalette", () => {
       });
 
       try {
-        render(<GlobalCommandPalette />);
+        renderPalette();
         openPalette();
         fireEvent.click(screen.getByRole("option", { name: "Copy current page link" }));
         await waitFor(() => expect(success).toHaveBeenCalledWith("Page link copied"));
@@ -316,7 +316,7 @@ describe("GlobalCommandPalette", () => {
       const onOpenHelp = vi.fn();
       const unsubscribe = subscribeOpenKeyboardShortcutsHelp(onOpenHelp);
       try {
-        render(<GlobalCommandPalette />);
+        renderPalette();
         const opener = screen.getByRole("button", {
           name: "Open navigation search",
         });
@@ -330,19 +330,19 @@ describe("GlobalCommandPalette", () => {
     });
 
     it("opens the agent chat through the chat dock and closes the palette", () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       openPalette();
       fireEvent.click(screen.getByRole("option", { name: "Open agent chat" }));
 
       expect(openGeneralChat).toHaveBeenCalledOnce();
-      expect(push).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it.each(["agent", "chat", "ai", "assistant"])(
       "finds the agent chat action by %s",
       async (query) => {
-        render(<GlobalCommandPalette />);
+        renderPalette();
         type(openPalette(), query);
 
         await waitFor(() =>
@@ -355,7 +355,7 @@ describe("GlobalCommandPalette", () => {
     );
 
     it("runs the agent chat action with Enter when it is the top search result", async () => {
-      render(<GlobalCommandPalette />);
+      const { navigate } = renderPalette();
       const input = openPalette();
       type(input, "agent");
 
@@ -366,13 +366,12 @@ describe("GlobalCommandPalette", () => {
       );
       fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
       expect(openGeneralChat).toHaveBeenCalledOnce();
-      expect(push).not.toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     it("omits the agent chat action on the chat page, where the chat sidebar is hidden", () => {
-      mockPathname.mockReturnValue("/chat");
-      render(<GlobalCommandPalette />);
+      renderPalette("/chat");
       openPalette();
 
       expect(screen.queryByRole("option", { name: "Open agent chat" })).toBeNull();

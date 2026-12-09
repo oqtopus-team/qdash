@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ExecutionDiagnosisBundleResponse, ExecutionTriageResponse } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
 import { ExecutionDiagnosisDetailPageContent } from "../ExecutionDiagnosisDetailPageContent";
 
@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   agentEnabled: true,
   username: "owner",
   mutate: vi.fn(),
-  push: vi.fn(),
   openMiniChatForSession: vi.fn(),
   bundle: undefined as ExecutionDiagnosisBundleResponse | undefined,
   bundleReads: [] as string[],
@@ -30,8 +29,6 @@ const mocks = vi.hoisted(() => ({
   copyText: vi.fn(),
   toastError: vi.fn(),
 }));
-
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 
 vi.mock("@/client/evaluation/evaluation", () => ({
   useGetExecutionDiagnosis: (
@@ -101,24 +98,6 @@ vi.mock("@/components/charts/TaskFigure", () => ({
     <span role="img" aria-label={`Figure of ${qid}`} data-src={path[0]} />
   ),
 }));
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    className,
-    ...rest
-  }: {
-    children: ReactNode;
-    href: string;
-    className?: string;
-    "aria-label"?: string;
-    title?: string;
-  }) => (
-    <a href={href} className={className} aria-label={rest["aria-label"]} title={rest.title}>
-      {children}
-    </a>
-  ),
-}));
 
 const REPORT =
   "## Triage Summary\n\n| Qubit | Classification |\n| --- | --- |\n| 12 | NEEDS_HUMAN |\n\n" +
@@ -171,7 +150,7 @@ function triage(override: Partial<ExecutionTriageResponse> = {}): ExecutionTriag
 }
 
 function renderPage() {
-  return render(
+  return renderWithRouter(
     <QueryClientProvider client={new QueryClient()}>
       <ExecutionDiagnosisDetailPageContent evaluationId="etr_1" />
     </QueryClientProvider>,
@@ -385,7 +364,7 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
       (_variables: unknown, options: { onSuccess?: (response: unknown) => void }) =>
         options.onSuccess?.({ data: triage({ evaluation_id: "etr_2", status: "pending" }) }),
     );
-    renderPage();
+    const { navigate } = renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Diagnose again" }));
     const dialog = screen.getByRole("dialog", { name: "Request AI diagnosis" });
@@ -402,7 +381,9 @@ describe("ExecutionDiagnosisDetailPageContent", () => {
       },
       expect.any(Object),
     );
-    expect(mocks.push).toHaveBeenCalledWith("/evaluations/executions/etr_2");
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/evaluations/executions/etr_2" }),
+    );
     expect(screen.queryByRole("dialog", { name: "Request AI diagnosis" })).toBeNull();
   });
 

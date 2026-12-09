@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +7,7 @@ import type { PageContextProvider } from "@/contexts/ChatDockContext";
 
 import { createFakeEditor, createFakeMonaco, deferred } from "@/lib/__tests__/fakeMonaco";
 import type { FormatSourceResponse } from "@/schemas";
+import { renderWithRouter } from "@/test/router";
 
 import { MetricScriptEditorPageContent } from "../MetricScriptEditorPageContent";
 import { evaluateResponse, qubitCell } from "./fixtures";
@@ -43,12 +44,8 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
+vi.mock("@monaco-editor/react", () => ({
+  default:
     /** Monaco stand-in: a text area that hands the editor handles to onMount. */
     function MockEditor({
       value,
@@ -170,10 +167,13 @@ vi.mock("@/components/ui/Toast", () => ({ useToast: () => mocks.toast }));
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  // The settings anchor is read from the window's URL, so the router starts at the same URL.
+  const { pathname, search, hash } = window.location;
+  return renderWithRouter(
     <QueryClientProvider client={client}>
       <MetricScriptEditorPageContent scriptId="ms_000000000001" />
     </QueryClientProvider>,
+    { url: `${pathname}${search}${hash}` },
   );
 }
 

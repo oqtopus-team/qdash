@@ -1,7 +1,8 @@
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FirstCalibrationCoachmarks } from "@/components/features/first-calibration/FirstCalibrationCoachmarks";
+import { renderWithRouter } from "@/test/router";
 
 import { storeJourney, storedJourney } from "./journeyTestUtils";
 
@@ -35,8 +36,6 @@ interface FakeDriver {
 }
 
 const mocks = vi.hoisted(() => ({
-  pathname: "/chip",
-  search: "",
   projectId: "project-1",
   canEdit: true,
   drivers: [] as FakeDriver[],
@@ -87,11 +86,6 @@ vi.mock("driver.js", () => ({
     mocks.drivers.push(instance);
     return instance;
   },
-}));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => mocks.pathname,
-  useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -154,6 +148,13 @@ vi.mock("@/client/execution/execution", async (importOriginal) => ({
       : { data: { data: mocks.execution }, isLoading: false, isError: false, error: null },
 }));
 
+/** The URL the coachmarks are rendered at. */
+let currentUrl = "/chip";
+
+function renderCoachmarks() {
+  return renderWithRouter(<FirstCalibrationCoachmarks />, { url: currentUrl });
+}
+
 function mount(html: string): void {
   const container = document.createElement("div");
   container.dataset.testPage = "true";
@@ -177,8 +178,7 @@ function shown(): HighlightStep {
 
 describe("FirstCalibrationCoachmarks", () => {
   beforeEach(() => {
-    mocks.pathname = "/chip";
-    mocks.search = "";
+    currentUrl = "/chip";
     mocks.projectId = "project-1";
     mocks.canEdit = true;
     mocks.drivers = [];
@@ -198,7 +198,7 @@ describe("FirstCalibrationCoachmarks", () => {
 
   it("shows nothing without an active journey, or to a viewer", async () => {
     mount('<button data-coachmark="create-chip">Create Chip</button>');
-    const { rerender } = render(<FirstCalibrationCoachmarks />);
+    const { rerender } = renderCoachmarks();
     await act(async () => {});
     expect(mocks.drivers).toHaveLength(0);
 
@@ -211,7 +211,7 @@ describe("FirstCalibrationCoachmarks", () => {
 
   it("waits for the target, then follows the page into the Create Chip dialog", async () => {
     storeJourney("project-1");
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await act(async () => {});
     expect(live()).toHaveLength(0);
 
@@ -239,7 +239,7 @@ describe("FirstCalibrationCoachmarks", () => {
     );
     const input = document.getElementById("chip-id-input") as HTMLInputElement;
     input.focus();
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Name the chip"));
     await act(async () => {});
     expect(document.activeElement).toBe(input);
@@ -247,12 +247,11 @@ describe("FirstCalibrationCoachmarks", () => {
 
   it("moves through explanations with Next and stops at the action that saves", async () => {
     storeJourney("project-1", { chipId: "chip-a" });
-    mocks.pathname = "/workflow/new";
-    mocks.search = "journey=first-calibration";
+    currentUrl = "/workflow/new?journey=first-calibration";
     mount(
       '<div data-coachmark="flow-template" data-coachmark-ready="true"></div><input data-coachmark="flow-name" /><button data-coachmark="flow-save">Save Flow</button>',
     );
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Review the calibration"));
     expect(shown().popover.showButtons).toEqual(["next", "close"]);
 
@@ -270,12 +269,11 @@ describe("FirstCalibrationCoachmarks", () => {
 
   it("waits for the template to load before explaining it", async () => {
     storeJourney("project-1", { chipId: "chip-a" });
-    mocks.pathname = "/workflow/new";
-    mocks.search = "journey=first-calibration";
+    currentUrl = "/workflow/new?journey=first-calibration";
     mount(
       '<div id="template" data-coachmark="flow-template"></div><button data-coachmark="flow-save">Save Flow</button>',
     );
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await act(async () => {});
     expect(live()).toHaveLength(0);
 
@@ -286,7 +284,7 @@ describe("FirstCalibrationCoachmarks", () => {
   it("pauses the journey when closed, so Home can resume it", async () => {
     storeJourney("project-1");
     mount('<button data-coachmark="create-chip">Create Chip</button>');
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Open the chip form"));
 
     act(() => shown().popover.onCloseClick());
@@ -299,13 +297,12 @@ describe("FirstCalibrationCoachmarks", () => {
   it("cleans up on route changes, missing targets and unmount", async () => {
     storeJourney("project-1");
     mount('<button data-coachmark="create-chip">Create Chip</button>');
-    const { rerender, unmount } = render(<FirstCalibrationCoachmarks />);
+    const { setUrl, unmount } = renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Open the chip form"));
 
     // The page goes away with the route; the old highlight must not linger.
-    mocks.pathname = "/metrics";
     unmountPage();
-    rerender(<FirstCalibrationCoachmarks />);
+    await setUrl("/metrics");
     await waitFor(() => expect(live()).toHaveLength(0));
     expect(document.querySelector(".driver-popover")).toBeNull();
 
@@ -319,7 +316,7 @@ describe("FirstCalibrationCoachmarks", () => {
   it("follows the journey of the current project only", async () => {
     storeJourney("project-1");
     mount('<button data-coachmark="create-chip">Create Chip</button>');
-    const { rerender } = render(<FirstCalibrationCoachmarks />);
+    const { rerender } = renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Open the chip form"));
 
     mocks.projectId = "project-2";
@@ -330,7 +327,7 @@ describe("FirstCalibrationCoachmarks", () => {
   it("leaves Tab to the page instead of trapping it in the popover", async () => {
     storeJourney("project-1");
     mount('<button data-coachmark="create-chip">Create Chip</button>');
-    render(<FirstCalibrationCoachmarks />);
+    renderCoachmarks();
     await waitFor(() => expect(shown().popover.title).toBe("Open the chip form"));
 
     // driver.js listens for Tab on window; the page's own handlers still see the key.
@@ -368,9 +365,9 @@ describe("FirstCalibrationCoachmarks", () => {
 
     it("stays on Inspect a result while it explains the graph and values, then moves on", async () => {
       storeJourney("project-1", RAN);
-      mocks.pathname = "/execution/chip-a/exec-1";
+      currentUrl = "/execution/chip-a/exec-1";
       mount(`<div class="react-flow__node" data-id="t1"></div>${PREVIEW}`);
-      render(<FirstCalibrationCoachmarks />);
+      renderCoachmarks();
 
       await waitFor(() => expect(shown().popover.title).toBe("Read the graph"));
       expect(shown().popover.progressText).toBe("Step 4 of 5 · Inspect a result");
@@ -390,9 +387,9 @@ describe("FirstCalibrationCoachmarks", () => {
 
     it("explains the result on its own page, then points at the chip overview", async () => {
       storeJourney("project-1", RAN);
-      mocks.pathname = "/task-results/t1";
+      currentUrl = "/task-results/t1";
       mount(`${RESULT_VIEW}<a data-coachmark="journey-action" href="/chip?chip=chip-a">Go</a>`);
-      render(<FirstCalibrationCoachmarks />);
+      renderCoachmarks();
 
       await waitFor(() => expect(shown().popover.title).toBe("Read the graph"));
       act(() => shown().popover.onNextClick());
@@ -405,9 +402,9 @@ describe("FirstCalibrationCoachmarks", () => {
 
     it("does not count an unexplained result as inspected while it waits for the user", async () => {
       storeJourney("project-1", RAN);
-      mocks.pathname = "/execution/chip-a/exec-1";
+      currentUrl = "/execution/chip-a/exec-1";
       mount('<div class="react-flow__node" data-id="t1"></div>');
-      render(<FirstCalibrationCoachmarks />);
+      renderCoachmarks();
 
       await waitFor(() => expect(shown().popover.title).toBe("Open a result"));
       expect(shown().popover.progressText).toBe("Step 4 of 5 · Inspect a result");
@@ -417,9 +414,9 @@ describe("FirstCalibrationCoachmarks", () => {
 
     it("resumes an exited explanation where it stopped, still on the result step", async () => {
       storeJourney("project-1", RAN);
-      mocks.pathname = "/execution/chip-a/exec-1";
+      currentUrl = "/execution/chip-a/exec-1";
       mount(`<div class="react-flow__node" data-id="t1"></div>${PREVIEW}`);
-      const { rerender } = render(<FirstCalibrationCoachmarks />);
+      const { rerender } = renderCoachmarks();
 
       await waitFor(() => expect(shown().popover.title).toBe("Read the graph"));
       act(() => shown().popover.onNextClick());

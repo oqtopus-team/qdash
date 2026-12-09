@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatUiBlock } from "../ChatUiBlock";
 import { messageText } from "../ChatMessages";
 
-// Plotly is loaded with next/dynamic; a stand-in shows what it would draw and can fail on demand.
+// Plotly is code-split; a stand-in shows what it would draw and can fail on demand.
 vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({
   ChatPlotlyChart: ({ layout }: { layout: Record<string, unknown> }) => {
     if (layout.title === "boom") throw new Error("plot failed");

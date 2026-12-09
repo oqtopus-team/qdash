@@ -1,7 +1,8 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import { useRouter, useSearchParams } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { useNavigate } from "@tanstack/react-router";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useState, useEffect, useMemo } from "react";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ import {
 import { useGitWorkspace } from "./useGitWorkspace";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 
-const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
+const Editor = lazyComponent(() => import("@monaco-editor/react"));
 
 // Helper to check if file is a params YAML that can be imported
 function parseParamsFilePath(path: string): { chipId: string; paramName: string } | null {
@@ -76,7 +77,7 @@ interface SeedImportResponse {
  * `?path=` opens a file on load.
  */
 export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -267,7 +268,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
         <div className="alert alert-error">
           <span>Failed to load file tree: {(treeError as Error)?.message}</span>
         </div>
-        <button onClick={() => router.push("/")} className="btn btn-ghost mt-4">
+        <button onClick={() => navigate({ href: "/" })} className="btn btn-ghost mt-4">
           ← Back to Home
         </button>
       </div>

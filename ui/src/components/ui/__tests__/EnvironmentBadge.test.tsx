@@ -3,6 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
 import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
+import type { RuntimeConfig } from "@/lib/runtimeConfig";
+
+const runtimeConfig: RuntimeConfig = {
+  env: "",
+  defaultTheme: "light",
+  apiUrl: "/api",
+  timezone: "Asia/Tokyo",
+};
 
 describe("EnvironmentBadge", () => {
   afterEach(() => {
@@ -11,10 +19,10 @@ describe("EnvironmentBadge", () => {
   });
 
   it("shows the runtime environment over the build-time value", () => {
-    vi.stubEnv("NEXT_PUBLIC_ENV", "build-env");
+    vi.stubEnv("VITE_ENV", "build-env");
 
     render(
-      <RuntimeConfigProvider value={{ env: "lab-02", defaultTheme: "light" }}>
+      <RuntimeConfigProvider value={{ ...runtimeConfig, env: "lab-02" }}>
         <EnvironmentBadge />
       </RuntimeConfigProvider>,
     );
@@ -23,10 +31,10 @@ describe("EnvironmentBadge", () => {
   });
 
   it("renders nothing when the runtime environment is empty", () => {
-    vi.stubEnv("NEXT_PUBLIC_ENV", "build-env");
+    vi.stubEnv("VITE_ENV", "build-env");
 
     render(
-      <RuntimeConfigProvider value={{ env: "", defaultTheme: "light" }}>
+      <RuntimeConfigProvider value={{ ...runtimeConfig, env: "" }}>
         <EnvironmentBadge />
       </RuntimeConfigProvider>,
     );
@@ -34,8 +42,8 @@ describe("EnvironmentBadge", () => {
     expect(screen.queryByTitle(/^Environment:/)).toBeNull();
   });
 
-  it("falls back to NEXT_PUBLIC_ENV outside a RuntimeConfigProvider", () => {
-    vi.stubEnv("NEXT_PUBLIC_ENV", "standalone");
+  it("falls back to VITE_ENV outside a RuntimeConfigProvider", () => {
+    vi.stubEnv("VITE_ENV", "standalone");
 
     render(<EnvironmentBadge />);
 

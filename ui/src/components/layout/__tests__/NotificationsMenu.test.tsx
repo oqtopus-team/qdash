@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationsMenu } from "@/components/layout/NotificationsMenu";
+import { renderWithRouter } from "@/test/router";
 
 const markRead = vi.fn();
 const markAllRead = vi.fn();
@@ -17,22 +18,6 @@ let notifications: Array<{
   created_at: string;
 }> = [];
 const listCalls: boolean[] = [];
-
-// Plain anchor stand-in; navigation is prevented because happy-dom cannot follow links.
-vi.mock("next/link", () => ({
-  default: ({ children, href, onClick, ...props }: React.ComponentProps<"a">) => (
-    <a
-      href={href}
-      onClick={(event) => {
-        onClick?.(event);
-        event.preventDefault();
-      }}
-      {...props}
-    >
-      {children}
-    </a>
-  ),
-}));
 
 vi.mock("@/hooks/useNotifications", () => ({
   useUnreadNotificationCount: () => ({ data: { data: { unread_count: unreadCount } } }),
@@ -57,7 +42,7 @@ describe("NotificationsMenu", () => {
 
   it("shows the unread count on the bell and defers the list until opened", () => {
     unreadCount = 3;
-    render(<NotificationsMenu />);
+    renderWithRouter(<NotificationsMenu />);
 
     const trigger = screen.getByRole("button", { name: "Notifications, 3 unread" });
     expect(trigger.textContent).toBe("3");
@@ -65,7 +50,7 @@ describe("NotificationsMenu", () => {
   });
 
   it("hides the badge when nothing is unread", () => {
-    render(<NotificationsMenu />);
+    renderWithRouter(<NotificationsMenu />);
 
     const trigger = screen.getByRole("button", { name: "Notifications" });
     expect(trigger.textContent).toBe("");
@@ -92,7 +77,7 @@ describe("NotificationsMenu", () => {
         created_at: new Date().toISOString(),
       },
     ];
-    render(<NotificationsMenu />);
+    renderWithRouter(<NotificationsMenu />);
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Notifications, 1 unread" }));
     await waitFor(() => expect(screen.getByText("Reply on T1 result")).toBeTruthy());
@@ -109,7 +94,7 @@ describe("NotificationsMenu", () => {
   });
 
   it("shows the caught-up message when there are no notifications", async () => {
-    render(<NotificationsMenu />);
+    renderWithRouter(<NotificationsMenu />);
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Notifications" }));
     await waitFor(() => expect(screen.getByText("You are all caught up")).toBeTruthy());

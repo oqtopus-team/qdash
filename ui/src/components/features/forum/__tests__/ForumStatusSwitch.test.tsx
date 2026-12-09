@@ -1,19 +1,14 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithRouter } from "@/test/router";
 
 import { ForumPageContent } from "../ForumPageContent";
 
 const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  params: new URLSearchParams(),
   listParams: [] as Array<{ status?: string | null }>,
   isLoading: false,
   mutation: () => ({ mutate: () => {}, mutateAsync: async () => {}, isPending: false }),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: mocks.replace }),
-  useSearchParams: () => mocks.params,
 }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -56,15 +51,13 @@ vi.mock("@/hooks/useForumLabels", () => ({ useForumLabels: () => ({ labels: [] }
 
 describe("ForumPageContent status switch", () => {
   beforeEach(() => {
-    mocks.replace.mockReset();
-    mocks.params = new URLSearchParams();
     mocks.listParams = [];
     mocks.isLoading = false;
   });
   afterEach(() => cleanup());
 
   it("shows the total only on the selected status and filters by the clicked status", () => {
-    render(<ForumPageContent />);
+    const { navigate } = renderWithRouter(<ForumPageContent />, { url: "/forum" });
 
     const tablist = screen.getByRole("tablist", { name: "Forum status" });
     expect(tablist.classList.contains("tabs-boxed")).toBe(true);
@@ -76,14 +69,17 @@ describe("ForumPageContent status switch", () => {
 
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Resolved7");
     expect(mocks.listParams[mocks.listParams.length - 1]?.status).toBe("resolved");
-    expect(mocks.replace).toHaveBeenLastCalledWith("/forum?forum_status=resolved", {
-      scroll: false,
-    });
+    expect(navigate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        href: "/forum?forum_status=resolved",
+        replace: true,
+        resetScroll: false,
+      }),
+    );
   });
 
   it("selects All from the URL and clears the status filter", () => {
-    mocks.params = new URLSearchParams("forum_status=all");
-    render(<ForumPageContent />);
+    renderWithRouter(<ForumPageContent />, { url: "/forum?forum_status=all" });
 
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("All7");
     expect(mocks.listParams[mocks.listParams.length - 1]?.status).toBeNull();
@@ -91,7 +87,7 @@ describe("ForumPageContent status switch", () => {
 
   it("hides the count badge while the list loads", () => {
     mocks.isLoading = true;
-    render(<ForumPageContent />);
+    renderWithRouter(<ForumPageContent />, { url: "/forum" });
 
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Open");
   });

@@ -46,31 +46,22 @@ x-isolated-runner: &isolated-runner
 services:
   caddy:
     # The only published port: the UI at /, the API at /api, Prefect at /prefect.
+    # qdash-ui is Caddy with the built UI and QDash's routes (ui/Dockerfile).
     <<: *qdash-service
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-caddy:${QDASH_VERSION:-latest}
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-ui:${QDASH_VERSION:-latest}
     env_file: []
     environment:
       QDASH_API_UPSTREAM: api:${API_PORT:-5715}
-      QDASH_UI_UPSTREAM: ui:${UI_PORT:-5714}
       # Its scheme and host tell Caddy which browser requests use HTTPS.
       CLIENT_URL: ${CLIENT_URL:-}
+      # Read when the container starts: change them in .env and run `docker compose up -d caddy`.
+      ENV: ${ENV:-qdash}
+      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
     ports:
       - "${UI_PORT:-5714}:80"
     depends_on:
-      - ui
       - api
       - prefect-server
-
-  ui:
-    <<: *qdash-service
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-ui:${QDASH_VERSION:-latest}
-    # Read per request: change them in .env and run `docker compose up -d ui`.
-    environment:
-      PORT: ${UI_PORT:-5714}
-      ENV: ${ENV:-qdash}
-      DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
-    depends_on:
-      - api
 
   api:
     # The image's default command applies pending database migrations, then runs

@@ -1,11 +1,11 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { memo, useMemo } from "react";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme } from "@/lib/chartTheme";
 
-const Plot = dynamic(() => import("@/components/charts/Plot"), { ssr: false });
+const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
 interface MetricDataItem {
   value: number | null;

@@ -8,6 +8,8 @@ vi.mock("theme-change", () => ({
   themeChange: vi.fn(),
 }));
 
+const RUNTIME_CONFIG = { env: "", defaultTheme: "dark", apiUrl: "/api", timezone: "Asia/Tokyo" };
+
 function ThemeValue() {
   const { theme } = useTheme();
   return <span>{theme}</span>;
@@ -21,8 +23,8 @@ describe("ThemeProvider", () => {
     vi.unstubAllEnvs();
   });
 
-  it("uses NEXT_PUBLIC_DEFAULT_THEME when no preference is saved", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "dark");
+  it("uses VITE_DEFAULT_THEME when no preference is saved", async () => {
+    vi.stubEnv("VITE_DEFAULT_THEME", "dark");
 
     render(
       <ThemeProvider>
@@ -35,7 +37,7 @@ describe("ThemeProvider", () => {
   });
 
   it("prefers a saved theme over the configured default", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "light");
+    vi.stubEnv("VITE_DEFAULT_THEME", "light");
     localStorage.setItem("theme", "synthwave");
 
     render(
@@ -50,7 +52,7 @@ describe("ThemeProvider", () => {
   });
 
   it("falls back to light when the configured default is invalid", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "unknown");
+    vi.stubEnv("VITE_DEFAULT_THEME", "unknown");
 
     render(
       <ThemeProvider>
@@ -63,10 +65,10 @@ describe("ThemeProvider", () => {
   });
 
   it("uses the runtime DEFAULT_THEME over the build-time default", async () => {
-    vi.stubEnv("NEXT_PUBLIC_DEFAULT_THEME", "light");
+    vi.stubEnv("VITE_DEFAULT_THEME", "light");
 
     render(
-      <RuntimeConfigProvider value={{ env: "", defaultTheme: "dark" }}>
+      <RuntimeConfigProvider value={RUNTIME_CONFIG}>
         <ThemeProvider>
           <ThemeValue />
         </ThemeProvider>
@@ -81,7 +83,7 @@ describe("ThemeProvider", () => {
     localStorage.setItem("theme", "synthwave");
 
     render(
-      <RuntimeConfigProvider value={{ env: "", defaultTheme: "dark" }}>
+      <RuntimeConfigProvider value={RUNTIME_CONFIG}>
         <ThemeProvider>
           <ThemeValue />
         </ThemeProvider>

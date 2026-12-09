@@ -1,8 +1,9 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ChatNotifier } from "@/components/features/chat/ChatNotifier";
 import { ToastContainer } from "@/components/ui/Toast";
+import { renderWithRouter } from "@/test/router";
 import type { ChatTurnEvent } from "@/types/agentChat";
 
 // Unlike ChatNotifier.test.tsx, Sonner is real here: chat toasts must render, update, stay, and
@@ -13,7 +14,6 @@ const state = vi.hoisted(() => ({
   openSidebar: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/execution" }));
 vi.mock("@/contexts/ThemeContext", () => ({ useTheme: () => ({ theme: "light" }) }));
 vi.mock("@/contexts/AgentChatSessionContext", () => ({
   useAgentChatSessionContext: () => ({
@@ -52,11 +52,12 @@ const emit = (e: ChatTurnEvent) =>
   });
 
 function renderApp() {
-  return render(
+  return renderWithRouter(
     <>
       <ToastContainer />
       <ChatNotifier owner="alice" project="p1" />
     </>,
+    { url: "/execution" },
   );
 }
 

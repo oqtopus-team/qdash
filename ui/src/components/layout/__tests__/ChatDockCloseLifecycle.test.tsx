@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
+import { renderWithRouter } from "@/test/router";
 
 /*
  * The production composition of the in-app chat: the real AppLayout with its real
@@ -14,18 +15,12 @@ import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
  * and the network are stubbed. Closing a surface with its X must hide it and nothing else.
  */
 
-const nav = vi.hoisted(() => ({ pathname: "/execution" }));
 const toasts = vi.hoisted(() => ({
   calls: [] as Array<{ title: string; id?: string }>,
   /** When set, the toast library throws for this title, as a renderer failure would. */
   failOn: null as string | null,
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
-}));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     user: { username: "alice", system_role: "user" },
@@ -115,7 +110,7 @@ let saved: Record<string, Array<{ role: string; content: string }>>;
 /** What GET /agent/chat/sessions lists. */
 let listed: Array<Record<string, unknown>>;
 
-// The sidebar and the floating window load the chat UI with next/dynamic. Load those modules
+// The sidebar and the floating window lazy-load the chat UI. Load those modules
 // once up front, so a test waits for its own UI and not for the first, cold import of the
 // whole chat module graph (slow on a busy machine).
 beforeAll(async () => {
@@ -126,7 +121,6 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
-  nav.pathname = "/execution";
   toasts.calls = [];
   toasts.failOn = null;
   streams = [];
@@ -198,7 +192,7 @@ function renderApp() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  return renderWithRouter(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <AppLayout>
@@ -207,6 +201,7 @@ function renderApp() {
         </AppLayout>
       </QueryClientProvider>
     </StrictMode>,
+    { url: "/execution" },
   );
 }
 

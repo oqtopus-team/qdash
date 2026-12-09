@@ -1,7 +1,7 @@
 "use client";
 
 import { Bot, MessageSquare } from "lucide-react";
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { toast } from "sonner";
 
 import { useTriageCalibrationSessionRun } from "@/client/calibration-session/calibration-session";
@@ -119,12 +119,12 @@ export function RunTriagePanel({
             <span className="text-base-content/60">Chat of {triage.triggered_by}</span>
           ) : null}
           {triage?.agent_session_id ? (
-            <Link
+            <AppLink
               href={sessionAuditHref(triage.agent_session_id, projectId)}
               className="link link-hover"
             >
               Agent session
-            </Link>
+            </AppLink>
           ) : null}
           {canStart ? (
             <button

@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useParams } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
 import { useEffect, useState } from "react";
 
 import { ArrowLeft, CalendarDays, Clock, Eye, FlaskConical, TrendingUp } from "lucide-react";
@@ -27,11 +26,7 @@ import { dateToDateTimeLocal, toIsoSeconds } from "@/lib/utils/datetime";
 /**
  * Qubit detail page with dashboard, history, and time-series views for a single qubit
  */
-export function QubitDetailPageContent() {
-  const params = useParams();
-  const chipId = params.chipId as string;
-  const qubitId = params.qubitId as string;
-
+export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qubitId: string }) {
   // URL state management
   const {
     selectedChip,
@@ -90,10 +85,10 @@ export function QubitDetailPageContent() {
     <div className="w-full px-6 py-6">
       <div className="space-y-6">
         {/* Back navigation */}
-        <Link href="/chip" className="btn btn-ghost btn-sm w-fit">
+        <AppLink href="/chip" className="btn btn-ghost btn-sm w-fit">
           <ArrowLeft data-icon="inline-start" />
           Back to Chip View
-        </Link>
+        </AppLink>
 
         {/* Header Section */}
         <div className="flex flex-col gap-6">

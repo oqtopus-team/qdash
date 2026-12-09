@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import {
@@ -173,9 +173,9 @@ function FlowCard({ flow, selection }: { flow: FlowSummary; selection?: FlowSele
         )}
         <h2 className="truncate text-sm font-medium">
           {/* The link covers the whole card; the selection and delete controls sit above it. */}
-          <Link href={`/workflow/${flow.name}`} className="after:absolute after:inset-0">
+          <AppLink href={`/workflow/${flow.name}`} className="after:absolute after:inset-0">
             {flow.name}
-          </Link>
+          </AppLink>
         </h2>
         {flow.file_exists === false && (
           <span
@@ -268,12 +268,12 @@ function FlowTable({ flows, selection }: { flows: FlowSummary[]; selection?: Flo
                 </td>
               )}
               <td className="max-w-[260px]">
-                <Link
+                <AppLink
                   href={`/workflow/${flow.name}`}
                   className="block truncate font-medium text-primary hover:underline"
                 >
                   {flow.name}
-                </Link>
+                </AppLink>
                 {flow.is_archived === true && (
                   <div className="mt-1">
                     <FlowArchivedBadge flow={flow} size="xs" />
@@ -405,14 +405,14 @@ export function FlowFolderSection({
       )}
       {firstFlow && (
         <span className="absolute right-4 top-3 z-10 flex h-6 items-center sm:right-6">
-          <Link
+          <AppLink
             href={`/workflow/${encodeURIComponent(firstFlow.name)}?space=${encodeURIComponent(folder.creator)}`}
             className="btn btn-ghost btn-xs"
             aria-label="Open in editor"
           >
             <PanelLeftOpen data-icon="inline-start" />
             <span className="hidden sm:inline">Open in editor</span>
-          </Link>
+          </AppLink>
         </span>
       )}
       <details open={folder.mine} className="group" data-testid={`flow-folder-${folder.creator}`}>

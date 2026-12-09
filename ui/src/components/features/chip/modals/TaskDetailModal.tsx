@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@tanstack/react-router";
 import { useState, useRef } from "react";
 import { CheckCircle, AlertTriangle, Clock, HelpCircle, GitBranch } from "lucide-react";
 
@@ -82,7 +82,7 @@ export function TaskDetailModal({
   taskName,
   variant = "simple",
 }: TaskDetailModalProps) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<"static" | "interactive">("static");
   const [subIndex, setSubIndex] = useState(initialSubIndex);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -742,9 +742,9 @@ export function TaskDetailModal({
                                           >
                                             <DropdownMenuItem
                                               onSelect={() => {
-                                                router.push(
-                                                  `/executions/${paramValue.execution_id}`,
-                                                );
+                                                void navigate({
+                                                  href: `/executions/${paramValue.execution_id}`,
+                                                });
                                               }}
                                             >
                                               View Execution
@@ -842,7 +842,7 @@ export function TaskDetailModal({
           </button>
           {showDetailView && (
             <button
-              onClick={() => router.push(`/chip/${chipId}/qubit/${qid}`)}
+              onClick={() => navigate({ href: `/chip/${chipId}/qubit/${qid}` })}
               className="btn btn-primary btn-sm sm:btn-md"
               aria-label="Open detailed analysis view"
             >

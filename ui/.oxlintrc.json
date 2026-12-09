@@ -1,10 +1,16 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["node_modules/**", ".next/**", "src/schemas/**", "src/client/**"],
+  "ignorePatterns": [
+    "node_modules/**",
+    "dist/**",
+    "src/schemas/**",
+    "src/client/**",
+    "src/routeTree.gen.ts"
+  ],
   "options": {
     "maxWarnings": 15
   },
-  "plugins": ["typescript", "react", "nextjs"],
+  "plugins": ["typescript", "react"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
@@ -16,7 +22,6 @@
         "varsIgnorePattern": "^_"
       }
     ],
-    "nextjs/no-img-element": "warn",
     "react/globals": "off",
     "react/immutability": "off",
     "react/incompatible-library": "off",
@@ -25,10 +30,5 @@
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/static-components": "off"
-  },
-  "settings": {
-    "next": {
-      "rootDir": ["."]
-    }
   }
 }

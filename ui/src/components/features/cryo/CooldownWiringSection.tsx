@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 
 import { useUpdateCooldown } from "@/client/cooldown/cooldown";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
@@ -10,13 +10,9 @@ import type { CooldownResponse } from "@/schemas";
 import { CooldownWiringHistory } from "./CooldownWiringHistory";
 import { SaveStatus, useDebouncedAutosave } from "./SaveStatus";
 
-const WiringBlockEditor = dynamic(
-  () =>
-    import("./WiringBlockEditor").then((m) => ({
-      default: m.WiringBlockEditor,
-    })),
-  { ssr: false },
-);
+const WiringBlockEditor = lazyComponent(async () => ({
+  default: (await import("./WiringBlockEditor")).WiringBlockEditor,
+}));
 
 interface CooldownWiringSectionProps {
   cooldownId: string;
