@@ -4,8 +4,9 @@ export type RouterSearch = Record<string, string | string[]>;
 /**
  * Parse a query string into string values; a repeated key keeps all its values.
  *
- * The router's default parser JSON-decodes values (`?id=1` becomes a number), which would
- * change what pages and nuqs read from the URL, so values stay strings here.
+ * The router's default parser JSON-decodes values (`?id=1` becomes a number, `?q=null` becomes
+ * `null`), which would turn a text value into another type before a route's `validateSearch`
+ * schema reads it. Values stay strings here, and each schema decides how to read its own fields.
  */
 export function parseSearch(searchStr: string): RouterSearch {
   // No prototype: a key such as `constructor` or `__proto__` is an ordinary own entry, never an

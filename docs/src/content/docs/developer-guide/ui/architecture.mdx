@@ -17,7 +17,7 @@ project data and permissions.
 | `components/selectors/` | Shared selection controls, such as chip, task, and date selectors |
 | `components/layout/` | Navigation and global layout |
 | `contexts/` | Cross-route state |
-| `hooks/url-state/` | Shareable filters: route `validateSearch` hooks, and `nuqs` hooks not yet migrated |
+| `hooks/url-state/` | Shareable filters: hooks that read and write a route's `validateSearch` params |
 | `client/`, `schemas/` | Generated API hooks and types |
 
 ## Dependency Direction
@@ -55,8 +55,8 @@ sends `/api` directly to FastAPI, including chat streams. Deployment settings co
 ## Provider Order
 
 Preserve the dependency order in `ui/src/providers.tsx`: runtime configuration, query client,
-URL adapter, authentication, project, theme, tooltip, then link hover cards. Feature code reuses
-these providers instead of adding duplicates.
+authentication, project, theme, tooltip, then link hover cards. Feature code reuses these
+providers instead of adding duplicates.
 
 ## API Data Flow
 

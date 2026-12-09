@@ -22,11 +22,11 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
   Primitives and charts never import from `src/features/`.
 - Derive values from props, URL state, or query data during render; do not mirror them into
   `useState` and resync with `useEffect`.
-- Declare a new page's search params with route-level `validateSearch` (a Zod schema whose
-  fields `.catch()` to defaults) and `stripSearchParams(defaults)`, read through a
-  `getRouteApi` hook in `src/hooks/url-state/`; do not add `nuqs` hooks. Never mix `nuqs` and
-  `validateSearch` on one route, and keep existing parameter names, defaults, and default
-  omission when migrating. See the URL search params section of the UI guidelines.
+- Declare a page's search params with route-level `validateSearch` (a Zod schema whose
+  fields `.catch()` to defaults) and `stripSearchParams(defaults)`, read and written through a
+  `getRouteApi` hook in `src/hooks/url-state/`. Bind a text input to a search param with
+  `useSearchTextInput`. Keep existing parameter names, defaults, and default omission so shared
+  links keep working. See the URL search params section of the UI guidelines.
 
 ## Toolchain
 
