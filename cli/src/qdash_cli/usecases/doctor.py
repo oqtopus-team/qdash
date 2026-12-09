@@ -143,13 +143,20 @@ def _config_check(project: Project, config: EnvConfig) -> DoctorCheck:
     path = Path(config.config_path).expanduser()
     if not path.is_absolute():
         path = project.root / path
-    if not path.is_dir():
+    try:
+        exists = path.is_dir()
+        empty = exists and not any(path.iterdir())
+    except OSError as err:
+        return DoctorCheck(
+            name="CONFIG_PATH", status=FAIL, detail=f"cannot read {path}: {err.strerror or err}"
+        )
+    if not exists:
         return DoctorCheck(
             name="CONFIG_PATH",
             status=FAIL,
             detail=f"{path} does not exist (required by the qubex backend)",
         )
-    if not any(path.iterdir()):
+    if empty:
         return DoctorCheck(
             name="CONFIG_PATH", status=WARN, detail=f"{path} is empty; add your qubex configuration"
         )
@@ -255,6 +262,15 @@ def run_checks(runtime: RuntimeContext, project: Project) -> list[DoctorCheck]:
             DoctorCheck(name=".env readable", status=FAIL, detail=f"cannot read .env: {reason}")
         )
         return checks
+    if daemon_ok and projects is None:
+        checks.append(
+            DoctorCheck(
+                name="compose projects",
+                status=WARN,
+                detail="Compose project discovery failed (`docker compose ls` failed or "
+                "printed unreadable output), so ENV collisions could not be verified",
+            )
+        )
     checks.extend(_env_checks(runtime, project, config, projects))
     if checks[0].status == OK and project.compose_path.is_file():
         checks.append(_compose_config_check(runtime, project, config))

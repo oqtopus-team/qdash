@@ -27,7 +27,12 @@ QDASH_MARKERS = ("qdash-api", "qdash-ui")
 # Lines of `docker compose logs api` that point at a startup or migration failure.
 _FAILURE_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
-        re.compile(r"migrat", re.IGNORECASE),
+        # A failure near the word, not any mention: "applied 3 migrations" is no failure.
+        re.compile(
+            r"migrat\w*.*(?:fail|error|exception|abort|timeout)"
+            r"|(?:fail|error|exception).*migrat",
+            re.IGNORECASE,
+        ),
         "A database migration did not finish. Restore the backup or fix the cause and run "
         "`qdash up` again; see the migration lines above.",
     ),

@@ -180,7 +180,8 @@ def preserved_settings(project: Project, admin_username: str) -> Preserved:
     if not populated:
         return Preserved()
     keys: list[str] = list(PRESERVED_KEYS)
-    if config.raw.get(EnvKey.QDASH_ADMIN_USERNAME, "") == admin_username:
+    # The API strips the username before it looks the account up.
+    if config.raw.get(EnvKey.QDASH_ADMIN_USERNAME, "").strip() == admin_username.strip():
         keys.append(EnvKey.QDASH_ADMIN_PASSWORD)
     values: dict[str, str] = {}
     for key in keys:

@@ -53,22 +53,28 @@ class Project:
         """Return the settings in ``.env``."""
         return EnvConfig.from_text(self.read_env_text())
 
-    def project_name(self) -> str | None:
-        """Return the Compose project name from ``.env``, or None when it is unreadable."""
+    def project_name(self) -> str:
+        """Return the Compose project name from ``.env``; raise CliError when it is unreadable."""
         try:
             text = self.env_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            return None
+        except FileNotFoundError as err:
+            raise CliError(f"{self.env_path} not found; run `qdash init` first") from err
+        except (OSError, UnicodeDecodeError) as err:
+            raise CliError(
+                f"cannot read {self.env_path} to find the Compose project name: {err}"
+            ) from err
         return EnvConfig.from_text(text).env_name
 
     def compose(self, *args: str, project_name: str | None = None) -> list[str]:
         """Return a ``docker compose`` command line; run it with ``cwd=self.root``.
 
         The project name from ``.env`` is passed with ``-p``, so a COMPOSE_PROJECT_NAME or
-        ENV exported in the shell cannot point the command at another installation.
+        ENV exported in the shell cannot point the command at another installation. Without
+        a readable ``.env`` this raises CliError rather than run unbound; pass
+        ``project_name=""`` to leave ``-p`` out deliberately.
         """
-        name = project_name if project_name is not None else self.project_name()
-        selector = ["-p", name] if name is not None else []
+        name = self.project_name() if project_name is None else project_name
+        selector = ["-p", name] if name else []
         return ["docker", "compose", *selector, *args]
 
     def describe(self, argv: list[str] | tuple[str, ...]) -> str:

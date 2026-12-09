@@ -73,7 +73,12 @@ def _running_writers(
 
 def _dump(plan: BackupPlan, project: Project, runtime: RuntimeContext, events: Events) -> None:
     events.info(f"Dumping MongoDB to {plan.archive}")
-    result = runtime.runner.run_to_file(plan.dump_command, plan.archive, cwd=project.root)
+    try:
+        result = runtime.runner.run_to_file(plan.dump_command, plan.archive, cwd=project.root)
+    except BaseException:
+        # Ctrl-C or a write error leaves a truncated archive that looks like a backup.
+        plan.archive.unlink(missing_ok=True)
+        raise
     if not result.ok:
         plan.archive.unlink(missing_ok=True)
         detail = result.stderr.strip() or f"exit status {result.returncode}"

@@ -46,6 +46,14 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         raise CliError(
             "MONGO_VERSION is not set in .env; set it to the running MongoDB release first"
         )
+    # An exported MONGO_VERSION would likewise start another MongoDB release than .env names.
+    mongo = runtime.environ.get(EnvKey.MONGO_VERSION, "")
+    if mongo and mongo != config.mongo_version:
+        raise CliError(
+            f"MONGO_VERSION={mongo} is exported in this shell and overrides .env "
+            f"(MONGO_VERSION={config.mongo_version}) for Docker Compose; run "
+            "`unset MONGO_VERSION` and retry the upgrade"
+        )
     backup = (
         None
         if options.skip_backup
@@ -88,7 +96,8 @@ def rollback_steps(project: Project, previous: str, backup_dir: Path | None) -> 
         )
     else:
         steps.append("No backup was taken (--skip-backup); restore your own if migrations ran.")
-    steps.append(f"qdash up {root}")
+    # An exported QDASH_VERSION would override the restored .env and start the new tag again.
+    steps.append(f"unset QDASH_VERSION && qdash up {root}")
     return tuple(steps)
 
 

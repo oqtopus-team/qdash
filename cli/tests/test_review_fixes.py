@@ -33,8 +33,8 @@ def test_compose_commands_pin_the_project_name_from_env(harness, installed):
     )
 
 
-def test_project_compose_without_env_has_no_project_flag(tmp_path):
-    assert Project.at(tmp_path).compose("ps") == ["docker", "compose", "ps"]
+def test_project_compose_without_env_needs_an_explicit_choice(tmp_path):
+    assert Project.at(tmp_path).compose("ps", project_name="") == ["docker", "compose", "ps"]
     assert Project.at(tmp_path).compose("ps", project_name="x") == [
         "docker",
         "compose",

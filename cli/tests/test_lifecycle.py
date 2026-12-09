@@ -38,7 +38,9 @@ def test_up_timeout_reports_logs_and_hints(harness, installed):
     harness.runtime.monotonic = lambda: float(next(clock))
     harness.runtime.http_ok = lambda _url: False
     harness.runner.results[("docker", "compose", "logs")] = CommandResult(
-        0, "api-1 | Running migration 0042\napi-1 | Traceback (most recent call last):\n"
+        0,
+        "api-1 | Running migration 0042\napi-1 | Migration 0042 failed\n"
+        "api-1 | Traceback (most recent call last):\n",
     )
     assert harness("up", "--timeout", "20", str(installed)) == 1
     assert [
