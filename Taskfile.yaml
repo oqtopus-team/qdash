@@ -679,7 +679,7 @@ tasks:
   check-lane-python-after-sync:
     internal: true
     # The lint and generator checks and the slow Fern checks run beside the tests and ty.
-    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
+    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated, ci-cli]
 
   check-lint-python:
     internal: true
@@ -740,6 +740,15 @@ tasks:
       - task: check-python-sdk-generated
       - uv run ruff check .
       - uv run ruff format --check .
+
+  ci-cli:
+    desc: Type-check and test the qdash setup CLI (cli/) in its own locked environment
+    cmds:
+      # cli/ is a standalone uv project (Typer, Rich), outside the root workspace and the
+      # root ty run; --frozen keeps cli/uv.lock as committed. Ruff covers cli/ from the root.
+      - uv run --project cli --frozen ty check cli/src cli/tests
+      - uv run --project cli --frozen pytest cli/tests -q --tb=short
+      - sh -n cli/install.sh
 
   ci-typecheck:
     desc: Run ty type checking

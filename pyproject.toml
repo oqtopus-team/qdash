@@ -34,7 +34,7 @@ packages = [
 line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
 exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
-src = ["src", "clients/python/src", "sdks/python/src"]
+src = ["src", "clients/python/src", "sdks/python/src", "cli/src"]
 target-version = "py311"
 lint.unfixable = ["F401"]
 lint.select = [
@@ -111,6 +111,7 @@ extend-immutable-calls = [
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
+"cli/src/qdash_cli/domain/enums.py" = ["S105"]  # .env setting names such as POSTGRES_PASSWORD
 "clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001", "N815"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
 "src/qdash/api/metric_runtime/templates/*.py" = ["ANN"]  # User-script templates import only qdash_metrics
@@ -135,6 +136,13 @@ extend-immutable-calls = [
     "S108",
     "RUF002",
 ]
+"cli/tests/**" = [
+    "ANN",
+    "S101",
+    "S105",  # Test data passwords
+    "S106",
+    "S108",
+]
 
 [tool.ty.environment]
 python-version = "3.11"
@@ -148,6 +156,8 @@ error-on-warning = true
 
 [tool.ty.src]
 exclude = [
+    # qdash-cli has its own environment (Typer, Rich) and ty settings in cli/pyproject.toml.
+    "cli",
     "src/tools",
     "scripts",
     "docs",
@@ -292,6 +302,9 @@ members = [
     "src/qdash/api",
     "src/qdash/workflow",
 ]
+# qdash-cli is installed on its own with uv tool or uvx. As a member, `uv sync --all-packages`
+# would install its `qdash` script over the one qdash-sdk installs in the same environment.
+exclude = ["cli"]
 
 [tool.uv.sources]
 qdash-api = { workspace = true }
