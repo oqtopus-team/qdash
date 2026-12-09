@@ -33,8 +33,9 @@ from qdash.datamodel.task_knowledge import (
 from qdash.datamodel.task_knowledge import (
     list_all_task_knowledge as _list_all_knowledge,
 )
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_knowledge import TaskKnowledge
@@ -82,9 +83,17 @@ class TaskService:
     def __init__(
         self,
         task_definition_repository: MongoTaskDefinitionRepository,
+        task_result_repository: MongoTaskResultHistoryRepository | None = None,
+        task_result_record_repository: MongoTaskResultRecordRepository | None = None,
+        execution_history_repository: MongoExecutionHistoryRepository | None = None,
     ) -> None:
         """Initialize the service with repositories."""
         self._task_def_repo = task_definition_repository
+        self._task_results = task_result_repository or MongoTaskResultHistoryRepository()
+        self._task_result_records = (
+            task_result_record_repository or MongoTaskResultRecordRepository()
+        )
+        self._executions = execution_history_repository or MongoExecutionHistoryRepository()
 
     def list_tasks(self, project_id: str, backend: str | None = None) -> ListTaskResponse:
         """List all tasks for a project.
@@ -144,9 +153,7 @@ class TaskService:
             404 if task result not found.
 
         """
-        task_result = TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": task_id}
-        ).run()
+        task_result = self._task_results.find_by_task_id(project_id=project_id, task_id=task_id)
 
         if not task_result:
             raise HTTPException(
@@ -155,16 +162,14 @@ class TaskService:
 
         # Look up execution to get flow_name
         flow_name = ""
-        exec_doc = ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "execution_id": task_result.execution_id}
-        ).run()
+        exec_doc = self._executions.find_by_id(project_id, task_result.execution_id)
         if exec_doc:
             flow_name = exec_doc.name
 
         # Cross-reference: find child task results re-executed from this one
-        children = TaskResultHistoryDocument.find(
-            {"project_id": project_id, "source_task_id": task_id}
-        ).run()
+        children = self._task_result_records.list_re_executions(
+            project_id=project_id, task_id=task_id
+        )
         re_executions = [
             ReExecutionEntry(
                 task_id=child.task_id,

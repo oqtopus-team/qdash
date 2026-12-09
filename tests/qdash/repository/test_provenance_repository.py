@@ -587,3 +587,46 @@ class TestProvenanceRelationType:
         assert ProvenanceRelationType.DERIVED_FROM.value == "wasDerivedFrom"
         assert ProvenanceRelationType.ATTRIBUTED_TO.value == "wasAttributedTo"
         assert ProvenanceRelationType.INVALIDATED_BY.value == "wasInvalidatedBy"
+
+
+class TestManualEditVersionQueries:
+    """The parameter version reads and writes a manual calibration edit uses."""
+
+    @staticmethod
+    def _version(
+        parameter_name: str, valid_from: datetime, *, task_name: str = "ManualParameterEdit"
+    ) -> None:
+        ParameterVersionDocument(
+            entity_id=f"{parameter_name}:Q0:{valid_from.isoformat()}",
+            parameter_name=parameter_name,
+            qid="Q0",
+            value=1.0,
+            version=1,
+            valid_from=valid_from,
+            execution_id="exec-1",
+            task_id="task-1",
+            task_name=task_name,
+            project_id="project-001",
+        ).insert()
+
+    def test_get_recent_by_task_name_reads_newest_first_up_to_the_limit(self, init_db):
+        self._version("a", datetime(2026, 1, 1, tzinfo=UTC))
+        self._version("b", datetime(2026, 1, 3, tzinfo=UTC))
+        self._version("c", datetime(2026, 1, 2, tzinfo=UTC))
+        self._version("d", datetime(2026, 1, 4, tzinfo=UTC), task_name="CheckRabi")
+
+        versions = MongoParameterVersionRepository().get_recent_by_task_name(
+            project_id="project-001", qid="Q0", task_name="ManualParameterEdit", limit=2
+        )
+
+        assert [v.parameter_name for v in versions] == ["b", "c"]
+
+    def test_invalidate_current_delegates_to_the_document(self):
+        with patch.object(ParameterVersionDocument, "invalidate_current") as invalidate:
+            MongoParameterVersionRepository().invalidate_current(
+                project_id="project-001", parameter_name="qubit_frequency", qid="Q0"
+            )
+
+        invalidate.assert_called_once_with(
+            project_id="project-001", parameter_name="qubit_frequency", qid="Q0"
+        )

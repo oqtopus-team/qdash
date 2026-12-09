@@ -14,17 +14,18 @@ from qdash.api.lib.auth_cache import (
 )
 from qdash.api.schemas.project import MemberResponse, ProjectResponse
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
 from qdash.repository import (
     MongoProjectMembershipRepository,
     MongoProjectRepository,
     MongoUserRepository,
 )
+from qdash.repository.project import ProjectRecord
+from qdash.repository.project_membership import ProjectMembershipRecord
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from qdash.repository.user import UserRecord
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +49,8 @@ class ProjectService:
         self._user_repo = user_repo or MongoUserRepository()
 
     @staticmethod
-    def to_project_response(project: ProjectDocument) -> ProjectResponse:
-        """Convert ProjectDocument to ProjectResponse."""
+    def to_project_response(project: ProjectRecord) -> ProjectResponse:
+        """Convert ProjectRecord to ProjectResponse."""
         return ProjectResponse(
             project_id=project.project_id,
             owner_user_id=project.owner_user_id,
@@ -64,10 +65,10 @@ class ProjectService:
 
     @staticmethod
     def to_member_response(
-        membership: ProjectMembershipDocument,
+        membership: ProjectMembershipRecord,
     ) -> MemberResponse:
-        """Convert ProjectMembershipDocument to MemberResponse."""
-        user = UserDocument.find_one({"user_id": membership.user_id}).run()
+        """Convert ProjectMembershipRecord to MemberResponse."""
+        user = MongoUserRepository().find_one({"user_id": membership.user_id})
         return MemberResponse(
             project_id=membership.project_id,
             user_id=membership.user_id,
@@ -96,7 +97,7 @@ class ProjectService:
         description: str | None = None,
         tags: Iterable[str] | None = None,
         default_role: ProjectRole = ProjectRole.VIEWER,
-    ) -> ProjectDocument:
+    ) -> ProjectRecord:
         """Create a project and register owner membership.
 
         Parameters
@@ -114,7 +115,7 @@ class ProjectService:
 
         Returns
         -------
-        ProjectDocument
+        ProjectRecord
             The created project.
 
         """
@@ -124,7 +125,7 @@ class ProjectService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{owner_username}' not found",
             )
-        project = ProjectDocument(
+        project = ProjectRecord(
             owner_user_id=owner_user_id,
             owner_username=owner_username,
             name=name,
@@ -132,7 +133,7 @@ class ProjectService:
             tags=list(tags or []),
             default_role=default_role,
         )
-        project.insert()
+        self._project_repo.insert(project)
         logger.debug("Created project %s for %s", project.project_id, owner_username)
         self._ensure_membership(
             project_id=project.project_id,
@@ -142,22 +143,22 @@ class ProjectService:
         )
         return project
 
-    def ensure_default_project(self, user: UserDocument) -> ProjectDocument:
+    def ensure_default_project(self, user: UserRecord) -> ProjectRecord:
         """Ensure the given user has a default project and return it.
 
         Parameters
         ----------
-        user : UserDocument
+        user : UserRecord
             The user document.
 
         Returns
         -------
-        ProjectDocument
+        ProjectRecord
             The user's default project.
 
         """
         if user.default_project_id is not None and user.default_project_id != "":
-            existing = ProjectDocument.find_by_id(user.default_project_id)
+            existing = self._project_repo.find_by_id(user.default_project_id)
             if existing is not None:
                 self._ensure_membership(
                     project_id=existing.project_id,
@@ -176,16 +177,16 @@ class ProjectService:
         new_project = self.create_project(owner_username=user.username, name=project_name)
         user.default_project_id = new_project.project_id
         user.system_info.update_time()
-        user.save()
+        self._user_repo.save(user)
         invalidate_user_auth_cache(user.user_id)
         return new_project
 
-    def set_user_default_project(self, user: UserDocument, project_id: str) -> None:
+    def set_user_default_project(self, user: UserRecord, project_id: str) -> None:
         """Set the default project for a user and persist.
 
         Parameters
         ----------
-        user : UserDocument
+        user : UserRecord
             The user document.
         project_id : str
             The project ID to set as default.
@@ -195,7 +196,7 @@ class ProjectService:
         self._user_repo.save(user)
         invalidate_user_auth_cache(user.user_id)
 
-    def list_projects(self, username: str) -> list[ProjectDocument]:
+    def list_projects(self, username: str) -> list[ProjectRecord]:
         """List all projects the user has access to.
 
         Parameters
@@ -205,7 +206,7 @@ class ProjectService:
 
         Returns
         -------
-        list[ProjectDocument]
+        list[ProjectRecord]
             List of projects.
 
         """
@@ -214,19 +215,19 @@ class ProjectService:
         project_ids = [m.project_id for m in memberships]
         return self._project_repo.find({"project_id": {"$in": project_ids}})
 
-    def update_project(self, project: ProjectDocument, data: dict[str, Any]) -> ProjectDocument:
+    def update_project(self, project: ProjectRecord, data: dict[str, Any]) -> ProjectRecord:
         """Update project fields.
 
         Parameters
         ----------
-        project : ProjectDocument
+        project : ProjectRecord
             The project to update.
         data : dict
             Fields to update (name, description, tags, default_role).
 
         Returns
         -------
-        ProjectDocument
+        ProjectRecord
             The updated project.
 
         """
@@ -240,26 +241,26 @@ class ProjectService:
             project.default_role = data["default_role"]
 
         project.system_info.update_time()
-        project.save()
+        self._project_repo.save(project)
         invalidate_project_cache(project.project_id)
         return project
 
-    def delete_project(self, project_id: str, project: ProjectDocument) -> None:
+    def delete_project(self, project_id: str, project: ProjectRecord) -> None:
         """Delete a project and its memberships.
 
         Parameters
         ----------
         project_id : str
             The project ID.
-        project : ProjectDocument
+        project : ProjectRecord
             The project document to delete.
 
         """
         self._membership_repo.delete_by_project(project_id)
-        project.delete()
+        self._project_repo.delete(project)
         invalidate_project_cache(project_id)
 
-    def list_members(self, project_id: str) -> list[ProjectMembershipDocument]:
+    def list_members(self, project_id: str) -> list[ProjectMembershipRecord]:
         """List active members of a project.
 
         Parameters
@@ -269,7 +270,7 @@ class ProjectService:
 
         Returns
         -------
-        list[ProjectMembershipDocument]
+        list[ProjectMembershipRecord]
             List of active memberships.
 
         """
@@ -281,7 +282,7 @@ class ProjectService:
         username: str,
         role: ProjectRole,
         admin_username: str,
-    ) -> ProjectMembershipDocument:
+    ) -> ProjectMembershipRecord:
         """Invite a user to a project.
 
         Parameters
@@ -297,7 +298,7 @@ class ProjectService:
 
         Returns
         -------
-        ProjectMembershipDocument
+        ProjectMembershipRecord
             The created or updated membership.
 
         Raises
@@ -369,7 +370,7 @@ class ProjectService:
         project_id: str,
         username: str,
         role: ProjectRole,
-    ) -> ProjectMembershipDocument:
+    ) -> ProjectMembershipRecord:
         """Update a member's role.
 
         Parameters
@@ -383,7 +384,7 @@ class ProjectService:
 
         Returns
         -------
-        ProjectMembershipDocument
+        ProjectMembershipRecord
             The updated membership.
 
         Raises
@@ -506,7 +507,7 @@ class ProjectService:
         project_id: str,
         new_owner_username: str,
         admin_username: str,
-    ) -> ProjectDocument:
+    ) -> ProjectRecord:
         """Transfer project ownership to another user.
 
         Parameters
@@ -520,7 +521,7 @@ class ProjectService:
 
         Returns
         -------
-        ProjectDocument
+        ProjectRecord
             The updated project.
 
         Raises
@@ -603,7 +604,7 @@ class ProjectService:
 
     def invite_viewer(
         self, project_id: str, username: str, invited_by: str
-    ) -> ProjectMembershipDocument:
+    ) -> ProjectMembershipRecord:
         """Create/update a pending viewer membership invitation."""
         return self._ensure_membership(
             project_id=project_id,
@@ -620,7 +621,7 @@ class ProjectService:
         role: ProjectRole,
         status: str = "pending",
         invited_by: str | None = None,
-    ) -> ProjectMembershipDocument:
+    ) -> ProjectMembershipRecord:
         """Insert or update a membership entry."""
         user_id = self._user_id_for_username(username)
         if user_id is None or user_id == "":
@@ -641,11 +642,11 @@ class ProjectService:
             membership.invited_by_user_id = invited_by_user_id
             membership.invited_by = invited_by
             membership.system_info.update_time()
-            membership.save()
+            self._membership_repo.save(membership)
             invalidate_membership_cache(project_id)
             return membership
 
-        membership = ProjectMembershipDocument(
+        membership = ProjectMembershipRecord(
             project_id=project_id,
             user_id=user_id,
             username=username,
@@ -654,5 +655,5 @@ class ProjectService:
             invited_by_user_id=invited_by_user_id,
             invited_by=invited_by,
         )
-        membership.insert()
+        self._membership_repo.insert(membership)
         return membership

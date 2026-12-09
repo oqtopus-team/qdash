@@ -1,13 +1,18 @@
 """MongoDB repository for CooldownDocument."""
 
 from datetime import datetime
-from typing import ClassVar
+from typing import ClassVar, TypeAlias
 
 from pydantic import BaseModel, Field
 
 from qdash.datamodel.note import NoteModel
+from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.cooldown import CooldownDocument
 from qdash.dbmodel.odm import SortDirection
+
+# The stored cool-down this repository returns and accepts. Services name it through this
+# alias so they depend on the repository's contract, not on the persistence model.
+CooldownRecord: TypeAlias = CooldownDocument
 
 
 class CooldownListRow(BaseModel):
@@ -106,3 +111,29 @@ class MongoCooldownRepository:
             return False
         existing.delete()
         return True
+
+    def remove(self, doc: CooldownDocument) -> None:
+        """Delete a cool-down already loaded with :meth:`get`."""
+        doc.delete()
+
+    def set_chip_current_cooldown(
+        self, *, project_id: str, chip_id: str, cooldown_id: str | None
+    ) -> None:
+        """Point the chip's ``current_cooldown_id`` at ``cooldown_id``; a missing chip is a no-op."""
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        if chip is None:
+            return
+        chip.current_cooldown_id = cooldown_id
+        chip.system_info.update_time()
+        chip.save()
+
+    def clear_chip_current_cooldown(
+        self, *, project_id: str, chip_id: str, cooldown_id: str
+    ) -> None:
+        """Clear the chip's ``current_cooldown_id`` only while it points to ``cooldown_id``."""
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        if chip is None or chip.current_cooldown_id != cooldown_id:
+            return
+        chip.current_cooldown_id = None
+        chip.system_info.update_time()
+        chip.save()

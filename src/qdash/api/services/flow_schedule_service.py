@@ -41,20 +41,20 @@ if TYPE_CHECKING:
         ScheduleOrchestrator,
         ScheduleSession,
     )
-    from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
+    from qdash.repository.flow import FlowRecord
 
 logger = logging.getLogger("uvicorn.app")
 
 
-def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowDocument) -> str | None:
+def _target_chip_id(parameters: dict[str, Any] | None, flow: FlowRecord) -> str | None:
     """Return the chip a schedule targets: its own chip_id parameter, else the flow's chip."""
     chip_id = (parameters or {}).get("chip_id") or getattr(flow, "chip_id", None)
     return str(chip_id) if chip_id else None
 
 
 def _cron_summaries(
-    deployment: DeploymentSnapshot, flow: FlowDocument
+    deployment: DeploymentSnapshot, flow: FlowRecord
 ) -> Iterator[FlowScheduleSummary]:
     """Yield a summary for each cron schedule on the flow's deployment."""
     for sched in deployment.cron_schedules():
@@ -71,7 +71,7 @@ def _cron_summaries(
 
 
 def _one_time_summaries(
-    flow_runs: list[ScheduledRun], now: datetime, flow: FlowDocument
+    flow_runs: list[ScheduledRun], now: datetime, flow: FlowRecord
 ) -> Iterator[FlowScheduleSummary]:
     """Yield a summary for each flow run still scheduled to start after ``now``."""
     for flow_run in flow_runs:
@@ -88,9 +88,9 @@ def _one_time_summaries(
             )
 
 
-def _flows_by_deployment(flows: list[FlowDocument]) -> dict[uuid.UUID, list[FlowDocument]]:
+def _flows_by_deployment(flows: list[FlowRecord]) -> dict[uuid.UUID, list[FlowRecord]]:
     """The project's flows grouped by deployment UUID, skipping flows without a valid one."""
-    grouped: dict[uuid.UUID, list[FlowDocument]] = {}
+    grouped: dict[uuid.UUID, list[FlowRecord]] = {}
     for flow in flows:
         if flow.deployment_id is None or flow.deployment_id == "":
             continue
@@ -127,7 +127,7 @@ def _reject_duplicate_cron(
             )
 
 
-def _refuse_activating_archived(flow: FlowDocument, *, active: bool) -> None:
+def _refuse_activating_archived(flow: FlowRecord, *, active: bool) -> None:
     """Refuse to activate a schedule of an archived flow; pausing one is still allowed."""
     if flow.is_archived and active:
         raise ValidationError(
@@ -604,7 +604,7 @@ class FlowScheduleService:
         session: ScheduleSession,
         schedule_id: str,
         project_id: str,
-    ) -> tuple[FlowDocument, uuid.UUID, DeploymentSchedule]:
+    ) -> tuple[FlowRecord, uuid.UUID, DeploymentSchedule]:
         """Resolve a cron schedule like ``_resolve_cron_schedule``, or raise a 404."""
         resolved = await self._resolve_cron_schedule(session, schedule_id, project_id)
         if not resolved:
@@ -624,7 +624,7 @@ class FlowScheduleService:
         session: ScheduleSession,
         schedule_id: str,
         project_id: str,
-    ) -> tuple[FlowDocument, uuid.UUID, DeploymentSchedule] | None:
+    ) -> tuple[FlowRecord, uuid.UUID, DeploymentSchedule] | None:
         """Resolve a schedule UUID to its owning flow, deployment, and schedule.
 
         Prefect has no lookup by schedule id alone, so this scans the project's

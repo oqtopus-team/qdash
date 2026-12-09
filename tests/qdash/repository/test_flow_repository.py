@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from qdash.dbmodel.flow import FlowDocument
-from qdash.repository.flow import MongoFlowRepository
+from qdash.repository.flow import DuplicateFlowError, MongoFlowRepository
 
 
 def _create(repo: MongoFlowRepository) -> FlowDocument:
@@ -95,3 +97,13 @@ def test_the_stored_source_round_trips(init_db) -> None:
     assert _raw(flow)["code"] == "print('v2')\n"
     assert repo.get_flow_code("project-1", "my_flow") == "print('v2')\n"
     assert repo.get_flow_code("project-1", "missing") is None
+
+
+def test_create_flow_reports_a_taken_name_as_duplicate(init_db) -> None:
+    repo = MongoFlowRepository()
+    _create(repo)
+
+    with pytest.raises(DuplicateFlowError):
+        _create(repo)
+
+    assert FlowDocument.find({"project_id": "project-1", "name": "my_flow"}).count() == 1
