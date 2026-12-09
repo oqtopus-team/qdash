@@ -242,7 +242,7 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 
 def test_fake_batch_preflight_rejects_inherited_stub() -> None:
     import qdash.workflow.calibtasks.fake  # noqa: F401 - registers actual fake tasks
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.fake.base import FakeTask
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 

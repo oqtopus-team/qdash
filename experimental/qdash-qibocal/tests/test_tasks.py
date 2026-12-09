@@ -6,7 +6,7 @@ import fake_emulator
 import plotly.graph_objects as go
 import pytest
 
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.plugin_sdk import BaseTask
 from qdash_qibocal.tasks import (
     CheckQubitSpectroscopy,
     CheckRabi,

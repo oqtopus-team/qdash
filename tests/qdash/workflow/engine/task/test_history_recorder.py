@@ -6,12 +6,8 @@ import pytest
 
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import (
-    CalibDataModel,
-    ParameterModel,
-    QubitTaskModel,
-    TaskStatusModel,
-)
+from qdash.datamodel.task import CalibDataModel, QubitTaskModel, TaskStatusModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 
 

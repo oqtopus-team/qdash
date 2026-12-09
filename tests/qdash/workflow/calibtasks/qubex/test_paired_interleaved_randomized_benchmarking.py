@@ -12,7 +12,7 @@ from qubex.experiment.models import Result
 
 from qdash.common.config.backend import get_tasks
 from qdash.common.config.metrics import load_metrics_config
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks.qubex.benchmark import (
     paired_interleaved_randomized_benchmarking as irb,
 )

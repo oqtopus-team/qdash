@@ -8,13 +8,14 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
@@ -26,8 +27,8 @@ from qdash.workflow.calibtasks.qubex.benchmark.paired_interleaved_randomized_ben
 )
 
 if TYPE_CHECKING:
+    from qdash.plugin_sdk import RunResult
     from qdash.workflow.backends.qubex import QubexBackend
-    from qdash.workflow.calibtasks.base import RunResult
 
 
 class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):

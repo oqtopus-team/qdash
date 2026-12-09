@@ -11,9 +11,8 @@ from typing import TYPE_CHECKING, Any
 from qdash.workflow.engine.task import snapshot_parameters
 
 if TYPE_CHECKING:
-    from qdash.datamodel.task import InputParameterModel
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, InputParameterModel
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -50,7 +49,7 @@ class TaskInputResolver:
         from the snapshot, and updates state_manager accordingly. The snapshot
         data itself is resolved by :mod:`snapshot_parameters`.
         """
-        from qdash.datamodel.task import InputParameterModel, RunParameterModel
+        from qdash.plugin_sdk import InputParameterModel, RunParameterModel
 
         if self.snapshot_loader is None:
             raise RuntimeError("snapshot_loader is not set")
@@ -123,7 +122,7 @@ class TaskInputResolver:
         ``parameters``) replace that baseline, while values preprocess computed for
         other inputs (e.g. readout_amplitude from an SNR sweep) are preserved.
         """
-        from qdash.datamodel.task import InputParameterSpec, ParameterModel
+        from qdash.plugin_sdk import InputParameterSpec, ParameterModel
 
         if not task.input_overrides:
             return
@@ -162,7 +161,7 @@ class TaskInputResolver:
         records none. Unresolved inputs are left out, and the task's own
         ``input_parameters`` are not changed.
         """
-        from qdash.datamodel.task import InputParameterModel
+        from qdash.plugin_sdk import InputParameterModel
 
         task_name = task.get_name()
         if self.snapshot_loader is not None and self.snapshot_loader.requires_snapshot(task_name):

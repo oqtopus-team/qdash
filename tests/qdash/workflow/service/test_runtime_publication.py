@@ -138,7 +138,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
 
 def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
     """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
-    from qdash.datamodel.task import ParameterModel
+    from qdash.plugin_sdk import ParameterModel
     from qdash.workflow.engine.task.state_manager import TaskStateManager
 
     state_manager = TaskStateManager(qids=["0"])
@@ -186,7 +186,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
 
 def test_merge_task_result_calib_data_before_push_loads_completed_outputs(monkeypatch):
     """Owner runtimes rebuild calib_data from isolated child task results."""
-    from qdash.datamodel.task import ParameterModel, TaskTypes
+    from qdash.plugin_sdk import ParameterModel, TaskTypes
 
     class FakeFinder:
         def sort(self, sort):
@@ -280,7 +280,7 @@ def test_merge_task_result_calib_data_skips_without_execution_id(monkeypatch, ex
 
 def test_merge_task_result_calib_data_drops_replaced_publish_targets(monkeypatch):
     """History reconstruction keeps the latest owner of each published name."""
-    from qdash.datamodel.task import ParameterModel, TaskTypes
+    from qdash.plugin_sdk import ParameterModel, TaskTypes
 
     def result(task_name: str, target: str, value: float):
         return SimpleNamespace(

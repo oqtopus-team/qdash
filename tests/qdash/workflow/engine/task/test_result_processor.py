@@ -2,7 +2,7 @@
 
 import pytest
 
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,

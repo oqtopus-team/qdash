@@ -12,21 +12,20 @@ from qdash.analysis.spectroscopy import (
     compute_coarse_control_amplitude,
     mark_coarse_control_amplitude,
 )
-from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
     TaskWarning,
+    Unit,
+    inputs,
+    outputs,
 )
 from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import (
-    PostProcessResult,
-    RunResult,
-)
 from qdash.workflow.calibtasks.quality_warnings import frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed.cw import multiplexed_multi_qubit_spectroscopy

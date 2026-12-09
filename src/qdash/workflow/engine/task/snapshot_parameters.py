@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from qdash.datamodel.task import InputParameterSpec
+from qdash.plugin_sdk import InputParameterSpec
 
 logger = logging.getLogger(__name__)
 

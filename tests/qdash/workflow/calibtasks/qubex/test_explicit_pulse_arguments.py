@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex.benchmark.randomized_benchmarking import (
     RandomizedBenchmarking,
 )

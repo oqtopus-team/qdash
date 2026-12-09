@@ -12,13 +12,13 @@ from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
-    TaskWarning,
     validate_task_result_input_parameters,
     validate_task_result_output_parameters,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
 from qdash.dbmodel.odm import Document
+from qdash.plugin_sdk import TaskWarning
 
 
 class TaskResultHistoryDocument(Document):

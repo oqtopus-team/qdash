@@ -36,13 +36,13 @@ from qdash.common.utils.datetime import (
     parse_elapsed_time,
     start_of_day,
 )
-from qdash.datamodel.task import ParameterModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
-    from qdash.common.units import Unit
+    from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
     from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
 

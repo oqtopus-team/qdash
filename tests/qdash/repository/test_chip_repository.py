@@ -4,11 +4,11 @@ from typing import Any
 
 import pytest
 
-from qdash.common.units import Unit
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.qubit import QubitDocument
+from qdash.plugin_sdk import Unit
 from qdash.repository.chip import MongoChipRepository
 
 

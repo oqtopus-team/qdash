@@ -8,8 +8,8 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
+from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-from qdash.workflow.calibtasks.base import RunResult
 from qdash.workflow.calibtasks.qubex._runtime.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_coupling_strength import CheckCouplingStrength
 from qdash.workflow.engine.task.backend_saver import BackendSaver

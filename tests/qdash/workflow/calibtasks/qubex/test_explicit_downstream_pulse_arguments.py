@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel, ProgressPlan
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
@@ -34,7 +34,6 @@ from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
 )
 from qdash.workflow.calibtasks.qubex.two_qubit.check_zx90 import CheckZX90
 from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
-from qdash.workflow.engine.progress import ProgressPlan
 
 if TYPE_CHECKING:
     from qdash.workflow.backends.qubex import QubexBackend

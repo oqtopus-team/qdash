@@ -6,7 +6,7 @@ from typing import Any, cast
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater

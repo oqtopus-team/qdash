@@ -4,19 +4,17 @@ from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
 )
 from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import (
-    PostProcessResult,
-    RunResult,
-)
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,

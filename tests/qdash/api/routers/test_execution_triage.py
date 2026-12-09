@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from qdash.agent.config import AgentConfig, ModelConfig
-from qdash.datamodel.task import TaskWarning
 from qdash.dbmodel.execution_triage import ExecutionTriageDocument
+from qdash.plugin_sdk import TaskWarning
 from tests.qdash.api.routers.test_calibration_sessions import (  # noqa: F401 - fixture
     CHIP,
     _headers,

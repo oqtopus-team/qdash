@@ -43,7 +43,8 @@ from qdash.api.services.reanalysis import (
     stored_params,
 )
 from qdash.api.services.reanalysis.source_loader import ReanalysisSource
-from qdash.common.units import Unit, convert_unit
+from qdash.common.units import convert_unit
+from qdash.plugin_sdk import Unit
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping

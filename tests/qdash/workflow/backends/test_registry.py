@@ -16,9 +16,9 @@ from typing_extensions import override
 
 from qdash.common.config.backend import clear_cache as clear_backend_config_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.plugin_sdk import BaseBackend
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
-from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.qubex import QubexBackend

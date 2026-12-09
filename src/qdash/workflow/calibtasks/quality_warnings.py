@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from qdash.datamodel.task import TaskWarning
+from qdash.plugin_sdk import TaskWarning
 
 FREQUENCY_NEAR_WINDOW_EDGE = "frequency_near_window_edge"
 # How close to a search bound a frequency is flagged (GHz): one 5 MHz grid step.

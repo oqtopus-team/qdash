@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 import math
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -247,36 +246,3 @@ def test_post_process_result_accepts_any_figure_object() -> None:
     assert result.output_parameters["t1"].value == 40.0
     second.figures.append(figure)
     assert PostProcessResult(output_parameters={}).figures == []
-
-
-@pytest.mark.skipif(
-    importlib.util.find_spec("qdash.workflow") is None, reason="the QDash server is not installed"
-)
-def test_server_modules_re_export_the_sdk_classes(monkeypatch: pytest.MonkeyPatch) -> None:
-    import qdash.plugin_sdk as sdk
-
-    # Importing qdash.workflow connects to MongoDB unless ENV=test, as in QDash's own tests.
-    monkeypatch.setenv("ENV", "test")
-
-    modules = {
-        name: importlib.import_module(name)
-        for name in (
-            "qdash.common.units",
-            "qdash.datamodel.task",
-            "qdash.datamodel.parameter_spec",
-            "qdash.workflow.backends.base",
-            "qdash.workflow.calibtasks.base",
-            "qdash.workflow.calibtasks.results",
-            "qdash.workflow.engine.progress",
-        )
-    }
-
-    assert modules["qdash.common.units"].Unit is sdk.Unit
-    assert modules["qdash.datamodel.task"].InputParameterSpec is sdk.InputParameterSpec
-    assert modules["qdash.datamodel.task"].TaskDocumentation is sdk.TaskDocumentation
-    assert modules["qdash.datamodel.parameter_spec"].ParameterDef is sdk.ParameterDef
-    assert modules["qdash.workflow.backends.base"].BaseBackend is sdk.BaseBackend
-    assert modules["qdash.workflow.calibtasks.base"].BaseTask is sdk.BaseTask
-    assert modules["qdash.workflow.calibtasks.base"].BaseTask.registry is sdk.BaseTask.registry
-    assert modules["qdash.workflow.calibtasks.results"].PostProcessResult is sdk.PostProcessResult
-    assert modules["qdash.workflow.engine.progress"].TaskProgress is sdk.TaskProgress

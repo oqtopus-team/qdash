@@ -5,15 +5,17 @@ from typing import Any, ClassVar
 import plotly.graph_objects as go
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
+    PreProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
 )
 from qdash.workflow.backends.fake import FakeBackend
-from qdash.workflow.calibtasks.base import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.calibtasks.fake.base import FakeTask
 
 

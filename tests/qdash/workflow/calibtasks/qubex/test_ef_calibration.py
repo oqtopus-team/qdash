@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import plotly.graph_objects as go
 import pytest
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex.measurement.ef_readout_classification import (
     EFReadoutClassification,
 )
@@ -301,7 +301,7 @@ def test_ef_readout_classification_builds_three_state_classifier(
 
 def test_qubex_package_registers_all_ef_calibration_tasks() -> None:
     import qdash.workflow.calibtasks.qubex  # noqa: F401
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
 
     assert BaseTask.registry["qubex"]["CheckEFRabi"] is CheckEFRabi
     assert BaseTask.registry["qubex"]["CreateEFHPIPulse"] is CreateEFHPIPulse

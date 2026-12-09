@@ -12,9 +12,8 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import InputParameterModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )

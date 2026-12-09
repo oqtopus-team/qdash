@@ -3,9 +3,9 @@
 from collections.abc import Mapping
 from typing import Protocol, runtime_checkable
 
-from qdash.common.units import Unit
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import Unit
 from qdash.repository.types import (
     CalibrationEntity,
     ChipMetricsSummaryDict,

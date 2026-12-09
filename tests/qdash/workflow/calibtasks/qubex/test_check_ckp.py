@@ -6,9 +6,8 @@ import plotly.graph_objects as go
 import pytest
 import qubex
 
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel, ProgressPlan
 from qdash.workflow.calibtasks.qubex.measurement.check_ckp import CheckCKP
-from qdash.workflow.engine.progress import ProgressPlan
 
 
 def test_rabi_distance_accepts_signed_iq_offset() -> None:
@@ -137,6 +136,6 @@ def test_progress_uses_qubex_default_rough_search_plan(filtered_ckp: SimpleNames
 
 def test_qubex_package_registers_filtered_ckp_task() -> None:
     import qdash.workflow.calibtasks.qubex  # noqa: F401
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseTask
 
     assert BaseTask.registry["qubex"]["CheckCKP"] is CheckCKP

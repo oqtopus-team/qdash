@@ -9,8 +9,7 @@ import pytest
 import qubex.contrib
 
 from qdash.common.config.metrics import load_metrics_config
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.base import BaseTask, RunResult
+from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
 from qdash.workflow.calibtasks.qubex.measurement.check_thermal_excitation import (
     CheckThermalExcitation,
 )

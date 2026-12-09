@@ -8,7 +8,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 from qdash.workflow.service.targets import AllQubitTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:

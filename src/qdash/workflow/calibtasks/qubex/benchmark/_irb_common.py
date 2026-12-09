@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 if TYPE_CHECKING:

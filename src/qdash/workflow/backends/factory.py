@@ -4,8 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.config.backend import get_backend_options
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
-from qdash.datamodel.task import RunParameterModel, TaskTypes
-from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.plugin_sdk import BackendSessionConfig, BaseBackend, RunParameterModel, TaskTypes
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
 

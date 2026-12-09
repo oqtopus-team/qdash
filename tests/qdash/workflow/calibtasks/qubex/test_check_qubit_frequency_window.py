@@ -10,7 +10,7 @@ import pytest
 
 from qdash.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash.common.config.backend import get_tasks
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_frequency_window import (
     CheckQubitFrequencyWindow,
 )

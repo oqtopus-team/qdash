@@ -9,7 +9,7 @@ from qdash.workflow.engine.progress import capture_backend_progress
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-    from qdash.workflow.engine.progress import ProgressReporter, TaskProgress
+    from qdash.plugin_sdk import ProgressReporter, TaskProgress
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol

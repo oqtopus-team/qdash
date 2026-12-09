@@ -14,9 +14,8 @@ from qdash.common.mux_mapping import (
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_note import CalibrationNoteModel
-from qdash.datamodel.task import TaskTypes
+from qdash.plugin_sdk import BaseBackend, ConfigRepositoryLayout, TaskTypes
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.backends.base import BaseBackend, ConfigRepositoryLayout
 from qdash.workflow.backends.qubex.configuration_mode import (
     TASK_CONFIGURATION_MODES,
     env_configuration_mode,
@@ -37,9 +36,9 @@ if TYPE_CHECKING:
 
     from qubex import Experiment
 
+    from qdash.plugin_sdk import ProgressPlan, ProgressReporter
     from qdash.repository.protocols import CalibrationNoteRepository
     from qdash.workflow.engine.config import CalibConfig
-    from qdash.workflow.engine.progress import ProgressPlan, ProgressReporter
 
 
 class QubexBackend(BaseBackend):

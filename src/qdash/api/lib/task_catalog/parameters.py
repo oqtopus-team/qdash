@@ -12,8 +12,8 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
-- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.common.units.Unit`` member.
-- ``inputs(...)`` and ``outputs(...)`` calls (``qdash.datamodel.parameter_spec``) are
+- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member.
+- ``inputs(...)`` and ``outputs(...)`` calls (``qdash.plugin_sdk``) are
   read like the dict displays they return. Their entries are keyword values of the
   forms above, ``**required_rabi_normalization_inputs(...)``, or a shared definition
   ``<alias>.<name>`` from a registry module (see ``registry``), optionally followed by
@@ -44,8 +44,7 @@ from qdash.api.lib.task_catalog.expressions import (
 )
 from qdash.api.lib.task_catalog.registry import unit_member
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import InputOverrides
+from qdash.plugin_sdk import InputOverrides, Unit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

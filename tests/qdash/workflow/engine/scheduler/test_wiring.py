@@ -15,7 +15,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler

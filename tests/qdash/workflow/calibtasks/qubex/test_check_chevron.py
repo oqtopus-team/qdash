@@ -8,8 +8,7 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.base import RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_chevron import CheckChevron
 
 if TYPE_CHECKING:

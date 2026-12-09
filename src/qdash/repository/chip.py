@@ -10,7 +10,6 @@ from typing import Any, cast
 
 from pymongo import DESCENDING
 
-from qdash.common.units import Unit
 from qdash.common.units.metrics import merge_unit_average_buckets, metric_value_in_unit
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.task import CalibDataModel
@@ -20,6 +19,7 @@ from qdash.dbmodel.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
+from qdash.plugin_sdk import Unit
 from qdash.repository.types import (
     ChipMetricsSummaryDict,
     ChipSummaryDict,

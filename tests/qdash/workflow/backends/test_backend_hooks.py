@@ -15,12 +15,11 @@ from typing_extensions import override
 
 from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.plugin_sdk import BaseBackend, BaseTask, ConfigRepositoryLayout, batch_run_stub
 from qdash.workflow.backends import registry
-from qdash.workflow.backends.base import BaseBackend, ConfigRepositoryLayout
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.calibtasks.base import BaseTask, batch_run_stub
 
 SESSION = "qdash.workflow.service._internal.runtime.runtime"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"

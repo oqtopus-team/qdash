@@ -1,6 +1,6 @@
 from typing import Any
 
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
 

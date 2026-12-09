@@ -4,8 +4,7 @@ from typing import Any, ClassVar
 
 import pytest
 
-from qdash.common.units import Unit
-from qdash.datamodel.task import InputParameterModel, InputParameterSpec
+from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, Unit
 from tests.qdash.workflow.calibtasks.qubex.test_base import ConcreteQubexTask
 
 

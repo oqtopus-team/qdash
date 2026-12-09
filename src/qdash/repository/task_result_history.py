@@ -21,17 +21,17 @@ from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
-    TaskWarning,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import TaskWarning
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from qdash.common.units import Unit
+    from qdash.plugin_sdk import Unit
 
 logger = logging.getLogger(__name__)
 

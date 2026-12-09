@@ -19,8 +19,7 @@ from qubex.contrib.experiment.readout_mist import (
 )
 
 from qdash.common.config.backend import is_task_available
-from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.base import BaseTask, RunResult
+from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
 from qdash.workflow.calibtasks.qubex.measurement.check_readout_mist import (
     CheckReadoutMIST,
     ReadoutMISTData,

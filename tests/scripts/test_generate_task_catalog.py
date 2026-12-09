@@ -9,8 +9,7 @@ from typing import Any
 import pytest
 
 from qdash.api.lib.task_catalog import build_task_catalog, load_builtin_task_catalog
-from qdash.datamodel.task import TaskDocumentation
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.plugin_sdk import BaseTask, TaskDocumentation
 
 ROOT = Path(__file__).resolve().parents[2]
 

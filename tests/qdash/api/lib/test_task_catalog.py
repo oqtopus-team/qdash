@@ -649,8 +649,7 @@ def test_build_task_catalog_rejects_non_literal_documentation(catalog_tree: Path
 
 
 REGISTRY_SOURCE = """
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import ParameterDef
+from qdash.plugin_sdk import ParameterDef, Unit
 
 import qdash.workflow  # never executed by the catalog
 
@@ -664,7 +663,7 @@ unitless = ParameterDef(name="unitless", unit="ns", description="Skipped")
 """
 
 REGISTRY_TASK_SOURCE = """
-from qdash.datamodel.parameter_spec import inputs, outputs
+from qdash.plugin_sdk import inputs, outputs
 from qdash.workflow.calibtasks.qubex import params as qp
 
 DEFAULT = 0.25

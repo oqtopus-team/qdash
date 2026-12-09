@@ -18,8 +18,7 @@ from qdash.workflow.engine.task.result_processor import (
 )
 
 if TYPE_CHECKING:
-    from qdash.datamodel.task import OutputParameterModel
-    from qdash.workflow.calibtasks.results import RunResult
+    from qdash.plugin_sdk import OutputParameterModel, RunResult
     from qdash.workflow.engine.task.result_processor import TaskResultProcessor
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol

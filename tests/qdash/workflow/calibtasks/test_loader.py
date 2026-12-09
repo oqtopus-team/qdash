@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, loader
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.calibtasks.extensions import EXTENSION_PACKAGE_PREFIX
 
 if TYPE_CHECKING:
@@ -27,8 +27,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 _CUSTOM_TASK = textwrap.dedent(
     """
-    from qdash.workflow.calibtasks.base import BaseTask
-    from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+    from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
 
 
     class LabProbe(BaseTask):
@@ -120,7 +119,7 @@ def _gated_task(task_name: str, backend: str, *, fail: bool = False) -> str:
         textwrap.dedent(
             f"""
             from {_GATE_MODULE} import entered, release
-            from qdash.workflow.calibtasks.base import BaseTask
+            from qdash.plugin_sdk import BaseTask
 
 
             class {task_name}(BaseTask):
@@ -197,7 +196,7 @@ def test_failed_load_of_one_backend_keeps_another_backends_tasks(
     healthy.write_text(
         textwrap.dedent(
             """
-            from qdash.workflow.calibtasks.base import BaseTask
+            from qdash.plugin_sdk import BaseTask
 
 
             class HealthyProbe(BaseTask):
@@ -227,7 +226,7 @@ _PLUGIN_PREFIX = "_qdash_test_plugin"
 def _task_source(class_name: str, task_name: str, backend: str, origin: str) -> str:
     return textwrap.dedent(
         f"""
-        from qdash.workflow.calibtasks.base import BaseTask
+        from qdash.plugin_sdk import BaseTask
 
 
         class {class_name}(BaseTask):
@@ -635,7 +634,7 @@ def test_qubex_local_override_wins_in_either_load_order(
 
 _PLUGIN_BACKEND = textwrap.dedent(
     """
-    from qdash.workflow.backends.base import BaseBackend
+    from qdash.plugin_sdk import BaseBackend
 
 
     class LabBackend(BaseBackend):
@@ -664,8 +663,7 @@ _PLUGIN_BACKEND = textwrap.dedent(
 
 _PLUGIN_TASK = textwrap.dedent(
     """
-    from qdash.workflow.calibtasks.base import BaseTask
-    from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+    from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
 
 
     class LabProbe(BaseTask):

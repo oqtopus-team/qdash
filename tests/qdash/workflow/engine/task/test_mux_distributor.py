@@ -10,7 +10,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 
@@ -377,7 +377,7 @@ class _PerQidProbeTask(_ProbeTask):
     ) -> PostProcessResult:
         import plotly.graph_objects as go
 
-        from qdash.datamodel.task import OutputParameterModel
+        from qdash.plugin_sdk import OutputParameterModel
 
         self.calls.append(f"postprocess:{qid}")
         figure = go.Figure(layout={"title": {"text": f"figure:{qid}"}})
@@ -533,7 +533,7 @@ class _WarningProbeTask(_ProbeTask):
     def postprocess(
         self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        from qdash.datamodel.task import TaskWarning
+        from qdash.plugin_sdk import TaskWarning
 
         self.calls.append(f"postprocess:{qid}")
         warnings = [] if qid == "5" else [TaskWarning(code="weak_dip", message=f"qid={qid}")]

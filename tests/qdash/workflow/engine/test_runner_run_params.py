@@ -9,9 +9,9 @@ import pytest
 # Import fake tasks to trigger registration in BaseTask.registry
 import qdash.workflow.calibtasks.fake  # noqa: F401
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (

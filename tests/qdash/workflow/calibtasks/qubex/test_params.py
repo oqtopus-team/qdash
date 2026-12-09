@@ -8,9 +8,8 @@ import yaml
 
 import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
 from qdash.api.lib.task_catalog import RABI_NORMALIZATION_INPUT_UNITS
-from qdash.common.units import Unit, convert_unit, unit_family
-from qdash.datamodel.parameter_spec import ParameterDef
-from qdash.workflow.calibtasks.base import BaseTask
+from qdash.common.units import convert_unit
+from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import RABI_CONTEXT_PARAMETERS
 

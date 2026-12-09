@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     import numpy as np
     import plotly.graph_objs as go
 
-    from qdash.datamodel.task import OutputParameterModel
+    from qdash.plugin_sdk import OutputParameterModel
 
 logger = logging.getLogger(__name__)
 

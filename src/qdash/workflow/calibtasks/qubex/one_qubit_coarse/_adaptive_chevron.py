@@ -23,7 +23,7 @@ from qdash.workflow.calibtasks.qubex._runtime.validation import (
 )
 
 if TYPE_CHECKING:
-    from qdash.datamodel.task import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec
     from qdash.workflow.backends.qubex import QubexBackend
 
 # A fitted amplitude at or below this comes from a spurious matched-transform arc,

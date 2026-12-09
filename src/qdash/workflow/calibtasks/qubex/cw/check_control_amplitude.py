@@ -9,19 +9,18 @@ from qubex.experiment.experiment_constants import DEFAULT_RABI_FREQUENCY
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
 from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import (
-    PostProcessResult,
-    RunResult,
-)
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex._runtime.batch_inputs import mux_units, resolve_batch_inputs

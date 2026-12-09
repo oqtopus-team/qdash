@@ -10,7 +10,7 @@ from qubex.contrib.experiment import paired_interleaved_randomized_benchmarking
 from qubex.core import DataModel
 from typing_extensions import override
 
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 if TYPE_CHECKING:

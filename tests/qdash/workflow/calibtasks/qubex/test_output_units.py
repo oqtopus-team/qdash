@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from qdash.common.units import Unit
+from qdash.plugin_sdk import Unit
 from qdash.workflow.calibtasks.qubex._runtime.output_units import from_ghz, to_ghz
 
 

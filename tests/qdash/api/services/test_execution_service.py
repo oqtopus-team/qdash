@@ -954,7 +954,7 @@ def test_lock_poll_recovers_older_cancelling_claim(
 
 def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: Any) -> None:
     """Execution detail tasks carry their warnings; rows written before warnings read as []."""
-    from qdash.datamodel.task import TaskWarning
+    from qdash.plugin_sdk import TaskWarning
 
     _make_execution(execution_id="exec-warn", status="completed")
     flagged = _make_task(task_id="task-flagged", execution_id="exec-warn", status="completed")

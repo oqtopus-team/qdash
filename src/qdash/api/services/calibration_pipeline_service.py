@@ -76,7 +76,7 @@ if TYPE_CHECKING:
 
     from qdash.api.schemas.task_file import TaskInfo
     from qdash.datamodel.chip import ChipModel
-    from qdash.datamodel.task import TaskDocumentation
+    from qdash.plugin_sdk import TaskDocumentation
     from qdash.repository.task_definition import MongoTaskDefinitionRepository
 
 logger = logging.getLogger(__name__)

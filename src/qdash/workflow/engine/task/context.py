@@ -16,11 +16,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qdash.datamodel.task import (
-    CalibDataModel,
-    TaskResultModel,
-    TaskTypes,
-)
+from qdash.datamodel.task import CalibDataModel, TaskResultModel
+from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
 from qdash.workflow.engine.task.executor import TaskExecutor

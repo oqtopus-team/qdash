@@ -13,8 +13,8 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from qdash.datamodel.task import CalibDataModel, OutputParameterModel
-from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import OutputParameterModel, PostProcessResult, PreProcessResult, RunResult
 
 
 @runtime_checkable

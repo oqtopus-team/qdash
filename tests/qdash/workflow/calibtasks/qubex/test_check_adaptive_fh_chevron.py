@@ -13,9 +13,8 @@ from qubex.contrib.experiment import estimate_fh_frequency_from_chevron_adaptive
 
 from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
 from qdash.common.config.metrics import load_metrics_config
-from qdash.datamodel.task import InputParameterModel
+from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
-from qdash.workflow.calibtasks.base import RunResult
 from qdash.workflow.calibtasks.qubex.one_qubit_fine import efh_chevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_adaptive_fh_chevron import (
     CheckAdaptiveFHChevron,

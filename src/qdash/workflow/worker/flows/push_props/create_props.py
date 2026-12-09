@@ -2,8 +2,8 @@ from typing import Any, Protocol, runtime_checkable
 
 from ruamel.yaml.comments import CommentedMap
 
+from qdash.plugin_sdk import BaseBackend
 from qdash.repository.initialize import initialize_repository
-from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.worker.flows.push_props.formatter import format_number
 from qdash.workflow.worker.flows.push_props.io import ChipPropertyYAMLHandler
 from qdash.workflow.worker.flows.push_props.models import (

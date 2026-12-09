@@ -7,7 +7,8 @@ from typing import Any
 
 import numpy as np
 
-from qdash.common.units import Unit, convert_unit
+from qdash.common.units import convert_unit
+from qdash.plugin_sdk import Unit
 
 
 def from_ghz(value: Any, unit: Unit) -> float | None:

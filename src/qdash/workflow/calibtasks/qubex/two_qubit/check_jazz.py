@@ -5,11 +5,17 @@ from typing import ClassVar
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec, RunParameterSpec
+from qdash.plugin_sdk import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    PostProcessResult,
+    RunParameterSpec,
+    RunResult,
+    Unit,
+    inputs,
+    outputs,
+)
 from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._runtime.output_units import from_ghz
 from qdash.workflow.calibtasks.qubex._runtime.validation import finite_value_error

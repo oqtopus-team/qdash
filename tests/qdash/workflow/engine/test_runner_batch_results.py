@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.datamodel.task import CalibDataModel, ParameterModel, TaskResultModel, TaskStatusModel
+from qdash.datamodel.task import CalibDataModel, TaskResultModel, TaskStatusModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 

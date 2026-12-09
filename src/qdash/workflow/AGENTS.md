@@ -20,7 +20,7 @@ the engine.
 - Run `task generate-task-catalog` after editing declarations and review
   `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
-  `qdash.datamodel.parameter_spec` and the `ParameterDef` registry in
+  `qdash.plugin_sdk` and the `ParameterDef` registry in
   `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.
 - Store values in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex

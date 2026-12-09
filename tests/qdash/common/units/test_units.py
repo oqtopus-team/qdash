@@ -5,18 +5,18 @@ import pytest
 from pydantic import ValidationError
 
 from qdash.common.config.metrics import CdfGroup, EvaluationConfig, MetricMetadata
-from qdash.common.units import (
+from qdash.common.units import convert_unit, pint_unit_name
+from qdash.plugin_sdk import (
     FREQUENCY_UNITS,
     TIME_UNITS,
+    OutputParameterSpec,
+    RunParameterSpec,
     Unit,
-    convert_unit,
     is_frequency_unit,
     is_time_unit,
     parse_unit,
-    pint_unit_name,
     unit_family,
 )
-from qdash.datamodel.task import OutputParameterSpec, RunParameterSpec
 
 GREEK_MU_US = "μs"
 MICRO_SIGN_US = "µs"

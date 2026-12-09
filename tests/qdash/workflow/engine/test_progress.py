@@ -7,12 +7,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.datamodel.task import RunParameterModel
-from qdash.workflow.engine.progress import (
-    ProgressPlan,
-    capture_backend_progress,
-    resolve_progress_plan,
-)
+from qdash.plugin_sdk import ProgressPlan, RunParameterModel
+from qdash.workflow.engine.progress import capture_backend_progress, resolve_progress_plan
 
 
 def _task(name: str, **attrs: Any) -> SimpleNamespace:

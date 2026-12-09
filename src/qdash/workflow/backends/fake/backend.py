@@ -5,8 +5,7 @@ from typing import Any, ClassVar
 from typing_extensions import override
 
 from qdash.backends.qubex.paths import qubex_wiring_path
-from qdash.datamodel.task import TaskTypes
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend, TaskTypes
 from qdash.workflow.backends.fake.faults import raise_validation_fault
 from qdash.workflow.backends.qubex.configuration_mode import (
     env_configuration_mode,

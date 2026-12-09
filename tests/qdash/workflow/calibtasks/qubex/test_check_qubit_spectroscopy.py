@@ -8,7 +8,7 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
@@ -481,7 +481,7 @@ def _postprocess_f01(
 
 
 def _with_window(low: float, high: float) -> CheckQubitSpectroscopy:
-    from qdash.datamodel.task import InputParameterModel
+    from qdash.plugin_sdk import InputParameterModel
 
     task = CheckQubitSpectroscopy()
     task.input_parameters = copy.deepcopy(task.input_parameters)

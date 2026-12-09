@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.fake.faults import (
     FAULT_INJECTION_ENV,

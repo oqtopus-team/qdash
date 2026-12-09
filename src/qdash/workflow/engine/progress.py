@@ -1,18 +1,15 @@
 """Task progress plans and capture helpers for the workflow engine.
 
-The progress models are defined in ``qdash.plugin_sdk.progress`` and re-exported here.
+The progress models themselves are defined in ``qdash.plugin_sdk``.
 """
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, cast
 
-from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
+from qdash.plugin_sdk import ProgressPlan, ProgressReporter
 
 __all__ = [
-    "ProgressPlan",
-    "ProgressReporter",
-    "TaskProgress",
     "capture_backend_progress",
     "resolve_progress_plan",
 ]

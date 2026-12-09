@@ -2,16 +2,14 @@ from typing import Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
-    RunParameterSpec,
-)
-from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.base import (
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 
 

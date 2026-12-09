@@ -15,8 +15,7 @@ else:
     CACHE_POLICY_NO_CACHE = NO_CACHE
 
 if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
-    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.context import TaskContext
 

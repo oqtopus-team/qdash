@@ -5,12 +5,13 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Final
 
-from qdash.common.units import Unit, convert_unit, parse_unit, unit_family
+from qdash.common.units import convert_unit
+from qdash.plugin_sdk import Unit, parse_unit, unit_family
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.datamodel.task import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec
 
 # Legacy calibration documents spell kilohertz "KHz", which ``parse_unit`` rejects.
 _LEGACY_STORED_UNITS: Final[dict[str, Unit]] = {"KHz": Unit.kHz}

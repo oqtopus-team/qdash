@@ -8,11 +8,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from qdash.common.utils.chip_id import validate_chip_id
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.note import NoteModel
-from qdash.datamodel.task import (
-    TaskResultInputParameter,
-    TaskResultOutputParameter,
-    TaskWarning,
-)
+from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.plugin_sdk import TaskWarning
 
 
 class ChipResponse(BaseModel):

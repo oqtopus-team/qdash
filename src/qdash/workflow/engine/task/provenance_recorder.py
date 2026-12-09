@@ -22,7 +22,8 @@ import re
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel, ParameterModel
+from qdash.datamodel.task import BaseTaskResultModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,

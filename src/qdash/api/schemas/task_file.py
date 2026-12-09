@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from qdash.datamodel.task import TaskDocumentation
+from qdash.plugin_sdk import TaskDocumentation
 
 
 class TaskFileBackend(BaseModel):

@@ -4,9 +4,9 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
-from qdash.common.units import Unit
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
+from qdash.plugin_sdk import Unit
 from qdash.repository.types import MetricAggregates
 
 ProjectionT = TypeVar("ProjectionT")

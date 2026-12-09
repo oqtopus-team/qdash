@@ -40,16 +40,17 @@ from qdash.analysis.capture_delay import (
     split_total_delay,
     total_delay_ns,
 )
-from qdash.common.units import Unit
 from qdash.common.visualization.figure_metadata import set_figure_role
-from qdash.datamodel.parameter_spec import outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    outputs,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 

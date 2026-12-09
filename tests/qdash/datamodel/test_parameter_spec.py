@@ -4,9 +4,14 @@ import dataclasses
 
 import pytest
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import ParameterDef, inputs, outputs
-from qdash.datamodel.task import InputParameterSpec, OutputParameterSpec
+from qdash.plugin_sdk import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    ParameterDef,
+    Unit,
+    inputs,
+    outputs,
+)
 
 frequency = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Qubit frequency")
 duration = ParameterDef(name="hpi_duration", unit=Unit.ns, description="HPI duration")

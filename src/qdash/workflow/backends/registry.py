@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.backend import get_default_backend, load_backend_config
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -4,8 +4,9 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from qdash.common.units import Unit, convert_unit, is_frequency_unit, pint_unit_name
+from qdash.common.units import convert_unit, pint_unit_name
 from qdash.common.utils.datetime import now, to_datetime
+from qdash.plugin_sdk import Unit, is_frequency_unit
 
 logger = logging.getLogger(__name__)
 

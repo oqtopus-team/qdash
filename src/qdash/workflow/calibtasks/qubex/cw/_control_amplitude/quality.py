@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from qdash.datamodel.task import TaskWarning
+from qdash.plugin_sdk import TaskWarning
 from qdash.workflow.calibtasks.quality_warnings import FLOAT_TOLERANCE, frequency_edge_warning
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import finite
 
