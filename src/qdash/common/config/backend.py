@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import os
 from functools import lru_cache
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -18,6 +20,10 @@ class BackendDefinition(BaseModel):
     # "<module>:<attribute>" of a BaseBackend subclass or factory; the workflow
     # backend registry validates and imports it. Built-in backends omit it.
     adapter: str | None = None
+    # Deployment-level defaults for the backend's session ``backend_options``.
+    # A run's own ``backend_options`` override these key by key.
+    options: dict[str, Any] = Field(default_factory=dict)
+
     # Dotted module paths imported to register this backend's calibration tasks; the
     # workflow task loader validates and imports them when the backend first runs.
     task_modules: list[str] = Field(default_factory=list)
@@ -53,6 +59,18 @@ def get_task_groups(backend: str) -> dict[str, list[str]]:
     """Get task groups for a backend in configured display order."""
     backend_def = load_backend_config().backends.get(backend)
     return backend_def.tasks if backend_def is not None else {}
+
+
+def get_backend_options(backend: str) -> dict[str, Any]:
+    """Get a copy of the deployment-level ``options`` for a backend.
+
+    Returns an empty dict for an unknown backend. The copy is deep so callers
+    cannot mutate the cached configuration.
+    """
+    backend_def = load_backend_config().backends.get(backend)
+    if backend_def is None:
+        return {}
+    return copy.deepcopy(backend_def.options)
 
 
 def get_available_backends() -> list[str]:

@@ -18,8 +18,9 @@ class BackendSessionConfig(TypedDict):
 
     ``muxes``, ``configuration_mode`` and ``backend_options`` are omitted, never
     set to ``None``, when the execution does not set them. ``backend_options``
-    carries backend-specific settings from ``CalibConfig.backend_options``
-    unchanged. Backends read their config as a plain mapping, so callers outside
+    carries backend-specific settings: the backend's ``options`` from
+    ``config/app/backend.yaml``, with ``CalibConfig.backend_options`` keys
+    overriding them. Backends read their config as a plain mapping, so callers outside
     an execution may pass any subset of these keys plus backend-specific ones
     such as ``config_dir`` or ``params_dir``.
     """

@@ -26,11 +26,20 @@ default_backend: qubex
 # `task_modules` lists modules imported to register the backend's calibration
 # tasks, before any CALIB_TASKS_EXTRA_PATHS directory of the same backend.
 #
+# Optional `options` holds deployment-level defaults that reach the backend as
+# `backend_options` in its session config. A run's own `backend_options`
+# override them key by key (top-level keys only).
+#
 #   my_backend:
 #     description: "Lab backend"
 #     adapter: "my_lab.backend:MyBackend"
+#     options:
+#       rack: "B"
+#       shots_cap: 1024
+
 #     task_modules:
 #       - my_lab.tasks
+
 #     tasks:
 #       One Qubit:
 #         - CheckRabi

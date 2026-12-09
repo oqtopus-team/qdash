@@ -290,8 +290,10 @@ Class-level hooks describe a backend before any instance exists. The workflow re
 | `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
 | `task_configuration_mode(task_name)` | Single-task runs | `None` |
 
-`CalibConfig.backend_options` reaches the backend unchanged as `backend_options` in its session
-config. `BaseTask.supports_batch_run()` is false for a `batch_run` decorated with
+A backend's session config carries `backend_options`: the backend's `options` mapping from
+`config/app/backend.yaml`, merged with `CalibConfig.backend_options`. A run's top-level keys
+override the deployment's keys of the same name, and the session config omits `backend_options`
+when both are empty. `BaseTask.supports_batch_run()` is false for a `batch_run` decorated with
 `batch_run_stub`, so a backend's task base class marks its placeholder that way.
 
 `QubexBackend` requires a MUX layout Qubex can drive, declares the wiring file and configuration

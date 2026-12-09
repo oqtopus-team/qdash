@@ -2,6 +2,7 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.config.backend import get_backend_options
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
 from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
@@ -18,6 +19,24 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     The backend's ``prepare_for_execution`` hook runs before the caller
     connects; Qubex uses it to validate the MUX layout and save the calibration
     note, because connecting loads parameter overrides from that note.
+    """
+    session_config = build_session_config(config, task_manager_id)
+    backend = create_backend(
+        backend=config.backend_name,
+        config=session_config,
+        mux_mapping=config.mux_mapping,
+    )
+
+    backend.prepare_for_execution(config, task_manager_id)
+    return backend
+
+
+def build_session_config(config: "CalibConfig", task_manager_id: str) -> BackendSessionConfig:
+    """Build the backend session config for a calibration execution.
+
+    ``backend_options`` starts from the backend's deployment-level ``options``
+    in ``config/app/backend.yaml``; keys in ``config.backend_options`` override
+    them. The key is omitted when the merged options are empty.
     """
     note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
     task_type = TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
@@ -36,17 +55,19 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         session_config["muxes"] = config.muxes
     if config.configuration_mode is not None:
         session_config["configuration_mode"] = config.configuration_mode
-    if config.backend_options:
-        session_config["backend_options"] = dict(config.backend_options)
+    backend_options = merge_backend_options(config.backend_name, config.backend_options)
+    if backend_options:
+        session_config["backend_options"] = backend_options
+    return session_config
 
-    backend = create_backend(
-        backend=config.backend_name,
-        config=session_config,
-        mux_mapping=config.mux_mapping,
-    )
 
-    backend.prepare_for_execution(config, task_manager_id)
-    return backend
+def merge_backend_options(backend: str, options: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Merge ``options`` over the backend's deployment-level ``backend.yaml`` options.
+
+    Top-level keys in ``options`` win. The result is a new dict, so neither
+    ``options`` nor the cached configuration is mutated.
+    """
+    return {**get_backend_options(backend), **(options or {})}
 
 
 def _session_readout_duration(config: "CalibConfig") -> float:
@@ -78,5 +99,13 @@ def create_backend(
     ``mux_mapping`` is the chip's MUX membership, passed to backends that
     declare a ``mux_mapping`` parameter. The Qubex backend rejects a mapping it
     cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``).
+
+    The backend's ``options`` from ``config/app/backend.yaml`` become defaults
+    for ``config["backend_options"]``; the key is omitted when both are empty.
+    ``config`` itself is never mutated.
     """
-    return build_backend(backend, config, mux_mapping=mux_mapping)
+    session_config = dict(config)
+    backend_options = merge_backend_options(backend, session_config.pop("backend_options", None))
+    if backend_options:
+        session_config["backend_options"] = backend_options
+    return build_backend(backend, session_config, mux_mapping=mux_mapping)
