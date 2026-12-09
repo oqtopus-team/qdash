@@ -1,8 +1,8 @@
 /**
  * Links and URL state of the Execution area: the Executions list at `/execution` and the
  * calibration session list and pages at `/calibration-sessions`. The two lists keep their own
- * query parameters; only the chip and the project travel between them. The `nuqs` parsers that
- * read these query parameters live in `@/hooks/url-state/executionAreaParsers`.
+ * query parameters; only the chip and the project travel between them. The route search schemas
+ * that read these query parameters live in `@/hooks/url-state`.
  */
 
 /** Whether `value` is a calendar day written `YYYYMMDD`, the form the date selector uses. */
@@ -20,7 +20,7 @@ export function isExecutionDay(value: string): boolean {
   );
 }
 
-/** The Executions list's filters: its chip, and the view `executionViewParsers` reads. */
+/** The Executions list's filters: its chip, and the view `executionViewSearchShape` reads. */
 export interface ExecutionListContext {
   chip?: string | null;
   /** A day written `YYYYMMDD`; absent or `null` for the latest runs. */
@@ -42,7 +42,7 @@ type SessionOriginFilter = (typeof SESSION_ORIGIN_FILTERS)[number];
 /** The list a calibration session page was opened from. */
 export const SESSION_RETURN_VIEWS = ["sessions", "executions"] as const;
 
-/** The query state `sessionReturnParsers` reads. */
+/** The query state `sessionReturnSearchSchema` reads. */
 export interface SessionReturnQuery {
   from: (typeof SESSION_RETURN_VIEWS)[number];
   status: SessionStatusFilter;

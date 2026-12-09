@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Braces, Copy, PanelLeft, Search, X } from "lucide-react";
-import { parseAsString, useQueryState } from "nuqs";
 
 import type {
   ListTaskFileBackendsResponse,
@@ -24,13 +23,14 @@ import {
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { EditorPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useToast } from "@/components/ui/Toast";
+import { CLEARED_TASK_RUN, useTasksUrlState } from "@/hooks/url-state/useTasksUrlState";
 import { copyText } from "@/lib/utils/clipboard";
 
 import { TaskWorkbench } from "./TaskWorkbench";
 import { useGetTaskResult } from "@/client/task/task";
 
 export function TasksPageContent() {
-  const [sourceTaskId] = useQueryState("sourceTaskId", parseAsString);
+  const sourceTaskId = useTasksUrlState().search.sourceTaskId ?? null;
   const { data, isLoading, error } = useGetTaskResult(sourceTaskId ?? "", {
     query: { enabled: Boolean(sourceTaskId), staleTime: Infinity },
   });
@@ -52,12 +52,10 @@ export function TasksPageContent() {
 
 function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
   const toast = useToast();
-  const [, setSourceTaskId] = useQueryState("sourceTaskId", parseAsString);
-  const [selectedBackend, setSelectedBackend] = useQueryState("backend", parseAsString);
-  const [selectedTaskName, setSelectedTaskName] = useQueryState("task", parseAsString);
-  const [, setExecutionId] = useQueryState("execution", parseAsString);
-  const [, setExecutionChip] = useQueryState("executionChip", parseAsString);
-  const [, setExecutionTarget] = useQueryState("executionTarget", parseAsString);
+  const {
+    search: { backend: selectedBackend, task: selectedTaskName },
+    update: updateSearch,
+  } = useTasksUrlState();
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
   const [taskSearch, setTaskSearch] = useState("");
 
@@ -83,13 +81,13 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
     if (isSettingsPending || !backendsData?.backends.length || selectedBackend) return;
     const configuredBackend = settingsData?.default_backend;
     const backend = backendsData.backends.find((item) => item.name === configuredBackend);
-    setSelectedBackend(backend?.name ?? backendsData.backends[0].name);
+    updateSearch({ backend: backend?.name ?? backendsData.backends[0].name });
   }, [
     backendsData?.backends,
     isSettingsPending,
     selectedBackend,
-    setSelectedBackend,
     settingsData?.default_backend,
+    updateSearch,
   ]);
 
   const { data: taskListData, isLoading: isTaskListLoading } = useQuery({
@@ -113,8 +111,8 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
   useEffect(() => {
     if (sourceTask || !taskListData?.tasks.length || selectedTask) return;
     const fallbackTask = taskListData.tasks.find((task) => task.enabled) ?? taskListData.tasks[0];
-    setSelectedTaskName(fallbackTask.name);
-  }, [sourceTask, selectedTask, setSelectedTaskName, taskListData?.tasks]);
+    updateSearch({ task: fallbackTask.name });
+  }, [sourceTask, selectedTask, taskListData?.tasks, updateSearch]);
 
   const filteredTasks = useMemo(() => {
     const tasks = taskListData?.tasks ?? [];
@@ -168,13 +166,9 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
         </div>
         <select
           value={selectedBackend ?? ""}
-          onChange={(event) => {
-            setSelectedBackend(event.target.value);
-            setSelectedTaskName(null);
-            setExecutionId(null);
-            setExecutionChip(null);
-            setExecutionTarget(null);
-          }}
+          onChange={(event) =>
+            updateSearch({ backend: event.target.value, task: undefined, ...CLEARED_TASK_RUN })
+          }
           className="select select-sm select-bordered"
           aria-label="Task backend"
         >
@@ -248,13 +242,13 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
                             <button
                               type="button"
                               className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-base-200 ${selectedTask?.name === task.name ? "bg-base-200" : ""}`}
-                              onClick={() => {
-                                setSourceTaskId(null);
-                                setSelectedTaskName(task.name);
-                                setExecutionId(null);
-                                setExecutionChip(null);
-                                setExecutionTarget(null);
-                              }}
+                              onClick={() =>
+                                updateSearch({
+                                  sourceTaskId: undefined,
+                                  task: task.name,
+                                  ...CLEARED_TASK_RUN,
+                                })
+                              }
                             >
                               <Braces className="shrink-0 text-base-content/60" size={14} />
                               <span className="truncate text-sm text-base-content/80">

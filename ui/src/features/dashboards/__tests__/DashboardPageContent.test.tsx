@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { PageContextProvider } from "@/contexts/ChatDockContext";
 import type { DashboardResponse, DashboardPanelResponse } from "@/schemas";
-import { renderWithRouter } from "@/test/router";
+import {
+  DASHBOARD_SEARCH_DEFAULTS,
+  dashboardSearchSchema,
+} from "@/hooks/url-state/useDashboardUrlState";
+import { renderAtRoute, renderWithRouter } from "@/test/router";
 
 import { DashboardPageContent } from "../DashboardPageContent";
 import { COLUMN_PITCH, installGridEnvironment, pointerDrag, ROW_PITCH } from "./gridEnvironment";
@@ -50,11 +54,6 @@ vi.mock("@/contexts/ChatDockContext", () => ({
           },
         }
       : null,
-}));
-
-vi.mock("nuqs", () => ({
-  parseAsString: {},
-  useQueryState: () => [null, vi.fn()],
 }));
 
 vi.mock("@/client/dashboard/dashboard", () => {
@@ -132,8 +131,21 @@ vi.mock("@/hooks/useMetricsConfig", () => ({
 }));
 
 vi.mock("@/components/selectors/ChipSelector", () => ({
-  ChipSelector: ({ selectedChip }: { selectedChip: string }) => (
-    <div data-testid="chip-selector">{selectedChip}</div>
+  ChipSelector: ({
+    selectedChip,
+    onChipSelect,
+  }: {
+    selectedChip: string;
+    onChipSelect: (chipId: string) => void;
+  }) => (
+    <div>
+      <div data-testid="chip-selector">{selectedChip}</div>
+      {["chip-1", "chip-2"].map((chipId) => (
+        <button key={chipId} type="button" onClick={() => onChipSelect(chipId)}>
+          Show {chipId}
+        </button>
+      ))}
+    </div>
   ),
 }));
 
@@ -171,13 +183,29 @@ function dashboard(overrides: Partial<DashboardResponse> = {}): DashboardRespons
   };
 }
 
-function renderPage(dashboardId: string | null = "dash-1") {
+function renderPage(search = "") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderAtRoute(
+    <QueryClientProvider client={client}>
+      <DashboardPageContent dashboardId="dash-1" />
+    </QueryClientProvider>,
+    {
+      url: `/dashboards/dash-1${search}`,
+      path: "/dashboards/$dashboardId",
+      validateSearch: dashboardSearchSchema,
+      searchDefaults: DASHBOARD_SEARCH_DEFAULTS,
+    },
+  );
+}
+
+/** The new dashboard page, a route without search params of its own. */
+function renderNewPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithRouter(
     <QueryClientProvider client={client}>
-      <DashboardPageContent dashboardId={dashboardId} />
+      <DashboardPageContent dashboardId={null} />
     </QueryClientProvider>,
-    { url: `/dashboards/${dashboardId ?? "new"}` },
+    { url: "/dashboards/new" },
   );
 }
 
@@ -202,8 +230,8 @@ describe("DashboardPageContent", () => {
     vi.clearAllMocks();
   });
 
-  it("renders panels in reading order (y, then x)", () => {
-    renderPage();
+  it("renders panels in reading order (y, then x)", async () => {
+    await renderPage();
 
     expect(screen.getByRole("heading", { name: "Collision review" })).toBeInTheDocument();
     expect(panelTitles()).toEqual(["Panel a", "Panel b", "Panel c"]);
@@ -211,8 +239,31 @@ describe("DashboardPageContent", () => {
     expect(screen.getByTestId("chip-selector")).toHaveTextContent("chip-1");
   });
 
+  it("shows another chip for this view only, replacing the URL's entry", async () => {
+    const { urlUpdates } = await renderPage("?project=project-1&chip=chip-9");
+    expect(screen.getByTestId("chip-selector")).toHaveTextContent("chip-9");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show chip-2" }));
+    await waitFor(() => expect(screen.getByTestId("chip-selector")).toHaveTextContent("chip-2"));
+    expect(urlUpdates[urlUpdates.length - 1]).toEqual({
+      searchStr: "?project=project-1&chip=chip-2",
+      history: "replace",
+    });
+
+    // Picking the dashboard's own chip drops the override from the URL.
+    fireEvent.click(screen.getByRole("button", { name: "Show chip-1" }));
+    await waitFor(() =>
+      expect(urlUpdates[urlUpdates.length - 1]).toEqual({
+        searchStr: "?project=project-1",
+        history: "replace",
+      }),
+    );
+    expect(screen.getByTestId("chip-selector")).toHaveTextContent("chip-1");
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("offers Edit, sharing and Delete when the caller may edit", async () => {
-    renderPage();
+    await renderPage();
 
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Duplicate" })).toBeInTheDocument();
@@ -225,7 +276,7 @@ describe("DashboardPageContent", () => {
   });
 
   it("enters edit mode with panel menus and an unsaved badge after a layout change", async () => {
-    renderPage();
+    await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
@@ -254,7 +305,7 @@ describe("DashboardPageContent", () => {
     mocks.update.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 409, data: { detail: "Dashboard was changed" } } }),
     );
-    renderPage();
+    await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Panel actions for Panel a" }), {
@@ -277,31 +328,31 @@ describe("DashboardPageContent", () => {
     expect(screen.getByText("6×2 at 1,0")).toBeInTheDocument();
   });
 
-  it("shows Duplicate but not Edit or Delete to an editor who does not own it", () => {
+  it("shows Duplicate but not Edit or Delete to an editor who does not own it", async () => {
     mocks.dashboard = dashboard({ can_edit: false });
-    renderPage();
+    await renderPage();
 
     expect(screen.getByRole("button", { name: "Duplicate" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Dashboard actions" })).not.toBeInTheDocument();
   });
 
-  it("is read-only for viewers even when the response allows editing", () => {
+  it("is read-only for viewers even when the response allows editing", async () => {
     mocks.canEdit = false;
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Duplicate" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 
-  it("shows a not-found state with a link back to the list on 404", () => {
+  it("shows a not-found state with a link back to the list on 404", async () => {
     mocks.dashboard = null;
     mocks.error = Object.assign(new Error("Not found"), {
       isAxiosError: true,
       response: { status: 404, data: { detail: "Dashboard not found" } },
     });
-    renderPage();
+    await renderPage();
 
     expect(screen.getByText("Dashboard not found")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All dashboards" })).toHaveAttribute(
@@ -345,7 +396,7 @@ describe("DashboardPageContent", () => {
         },
       ],
     });
-    renderPage();
+    await renderPage();
 
     expect(await screen.findByTestId("pair-map")).toBeInTheDocument();
     expect(mocks.evaluate).toHaveBeenCalledWith(
@@ -425,7 +476,7 @@ describe("DashboardPageContent", () => {
         },
       ],
     });
-    renderPage();
+    await renderPage();
 
     expect(await screen.findByTestId("plot")).toBeInTheDocument();
     expect(mocks.evaluate).toHaveBeenCalledWith(
@@ -501,7 +552,7 @@ describe("DashboardPageContent", () => {
       visibility: "private",
       panels: [scriptPanel("ms_private"), scriptPanel("ms_theirs"), scriptPanel("ms_shared")],
     });
-    renderPage();
+    await renderPage();
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Dashboard actions" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Share with project" }));
@@ -534,7 +585,7 @@ describe("DashboardPageContent", () => {
       ),
     );
     mocks.dashboard = dashboard({ visibility: "private" });
-    renderPage();
+    await renderPage();
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Dashboard actions" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Share with project" }));
@@ -625,8 +676,8 @@ describe("DashboardPageContent with the Agent", () => {
     vi.clearAllMocks();
   });
 
-  it("opens the Agent panel with the dashboard's draft as context and changes nothing", () => {
-    renderPage();
+  it("opens the Agent panel with the dashboard's draft as context and changes nothing", async () => {
+    await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit with Agent" }));
 
@@ -655,9 +706,9 @@ describe("DashboardPageContent with the Agent", () => {
     expect(mocks.provider?.suggestions?.()).toHaveLength(2);
   });
 
-  it("shares only the route with members who cannot edit the dashboard", () => {
+  it("shares only the route with members who cannot edit the dashboard", async () => {
     mocks.dashboard = dashboard({ can_edit: false });
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "Edit with Agent" })).not.toBeInTheDocument();
     expect(agentPage()?.dashboard).toBeUndefined();
@@ -667,8 +718,8 @@ describe("DashboardPageContent with the Agent", () => {
     expect(screen.queryByText("Proposed note")).not.toBeInTheDocument();
   });
 
-  it("applies a proposed draft locally and saves it only on Save, against its version", () => {
-    renderPage();
+  it("applies a proposed draft locally and saves it only on Save, against its version", async () => {
+    await renderPage();
 
     expect(applyDraft({ panels: [...dashboard().panels, proposedPanel] })).toBe(true);
 
@@ -688,8 +739,8 @@ describe("DashboardPageContent with the Agent", () => {
     expect(data).not.toHaveProperty("visibility");
   });
 
-  it("reveals an applied draft at its edit toolbar when the Agent steps aside", () => {
-    renderPage();
+  it("reveals an applied draft at its edit toolbar when the Agent steps aside", async () => {
+    await renderPage();
 
     // The dock applies first, then asks the page to reveal what it applied.
     expect(applyDraft({ panels: [...dashboard().panels, proposedPanel] })).toBe(true);
@@ -707,7 +758,7 @@ describe("DashboardPageContent with the Agent", () => {
     mocks.update.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 409, data: { detail: "Dashboard was changed" } } }),
     );
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.keyDown(screen.getByRole("button", { name: "Panel actions for Panel c" }), {
       key: "Enter",
@@ -727,8 +778,8 @@ describe("DashboardPageContent with the Agent", () => {
     expect(screen.queryByText("Content of c")).not.toBeInTheDocument();
   });
 
-  it("refuses an invalid draft or one that changes sharing, and keeps the draft", () => {
-    renderPage();
+  it("refuses an invalid draft or one that changes sharing, and keeps the draft", async () => {
+    await renderPage();
 
     expect(applyDraft({ panels: [proposedPanel], visibility: "project" })).toBe(false);
     expect(mocks.toastError).toHaveBeenLastCalledWith(
@@ -744,9 +795,9 @@ describe("DashboardPageContent with the Agent", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("offers the Agent first on an empty dashboard", () => {
+  it("offers the Agent first on an empty dashboard", async () => {
     mocks.dashboard = dashboard({ panels: [] });
-    renderPage();
+    await renderPage();
 
     const ask = screen.getByRole("button", { name: "Ask Agent" });
     expect(ask).toHaveClass("btn-primary");
@@ -758,18 +809,18 @@ describe("DashboardPageContent with the Agent", () => {
     );
   });
 
-  it("keeps manual editing without the Agent panel", () => {
+  it("keeps manual editing without the Agent panel", async () => {
     mocks.withDock = false;
     mocks.dashboard = dashboard({ panels: [] });
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "Edit with Agent" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Ask Agent" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add panel" })).toHaveLength(1);
   });
 
-  it("stacks the header and wraps its actions when the content is narrow", () => {
-    renderPage();
+  it("stacks the header and wraps its actions when the content is narrow", async () => {
+    await renderPage();
 
     const heading = screen.getByRole("heading", { name: "Collision review" });
     // A container query, so the Agent sidebar narrowing the page also stacks it.
@@ -800,8 +851,8 @@ describe("DashboardPageContent for a new dashboard", () => {
     vi.clearAllMocks();
   });
 
-  it("starts as an empty local draft the Agent can read, without saving", () => {
-    renderPage(null);
+  it("starts as an empty local draft the Agent can read, without saving", async () => {
+    renderNewPage();
 
     expect(screen.getByRole("textbox", { name: "Dashboard name" })).toHaveValue("");
     expect(screen.getByText(/Draft, not saved yet/)).toBeInTheDocument();
@@ -820,8 +871,8 @@ describe("DashboardPageContent for a new dashboard", () => {
     expect(mocks.create).not.toHaveBeenCalled();
   });
 
-  it("creates a private dashboard from an applied draft only on Save", () => {
-    renderPage(null);
+  it("creates a private dashboard from an applied draft only on Save", async () => {
+    renderNewPage();
 
     expect(
       applyDraft({
@@ -860,7 +911,7 @@ describe("DashboardPageContent for a new dashboard", () => {
     mocks.create.mockImplementation((_variables, options) =>
       options.onSuccess({ data: { dashboard_id: "dash-9", name: "Collisions" } }),
     );
-    const { navigate } = renderPage(null);
+    const { navigate } = renderNewPage();
     expect(mocks.previewedTemplates).toEqual([]);
 
     // The Agent's answer to the first suggestion: the starter template, no panels of its own.
@@ -919,7 +970,7 @@ describe("DashboardPageContent for a new dashboard", () => {
   it("pins previewed script panels to the project's script when it already exists", async () => {
     mocks.evaluate.mockResolvedValue(new Promise(() => {}));
     mocks.preview = templatePreview({ existing: true });
-    renderPage(null);
+    renderNewPage();
 
     applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
 
@@ -930,13 +981,13 @@ describe("DashboardPageContent for a new dashboard", () => {
     expect(mocks.evaluateDraft).not.toHaveBeenCalled();
   });
 
-  it("keeps the template draft and its preview when QDash refuses the Save", () => {
+  it("keeps the template draft and its preview when QDash refuses the Save", async () => {
     mocks.evaluateDraft.mockResolvedValue(new Promise(() => {}));
     mocks.preview = templatePreview();
     mocks.create.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 500, data: { detail: "database unavailable" } } }),
     );
-    const { navigate } = renderPage(null);
+    const { navigate } = renderNewPage();
     applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -953,21 +1004,21 @@ describe("DashboardPageContent for a new dashboard", () => {
     });
   });
 
-  it("says why the template preview is missing and still allows Save", () => {
+  it("says why the template preview is missing and still allows Save", async () => {
     mocks.preview = null;
     mocks.previewError = { response: { status: 404, data: { detail: "Unknown template" } } };
-    renderPage(null);
+    renderNewPage();
     applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Unknown template");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
-  it("asks for a name before creating, and keeps the draft when QDash refuses it", () => {
+  it("asks for a name before creating, and keeps the draft when QDash refuses it", async () => {
     mocks.create.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 422, data: { detail: "panel 'x' is invalid" } } }),
     );
-    const { navigate } = renderPage(null);
+    const { navigate } = renderNewPage();
     applyDraft({ panels: [proposedPanel] });
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -984,9 +1035,9 @@ describe("DashboardPageContent for a new dashboard", () => {
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
-  it("is not offered to members who cannot create dashboards", () => {
+  it("is not offered to members who cannot create dashboards", async () => {
     mocks.canEdit = false;
-    renderPage(null);
+    renderNewPage();
 
     expect(screen.getByText("You cannot create dashboards")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Dashboard name" })).not.toBeInTheDocument();
@@ -1030,8 +1081,8 @@ describe("DashboardPageContent layout editing on the grid", () => {
     return screen.getByTestId("dashboard-grid").getAttribute("data-layout-mode");
   }
 
-  it("drags a panel by its header into the local draft and saves it with the stored version", () => {
-    renderPage();
+  it("drags a panel by its header into the local draft and saves it with the stored version", async () => {
+    await renderPage();
     const before = panel("Panel a");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(gridMode()).toBe("grid");
@@ -1060,8 +1111,8 @@ describe("DashboardPageContent layout editing on the grid", () => {
     });
   });
 
-  it("resizes from a bottom corner within the 12 columns and the 12-row limit", () => {
-    renderPage();
+  it("resizes from a bottom corner within the 12 columns and the 12-row limit", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const handle = resizeHandle("Panel a", "se");
     expect(handle).not.toBeNull();
@@ -1076,8 +1127,8 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("starts a drag only from the header, not from its menu button or the panel body", () => {
-    renderPage();
+  it("starts a drag only from the header, not from its menu button or the panel body", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
 
     pointerDrag(screen.getByRole("button", { name: "Panel actions for Panel a" }), 300, 300);
@@ -1088,8 +1139,8 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("offers no dragging or resizing outside edit mode or to a viewer", () => {
-    renderPage();
+  it("offers no dragging or resizing outside edit mode or to a viewer", async () => {
+    await renderPage();
     expect(gridMode()).toBe("grid");
     expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
     expect(resizeHandle("Panel a", "se")).toBeNull();
@@ -1102,13 +1153,13 @@ describe("DashboardPageContent layout editing on the grid", () => {
 
     cleanup();
     mocks.canEdit = false;
-    renderPage();
+    await renderPage();
     expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();
     expect(resizeHandle("Panel a", "se")).toBeNull();
   });
 
-  it("moves and resizes from the keyboard on the header grip", () => {
-    renderPage();
+  it("moves and resizes from the keyboard on the header grip", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const grip = screen.getByRole("button", { name: "Move Panel a" });
     expect(grip).toHaveAccessibleDescription(/Arrow keys move it one cell/);
@@ -1126,8 +1177,8 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(screen.getByRole("button", { name: "Move Panel a" })).toHaveFocus();
   });
 
-  it("stacks panels when the content narrows and never rewrites the stored layout", () => {
-    renderPage();
+  it("stacks panels when the content narrows and never rewrites the stored layout", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     pointerDrag(header("Panel a"), 6 * COLUMN_PITCH, 0);
     expect(screen.getByText("6×2 at 6,0")).toBeInTheDocument();
@@ -1149,12 +1200,12 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("does not mark a dashboard dirty or rearrange it when it loads or resizes", () => {
+  it("does not mark a dashboard dirty or rearrange it when it loads or resizes", async () => {
     mocks.dashboard = dashboard({
       // A gap and an overlap as stored: shown as they are, not compacted or pushed.
       panels: [markdownPanel("a", 0, 0), markdownPanel("b", 6, 5), markdownPanel("c", 3, 1)],
     });
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     grid.resizeTo(800);
     grid.resizeTo(1400);
@@ -1168,11 +1219,11 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("shares one draft between dragging and the Agent, and keeps it when the save is stale", () => {
+  it("shares one draft between dragging and the Agent, and keeps it when the save is stale", async () => {
     mocks.update.mockImplementation((_variables, options) =>
       options.onError({ response: { status: 409, data: { detail: "Dashboard was changed" } } }),
     );
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     pointerDrag(header("Panel a"), 6 * COLUMN_PITCH, 0);
 
@@ -1199,9 +1250,9 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(screen.getByText("Proposed note")).toBeInTheDocument();
   });
 
-  it("shows a template preview on the grid without any editing affordance", () => {
+  it("shows a template preview on the grid without any editing affordance", async () => {
     mocks.preview = templatePreview();
-    renderPage(null);
+    renderNewPage();
     applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
 
     expect(screen.getByTestId("template-preview-grid")).toHaveAttribute("data-layout-mode", "grid");

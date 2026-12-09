@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Info } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
-import { useQueryStates } from "nuqs";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
 import {
@@ -36,14 +35,12 @@ import {
 } from "@/lib/agentChat/chatCalibrationSession";
 import {
   type ExecutionCrumb,
-  type SessionReturnContext,
   calibrationSessionCrumbs,
   executionDetailHref,
   runAnchorId,
   runIdFromHash,
-  sessionReturnFromQuery,
 } from "@/lib/executionArea";
-import { sessionReturnParsers } from "@/hooks/url-state";
+import { useSessionReturn } from "@/hooks/url-state/useSessionReturnUrlState";
 import { transformSummary } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";
@@ -63,16 +60,6 @@ const REFRESH_MS = 15_000;
 
 /** An objective longer than this, or on several lines, is also shown whole below the heading. */
 const LONG_OBJECTIVE = 120;
-
-/**
- * The list this page links back to, from its URL: the Executions list or the session list with
- * its filters. Only known parameters with valid values are read, and every link they build
- * stays on an Execution-area route.
- */
-function useSessionReturn(): SessionReturnContext {
-  const [state] = useQueryStates(sessionReturnParsers);
-  return sessionReturnFromQuery(state);
-}
 
 /** The run the page's `#run-…` fragment names, read again when the fragment changes. */
 function useTargetRunId(): string | null {

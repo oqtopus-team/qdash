@@ -6,7 +6,6 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import { parseAsString, useQueryState } from "nuqs";
 
 import {
   getGetDashboardQueryKey,
@@ -30,6 +29,7 @@ import { PageContainer } from "@/components/ui/PageContainer";
 import { useToast } from "@/components/ui/Toast";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useDashboardUrlState } from "@/hooks/url-state/useDashboardUrlState";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { useChipTopologyId, useDefaultChipId } from "@/features/metric-scripts/useChipTopology";
 
@@ -102,7 +102,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
 
   // Chip override for this view only; it never changes the stored default. A new
   // dashboard's chip is its default chip, saved with it.
-  const [chipParam, setChipParam] = useQueryState("chip", parseAsString);
+  const { chipParam, setChipParam } = useDashboardUrlState();
   const newestChipId = useDefaultChipId();
   const chipId = isNew
     ? newMeta.chip_id || newestChipId
@@ -475,7 +475,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
             selectedChip={chipId}
             onChipSelect={(next) => {
               if (isNew) setNewMeta((current) => ({ ...current, chip_id: next || null }));
-              else void setChipParam(next && next !== dashboard?.chip_id ? next : null);
+              else setChipParam(next && next !== dashboard?.chip_id ? next : null);
             }}
           />
         </div>

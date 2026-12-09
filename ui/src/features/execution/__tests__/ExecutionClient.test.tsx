@@ -1,10 +1,13 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
-import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { expectNoA11yViolations } from "@/test/a11y";
-import { renderWithRouter } from "@/test/router";
+import {
+  EXECUTION_DETAIL_SEARCH_DEFAULTS,
+  executionDetailSearchSchema,
+} from "@/hooks/url-state/useExecutionDetailUrlState";
+import { renderAtRoute } from "@/test/router";
 
 import { ExecutionDetailClient } from "../ExecutionClient";
 
@@ -47,14 +50,19 @@ afterEach(() => {
 
 /** Renders the page as opened with `searchParams`, the Executions view it links back to. */
 function render(ui: ReactElement, searchParams = "") {
-  return renderWithRouter(ui, { wrapper: withNuqsTestingAdapter({ searchParams }) });
+  return renderAtRoute(ui, {
+    url: `/execution/64Q/exec-1${searchParams ? `?${searchParams}` : ""}`,
+    path: "/execution/$chipId/$executionId",
+    validateSearch: executionDetailSearchSchema,
+    searchDefaults: EXECUTION_DETAIL_SEARCH_DEFAULTS,
+  });
 }
 
 describe("ExecutionDetailClient failure investigation", () => {
-  it("shows the error log with its action and opens the floating chat", () => {
+  it("shows the error log with its action and opens the floating chat", async () => {
     const log = `RuntimeError: ${"x".repeat(2_000)}`;
     execution = { name: "Daily run", status: "failed", chip_id: "64Q", message: log, task: [] };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     const body = screen.getByText(log);
     expect(body.tagName).toBe("PRE");
@@ -69,9 +77,9 @@ describe("ExecutionDetailClient failure investigation", () => {
     expect(investigate).toHaveBeenCalledWith({ executionId: "exec-1", chipId: "64Q" }, "mini");
   });
 
-  it("offers nothing for an execution that did not fail", () => {
+  it("offers nothing for an execution that did not fail", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     // The read-only AI diagnosis panel decides for itself whether to offer a diagnosis.
     expect(screen.getByTestId("ai-diagnosis-panel").textContent).toBe("completed");
@@ -82,9 +90,9 @@ describe("ExecutionDetailClient failure investigation", () => {
 });
 
 describe("ExecutionDetailClient parameter changes", () => {
-  it("starts collapsed and loads the comparison only when the user expands it", () => {
+  it("starts collapsed and loads the comparison only when the user expands it", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     const heading = screen.getByRole("heading", { name: "Parameter changes" });
     const details = heading.closest("details")!;
@@ -102,7 +110,7 @@ describe("ExecutionDetailClient parameter changes", () => {
 });
 
 describe("ExecutionDetailClient transform step", () => {
-  it("shows the recorded decision instead of measurement-only panels", () => {
+  it("shows the recorded decision instead of measurement-only panels", async () => {
     execution = {
       name: "nightly_filter_by_status",
       status: "completed",
@@ -120,7 +128,7 @@ describe("ExecutionDetailClient transform step", () => {
         },
       },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-2" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-2" />);
 
     expect(screen.getByRole("heading", { name: "Step outcome" })).toBeTruthy();
     expect(screen.getByText("Kept 1 of 2 qubits")).toBeTruthy();
@@ -135,7 +143,7 @@ describe("ExecutionDetailClient transform step", () => {
 describe("ExecutionDetailClient agent session link", () => {
   afterEach(() => cleanup());
 
-  it("links a measurement to its agent session graph", () => {
+  it("links a measurement to its agent session graph", async () => {
     execution = {
       name: "agent:CheckRabi",
       status: "completed",
@@ -143,14 +151,14 @@ describe("ExecutionDetailClient agent session link", () => {
       task: [],
       agent_session: { session_id: "s-1", linked: true, action_id: "a-1", status: "active" },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByRole("note").textContent).toContain("One measurement of agent session");
     expect(screen.getByRole("link", { name: "Open session graph" }).getAttribute("href")).toBe(
       "/execution/64Q/sessions/s-1",
     );
   });
 
-  it("shows the agent as the actor and the session creator as responsible", () => {
+  it("shows the agent as the actor and the session creator as responsible", async () => {
     execution = {
       name: "agent:CheckRabi",
       status: "completed",
@@ -165,7 +173,7 @@ describe("ExecutionDetailClient agent session link", () => {
         created_by: "alice",
       },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     const actor = screen.getByText("Run by:").parentElement as HTMLElement;
     expect(actor.textContent).toBe("Run by:Agent·@alice");
     expect(screen.getByRole("note").textContent).toContain(
@@ -173,7 +181,7 @@ describe("ExecutionDetailClient agent session link", () => {
     );
   });
 
-  it("says a tag alone does not group the execution", () => {
+  it("says a tag alone does not group the execution", async () => {
     execution = {
       name: "agent:CheckRabi",
       status: "completed",
@@ -181,16 +189,16 @@ describe("ExecutionDetailClient agent session link", () => {
       task: [],
       agent_session: { session_id: "s-old", linked: false, action_id: null, status: null },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByRole("note").textContent).toContain("listed as its own execution");
     expect(screen.queryByRole("link", { name: "Open session graph" })).toBeNull();
     expect(screen.queryByText("Run by:")).toBeNull();
     expect(screen.queryByText("Agent")).toBeNull();
   });
 
-  it("shows nothing for an execution outside agent sessions", () => {
+  it("shows nothing for an execution outside agent sessions", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.queryByRole("note")).toBeNull();
   });
 });
@@ -211,7 +219,7 @@ describe("ExecutionDetailClient calibration session", () => {
       (link) => [link.textContent, link.getAttribute("href")],
     );
 
-  it("places a pipeline step under Execution, its session's objective, and its run", () => {
+  it("places a pipeline step under Execution, its session's objective, and its run", async () => {
     execution = {
       name: "Pipeline step",
       status: "completed",
@@ -219,7 +227,7 @@ describe("ExecutionDetailClient calibration session", () => {
       task: [],
       calibration_session: member,
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(crumbs()).toEqual([
       ["Execution", "/execution?chip=64Q&project=lab-a"],
       ["Bring up qubits", "/calibration-sessions/cs-1?project=lab-a&from=executions&chip=64Q"],
@@ -227,7 +235,7 @@ describe("ExecutionDetailClient calibration session", () => {
     ]);
   });
 
-  it("returns to the Executions view it was opened from, through its session too", () => {
+  it("returns to the Executions view it was opened from, through its session too", async () => {
     execution = {
       name: "Pipeline step",
       status: "completed",
@@ -235,7 +243,7 @@ describe("ExecutionDetailClient calibration session", () => {
       task: [],
       calibration_session: member,
     };
-    render(
+    await render(
       <ExecutionDetailClient chipId="64Q" executionId="exec-1" />,
       "project=lab-a&date=20261120&flat=true&page=2",
     );
@@ -248,16 +256,16 @@ describe("ExecutionDetailClient calibration session", () => {
     ]);
   });
 
-  it("ignores an invalid view in its URL", () => {
+  it("ignores an invalid view in its URL", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
-    render(
+    await render(
       <ExecutionDetailClient chipId="64Q" executionId="exec-1" />,
       "date=tomorrow&flat=no&page=0&status=closed",
     );
     expect(crumbs()).toEqual([["Execution", "/execution?chip=64Q&project=lab-a"]]);
   });
 
-  it("places an agent session's execution under its session without a run", () => {
+  it("places an agent session's execution under its session without a run", async () => {
     execution = {
       name: "Agent step",
       status: "completed",
@@ -270,17 +278,17 @@ describe("ExecutionDetailClient calibration session", () => {
         agent_session_id: "as-1",
       },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(crumbs().map(([label]) => label)).toEqual(["Execution", "Bring up qubits"]);
   });
 
-  it("places a standalone execution directly under Execution on its chip", () => {
+  it("places a standalone execution directly under Execution on its chip", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(crumbs()).toEqual([["Execution", "/execution?chip=64Q&project=lab-a"]]);
   });
 
-  it("links a manual pipeline step back to its calibration session, without an agent label", () => {
+  it("links a manual pipeline step back to its calibration session, without an agent label", async () => {
     execution = {
       name: "Pipeline step",
       status: "completed",
@@ -289,7 +297,7 @@ describe("ExecutionDetailClient calibration session", () => {
       task: [],
       calibration_session: member,
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     const note = screen.getByTestId("execution-calibration-notice");
     expect(note.textContent).toContain("Bring up qubits (closed)");
     expect(
@@ -299,7 +307,7 @@ describe("ExecutionDetailClient calibration session", () => {
     expect(screen.queryByTestId("reported-origin-badge")).toBeNull();
   });
 
-  it("keeps the recorded user and marks a reported agent tool origin as reported", () => {
+  it("keeps the recorded user and marks a reported agent tool origin as reported", async () => {
     execution = {
       name: "Pipeline step",
       status: "completed",
@@ -308,7 +316,7 @@ describe("ExecutionDetailClient calibration session", () => {
       task: [],
       reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByText("@carol")).toBeTruthy();
     expect(screen.getByTestId("reported-origin-badge").textContent).toBe("Agent tool, reported");
     expect(screen.queryByText("Agent")).toBeNull();
@@ -317,7 +325,7 @@ describe("ExecutionDetailClient calibration session", () => {
 });
 
 describe("ExecutionDetailClient duration", () => {
-  it("counts up while the execution runs without a recorded duration", () => {
+  it("counts up while the execution runs without a recorded duration", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-06T00:02:15Z"));
     execution = {
@@ -327,7 +335,7 @@ describe("ExecutionDetailClient duration", () => {
       start_at: "2026-12-06T00:00:00Z",
       task: [],
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     const trigger = screen.getByText("Duration:").parentElement!;
     const duration = screen.getByText("Duration:").nextElementSibling;
@@ -343,7 +351,7 @@ describe("ExecutionDetailClient duration", () => {
     expect(screen.getByRole("tooltip")).toHaveTextContent("2 minutes, 16 seconds");
   });
 
-  it("shows the recorded duration of a finished execution", () => {
+  it("shows the recorded duration of a finished execution", async () => {
     vi.useFakeTimers();
     execution = {
       name: "Daily run",
@@ -354,7 +362,7 @@ describe("ExecutionDetailClient duration", () => {
       elapsed_time: "0:05:00",
       task: [],
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     const trigger = screen.getByText("Duration:").parentElement!;
     expect(screen.getByText("Duration:").nextElementSibling).toHaveTextContent("0:05:00");
@@ -393,7 +401,7 @@ describe("ExecutionDetailClient task topology filter", () => {
         run("cr", "CheckCrossResonance", "0-1"),
       ],
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckT1 (#1)");
     await expectNoA11yViolations();
@@ -411,7 +419,7 @@ describe("ExecutionDetailClient task topology filter", () => {
     );
   });
 
-  it("names planned calls and resets to the first coupling occurrence on switching", () => {
+  it("names planned calls and resets to the first coupling occurrence on switching", async () => {
     execution = {
       name: "Daily run",
       status: "completed",
@@ -423,7 +431,7 @@ describe("ExecutionDetailClient task topology filter", () => {
         run("cr-10", "CheckCrossResonance", "1-0"),
       ],
     };
-    render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     expect(openTaskOptions()).toEqual(["CheckT1 (pre_check)", "CheckT1 (post_check)"]);
     fireEvent.click(screen.getByRole("option", { name: "CheckT1 (post_check)" }));

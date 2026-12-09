@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CalibrationSessionPageContent } from "@/features/calibration-session/CalibrationSessionPageContent";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { expectNoA11yViolations } from "@/test/a11y";
-import { renderWithRouter } from "@/test/router";
+import {
+  SESSION_RETURN_SEARCH_DEFAULTS,
+  sessionReturnSearchSchema,
+} from "@/hooks/url-state/useSessionReturnUrlState";
+import { renderAtRoute } from "@/test/router";
 
 const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
@@ -138,16 +141,12 @@ const DETAIL = {
 };
 
 function renderPage(searchParams = "") {
-  return renderWithRouter(
-    <NuqsTestingAdapter searchParams={searchParams}>
-      <CalibrationSessionPageContent calibrationSessionId="cs-1" />
-    </NuqsTestingAdapter>,
-    {
-      url: searchParams
-        ? `/calibration-sessions/cs-1?${searchParams}`
-        : "/calibration-sessions/cs-1",
-    },
-  );
+  return renderAtRoute(<CalibrationSessionPageContent calibrationSessionId="cs-1" />, {
+    url: searchParams ? `/calibration-sessions/cs-1?${searchParams}` : "/calibration-sessions/cs-1",
+    path: "/calibration-sessions/$calibrationSessionId",
+    validateSearch: sessionReturnSearchSchema,
+    searchDefaults: SESSION_RETURN_SEARCH_DEFAULTS,
+  });
 }
 
 afterEach(cleanup);
@@ -161,7 +160,7 @@ beforeEach(() => {
 });
 
 describe("CalibrationSessionPageContent", () => {
-  it("names an automatic session and what each of its runs launched", () => {
+  it("names an automatic session and what each of its runs launched", async () => {
     const [first] = DETAIL.pipeline_runs;
     state.detail = {
       ...DETAIL,
@@ -171,7 +170,7 @@ describe("CalibrationSessionPageContent", () => {
         { ...first, run_kind: "workflow", run_name: "nightly_1q", trigger: "schedule" },
       ],
     };
-    renderPage();
+    await renderPage();
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText(/QDash created it for a run started without a session/)).toBeTruthy();
     const [run] = screen.getAllByTestId("calibration-pipeline-run");
@@ -181,8 +180,8 @@ describe("CalibrationSessionPageContent", () => {
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
-  it("shows one pipeline run with every step execution, and the agent session with its executions", () => {
-    renderPage();
+  it("shows one pipeline run with every step execution, and the agent session with its executions", async () => {
+    await renderPage();
     expect(state.requests[0]).toEqual({
       key: ["/calibration-sessions/cs-1", "lab-a"],
       project: "lab-a",
@@ -209,7 +208,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(screen.getByRole("button", { name: "Close session" })).toBeTruthy();
   });
 
-  it("labels only a reported agent tool run, and says it is reported", () => {
+  it("labels only a reported agent tool run, and says it is reported", async () => {
     const [manual, tool] = [
       (DETAIL.pipeline_runs as Array<Record<string, unknown>>)[0],
       {
@@ -219,7 +218,7 @@ describe("CalibrationSessionPageContent", () => {
       },
     ];
     state.detail = { ...DETAIL, pipeline_runs: [manual, tool] };
-    renderPage();
+    await renderPage();
     const [manualRow, toolRow] = screen.getAllByTestId("calibration-pipeline-run");
     expect(within(manualRow).queryByTestId("reported-origin-badge")).toBeNull();
     const badge = within(toolRow).getByTestId("reported-origin-badge");
@@ -228,21 +227,21 @@ describe("CalibrationSessionPageContent", () => {
     expect(within(toolRow).queryByText("Agent")).toBeNull();
   });
 
-  it("offers closing only to its creator while it is open, and says that it grants nothing", () => {
+  it("offers closing only to its creator while it is open, and says that it grants nothing", async () => {
     state.username = "bob";
-    const { unmount } = renderPage();
+    const { unmount } = await renderPage();
     expect(screen.queryByRole("button", { name: "Close session" })).toBeNull();
     expect(screen.getByText(/It grants nothing/)).toBeTruthy();
     unmount();
 
     state.username = "alice";
     state.detail = { ...DETAIL, status: "closed", closed_by: "alice", closing_note: "done" };
-    renderPage();
+    await renderPage();
     expect(screen.queryByRole("button", { name: "Close session" })).toBeNull();
     expect(screen.getByText("Closed", { selector: ".badge" })).toBeTruthy();
   });
 
-  it("labels an automatic close as QDash's, not a person's", () => {
+  it("labels an automatic close as QDash's, not a person's", async () => {
     state.detail = {
       ...DETAIL,
       origin: "automatic",
@@ -251,15 +250,15 @@ describe("CalibrationSessionPageContent", () => {
       close_origin: "automatic",
       closing_note: "Closed automatically: everything started in this session ended.",
     };
-    renderPage();
+    await renderPage();
     expect(screen.getByText(/Automatically, when its work ended/)).toBeTruthy();
     expect(screen.queryByText(/system:auto-close/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Close session" })).toBeNull();
   });
 
-  it("says when the lists are cut, and counts every child", () => {
+  it("says when the lists are cut, and counts every child", async () => {
     state.detail = { ...DETAIL, pipeline_run_total: 140, agent_session_total: 1 };
-    renderPage();
+    await renderPage();
     const [cut] = screen.getAllByTestId("calibration-list-cut");
     expect(cut.textContent).toBe(
       "Showing the latest 2 of 140 runs. Close checks every one of them.",
@@ -268,7 +267,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(screen.getByText("140")).toBeTruthy();
   });
 
-  it("asks to acknowledge agent session starts whose outcome is unknown", () => {
+  it("asks to acknowledge agent session starts whose outcome is unknown", async () => {
     state.detail = {
       ...DETAIL,
       close_blockers: [],
@@ -283,7 +282,7 @@ describe("CalibrationSessionPageContent", () => {
         },
       ],
     };
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/agent sessions as-lost were being started/)).toBeTruthy();
@@ -294,29 +293,29 @@ describe("CalibrationSessionPageContent", () => {
     expect(confirm.hasAttribute("disabled")).toBe(false);
   });
 
-  it("says an admitted pipeline run with an unknown start may still start after closing", () => {
+  it("says an admitted pipeline run with an unknown start may still start after closing", async () => {
     state.detail = { ...DETAIL, close_blockers: [], unknown_runs: ["cpr-2"] };
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/may still start after I close/)).toBeTruthy();
     expect(within(dialog).getByText(/cancels nothing already admitted/)).toBeTruthy();
   });
 
-  it("marks an agent session that is not admitted", () => {
+  it("marks an agent session that is not admitted", async () => {
     const [agent] = DETAIL.agent_sessions;
     state.detail = {
       ...DETAIL,
       agent_sessions: [{ ...agent, calibration_admission: "pending" }],
     };
-    renderPage();
+    await renderPage();
     const row = screen.getByTestId("calibration-agent-session");
     expect(within(row).getByText("Not admitted yet")).toBeTruthy();
   });
 
-  it("names empty sections", () => {
+  it("names empty sections", async () => {
     state.detail = { ...DETAIL, pipeline_runs: [], agent_sessions: [], close_blockers: [] };
-    renderPage();
+    await renderPage();
     expect(screen.getByText("No runs")).toBeTruthy();
     expect(screen.getByText("No agent sessions")).toBeTruthy();
   });
@@ -450,7 +449,7 @@ describe("CalibrationSessionPageContent", () => {
         missing: ["an authoritative record of what this run wrote to the hardware"],
       },
     };
-    renderPage();
+    await renderPage();
     const progress = screen.getByRole("region", { name: "Experiments" });
     // The stage is a column of the comparison, not a separate stepper.
     expect(within(progress).queryByRole("list", { name: "Stages reached" })).toBeNull();
@@ -503,7 +502,7 @@ describe("CalibrationSessionPageContent", () => {
     await expectNoA11yViolations();
   });
 
-  it("reports a refused latest request as never run, not as a write", () => {
+  it("reports a refused latest request as never run, not as a write", async () => {
     state.detail = {
       ...DETAIL,
       experiments: [],
@@ -519,14 +518,14 @@ describe("CalibrationSessionPageContent", () => {
         missing: [],
       },
     };
-    renderPage();
+    await renderPage();
     const latest = screen.getByRole("group", { name: "Latest requested run" });
     expect(within(latest).getByText("Refused, never ran")).toBeTruthy();
     expect(within(latest).getByText("No candidate")).toBeTruthy();
     expect(within(latest).queryByText(/recommended candidate/)).toBeNull();
   });
 
-  it("keeps the requested and finished times of the latest run apart", () => {
+  it("keeps the requested and finished times of the latest run apart", async () => {
     state.detail = {
       ...DETAIL,
       experiments: [],
@@ -543,7 +542,7 @@ describe("CalibrationSessionPageContent", () => {
         missing: [],
       },
     };
-    renderPage();
+    await renderPage();
     const latest = screen.getByRole("group", { name: "Latest requested run" });
     const requested = within(latest).getByText("Requested").nextElementSibling?.textContent;
     const finished = within(latest).getByText("Finished").nextElementSibling?.textContent;
@@ -558,7 +557,7 @@ describe("CalibrationSessionPageContent", () => {
   it.each([
     ["running", "Not finished"],
     ["unknown", "Unknown"],
-  ])("shows the finish state for a %s latest run", (outcome, finishedLabel) => {
+  ])("shows the finish state for a %s latest run", async (outcome, finishedLabel) => {
     state.detail = {
       ...DETAIL,
       experiments: [],
@@ -574,7 +573,7 @@ describe("CalibrationSessionPageContent", () => {
         missing: [],
       },
     };
-    renderPage();
+    await renderPage();
     const latest = screen.getByRole("group", { name: "Latest requested run" });
     expect(within(latest).getByText("Finished").nextElementSibling?.textContent).toBe(
       finishedLabel,
@@ -582,7 +581,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(within(latest).queryByText(/recommended candidate/)).toBeNull();
   });
 
-  it("never shows a conclusion that was not recorded", () => {
+  it("never shows a conclusion that was not recorded", async () => {
     state.detail = {
       ...DETAIL,
       status: "closed",
@@ -590,7 +589,7 @@ describe("CalibrationSessionPageContent", () => {
       recommendation: null,
       latest_requested_run: null,
     };
-    renderPage();
+    await renderPage();
     expect(screen.queryByRole("region", { name: "Experiments" })).toBeNull();
     expect(screen.queryByText(/Recommend|Keep baseline/)).toBeNull();
   });
@@ -601,8 +600,8 @@ describe("CalibrationSessionPageContent", () => {
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]);
 
-    it("names the session by its objective, under Execution and the session list", () => {
-      renderPage();
+    it("names the session by its objective, under Execution and the session list", async () => {
+      await renderPage();
       expect(
         screen.getByRole("heading", { level: 1, name: "Bring up qubits 0 and 1" }),
       ).toBeTruthy();
@@ -614,15 +613,15 @@ describe("CalibrationSessionPageContent", () => {
       ]);
     });
 
-    it("heads an automatic session with the workflow name it recorded", () => {
+    it("heads an automatic session with the workflow name it recorded", async () => {
       state.detail = { ...DETAIL, origin: "automatic", objective: "Workflow nightly_1q" };
-      renderPage();
+      await renderPage();
       expect(screen.getByRole("heading", { level: 1, name: "Workflow nightly_1q" })).toBeTruthy();
       expect(screen.getByText("Automatic calibration session")).toBeTruthy();
     });
 
-    it("links back to the session list with the filters and page it was opened from", () => {
-      renderPage("chip=64Qv3&status=closed&origin=automatic&mine=true&page=2");
+    it("links back to the session list with the filters and page it was opened from", async () => {
+      await renderPage("chip=64Qv3&status=closed&origin=automatic&mine=true&page=2");
       expect(crumbLinks()).toEqual([
         ["Execution", "/execution?chip=64Qv3&project=lab-a"],
         [
@@ -632,23 +631,25 @@ describe("CalibrationSessionPageContent", () => {
       ]);
     });
 
-    it("links back to the Executions list on its chip when opened from there", () => {
-      renderPage("from=executions&chip=64Qv3");
+    it("links back to the Executions list on its chip when opened from there", async () => {
+      await renderPage("from=executions&chip=64Qv3");
       expect(crumbLinks()).toEqual([["Execution", "/execution?chip=64Qv3&project=lab-a"]]);
     });
 
-    it("drops return values it does not know and keeps links on Execution-area routes", () => {
-      renderPage("from=https://evil.example&status=bogus&page=-4&mine=maybe&chip=//evil.example");
+    it("drops return values it does not know and keeps links on Execution-area routes", async () => {
+      await renderPage(
+        "from=https://evil.example&status=bogus&page=-4&mine=maybe&chip=//evil.example",
+      );
       expect(crumbLinks()).toEqual([
         ["Execution", "/execution?chip=//evil.example&project=lab-a"],
         ["Calibration sessions", "/calibration-sessions?chip=//evil.example&project=lab-a"],
       ]);
     });
 
-    it("keeps a long objective whole for reading below its clamped heading", () => {
+    it("keeps a long objective whole for reading below its clamped heading", async () => {
       const objective = `Bring up qubits ${"0-1 ".repeat(60)}\nthen check coherence`;
       state.detail = { ...DETAIL, objective };
-      renderPage();
+      await renderPage();
       const heading = screen.getByRole("heading", { level: 1 });
       expect(heading.textContent).toBe(objective);
       expect(heading.className).toContain("line-clamp-3");
@@ -660,14 +661,14 @@ describe("CalibrationSessionPageContent", () => {
       );
     });
 
-    it("anchors each run so an execution's breadcrumbs can point at it", () => {
-      renderPage();
+    it("anchors each run so an execution's breadcrumbs can point at it", async () => {
+      await renderPage();
       const [run] = screen.getAllByTestId("calibration-pipeline-run");
       expect(run.id).toBe("run-cpr-1");
     });
 
-    it("returns to the Executions day, flat list and page, also from its executions", () => {
-      renderPage("from=executions&chip=64Qv3&date=20261120&flat=true&page=2&status=closed");
+    it("returns to the Executions day, flat list and page, also from its executions", async () => {
+      await renderPage("from=executions&chip=64Qv3&date=20261120&flat=true&page=2&status=closed");
       // Only the Executions list's own filters travel; the session list's status does not.
       expect(crumbLinks()).toEqual([
         ["Execution", "/execution?chip=64Qv3&date=20261120&flat=true&page=2&project=lab-a"],
@@ -678,16 +679,16 @@ describe("CalibrationSessionPageContent", () => {
       );
     });
 
-    it("carries no Executions view to executions of another chip", () => {
-      renderPage("from=executions&chip=OTHER&date=20261120&page=2");
+    it("carries no Executions view to executions of another chip", async () => {
+      await renderPage("from=executions&chip=OTHER&date=20261120&page=2");
       const runs = screen.getByRole("region", { name: "Runs" });
       expect(within(runs).getByRole("link", { name: "exec-1" }).getAttribute("href")).toBe(
         "/execution/64Qv3/exec-1?project=lab-a",
       );
     });
 
-    it("keeps the Executions day and grouping out of the session list's return link", () => {
-      renderPage("status=open&date=20261120&flat=true&page=3");
+    it("keeps the Executions day and grouping out of the session list's return link", async () => {
+      await renderPage("status=open&date=20261120&flat=true&page=3");
       expect(crumbLinks()).toEqual([
         ["Execution", "/execution?project=lab-a"],
         ["Calibration sessions", "/calibration-sessions?status=open&page=3&project=lab-a"],
@@ -702,10 +703,10 @@ describe("CalibrationSessionPageContent", () => {
     describe("a link to one run", () => {
       afterEach(() => window.history.replaceState(null, "", "/"));
 
-      it("marks and scrolls to the run when the page lists it", () => {
+      it("marks and scrolls to the run when the page lists it", async () => {
         const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
         window.history.replaceState(null, "", "/calibration-sessions/cs-1#run-cpr-2");
-        renderPage();
+        await renderPage();
         const [first, second] = screen.getAllByTestId("calibration-pipeline-run");
         expect(second.getAttribute("aria-current")).toBe("location");
         expect(first.getAttribute("aria-current")).toBeNull();
@@ -714,10 +715,10 @@ describe("CalibrationSessionPageContent", () => {
         expect(screen.queryByTestId("calibration-run-not-listed")).toBeNull();
       });
 
-      it("says so when the run is not among the latest runs listed", () => {
+      it("says so when the run is not among the latest runs listed", async () => {
         window.history.replaceState(null, "", "/calibration-sessions/cs-1#run-cpr-old");
         state.detail = { ...DETAIL, pipeline_run_total: 30 };
-        renderPage();
+        await renderPage();
         expect(screen.getByTestId("calibration-run-not-listed").textContent).toBe(
           "Run cpr-old is not among the latest 2 runs listed here. Its executions stay on the Execution list.",
         );
@@ -751,9 +752,9 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     },
   };
 
-  it("shows a run's triage with its summary and opens its chat", () => {
+  it("shows a run's triage with its summary and opens its chat", async () => {
     state.detail = { ...DETAIL, pipeline_runs: [triaged] };
-    renderPage();
+    await renderPage();
 
     const panel = screen.getByTestId("run-triage");
     expect(within(panel).getByText("Triaged")).toBeInTheDocument();
@@ -766,7 +767,7 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     expect(within(panel).queryByRole("button", { name: /Triage again/ })).toBeNull();
   });
 
-  it("names whose chat holds a triage another user started, and its agent session", () => {
+  it("names whose chat holds a triage another user started, and its agent session", async () => {
     state.detail = {
       ...DETAIL,
       pipeline_runs: [
@@ -784,7 +785,7 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
         },
       ],
     };
-    renderPage();
+    await renderPage();
 
     const panel = screen.getByTestId("run-triage");
     expect(within(panel).getByText("Triage failed")).toBeInTheDocument();
@@ -800,10 +801,10 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers a triage of an ended run when the Agent is enabled", () => {
+  it("offers a triage of an ended run when the Agent is enabled", async () => {
     state.agentEnabled = true;
     state.detail = { ...DETAIL, pipeline_runs: [ended] };
-    renderPage();
+    await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Run Triage" }));
     expect(state.triage).toHaveBeenCalledWith(
@@ -812,35 +813,35 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     );
   });
 
-  it("offers no triage of a run whose step failed while its flow run has not ended", () => {
+  it("offers no triage of a run whose step failed while its flow run has not ended", async () => {
     state.agentEnabled = true;
     state.detail = {
       ...DETAIL,
       pipeline_runs: [{ ...first, pipeline: { ...first.pipeline, status: "failed" } }],
     };
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "Run Triage" })).toBeNull();
     expect(screen.queryByTestId("run-triage")).toBeNull();
   });
 
-  it("offers no triage of a run still running or while the Agent is disabled", () => {
+  it("offers no triage of a run still running or while the Agent is disabled", async () => {
     state.agentEnabled = true;
-    renderPage();
+    await renderPage();
     expect(screen.queryByTestId("run-triage")).toBeNull();
 
     cleanup();
     state.agentEnabled = false;
     state.detail = { ...DETAIL, pipeline_runs: [ended] };
-    renderPage();
+    await renderPage();
     expect(screen.queryByTestId("run-triage")).toBeNull();
   });
 });
 
 describe("CalibrationSessionPageContent triage polling", () => {
   const [first] = DETAIL.pipeline_runs;
-  const interval = (detail: Record<string, unknown>) => {
-    renderPage();
+  const interval = async (detail: Record<string, unknown>) => {
+    await renderPage();
     expect(state.refetchInterval).not.toBeNull();
     return state.refetchInterval?.({ state: { data: { data: detail } } });
   };
@@ -852,15 +853,15 @@ describe("CalibrationSessionPageContent triage polling", () => {
 
   it.each(["pending", "evaluating_gate", "running"])(
     "keeps reading a closed session while a triage is %s",
-    (status) => {
-      expect(interval(withTriage(status))).toBe(15_000);
+    async (status) => {
+      expect(await interval(withTriage(status))).toBe(15_000);
     },
   );
 
   it.each(["skipped_clean", "completed", "failed"])(
     "stops reading a closed session once its triage is %s",
-    (status) => {
-      expect(interval(withTriage(status))).toBe(false);
+    async (status) => {
+      expect(await interval(withTriage(status))).toBe(false);
     },
   );
 });

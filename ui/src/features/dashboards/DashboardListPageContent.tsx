@@ -7,7 +7,6 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Copy, Plus, Trash2 } from "lucide-react";
-import { parseAsStringLiteral, useQueryState } from "nuqs";
 
 import {
   getListDashboardsQueryKey,
@@ -29,6 +28,11 @@ import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
+import {
+  DASHBOARD_LIST_TABS,
+  type DashboardListTab,
+  useDashboardListUrlState,
+} from "@/hooks/url-state/useDashboardListUrlState";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 
@@ -142,10 +146,10 @@ function DashboardGroup({
   );
 }
 
-const TABS = ["dashboards", "scripts"] as const;
-type ListTab = (typeof TABS)[number];
-
-const TAB_LABELS: Record<ListTab, string> = { dashboards: "Dashboards", scripts: "Scripts" };
+const TAB_LABELS: Record<DashboardListTab, string> = {
+  dashboards: "Dashboards",
+  scripts: "Scripts",
+};
 
 /**
  * Dashboards the caller owns and those shared with the project, and on the Scripts tab the
@@ -158,7 +162,7 @@ export function DashboardListPageContent() {
   const { user } = useAuth();
   const { canEdit } = useProject();
   const dock = useOptionalChatDock();
-  const [tab, setTab] = useQueryState("tab", parseAsStringLiteral(TABS).withDefault("dashboards"));
+  const { tab, setTab } = useDashboardListUrlState();
   const [newScriptOpen, setNewScriptOpen] = useState(false);
 
   const { data, isLoading, isError, error, refetch, isRefetching } = useListDashboards();
@@ -309,7 +313,7 @@ export function DashboardListPageContent() {
         aria-label="Dashboards and scripts"
         className="tabs tabs-border mb-4 w-fit"
       >
-        {TABS.map((value) => (
+        {DASHBOARD_LIST_TABS.map((value) => (
           <button
             key={value}
             type="button"
@@ -318,7 +322,7 @@ export function DashboardListPageContent() {
             aria-selected={tab === value}
             aria-controls="dashboards-tabpanel"
             className={`tab ${tab === value ? "tab-active" : ""}`}
-            onClick={() => void setTab(value === "dashboards" ? null : value)}
+            onClick={() => setTab(value)}
           >
             {TAB_LABELS[value]}
           </button>

@@ -1,10 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { TaskInfo, TaskResultResponse } from "@/schemas";
-import { renderWithRouter } from "@/test/router";
+import { TASKS_SEARCH_DEFAULTS, tasksSearchSchema } from "@/hooks/url-state/useTasksUrlState";
+import { renderAtRoute } from "@/test/router";
 
 import { TaskWorkbench } from "../TaskWorkbench";
 
@@ -67,17 +67,16 @@ function renderWorkbench(
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return renderWithRouter(
-    <NuqsTestingAdapter searchParams={searchParams} hasMemory>
-      <QueryClientProvider client={queryClient}>
-        <TaskWorkbench
-          task={{ ...task, ...taskOverrides }}
-          backend="qubex"
-          sourceTask={sourceTask}
-        />
-      </QueryClientProvider>
-    </NuqsTestingAdapter>,
-    { url: `/tasks${searchParams}` },
+  return renderAtRoute(
+    <QueryClientProvider client={queryClient}>
+      <TaskWorkbench task={{ ...task, ...taskOverrides }} backend="qubex" sourceTask={sourceTask} />
+    </QueryClientProvider>,
+    {
+      url: `/tasks${searchParams}`,
+      path: "/tasks",
+      validateSearch: tasksSearchSchema,
+      searchDefaults: TASKS_SEARCH_DEFAULTS,
+    },
   );
 }
 
@@ -114,8 +113,8 @@ describe("TaskWorkbench run availability", () => {
     raw_data_path: [],
   };
 
-  it("collapses input groups declared by task catalog metadata", () => {
-    renderWorkbench({
+  it("collapses input groups declared by task catalog metadata", async () => {
+    await renderWorkbench({
       input_parameters: {
         qubit_frequency: { value_type: "float" },
         normalization_reference: {
@@ -134,7 +133,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("reveals and names an invalid value inside a collapsed input group", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value_type: "float" },
@@ -162,7 +161,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("prefills the current form and submits all entered values through the catalog API", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value: 5.2, value_type: "float" },
@@ -198,7 +197,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("runs a sweep parameter in its declared form as a bare value", async () => {
-    renderWorkbench({
+    await renderWorkbench({
       run_parameters: {
         time_range: { value: [0, 401, 8], value_type: "range", unit: "ns" },
       },
@@ -223,7 +222,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("runs a sweep parameter in another form with its type", async () => {
-    renderWorkbench({
+    await renderWorkbench({
       run_parameters: {
         time_range: { value: [0, 401, 8], value_type: "range", unit: "ns" },
       },
@@ -253,7 +252,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("switches a sweep to explicit values starting from the generated points", async () => {
-    renderWorkbench({
+    await renderWorkbench({
       run_parameters: {
         time_range: { value: [0, 41, 10], value_type: "range", unit: "ns" },
       },
@@ -281,8 +280,8 @@ describe("TaskWorkbench run availability", () => {
     );
   });
 
-  it("switches a sweep from explicit values to a form that spans them", () => {
-    renderWorkbench({
+  it("switches a sweep from explicit values to a form that spans them", async () => {
+    await renderWorkbench({
       run_parameters: {
         time_range: { value: [0, 41, 10], value_type: "range", unit: "ns" },
       },
@@ -302,8 +301,8 @@ describe("TaskWorkbench run availability", () => {
     expect(screen.getByText("4 points: 1 to 1000")).toBeInTheDocument();
   });
 
-  it("keeps the typed arguments when the new form cannot express the sweep", () => {
-    renderWorkbench({
+  it("keeps the typed arguments when the new form cannot express the sweep", async () => {
+    await renderWorkbench({
       run_parameters: {
         time_range: {
           value: [0, 1, 11],
@@ -320,7 +319,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("rejects a sweep that produces no points before submitting", async () => {
-    renderWorkbench({
+    await renderWorkbench({
       run_parameters: {
         time_range: { value: [0, 401, 8], value_type: "range", unit: "ns" },
       },
@@ -349,7 +348,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("does not turn restored explicit points into arguments of another form", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       {
         run_parameters: {
           time_range: { value: [0, 401, 8], value_type: "range", unit: "ns" },
@@ -372,8 +371,8 @@ describe("TaskWorkbench run availability", () => {
     expect(mocks.post.mock.calls[0][1].run_parameter_overrides).toEqual({});
   });
 
-  it("restores the sweep form of a source result", () => {
-    renderWorkbench(
+  it("restores the sweep form of a source result", async () => {
+    await renderWorkbench(
       {
         run_parameters: {
           time_range: { value: [0, 401, 8], value_type: "range", unit: "ns" },
@@ -397,7 +396,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("uses the same update and reconfigure controls for re-execution", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value: 5.2, value_type: "float" },
@@ -442,7 +441,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("rejects invalid edited snapshot values before submitting", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       { run_parameters: { shots: { value: 100, value_type: "int" } } },
       undefined,
       source,
@@ -465,7 +464,7 @@ describe("TaskWorkbench run availability", () => {
     mocks.qubit.mockResolvedValue({
       data: { data: { qubit_frequency: { value: 5.5 } } },
     });
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value: 5.2, value_type: "float" },
@@ -495,7 +494,7 @@ describe("TaskWorkbench run availability", () => {
 
   it("keeps the source input when no current calibration value can be found", async () => {
     mocks.qubit.mockResolvedValue({ data: { data: {} } });
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value: 5.2, value_type: "float" },
@@ -514,7 +513,7 @@ describe("TaskWorkbench run availability", () => {
 
   it("allows a missing optional database input when reloading a source task", async () => {
     mocks.qubit.mockResolvedValue({ data: { data: {} } });
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_anharmonicity: {
@@ -538,7 +537,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("skips incompatible historical fields and executes current defaults without old values", async () => {
-    renderWorkbench(
+    await renderWorkbench(
       {
         input_parameters: {
           qubit_frequency: { value_type: "int" },
@@ -574,13 +573,13 @@ describe("TaskWorkbench run availability", () => {
     );
   });
 
-  it("does not bypass a disabled current task when a source result is supplied", () => {
-    renderWorkbench({ enabled: false }, undefined, source);
+  it("does not bypass a disabled current task when a source result is supplied", async () => {
+    await renderWorkbench({ enabled: false }, undefined, source);
     expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled();
   });
 
-  it("explains when the selected task is disabled in backend configuration", () => {
-    renderWorkbench({ enabled: false });
+  it("explains when the selected task is disabled in backend configuration", async () => {
+    await renderWorkbench({ enabled: false });
     const button = screen.getByRole("button", { name: "Run task" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("This task is not enabled for the qubex backend.");
@@ -589,7 +588,7 @@ describe("TaskWorkbench run availability", () => {
   });
 
   it("allows blank calibration overrides and submits them for runtime resolution", async () => {
-    renderWorkbench();
+    await renderWorkbench();
     expect(screen.getByPlaceholderText("Use current value")).toHaveValue("");
     const button = screen.getByRole("button", { name: "Run task" });
     expect(button).toBeEnabled();
@@ -606,8 +605,8 @@ describe("TaskWorkbench run availability", () => {
     );
   });
 
-  it("explains the missing target", () => {
-    renderWorkbench({}, "?chip=chip-1");
+  it("explains the missing target", async () => {
+    await renderWorkbench({}, "?chip=chip-1");
     expect(screen.getByRole("button", { name: "Run task" })).toHaveAccessibleDescription(
       "Enter a qubit or coupling to run this task.",
     );
@@ -639,27 +638,27 @@ describe("TaskWorkbench run availability", () => {
       },
     });
 
-    renderWorkbench({}, "?target=0");
+    await renderWorkbench({}, "?target=0");
 
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Chip" })).toHaveValue("active-new"),
     );
   });
 
-  it("explains the missing chip", () => {
+  it("explains the missing chip", async () => {
     mocks.chips.mockReturnValue({ data: { data: { chips: [] } } });
-    renderWorkbench({}, "?target=0");
+    await renderWorkbench({}, "?target=0");
     expect(screen.getByRole("button", { name: "Run task" })).toHaveAccessibleDescription(
       "Select a chip to run this task.",
     );
   });
 
-  it("blocks conflicting targets and explains why", () => {
+  it("blocks conflicting targets and explains why", async () => {
     mocks.availability.mockReturnValue({
       disabledReason: "Another calibration is using hardware required by this run.",
       isConflict: true,
     });
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(/Another calibration is using hardware/);
@@ -684,7 +683,7 @@ describe("TaskWorkbench run availability", () => {
           resolve = done;
         }),
     );
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription("Checking hardware availability…");
@@ -708,7 +707,7 @@ describe("TaskWorkbench run availability", () => {
     mocks.qubit.mockResolvedValue({
       data: { data: { qubit_frequency: { value: 5.5 } } },
     });
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     await waitFor(() => expect(button).toBeEnabled());
     let resolve!: (value: unknown) => void;
@@ -737,7 +736,7 @@ describe("TaskWorkbench run availability", () => {
     >("@/hooks/useExecutionAvailability");
     mocks.availability.mockImplementation(useExecutionAvailability);
     mocks.check.mockResolvedValueOnce({ data: { available: true } });
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     await waitFor(() => expect(button).toBeEnabled());
     let resolve!: (value: unknown) => void;
@@ -766,9 +765,9 @@ describe("TaskWorkbench run availability", () => {
   it.each([
     "Checking hardware availability…",
     "Unable to check hardware availability. Retrying automatically…",
-  ])("blocks starting when availability is unknown: %s", (disabledReason) => {
+  ])("blocks starting when availability is unknown: %s", async (disabledReason) => {
     mocks.availability.mockReturnValue({ disabledReason });
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(disabledReason);
@@ -777,8 +776,8 @@ describe("TaskWorkbench run availability", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
-  it("allows non-conflicting targets", () => {
-    renderWorkbench();
+  it("allows non-conflicting targets", async () => {
+    await renderWorkbench();
     expect(screen.getByRole("button", { name: "Run task" })).toBeEnabled();
   });
 
@@ -790,7 +789,7 @@ describe("TaskWorkbench run availability", () => {
         },
       },
     });
-    renderWorkbench();
+    await renderWorkbench();
     fireEvent.click(screen.getByRole("button", { name: "Run task" }));
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -799,8 +798,8 @@ describe("TaskWorkbench run availability", () => {
     );
   });
 
-  it("explains when a previous execution is still being awaited", () => {
-    renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
+  it("explains when a previous execution is still being awaited", async () => {
+    await renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
     expect(screen.getByRole("button", { name: "Starting…" })).toHaveAccessibleDescription(
       "Waiting for this execution to finish before starting another run.",
     );
@@ -815,7 +814,7 @@ describe("TaskWorkbench run availability", () => {
           resolve = done;
         }),
     );
-    renderWorkbench();
+    await renderWorkbench();
     fireEvent.click(screen.getByRole("button", { name: "Run task" }));
     expect(screen.getByRole("button", { name: "Starting…" })).toBeDisabled();
     await waitFor(() => expect(mocks.post).toHaveBeenCalled());
@@ -831,7 +830,7 @@ describe("TaskWorkbench run availability", () => {
           resolve = done;
         }),
     );
-    renderWorkbench();
+    await renderWorkbench();
     const button = screen.getByRole("button", { name: "Run task" });
     fireEvent.click(button);
     fireEvent.click(button);
@@ -848,25 +847,25 @@ describe("TaskWorkbench run availability", () => {
     ["completed", "Run task", false],
     ["failed", "Run task", false],
     ["cancelled", "Run task", false],
-  ])("labels a %s execution as %s", (status, label, disabled) => {
+  ])("labels a %s execution as %s", async (status, label, disabled) => {
     mocks.execution.mockReturnValue({ data: { data: { status, task: [] } } });
-    renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
+    await renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
     const button = screen.getByRole("button", { name: label });
     if (disabled) expect(button).toBeDisabled();
     else expect(button).toBeEnabled();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows preparation status before the worker reports task progress", () => {
+  it("shows preparation status before the worker reports task progress", async () => {
     mocks.execution.mockReturnValue({
       data: { data: { status: "running", task: [] } },
     });
-    renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
+    await renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1");
     expect(screen.getByText("Preparing measurement")).toBeTruthy();
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
-  it("shows one labeled progress bar when measurements arrive", () => {
+  it("shows one labeled progress bar when measurements arrive", async () => {
     mocks.execution.mockReturnValue({
       data: {
         data: {
@@ -888,7 +887,7 @@ describe("TaskWorkbench run availability", () => {
         },
       },
     });
-    renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1&executionTarget=0");
+    await renderWorkbench({}, "?chip=chip-1&target=0&execution=execution-1&executionTarget=0");
     expect(screen.getAllByRole("progressbar")).toHaveLength(1);
     expect(screen.getByRole("progressbar", { name: "Measurement progress" })).toHaveAttribute(
       "value",

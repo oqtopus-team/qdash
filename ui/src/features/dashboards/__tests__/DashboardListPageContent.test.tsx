@@ -3,7 +3,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { DashboardResponse, MetricScriptSummary } from "@/schemas";
-import { renderWithRouter } from "@/test/router";
+import {
+  DASHBOARD_LIST_SEARCH_DEFAULTS,
+  dashboardListSearchSchema,
+} from "@/hooks/url-state/useDashboardListUrlState";
+import { renderAtRoute } from "@/test/router";
 
 import { DashboardListPageContent } from "../DashboardListPageContent";
 
@@ -23,17 +27,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => (mocks.withDock ? { openGeneralChat: mocks.openGeneralChat } : null),
 }));
-
-vi.mock("nuqs", async () => {
-  const { useState } = await import("react");
-  return {
-    parseAsStringLiteral: () => ({ withDefault: (value: string) => ({ defaultValue: value }) }),
-    useQueryState: (_key: string, parser: { defaultValue: string }) => {
-      const [value, setValue] = useState<string | null>(mocks.tab);
-      return [value ?? parser.defaultValue, (next: string | null) => setValue(next)];
-    },
-  };
-});
 
 vi.mock("@/client/metric-script/metric-script", () => {
   const mutation = (mutate: unknown) => () => ({ mutate, isPending: false, variables: undefined });
@@ -159,11 +152,16 @@ function script(overrides: Partial<MetricScriptSummary>): MetricScriptSummary {
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderWithRouter(
+  return renderAtRoute(
     <QueryClientProvider client={client}>
       <DashboardListPageContent />
     </QueryClientProvider>,
-    { url: "/dashboards" },
+    {
+      url: mocks.tab ? `/dashboards?tab=${mocks.tab}` : "/dashboards",
+      path: "/dashboards/",
+      validateSearch: dashboardListSearchSchema,
+      searchDefaults: DASHBOARD_LIST_SEARCH_DEFAULTS,
+    },
   );
 }
 
@@ -218,8 +216,8 @@ describe("DashboardListPageContent", () => {
     vi.clearAllMocks();
   });
 
-  it("creates a dashboard from the Frequency Collision Map template by default", () => {
-    renderPage();
+  it("creates a dashboard from the Frequency Collision Map template by default", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "New dashboard" }));
 
     // The template is first and preselected; the name follows it until edited.
@@ -241,8 +239,8 @@ describe("DashboardListPageContent", () => {
     });
   });
 
-  it("creates a blank dashboard only when Blank dashboard is chosen", () => {
-    renderPage();
+  it("creates a blank dashboard only when Blank dashboard is chosen", async () => {
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "New dashboard" }));
     fireEvent.click(screen.getByRole("radio", { name: /Blank dashboard/ }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Empty" } });
@@ -251,8 +249,8 @@ describe("DashboardListPageContent", () => {
     expect(mocks.create.mock.calls[0][0].data).toMatchObject({ name: "Empty", template_id: null });
   });
 
-  it("groups own dashboards under Mine and others' shared ones under Shared with project", () => {
-    renderPage();
+  it("groups own dashboards under Mine and others' shared ones under Shared with project", async () => {
+    await renderPage();
 
     const mine = screen.getByRole("region", { name: /Mine/ });
     const shared = screen.getByRole("region", { name: /Shared with project/ });
@@ -264,8 +262,8 @@ describe("DashboardListPageContent", () => {
     expect(within(shared).getByText("by alice")).toBeInTheDocument();
   });
 
-  it("lets editors create and duplicate, but delete only dashboards they may edit", () => {
-    renderPage();
+  it("lets editors create and duplicate, but delete only dashboards they may edit", async () => {
+    await renderPage();
 
     expect(screen.getByRole("button", { name: "New dashboard" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Duplicate Team board" })).toBeInTheDocument();
@@ -273,9 +271,9 @@ describe("DashboardListPageContent", () => {
     expect(screen.queryByRole("button", { name: "Delete Team board" })).not.toBeInTheDocument();
   });
 
-  it("hides New, Duplicate and Delete from viewers", () => {
+  it("hides New, Duplicate and Delete from viewers", async () => {
     mocks.canEdit = false;
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "New dashboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Duplicate/ })).not.toBeInTheDocument();
@@ -283,16 +281,16 @@ describe("DashboardListPageContent", () => {
     expect(screen.getAllByRole("link", { name: /board$/ })).toHaveLength(3);
   });
 
-  it("shows an empty state when no dashboard is visible", () => {
+  it("shows an empty state when no dashboard is visible", async () => {
     mocks.dashboards = [];
-    renderPage();
+    await renderPage();
 
     expect(screen.getByText("No dashboards yet")).toBeInTheDocument();
   });
 
-  it("leads with Create with Agent, which opens a draft and the Agent panel without creating", () => {
+  it("leads with Create with Agent, which opens a draft and the Agent panel without creating", async () => {
     mocks.withDock = true;
-    const { navigate } = renderPage();
+    const { navigate } = await renderPage();
 
     const withAi = screen.getByRole("button", { name: "Create with Agent" });
     const manual = screen.getByRole("button", { name: "New dashboard" });
@@ -307,8 +305,8 @@ describe("DashboardListPageContent", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("keeps manual creation as the only action without the Agent panel", () => {
-    renderPage();
+  it("keeps manual creation as the only action without the Agent panel", async () => {
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "Create with Agent" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New dashboard" })).toHaveClass("btn-primary");
@@ -350,8 +348,8 @@ describe("DashboardListPageContent scripts tab", () => {
     vi.clearAllMocks();
   });
 
-  it("switches between dashboards and scripts", () => {
-    renderPage();
+  it("switches between dashboards and scripts", async () => {
+    const { urlUpdates } = await renderPage();
 
     expect(screen.getByRole("tab", { name: "Dashboards" })).toHaveAttribute(
       "aria-selected",
@@ -361,7 +359,13 @@ describe("DashboardListPageContent scripts tab", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Scripts" }));
 
-    expect(screen.getByRole("tab", { name: "Scripts" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: "Scripts" })).toHaveAttribute("aria-selected", "true"),
+    );
+    expect(urlUpdates[urlUpdates.length - 1]).toEqual({
+      searchStr: "?tab=scripts",
+      history: "replace",
+    });
     expect(screen.getByRole("button", { name: "New script" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New dashboard" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ZX90 median" })).toHaveAttribute(
@@ -370,9 +374,9 @@ describe("DashboardListPageContent scripts tab", () => {
     );
   });
 
-  it("lists scripts with owner, visibility, status and metrics", () => {
+  it("lists scripts with owner, visibility, status and metrics", async () => {
     mocks.tab = "scripts";
-    renderPage();
+    await renderPage();
 
     const mine = screen.getByRole("region", { name: /My scripts/ });
     const shared = screen.getByRole("region", { name: /Shared scripts/ });
@@ -392,9 +396,9 @@ describe("DashboardListPageContent scripts tab", () => {
     expect(screen.getByRole("button", { name: "Delete ZX90 median" })).toBeInTheDocument();
   });
 
-  it("creates a script from a template", () => {
+  it("creates a script from a template", async () => {
     mocks.tab = "scripts";
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "New script" }));
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ZX90" } });
@@ -407,9 +411,9 @@ describe("DashboardListPageContent scripts tab", () => {
     });
   });
 
-  it("creates a blank script with starter source", () => {
+  it("creates a blank script with starter source", async () => {
     mocks.tab = "scripts";
-    renderPage();
+    await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "New script" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Mine" } });
     fireEvent.click(screen.getByRole("button", { name: "Create script" }));
@@ -431,7 +435,7 @@ describe("DashboardListPageContent scripts tab", () => {
           },
         }),
     );
-    renderPage();
+    await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete ZX90 median" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -445,10 +449,10 @@ describe("DashboardListPageContent scripts tab", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("hides New script, Copy and Delete from viewers", () => {
+  it("hides New script, Copy and Delete from viewers", async () => {
     mocks.canEdit = false;
     mocks.tab = "scripts";
-    renderPage();
+    await renderPage();
 
     expect(screen.queryByRole("button", { name: "New script" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument();

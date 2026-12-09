@@ -4,6 +4,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
 import { useGetExecution } from "@/client/execution/execution";
+import { EXECUTION_DETAIL_SEARCH_DEFAULTS } from "@/hooks/url-state/useExecutionDetailUrlState";
 
 export const Route = createFileRoute("/_auth/executions/$executionId")({
   component: ExecutionRedirectPage,
@@ -25,6 +26,8 @@ function ExecutionRedirectPage() {
       void navigate({
         to: "/execution/$chipId/$executionId",
         params: { chipId, executionId },
+        // A link from an execution id alone was opened from no Executions list view.
+        search: EXECUTION_DETAIL_SEARCH_DEFAULTS,
         replace: true,
       });
     }

@@ -3,7 +3,6 @@
 import { AppLink } from "@/components/ui/AppLink";
 
 import { X } from "lucide-react";
-import { useQueryState } from "nuqs";
 
 import type {
   CalibrationSessionOrigin,
@@ -26,7 +25,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { sessionListParsers } from "@/hooks/url-state";
+import { useCalibrationSessionListUrlState } from "@/hooks/url-state/useCalibrationSessionListUrlState";
 import {
   SESSION_ORIGIN_FILTERS as ORIGIN_FILTERS,
   SESSION_STATUS_FILTERS as STATUS_FILTERS,
@@ -61,12 +60,18 @@ const DESCRIPTION = "Runs and agent sessions grouped by objective";
 export function CalibrationSessionListPageContent() {
   const linked = useLinkedProject();
   const projectId = linked.status === "ready" ? linked.projectId : null;
-  const [statusFilter, setStatusFilter] = useQueryState("status", sessionListParsers.status);
-  const [originFilter, setOriginFilter] = useQueryState("origin", sessionListParsers.origin);
-  const [mine, setMine] = useQueryState("mine", sessionListParsers.mine);
-  const [chip, setChip] = useQueryState("chip", sessionListParsers.chip);
-  const [page, setPage] = useQueryState("page", sessionListParsers.page);
-  const currentPage = Math.max(1, page);
+  const {
+    status: statusFilter,
+    origin: originFilter,
+    mine,
+    chip,
+    page: currentPage,
+    setStatus,
+    setOrigin,
+    setMine,
+    setChip,
+    setPage,
+  } = useCalibrationSessionListUrlState();
   // A session page opened from this list links back to it with the same filters and page.
   const sessionReturn: SessionReturnContext = {
     from: "sessions",
@@ -93,8 +98,6 @@ export function CalibrationSessionListPageContent() {
   });
   const items = list.data?.data.items ?? [];
   const hasMore = list.data?.data.has_more ?? false;
-
-  const resetPage = () => void setPage(null);
 
   if (linked.status === "unavailable" || linked.status === "no_project") {
     return (
@@ -132,10 +135,7 @@ export function CalibrationSessionListPageContent() {
                   role="tab"
                   aria-selected={statusFilter === value}
                   className={`tab ${statusFilter === value ? "tab-active" : ""}`}
-                  onClick={() => {
-                    void setStatusFilter(value === "all" ? null : value);
-                    resetPage();
-                  }}
+                  onClick={() => setStatus(value)}
                 >
                   {STATUS_LABELS[value]}
                 </button>
@@ -148,9 +148,7 @@ export function CalibrationSessionListPageContent() {
               aria-label="Origin"
               value={originFilter}
               onChange={(event) => {
-                const value = event.target.value as (typeof ORIGIN_FILTERS)[number];
-                void setOriginFilter(value === "all" ? null : value);
-                resetPage();
+                setOrigin(event.target.value as (typeof ORIGIN_FILTERS)[number]);
               }}
             >
               {ORIGIN_FILTERS.map((value) => (
@@ -168,10 +166,7 @@ export function CalibrationSessionListPageContent() {
                   type="button"
                   className="btn btn-ghost btn-xs btn-circle"
                   aria-label="Show every chip"
-                  onClick={() => {
-                    void setChip(null);
-                    resetPage();
-                  }}
+                  onClick={() => setChip(null)}
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -186,10 +181,7 @@ export function CalibrationSessionListPageContent() {
                 type="checkbox"
                 className="toggle toggle-sm"
                 checked={mine}
-                onChange={(event) => {
-                  void setMine(event.target.checked ? true : null);
-                  resetPage();
-                }}
+                onChange={(event) => setMine(event.target.checked)}
               />
               <span>Only mine</span>
             </label>
@@ -272,7 +264,7 @@ export function CalibrationSessionListPageContent() {
               type="button"
               className="btn btn-outline btn-xs sm:btn-sm"
               disabled={currentPage <= 1}
-              onClick={() => void setPage(currentPage - 1 <= 1 ? null : currentPage - 1)}
+              onClick={() => setPage(currentPage - 1)}
             >
               Previous
             </button>
@@ -281,7 +273,7 @@ export function CalibrationSessionListPageContent() {
               type="button"
               className="btn btn-outline btn-xs sm:btn-sm"
               disabled={!hasMore}
-              onClick={() => void setPage(currentPage + 1)}
+              onClick={() => setPage(currentPage + 1)}
             >
               Next
             </button>
