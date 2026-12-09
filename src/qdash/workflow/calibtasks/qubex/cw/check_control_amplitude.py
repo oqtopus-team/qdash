@@ -1,12 +1,10 @@
 import copy
 import logging
-import math
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
-from qubex.analysis.fitting import fit_sqrt_lorentzian
 from qubex.experiment.experiment_constants import DEFAULT_RABI_FREQUENCY
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -18,32 +16,34 @@ from qdash.datamodel.task import (
     OutputParameterSpec,
     RunParameterSpec,
     TaskDocumentation,
-    TaskWarning,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
-from qdash.workflow.calibtasks.quality_warnings import FLOAT_TOLERANCE, frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.batch_inputs import mux_units, resolve_batch_inputs
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_batch import (
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.batch import (
+    Attempt,
     ControlAmplitudeInputs,
     MultiplexedResonance,
     chosen_result,
     run_retry_rounds,
 )
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import (
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import (
     MAX_COARSE_CONTROL_AMPLITUDE,
-    detrended_phases,
-    rejection_reason,
+    AttemptFit,
+    describe_attempt,
+    evaluate_attempt,
     retry_amplitudes,
 )
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit as _AttemptFit
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import finite as _finite
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.quality import (
+    quality_warnings,
+    rejected_fit_warning,
+)
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
@@ -51,13 +51,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# A coarse control amplitude at or above this is at the drive ceiling.
-SATURATED_CONTROL_AMPLITUDE = 0.99
 DEFAULT_RETRY_POWER_OFFSETS_DB = (10.0, 20.0)
 DEFAULT_MIN_R2 = 0.5
-# The detrended fit replaces the raw one only when it improves R² by more than this.
-DETREND_MIN_R2_GAIN = 0.05
-LOW_FIT_R2 = "low_fit_r2"
 # Run parameters added after snapshots of this task were first recorded.
 SNAPSHOT_DEFAULTED_RUN_PARAMETERS = (
     "retry_power_offsets_db",
@@ -325,13 +320,17 @@ class CheckControlAmplitude(QubexTask):
             value.execution_id = execution_id
 
         amplitude = output_params_copy["coarse_control_amplitude"].value
-        warnings = self._quality_warnings(
-            None if amplitude is None else float(amplitude),
-            None if f0 is None or not fit_accepted else float(f0),
-            coarse_frequency,
+        fitted_frequency = None if f0 is None or not fit_accepted else float(f0)
+        sweep = (
+            None
+            if fitted_frequency is None or coarse_frequency is None
+            else self._build_frequency_range(coarse_frequency)
+        )
+        warnings = quality_warnings(
+            None if amplitude is None else float(amplitude), fitted_frequency, sweep
         )
         if not fit_accepted:
-            warnings.insert(0, self._rejected_fit_warning(result))
+            warnings.insert(0, rejected_fit_warning(result))
         return PostProcessResult(
             output_parameters=output_params_copy,
             figures=figures,
@@ -354,53 +353,6 @@ class CheckControlAmplitude(QubexTask):
             ),
         )
 
-    def _rejected_fit_warning(self, result: Mapping[str, Any]) -> TaskWarning:
-        """Why no attempt was accepted, naming the best observed R²."""
-        attempts = result.get("attempts") or []
-        min_r2 = _finite(result.get("min_r2"))
-        best_r2 = _finite(result.get("r2"))
-        best = "no converged fit" if best_r2 is None else f"best R²={best_r2:.3f}"
-        amplitude = _finite(result.get("control_amplitude"))
-        at = "" if amplitude is None else f" at control_amplitude={amplitude:.6g}"
-        gate = "" if min_r2 is None else f" (min R²={min_r2:g})"
-        reason = result.get("fit_reason")
-        detail = f"; {reason}" if reason else ""
-        return TaskWarning(
-            code=LOW_FIT_R2,
-            message=(
-                f"No sqrt-Lorentzian fit accepted over {len(attempts)} drive amplitude(s){gate}: "
-                f"{best}{at}{detail}; kept the input control_frequency"
-            ),
-        )
-
-    def _quality_warnings(
-        self,
-        amplitude: float | None,
-        fitted_frequency: float | None,
-        control_frequency: float | None,
-    ) -> list[TaskWarning]:
-        """Borderline signals on an accepted result: a saturated drive, or a fit at the sweep edge."""
-        warnings: list[TaskWarning] = []
-        if amplitude is not None and amplitude >= SATURATED_CONTROL_AMPLITUDE - FLOAT_TOLERANCE:
-            warnings.append(
-                TaskWarning(
-                    code="amplitude_saturated",
-                    message=(
-                        f"coarse_control_amplitude={amplitude:.6g} "
-                        f"(>= {SATURATED_CONTROL_AMPLITUDE})"
-                    ),
-                )
-            )
-        if fitted_frequency is not None and control_frequency is not None:
-            sweep = self._build_frequency_range(control_frequency)
-            if len(sweep) > 0:
-                edge = frequency_edge_warning(
-                    fitted_frequency, float(sweep[0]), float(sweep[-1]), range_name="sweep"
-                )
-                if edge is not None:
-                    warnings.append(edge)
-        return warnings
-
     def _run_value(self, name: str) -> Any:
         """A run parameter's value, or its declared default when the snapshot lacks it."""
         parameter = self.run_parameters.get(name)
@@ -415,104 +367,6 @@ class CheckControlAmplitude(QubexTask):
         for name in SNAPSHOT_DEFAULTED_RUN_PARAMETERS:
             if name not in self.run_parameters:
                 self.run_parameters[name] = self.run_spec[name].create_model()
-
-    def _evaluate_attempt(
-        self,
-        measured: Mapping[str, Any],
-        amplitude: float,
-        sweep: np.ndarray,
-        target_rabi_rate: float,
-        min_r2: float,
-        label: str,
-    ) -> _AttemptFit:
-        """Pick the raw or edge-detrended fit of one measurement and gate it.
-
-        A fit that passes the gate always wins over one that fails it, so a
-        better-R² detrended fit pinned at the sweep edge never replaces a passing
-        raw fit. Between two passing or two failing fits, the detrended one wins
-        only when it improves R² by at least ``DETREND_MIN_R2_GAIN``.
-        """
-        raw_r2 = _finite(measured.get("r2"))
-        raw_f0 = _finite(measured.get("f0"))
-        raw_estimated = _finite(measured.get("estimated_amplitude"))
-        raw = _AttemptFit(
-            control_amplitude=amplitude,
-            method="raw",
-            r2=raw_r2,
-            f0=raw_f0,
-            rabi_rate=_finite(measured.get("rabi_rate")),
-            estimated_amplitude=raw_estimated,
-            fig=measured.get("fig"),
-            **self._verdict(raw_r2, raw_f0, raw_estimated, sweep, min_r2),
-        )
-
-        detrended = self._detrended_fit(measured, amplitude, target_rabi_rate, label)
-        if detrended is None:
-            return raw
-        d_r2, d_f0, d_rabi, d_estimated, d_fig = detrended
-        candidate = _AttemptFit(
-            control_amplitude=amplitude,
-            method="detrended",
-            r2=d_r2,
-            f0=d_f0,
-            rabi_rate=d_rabi,
-            estimated_amplitude=d_estimated,
-            fig=d_fig if d_fig is not None else raw.fig,
-            **self._verdict(d_r2, d_f0, d_estimated, sweep, min_r2),
-        )
-        if candidate.accepted != raw.accepted:
-            return candidate if candidate.accepted else raw
-        if raw.r2 is None or d_r2 >= raw.r2 + DETREND_MIN_R2_GAIN:
-            return candidate
-        return raw
-
-    @staticmethod
-    def _verdict(
-        r2: float | None,
-        f0: float | None,
-        estimated_amplitude: float | None,
-        sweep: np.ndarray,
-        min_r2: float,
-    ) -> dict[str, Any]:
-        """The ``accepted`` and ``reason`` fields of an attempt fit."""
-        reason = rejection_reason(r2, f0, estimated_amplitude, sweep, min_r2)
-        return {"accepted": reason is None, "reason": reason or "passed"}
-
-    @staticmethod
-    def _detrended_fit(
-        measured: Mapping[str, Any], amplitude: float, target_rabi_rate: float, label: str
-    ) -> tuple[float, float | None, float | None, float | None, Any] | None:
-        """Refit the unwrapped phase after removing a line fitted to the sweep edges.
-
-        A sloped phase background tilts the raw sqrt-Lorentzian fit; removing it
-        recovers resonances the raw fit misses. Returns ``(r2, f0, rabi_rate,
-        estimated_amplitude, figure)``, or None without raw sweep data or a fit.
-        """
-        frequencies = measured.get("frequency_range")
-        phases = measured.get("phases")
-        if frequencies is None or phases is None:
-            return None
-        x = np.asarray(frequencies, dtype=float).ravel()
-        y = np.asarray(phases, dtype=float).ravel()
-        corrected = detrended_phases(x, y)
-        if corrected is None:
-            return None
-        try:
-            fit = fit_sqrt_lorentzian(
-                x, corrected, plot=False, target=label, title="Qubit resonance fit (detrended)"
-            )
-        except (RuntimeError, ValueError):
-            return None
-        r2 = _finite(fit.get("r2"))
-        if r2 is None:
-            return None
-        rabi_rate = _finite(fit.get("Omega"))
-        estimated = (
-            target_rabi_rate / rabi_rate * amplitude
-            if rabi_rate is not None and rabi_rate > 0.0
-            else None
-        )
-        return r2, _finite(fit.get("f0")), rabi_rate, _finite(estimated), fit.figure
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -561,7 +415,7 @@ class CheckControlAmplitude(QubexTask):
         # phases before fitting — the deprecated version fits raw phases that
         # wrap at ±π near resonance, which makes fit_sqrt_lorentzian unstable
         # (e.g. R²≈0 with nonsensical Omega).
-        attempts: list[tuple[Mapping[str, Any], _AttemptFit]] = []
+        attempts: list[Attempt] = []
         with self._modified_qubit_readout_frequencies(
             exp,
             qubit_label=label,
@@ -579,39 +433,15 @@ class CheckControlAmplitude(QubexTask):
                     n_shots=int(self.run_parameters["shots"].get_value()),
                     shot_interval=float(self.run_parameters["interval"].get_value()),
                 )
-                fit = self._evaluate_attempt(
+                fit = evaluate_attempt(
                     measured, amplitude, frequency_range, target_rabi_rate, min_r2, label
                 )
                 attempts.append((measured, fit))
-                run_logger(logger).info(
-                    f"[run] CheckControlAmplitude attempt for {label}: "
-                    f"control_amplitude={amplitude:.6g}, method={fit.method}, "
-                    f"R²={'n/a' if fit.r2 is None else f'{fit.r2:.3f}'}, "
-                    f"{'accepted' if fit.accepted else 'rejected'} ({fit.reason})"
-                )
+                run_logger(logger).info(f"[run] {describe_attempt(label, fit)}")
                 if fit.accepted:
                     break
 
-        measured, chosen = next(
-            ((m, f) for m, f in attempts if f.accepted),
-            max(attempts, key=lambda pair: -math.inf if pair[1].r2 is None else pair[1].r2),
-        )
-        result = dict(measured)
-        result.update(
-            {
-                "estimated_amplitude": chosen.estimated_amplitude,
-                "rabi_rate": chosen.rabi_rate,
-                "f0": chosen.f0,
-                "r2": chosen.r2,
-                "fig": chosen.fig,
-                "control_amplitude": chosen.control_amplitude,
-                "fit_method": chosen.method,
-                "fit_accepted": chosen.accepted,
-                "fit_reason": chosen.reason,
-                "min_r2": min_r2,
-                "attempts": [fit.summary() for _, fit in attempts],
-            }
-        )
+        result = chosen_result(attempts, min_r2)
 
         self.save_calibration(backend)
         return RunResult(raw_result={label: result})
@@ -693,16 +523,11 @@ class CheckControlAmplitude(QubexTask):
             allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
         )
 
-        def evaluate(label: str, amplitude: float, measured: Mapping[str, Any]) -> _AttemptFit:
-            fit = self._evaluate_attempt(
+        def evaluate(label: str, amplitude: float, measured: Mapping[str, Any]) -> AttemptFit:
+            fit = evaluate_attempt(
                 measured, amplitude, sweeps[label], target_rabi_rate, min_r2, label
             )
-            run_logger(logger).info(
-                f"[batch_run] CheckControlAmplitude attempt for {label}: "
-                f"control_amplitude={amplitude:.6g}, method={fit.method}, "
-                f"R²={'n/a' if fit.r2 is None else f'{fit.r2:.3f}'}, "
-                f"{'accepted' if fit.accepted else 'rejected'} ({fit.reason})"
-            )
+            run_logger(logger).info(f"[batch_run] {describe_attempt(label, fit)}")
             return fit
 
         plans = {

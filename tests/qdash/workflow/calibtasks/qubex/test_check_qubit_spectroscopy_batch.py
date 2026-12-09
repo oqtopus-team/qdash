@@ -14,6 +14,9 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import QubitTaskModel, RunParameterModel, TaskStatusModel
 from qdash.workflow.calibtasks.qubex import batch_inputs
 from qdash.workflow.calibtasks.qubex.cw import check_qubit_spectroscopy
+from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy import (
+    analysis as qubit_spectroscopy_analysis,
+)
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash.workflow.engine.task.executor import TaskExecutor
 
@@ -178,7 +181,7 @@ def test_postprocess_uses_each_qubits_window(monkeypatch) -> None:
     task, _ = _task(monkeypatch)
     _fake_shim(monkeypatch)
     monkeypatch.setattr(
-        check_qubit_spectroscopy,
+        qubit_spectroscopy_analysis,
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (go.Figure(), _f01(4.401)),
     )
@@ -201,7 +204,7 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     del calibrations["1"]["readout_amplitude"]
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
-        check_qubit_spectroscopy,
+        qubit_spectroscopy_analysis,
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
     )
@@ -254,7 +257,7 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
     task, _ = _task(monkeypatch)
     calls = _fake_shim(monkeypatch)
     monkeypatch.setattr(
-        check_qubit_spectroscopy,
+        qubit_spectroscopy_analysis,
         "estimate_and_mark_qubit_figure",
         lambda *_args, **_kwargs: (go.Figure(), _f01(4.2)),
     )

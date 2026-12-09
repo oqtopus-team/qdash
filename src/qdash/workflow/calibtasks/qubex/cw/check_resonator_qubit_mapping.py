@@ -9,23 +9,17 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-import numpy as np
 from typing_extensions import override
 
 from qdash.analysis.spectroscopy import (
     DEFAULT_MIN_WINDOW_GHZ,
     DEFAULT_READOUT_POWER_RETRY_STEP_DB,
-    MultiPowerMappingResult,
     QubitFrequencyWindowResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
-    create_mapping_grid_figure,
-    solve_resonator_qubit_mapping_multi_power,
-    withheld_mapped_qids,
 )
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.common.units import Unit
-from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -35,34 +29,40 @@ from qdash.datamodel.task import (
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
-    DEFAULT_MAX_READOUT_SPAN_GHZ,
-    multiplexed_qubit_spectroscopy,
-)
+from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.cw.mapping_readout_retry import (
+from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
+    StoredReadout,
+    apply_readout_override,
+    candidates_from,
+    describe_readout_groups,
+    parse_mux_readouts,
+    read_stored_readouts,
+)
+from qdash.workflow.calibtasks.qubex.cw._mapping.measurement import MappingSweep, loaded_labels
+from qdash.workflow.calibtasks.qubex.cw._mapping.readout_retry import (
     MappingState,
     retry_noisy_columns_at_lower_readout_power,
 )
-from qdash.workflow.calibtasks.qubex.cw.mapping_traces import extract_phase_traces
-from qdash.workflow.calibtasks.qubex.cw.mapping_windows import estimate_mapped_windows
-from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import (
-    DUPLICATE_CANDIDATE_TOLERANCE,
-    ReadoutGroups,
-    StoredReadout,
-    apply_readout_override,
-    assign_readout_groups,
-    candidates_from,
-    parse_stored_readouts,
-    stored_number,
+from qdash.workflow.calibtasks.qubex.cw._mapping.results import (
+    fill_outputs,
+    log_outcomes,
+    mapping_figure,
+    publication_error,
+    withholding_policy,
 )
-from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
+from qdash.workflow.calibtasks.qubex.cw._mapping.settings import (
+    default_drive_sweep,
+    validated_settings,
+)
+from qdash.workflow.calibtasks.qubex.cw._mapping.windows import estimate_mapped_windows
 from qdash.workflow.engine.progress import ProgressPlan
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Mapping
 
+    import numpy as np
     import plotly.graph_objs as go
 
     from qdash.workflow.backends.qubex import QubexBackend
@@ -79,14 +79,10 @@ DEFAULT_MAPPING_MIN_RESPONSE_SCORE = 5.0
 DEFAULT_MAPPING_MIN_MARGIN_RATIO = 2.0
 DEFAULT_RETRY_LOWER_POWER_OFFSETS_DB = (-10.0, -20.0)
 """Retry powers in dB below the lowest measured power for crosstalk-ambiguous MUXes."""
-MIN_RETRY_DRIVE_POWER_DB = -60.0
 MIN_RESONATOR_CANDIDATES = 2
 # A mapped qubit publishes over a measured, unmapped holder of its resonator once
 # its score there is this many times the holder's; ``None`` always withholds.
 WITHHELD_OVERRIDE_RATIO: float | None = 5.0
-_MappingMeasurement = tuple[
-    np.ndarray, np.ndarray, list[list[list[np.ndarray]]], MultiPowerMappingResult, dict[str, Any]
-]
 
 
 class CheckResonatorQubitMapping(QubexTask):
@@ -332,8 +328,6 @@ class CheckResonatorQubitMapping(QubexTask):
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
         return ProgressPlan(4, 16)
 
-    # ------------------------------------------------------------------ settings
-
     def _run_value(self, name: str) -> Any:
         parameter = self.run_parameters.get(name)
         if parameter is None:
@@ -345,77 +339,6 @@ class CheckResonatorQubitMapping(QubexTask):
         """Return the drive sweep, or None to let qubex choose its default band."""
         parameter = self.run_parameters["frequency_range"]
         return None if parameter.value is None else parameter.get_value()
-
-    def _drive_powers(self) -> np.ndarray:
-        """Return the measured drive powers in dB, ascending and without duplicates.
-
-        An explicit ``drive_power`` measures that single power instead of
-        ``power_range``, as runs recorded before ``power_range`` existed did.
-        """
-        drive_power = self._run_value("drive_power")
-        if drive_power is not None:
-            name, raw = "drive_power", np.array([float(drive_power)])
-        else:
-            power_range = self._run_value("power_range")
-            name = "power_range"
-            raw = np.asarray([] if power_range is None else power_range, dtype=float).ravel()
-        if raw.size == 0:
-            raise ValueError(f"{name} must contain at least one drive power")
-        if not np.all(np.isfinite(raw)) or np.any(raw > 0.0):
-            raise ValueError(
-                f"{name} must be finite and at most 0 dB (amplitude 1.0), got {raw.tolist()}"
-            )
-        return np.unique(raw)
-
-    def _retry_powers(self, powers: np.ndarray) -> list[float]:
-        """Return the lower drive powers to retry, in order and not yet measured."""
-        offsets = [
-            float(offset) for offset in self._run_value("retry_lower_power_offsets_db") or []
-        ]
-        if not all(math.isfinite(offset) and offset < 0.0 for offset in offsets):
-            raise ValueError(
-                f"retry_lower_power_offsets_db must be finite and negative, got {offsets}"
-            )
-        retry: list[float] = []
-        for offset in offsets:
-            power = max(float(powers.min()) + offset, MIN_RETRY_DRIVE_POWER_DB)
-            if not any(math.isclose(power, p, abs_tol=1e-6) for p in [*powers, *retry]):
-                retry.append(power)
-        return retry
-
-    def _readout_power_retry_step(self) -> float | None:
-        """Return the readout power step of the column retry, or None when disabled."""
-        value = self._run_value("readout_power_retry_step")
-        step = None if value is None else float(value)
-        if step is not None and (not math.isfinite(step) or step > 0.0):
-            raise ValueError(f"readout_power_retry_step must be finite and at most 0, got {step}")
-        return None if step == 0.0 else step
-
-    def _validated_settings(self) -> tuple[np.ndarray, list[float], float, float, float]:
-        """Return ``(powers, retry_powers, min_response_score, min_margin_ratio, window_width)``.
-
-        ``retry_powers`` is empty when an explicit ``drive_power`` is set. The
-        readout power retry step is validated here too, before anything is measured.
-        """
-        self._readout_power_retry_step()
-        powers = self._drive_powers()
-        retry_powers = self._retry_powers(powers)
-        if self._run_value("drive_power") is not None:
-            retry_powers = []
-        min_response_score = float(self._run_value("min_response_score"))
-        if not math.isfinite(min_response_score) or min_response_score <= 0.0:
-            raise ValueError(
-                f"min_response_score must be finite and positive, got {min_response_score}"
-            )
-        min_margin_ratio = float(self._run_value("min_margin_ratio"))
-        if not math.isfinite(min_margin_ratio) or min_margin_ratio < 1.0:
-            raise ValueError(
-                f"min_margin_ratio must be finite and at least 1.0, got {min_margin_ratio}"
-            )
-        window_width = float(self._run_value("window_width"))
-        if not math.isfinite(window_width) or window_width <= 0.0:
-            raise ValueError(f"window_width must be finite and positive, got {window_width}")
-        return powers, retry_powers, min_response_score, min_margin_ratio, window_width
 
     @override
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
@@ -431,22 +354,8 @@ class CheckResonatorQubitMapping(QubexTask):
         step = float(self._run_value("frequency_step"))
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
-
         exp = self.get_experiment(backend)
-        label = self.get_qubit_label(backend, qid)
-        system = exp.ctx.experiment_system
-        box = system.get_control_box_for_qubit(label)
-        start, stop, _default_step = box.traits.default_control_frequency_range
-        effective_stop = float(stop)
-        get_readout_box = getattr(system, "get_readout_box_for_qubit", None)
-        if callable(get_readout_box):
-            readout_box = get_readout_box(label)
-            readout_start = float(readout_box.traits.default_readout_frequency_range[0])
-            if math.isfinite(readout_start):
-                effective_stop = max(effective_stop, readout_start)
-        parameter.value = (float(start), effective_stop, step)
-
-    # ------------------------------------------------------------------ candidates
+        parameter.value = default_drive_sweep(exp, self.get_qubit_label(backend, qid), step)
 
     def _mux_qids(self, backend: QubexBackend, qid: str) -> list[str]:
         """Members of ``qid``'s MUX in local slot order, from the pinned MUX mapping."""
@@ -482,26 +391,10 @@ class CheckResonatorQubitMapping(QubexTask):
             self.run_parameters["resonator_candidates"] = parameter
         mux_qids = self._mux_qids(backend, qid)
         if parameter.value is not None and str(parameter.value).strip():
-            readouts = parse_stored_readouts(str(parameter.value))
-            outside = [readout.qid for readout in readouts if readout.qid not in mux_qids]
-            if outside:
-                raise ValueError(
-                    f"resonator_candidates lists qids {outside} outside MUX qubits {mux_qids}"
-                )
-            return readouts
-
-        readouts = []
-        for member in mux_qids:
-            data = self._stored_calibration(backend, member)
-            readout = StoredReadout(
-                qid=member,
-                readout_frequency=stored_number(data, "readout_frequency", "resonator_frequency"),
-                readout_amplitude=stored_number(data, "readout_amplitude"),
-                optimal_power=stored_number(data, "optimal_power"),
-            )
-            if readout.readout_frequency is None and readout.readout_amplitude is None:
-                continue
-            readouts.append(readout)
+            return parse_mux_readouts(str(parameter.value), mux_qids)
+        readouts = read_stored_readouts(
+            mux_qids, functools.partial(self._stored_calibration, backend)
+        )
         parameter.value = json.dumps([readout.to_json() for readout in readouts])
         return readouts
 
@@ -523,15 +416,6 @@ class CheckResonatorQubitMapping(QubexTask):
         except (TypeError, ValueError):
             return fallback
         return value if math.isfinite(value) else fallback
-
-    @staticmethod
-    def _loaded_qubit_labels(exp: Any) -> set[str] | None:
-        labels = getattr(exp, "qubit_labels", None)
-        if isinstance(labels, (list, tuple, set, frozenset)):
-            return {str(label) for label in labels}
-        return None
-
-    # ------------------------------------------------------------------ measurement
 
     def _measure_pair(
         self,
@@ -560,194 +444,24 @@ class CheckResonatorQubitMapping(QubexTask):
                 simultaneous_drive=self._run_value("simultaneous_drive"),
             )
 
-    def _readout_groups(
-        self, candidates: list[ResonatorCandidate], labels: Mapping[str, str]
-    ) -> ReadoutGroups | None:
-        """Return the simultaneous readout groups, or None to measure one pair at a time."""
-        if not self._run_value("multiplex_readout"):
-            return None
-        return assign_readout_groups(
-            candidates, labels, max_span_ghz=float(self._run_value("max_readout_span_ghz"))
+    def _sweep(self, exp: Any, labels: Mapping[str, str]) -> MappingSweep:
+        return MappingSweep(
+            exp=exp,
+            labels=labels,
+            frequency_range=self._frequency_range(),
+            shots=self._run_value("shots"),
+            interval=self._run_value("interval"),
+            simultaneous_drive=self._run_value("simultaneous_drive"),
+            multiplex_readout=bool(self._run_value("multiplex_readout")),
+            max_readout_span_ghz=float(self._run_value("max_readout_span_ghz")),
+            measure_pair=self._measure_pair,
+            task_name=self.name,
         )
-
-    def _measure_qubit(
-        self,
-        exp: Any,
-        label: str,
-        candidates: list[ResonatorCandidate],
-        frequency_range: Any,
-        powers: np.ndarray,
-        readout_groups: ReadoutGroups | None,
-    ) -> Iterator[tuple[ResonatorCandidate, Any]]:
-        """Yield the spectroscopy of driving ``label`` read out at each candidate, in order.
-
-        Without readout groups every pair is measured on its own. With them, each
-        group is one multiplexed measurement whose per-resonator payload has the
-        same shape as ``qubit_spectroscopy``'s.
-        """
-        if readout_groups is None:
-            for candidate in candidates:
-                yield candidate, self._measure_pair(exp, label, candidate, frequency_range, powers)
-            return
-        results: dict[int, Any] = {}
-        for group in readout_groups:
-            by_resonator = multiplexed_qubit_spectroscopy(
-                exp,
-                label,
-                [readout for _candidate, readout in group],
-                power_range=powers,
-                frequency_range=frequency_range,
-                n_shots=self._run_value("shots"),
-                shot_interval=self._run_value("interval"),
-                simultaneous_drive=self._run_value("simultaneous_drive"),
-            )
-            for candidate, readout in group:
-                results[candidate.candidate_index] = by_resonator[readout.resonator_label]
-        for candidate in candidates:
-            yield candidate, results[candidate.candidate_index]
-
-    def _measure_power_grid(
-        self,
-        exp: Any,
-        labels: Mapping[str, str],
-        candidates: list[ResonatorCandidate],
-        frequency_range: Any,
-        powers: np.ndarray,
-        frequencies: np.ndarray | None,
-        spectroscopy: dict[str, Any],
-        key_suffix: str = "",
-        readout_groups: ReadoutGroups | None = None,
-    ) -> tuple[np.ndarray | None, list[list[list[np.ndarray]]]]:
-        """Measure every (qubit, candidate) pair at ``powers``.
-
-        ``readout_groups`` reads the candidates of each group out together;
-        ``None`` measures one pair at a time. Returns the swept frequencies
-        (checked against ``frequencies`` when given) and one
-        ``[qubit][candidate]`` grid of phase traces per power.
-        """
-        traces_by_power: list[list[list[np.ndarray]]] = [[] for _ in powers]
-        for label in labels.values():
-            for power_grid in traces_by_power:
-                power_grid.append([])
-            with quel3_sweep_port_workaround(exp, label):
-                for candidate, result in self._measure_qubit(
-                    exp, label, candidates, frequency_range, powers, readout_groups
-                ):
-                    key = f"{label}@C{candidate.candidate_index}"
-                    spectroscopy[key + key_suffix] = result
-                    pair_frequencies, phases = extract_phase_traces(result, powers.size)
-                    if frequencies is None:
-                        frequencies = pair_frequencies
-                    elif pair_frequencies.shape != frequencies.shape or not np.allclose(
-                        pair_frequencies, frequencies
-                    ):
-                        raise ValueError(f"{key} swept different frequencies from the first pair")
-                    for power_grid, power_phases in zip(traces_by_power, phases, strict=True):
-                        power_grid[-1].append(power_phases)
-        return frequencies, traces_by_power
-
-    def _measure_retried_columns(
-        self,
-        exp: Any,
-        labels: Mapping[str, str],
-        *,
-        candidates: list[ResonatorCandidate],
-        powers: np.ndarray,
-        frequencies: np.ndarray | None,
-        spectroscopy: dict[str, Any],
-    ) -> tuple[np.ndarray | None, list[list[list[np.ndarray]]]]:
-        """Read every qubit out at only the retried ``candidates``, honoring multiplex_readout."""
-        return self._measure_power_grid(
-            exp,
-            labels,
-            candidates,
-            self._frequency_range(),
-            powers,
-            frequencies,
-            spectroscopy,
-            readout_groups=self._readout_groups(candidates, labels),
-        )
-
-    @staticmethod
-    def _has_crosstalk_ambiguity(mapping: ResonatorQubitMappingResult) -> bool:
-        """Whether a qubit won a candidate but missed ``min_margin_ratio``."""
-        return any(
-            outcome.status == "ambiguous" and outcome.candidate_position is not None
-            for outcome in mapping.outcomes.values()
-        )
-
-    def _measure_and_solve_with_retries(
-        self,
-        exp: Any,
-        labels: Mapping[str, str],
-        candidates: list[ResonatorCandidate],
-        powers: np.ndarray,
-        retry_powers: list[float],
-        readout_groups: ReadoutGroups | None,
-        thresholds: tuple[float, float],
-    ) -> _MappingMeasurement:
-        """Measure at ``powers``, retrying lower powers while crosstalk stays ambiguous.
-
-        ``thresholds`` is ``(min_response_score, min_margin_ratio)``. Returns
-        ``(frequencies, powers, traces_by_power, selection, spectroscopy)``.
-        """
-        frequency_range = self._frequency_range()
-        spectroscopy: dict[str, Any] = {}
-        measured, traces_by_power = self._measure_power_grid(
-            exp,
-            labels,
-            candidates,
-            frequency_range,
-            powers,
-            None,
-            spectroscopy,
-            readout_groups=readout_groups,
-        )
-        frequencies = np.array([]) if measured is None else measured
-
-        def solve() -> MultiPowerMappingResult:
-            return solve_resonator_qubit_mapping_multi_power(
-                frequencies,
-                traces_by_power,
-                list(labels),
-                candidates,
-                powers=powers.tolist(),
-                min_response_score=thresholds[0],
-                min_margin_ratio=thresholds[1],
-            )
-
-        selection = solve()
-        for retry_power in retry_powers:
-            if not self._has_crosstalk_ambiguity(selection.mapping):
-                break
-            run_logger(logger).info(
-                f"[{self.name}] a qubit that wins a candidate is still ambiguous; "
-                f"retrying at the lower drive power {retry_power:g} dB"
-            )
-            _, retry_grids = self._measure_power_grid(
-                exp,
-                labels,
-                candidates,
-                frequency_range,
-                np.array([retry_power], dtype=float),
-                frequencies,
-                spectroscopy,
-                key_suffix=f"@{retry_power:.12g}dB",  # distinct beyond the 1e-6 dB dedup
-                readout_groups=readout_groups,
-            )
-            # Keep powers ascending so traces_by_power[-1] stays the highest power.
-            order = np.argsort(np.append(powers, retry_power), kind="stable")
-            powers = np.append(powers, retry_power)[order]
-            traces_by_power = [[*traces_by_power, *retry_grids][index] for index in order]
-            selection = solve()
-        return frequencies, powers, traces_by_power, selection, spectroscopy
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Measure every (qubit, candidate) pair of the MUX and solve the mapping."""
-        initial_powers, retry_powers, min_response_score, min_margin_ratio, window_width = (
-            self._validated_settings()
-        )
+        settings = validated_settings(self._run_value)
         exp = self.get_experiment(backend)
         mux_qids = self._mux_qids(backend, qid)
         stored = self._resolve_stored_readouts(backend, qid)
@@ -758,21 +472,8 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"stored on MUX qubits {mux_qids}, found {len(candidates)}; run "
                 "CheckResonatorSpectroscopy first"
             )
-
-        loaded = self._loaded_qubit_labels(exp)
-        labels: dict[str, str] = {}
-        for member in mux_qids:
-            label = self.get_qubit_label(backend, member)
-            if loaded is not None and label not in loaded:
-                run_logger(logger).warning(
-                    f"{label} (qid={member}) is not loaded; it is not measured"
-                )
-                continue
-            labels[member] = label
-        if not labels:
-            raise ValueError(f"No qubit of MUX {mux_qids} is loaded in the experiment")
+        labels = loaded_labels(exp, mux_qids, functools.partial(self.get_qubit_label, backend))
         measured_qids = list(labels)
-
         run_logger(logger).info(
             f"[{self.name}] MUX qubits={measured_qids} candidates="
             + ", ".join(
@@ -781,63 +482,25 @@ class CheckResonatorQubitMapping(QubexTask):
             )
         )
 
-        readout_groups = self._readout_groups(candidates, labels)
+        sweep = self._sweep(exp, labels)
+        readout_groups = sweep.readout_groups(candidates)
         if readout_groups is not None:
             run_logger(logger).info(
                 f"[{self.name}] multiplexed readout groups: "
-                + " | ".join(
-                    ", ".join(
-                        f"C{candidate.candidate_index} on {readout.resonator_label}"
-                        for candidate, readout in group
-                    )
-                    for group in readout_groups
-                )
+                + describe_readout_groups(readout_groups)
             )
-
-        thresholds = (min_response_score, min_margin_ratio)
         frequencies, powers, traces_by_power, selection, spectroscopy = (
-            self._measure_and_solve_with_retries(
-                exp, labels, candidates, initial_powers, retry_powers, readout_groups, thresholds
-            )
+            sweep.measure_with_pair_fallback(candidates, settings, readout_groups)
         )
-        if (
-            readout_groups is not None
-            and any(len(group) > 1 for group in readout_groups)
-            and self._has_crosstalk_ambiguity(selection.mapping)
-        ):
-            run_logger(logger).info(
-                f"[{self.name}] multiplexed readout left crosstalk ambiguity; "
-                "falling back to single-pair readout for this MUX"
-            )
-            fallback = self._measure_and_solve_with_retries(
-                exp, labels, candidates, initial_powers, retry_powers, None, thresholds
-            )
-            fallback_mapped = len(fallback[3].mapping.mapped_qids)
-            mapped = len(selection.mapping.mapped_qids)
-            if fallback_mapped > mapped or (
-                fallback_mapped == mapped and not self._has_crosstalk_ambiguity(fallback[3].mapping)
-            ):
-                frequencies, powers, traces_by_power, selection, spectroscopy = fallback
-        # Unpublished qubits keep their stored resonator, so a mapped qubit must not
-        # publish a resonator that one of them still holds, unless the holder was
-        # measured unmapped and scores far below the mapped qubit on it.
-        retained: dict[str, float | None] = {}
-        retained.update(dict.fromkeys(mux_qids))
-        retained.update({readout.qid: readout.readout_frequency for readout in stored})
-        withhold = functools.partial(
-            withheld_mapped_qids,
-            retained_frequencies=retained,
-            tolerance=DUPLICATE_CANDIDATE_TOLERANCE,
-            min_override_ratio=WITHHELD_OVERRIDE_RATIO,
-        )
+        withhold = withholding_policy(stored, mux_qids, WITHHELD_OVERRIDE_RATIO)
         state = retry_noisy_columns_at_lower_readout_power(
             MappingState(candidates, traces_by_power, selection, withhold(selection.mapping)),
             frequencies=frequencies,
             powers=powers,
             qids=measured_qids,
-            step_db=self._readout_power_retry_step(),
-            thresholds=thresholds,
-            measure=functools.partial(self._measure_retried_columns, exp, labels),
+            step_db=settings.readout_power_retry_step,
+            thresholds=settings.thresholds,
+            measure=sweep.measure_retried_columns,
             withhold=withhold,
             spectroscopy=spectroscopy,
             task_name=self.name,
@@ -856,33 +519,25 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"({len(selection.mean_mapping.mapped_qids)} mapped)"
             )
         windows = estimate_mapped_windows(
-            frequencies, powers, traces_by_power, mapping, withheld, window_width, self.name
-        )
-        figure = create_mapping_grid_figure(
             frequencies,
-            traces_by_power[-1],
+            powers,
+            traces_by_power,
+            mapping,
+            withheld,
+            settings.window_width,
+            self.name,
+        )
+        figure = mapping_figure(
+            frequencies,
+            powers,
+            traces_by_power,
             mapping,
             [labels[member] for member in measured_qids],
             candidates,
-            withheld=withheld,
-            traces_by_power=traces_by_power,
-            powers=powers.tolist(),
-            windows={
-                member: (window.window_min, window.window_max)
-                for member, window in windows.items()
-                if window.window_min is not None and window.window_max is not None
-            },
+            withheld,
+            windows,
         )
-        set_figure_role(figure, "marked")
-        for member in measured_qids:
-            outcome = mapping.outcomes[member]
-            reason = withheld.get(member)
-            if reason is not None:
-                run_logger(logger).info(f"[{self.name}] qid={member} withheld: {reason}")
-            else:
-                run_logger(logger).info(
-                    f"[{self.name}] qid={member} {outcome.status}: {outcome.reason}"
-                )
+        log_outcomes(mapping, withheld, measured_qids, self.name)
 
         self.save_calibration(backend)
         return RunResult(
@@ -900,8 +555,6 @@ class CheckResonatorQubitMapping(QubexTask):
             }
         )
 
-    # ------------------------------------------------------------------ results
-
     @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
@@ -918,24 +571,10 @@ class CheckResonatorQubitMapping(QubexTask):
         """
         raw = run_result.raw_result
         mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
-        figure = cast("go.Figure", raw["fig"])
-        figures = [figure]
+        figures = [cast("go.Figure", raw["fig"])]
         member = canonical_qid(qid)
-
-        outcome = mapping.outcome(member)
-        error: str | None = None
         candidate = mapping.mapped_candidate(member)
-        withheld_reason = raw.get("withheld", {}).get(member)
-        if outcome is None:
-            error = f"Resonator mapping did not measure qid={qid}"
-        elif candidate is not None and withheld_reason is not None:
-            error = f"Resonator mapping for qid={qid} is withheld: {withheld_reason}"
-        elif candidate is None:
-            error = f"Resonator mapping is {outcome.status} for qid={qid}: {outcome.reason}"
-        elif not math.isfinite(candidate.frequency) or candidate.frequency <= 0.0:
-            error = f"Invalid mapped resonator frequency for qid={qid}: {candidate.frequency}"
-        elif not math.isfinite(candidate.readout_amplitude) or candidate.readout_amplitude <= 0.0:
-            error = f"Invalid mapped readout amplitude for qid={qid}: {candidate.readout_amplitude}"
+        error = publication_error(qid, member, mapping, raw.get("withheld", {}).get(member))
         if error is not None or candidate is None:
             message = error or f"Resonator mapping failed for qid={qid}"
             run_logger(logger).error(message)
@@ -944,22 +583,8 @@ class CheckResonatorQubitMapping(QubexTask):
             )
 
         output_parameters = copy.deepcopy(self.output_parameters)
-        output_parameters["resonator_frequency"].value = candidate.frequency
-        output_parameters["readout_amplitude"].value = candidate.readout_amplitude
-        if candidate.optimal_power is not None and math.isfinite(candidate.optimal_power):
-            output_parameters["optimal_power"].value = candidate.optimal_power
-        else:
-            del output_parameters["optimal_power"]
-        window = cast("dict[str, QubitFrequencyWindowResult]", raw.get("windows", {})).get(member)
-        if window is not None and window.window_min is not None and window.window_max is not None:
-            output_parameters["qubit_frequency_window_min"].value = window.window_min
-            output_parameters["qubit_frequency_window_max"].value = window.window_max
-        else:
-            del output_parameters["qubit_frequency_window_min"]
-            del output_parameters["qubit_frequency_window_max"]
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
-
+        windows = cast("dict[str, QubitFrequencyWindowResult]", raw.get("windows", {}))
+        fill_outputs(output_parameters, candidate, windows.get(member), execution_id)
         moved = (
             "" if candidate.source_qid == member else f" (moved from qid={candidate.source_qid})"
         )

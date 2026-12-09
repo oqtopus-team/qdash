@@ -13,7 +13,7 @@ import numpy as np
 
 from qdash.workflow.calibtasks.qubex._multiplexed_cw import multiplexed_measure_qubit_resonance
 from qdash.workflow.calibtasks.qubex.batch_inputs import required
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import AttemptFit
 from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_ports_workaround
 
 Attempt = tuple[Mapping[str, Any], AttemptFit]

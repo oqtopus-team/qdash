@@ -13,10 +13,11 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import RunParameterModel
 from qdash.workflow.calibtasks.qubex import batch_inputs
-from qdash.workflow.calibtasks.qubex.cw import control_amplitude_batch
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude import batch as control_amplitude_batch
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude import fit as control_amplitude_fit
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.batch import run_retry_rounds
+from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import AttemptFit
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import CheckControlAmplitude
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_batch import run_retry_rounds
-from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -95,7 +96,7 @@ def _task(monkeypatch: pytest.MonkeyPatch, *, multiplex: bool = True, **run: Any
     )
     monkeypatch.setattr(task, "get_resonator_label", lambda _backend, qid: f"RQ{int(qid):02d}")
     # The detrended refit needs real phase data; these tests gate on the raw fit.
-    monkeypatch.setattr(task, "_detrended_fit", lambda *_args: None)
+    monkeypatch.setattr(control_amplitude_fit, "detrended_fit", lambda *_args: None)
     return task, calibrations
 
 

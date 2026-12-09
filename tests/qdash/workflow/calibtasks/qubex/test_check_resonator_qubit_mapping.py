@@ -18,12 +18,17 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
 from qdash.workflow.calibtasks.qubex._multiplexed_sweep import MultiplexedReadout
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping, mapping_windows
+from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
+from qdash.workflow.calibtasks.qubex.cw._mapping import measurement as mapping_measurement
+from qdash.workflow.calibtasks.qubex.cw._mapping import results as mapping_results
+from qdash.workflow.calibtasks.qubex.cw._mapping import windows as mapping_windows
+from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import assign_readout_groups
+from qdash.workflow.calibtasks.qubex.cw._mapping.measurement import has_crosstalk_ambiguity
+from qdash.workflow.calibtasks.qubex.cw._mapping.settings import retry_powers
+from qdash.workflow.calibtasks.qubex.cw._mapping.traces import extract_phase_traces
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
-from qdash.workflow.calibtasks.qubex.cw.mapping_traces import extract_phase_traces
-from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import assign_readout_groups
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
 if TYPE_CHECKING:
@@ -593,15 +598,13 @@ def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) 
     exp = CrosstalkAmbiguousExperiment()
     task, backend = _make_task(monkeypatch, exp)
     figure_powers: list[list[float]] = []
-    create_figure = check_resonator_qubit_mapping.create_mapping_grid_figure
+    create_figure = mapping_results.create_mapping_grid_figure
 
     def recording_figure(*args: Any, **kwargs: Any) -> Any:
         figure_powers.append(kwargs["powers"])
         return create_figure(*args, **kwargs)
 
-    monkeypatch.setattr(
-        check_resonator_qubit_mapping, "create_mapping_grid_figure", recording_figure
-    )
+    monkeypatch.setattr(mapping_results, "create_mapping_grid_figure", recording_figure)
 
     run_result = task.run(backend, "0")
 
@@ -657,7 +660,7 @@ def test_retry_powers_are_floored_and_skip_measured_powers(monkeypatch) -> None:
     task, _backend = _make_task(monkeypatch, FakeExperiment())
     task.run_parameters["retry_lower_power_offsets_db"].value = [-15.0, -10.0, -50.0, -60.0]
 
-    assert task._retry_powers(np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
+    assert retry_powers(task._run_value, np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
 
 
 @pytest.mark.parametrize("offset", [0.0, 5.0, float("nan"), float("-inf")])
@@ -1010,9 +1013,7 @@ def _install_fake_multiplexing(
     def no_pair(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("multiplex_readout must not measure one pair at a time")
 
-    monkeypatch.setattr(
-        check_resonator_qubit_mapping, "multiplexed_qubit_spectroscopy", fake_multiplexed
-    )
+    monkeypatch.setattr(mapping_measurement, "multiplexed_qubit_spectroscopy", fake_multiplexed)
     monkeypatch.setattr(task, "_measure_pair", no_pair)
     return calls
 
@@ -1029,7 +1030,7 @@ def test_multiplex_readout_defaults_off_and_measures_pairs(monkeypatch) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
     monkeypatch.setattr(
-        check_resonator_qubit_mapping,
+        mapping_measurement,
         "multiplexed_qubit_spectroscopy",
         lambda *_args, **_kwargs: pytest.fail("multiplexed path used by default"),
     )
@@ -1198,7 +1199,7 @@ def _install_flagged_multiplexing(
     calls = _install_fake_multiplexing(monkeypatch, task)
     if allow_pairs:
         monkeypatch.setattr(task, "_measure_pair", measure_pair)
-    fake = check_resonator_qubit_mapping.multiplexed_qubit_spectroscopy
+    fake = mapping_measurement.multiplexed_qubit_spectroscopy
 
     def flagged(exp: MultiplexOnlyCrosstalkExperiment, *args: Any, **kwargs: Any) -> Any:
         exp.multiplexed = True
@@ -1207,7 +1208,7 @@ def _install_flagged_multiplexing(
         finally:
             exp.multiplexed = False
 
-    monkeypatch.setattr(check_resonator_qubit_mapping, "multiplexed_qubit_spectroscopy", flagged)
+    monkeypatch.setattr(mapping_measurement, "multiplexed_qubit_spectroscopy", flagged)
     return calls
 
 
@@ -1216,9 +1217,9 @@ def test_persistent_multiplexed_crosstalk_falls_back_to_single_pairs(monkeypatch
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["multiplex_readout"].value = True
     calls = _install_flagged_multiplexing(monkeypatch, task, allow_pairs=True)
-    monkeypatch.setattr(check_resonator_qubit_mapping, "run_logger", lambda fallback: fallback)
+    monkeypatch.setattr(mapping_measurement, "run_logger", lambda fallback: fallback)
 
-    with caplog.at_level("INFO", logger=check_resonator_qubit_mapping.logger.name):
+    with caplog.at_level("INFO", logger=mapping_measurement.logger.name):
         run_result = task.run(backend, "0")
 
     # Initial powers and both retries stay ambiguous when multiplexed.
@@ -1282,4 +1283,4 @@ def test_single_resonator_readout_groups_do_not_fall_back(monkeypatch) -> None:
 
     assert all(len(call["readouts"]) == 1 for call in calls)
     assert set(exp.modes) == {"multiplexed"}
-    assert task._has_crosstalk_ambiguity(raw["mapping"])
+    assert has_crosstalk_ambiguity(raw["mapping"])
