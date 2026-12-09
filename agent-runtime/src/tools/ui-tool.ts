@@ -13,7 +13,7 @@ import {
   validateUiSpec,
   type UiBlockPayload,
   type UiSpec,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 import {
   UI_INPUT_GROUPS,
   UI_TOOL_PARAMETERS,
@@ -28,7 +28,7 @@ export {
   UI_SPEC_LIMITS,
   validateUiSpec,
   type UiBlockPayload,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 
 /** A `ui` block read back from tool details, re-validated so replayed entries are checked too. */
 export function uiBlockFromDetails(details: unknown): UiBlockPayload | undefined {

@@ -1,5 +1,5 @@
 // See ui-tool.ts for why this path resolves in the image too.
-import { UI_SPEC_LIMITS } from "../../../ui/src/lib/agentUiSpec.ts";
+import { UI_SPEC_LIMITS } from "@oqtopus-team/agent-ui-spec";
 
 /**
  * Repairs to the tree shape of a `render_ui` spec that have exactly one safe

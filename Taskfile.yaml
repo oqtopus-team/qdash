@@ -355,8 +355,6 @@ tasks:
     method: checksum
     sources:
       - clients/typescript/src/**/*
-      # The bundled declarations inline the UI's generated schemas.
-      - ui/src/schemas/**/*
       - clients/typescript/package.json
       - clients/typescript/tsconfig*.json
       # build:client is defined in the root package.json.

@@ -21,7 +21,7 @@ import type { Spec } from "@json-render/core";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
 import { ChatMarkdown, ChatLink } from "@/features/chat/ChatMarkdown";
 import { ExpandablePlotlyChart } from "@/components/charts/ExpandablePlotlyChart";
-import { parseUiBlock, safeInternalHref, uiCatalog } from "@/lib/agentUiSpec";
+import { parseUiBlock, safeInternalHref, uiCatalog } from "@oqtopus-team/agent-ui-spec";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "error";
 

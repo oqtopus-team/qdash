@@ -32,7 +32,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
 
-import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
+import { startFakeAgentQDash } from "@oqtopus-team/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
 import { ALLOWLISTED_PACKAGES } from "../src/tools/allowed-tools.ts";
 import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
 import { bundledExtensions, createBundledResourceLoader, trustedBundleRoots } from "../src/config/bundled-extensions.ts";

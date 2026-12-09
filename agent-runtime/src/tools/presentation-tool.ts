@@ -13,7 +13,7 @@ import {
   uiSpecToText,
   validateUiSpec,
   type UiBlockPayload,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 
 type JsonObject = ClassifierContext["state"];
 

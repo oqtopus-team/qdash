@@ -6,7 +6,7 @@ import {
   uiSpecToText,
   validateUiSpec,
   type UiSpec,
-} from "../agentUiSpec";
+} from "@oqtopus-team/agent-ui-spec";
 
 const spec: UiSpec = {
   root: "card",
