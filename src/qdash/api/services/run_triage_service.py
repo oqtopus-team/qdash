@@ -1,6 +1,6 @@
 """Run a post-run Agent triage once, after the run's flow run ends.
 
-Lifecycle of ``RunDocument.triage``:
+Lifecycle of ``RunRecord.triage``:
 
 - ``pending``: recorded with the run at launch (or by a manual trigger). The lifecycle sweep
   reads Prefect for every dispatched run whose triage is pending.
@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
 
 from qdash.agent.config import load_agent_config
 from qdash.api.services import calibration_session_lifecycle as lifecycle
@@ -65,16 +64,17 @@ from qdash.datamodel.run_triage import (
     RunTriageState,
     RunTriageStatus,
 )
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository import run_triage
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     import threading
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from qdash.api.services.agent_session import AgentSessionService
+    from qdash.repository.run_dispatch import RunRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -120,7 +120,7 @@ class RunTriageService:
     # -- Claims --------------------------------------------------------------------------
 
     @staticmethod
-    def claim(run_id: str) -> RunDocument | None:
+    def claim(run_id: str) -> RunRecord | None:
         """Take a pending triage for this process: ``pending`` -> ``evaluating_gate``.
 
         One conditional update, so of any number of processes exactly one gets the run. The
@@ -130,58 +130,31 @@ class RunTriageService:
         The returned run is the document the conditional update wrote, never a later read,
         so a slow claim cannot adopt a newer attempt's ``attempt_id``.
         """
-        timestamp = now()
         attempt_id = new_attempt_id()
-        claimed = RunDocument.get_collection().find_one_and_update(
-            {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
-            {
-                "$set": {
-                    "triage.status": RunTriageStatus.EVALUATING_GATE.value,
-                    "triage.attempt_id": attempt_id,
-                    "triage.started_at": timestamp,
-                    "triage.error": None,
-                }
-            },
-            return_document=ReturnDocument.AFTER,
-        )
+        claimed = run_triage.claim_pending(run_id, attempt_id=attempt_id, started_at=now())
         return _claimed_run(claimed, attempt_id)
 
     @staticmethod
     def skip_unfinished(run_id: str, end: RunFlowEndState) -> bool:
         """Close a pending triage of a cancelled or crashed run without evaluating it."""
-        timestamp = now()
-        result = RunDocument.get_collection().update_one(
-            {"run_id": run_id, "triage.status": RunTriageStatus.PENDING.value},
-            {
-                "$set": {
-                    "triage.status": RunTriageStatus.SKIPPED_CLEAN.value,
-                    "triage.summary": _skipped_summary(end),
-                    "triage.started_at": timestamp,
-                    "triage.completed_at": timestamp,
-                }
-            },
-        )
-        return int(result.modified_count) == 1
+        return run_triage.skip_pending(run_id, summary=_skipped_summary(end), at=now())
 
     # -- Gate ----------------------------------------------------------------------------
 
     @staticmethod
-    def gate_results(run: RunDocument) -> list[GateTaskResult]:
+    def gate_results(run: RunRecord) -> list[GateTaskResult]:
         """Every task result of the run's step executions, as the gate reads them."""
-        executions = ExecutionHistoryDocument.find(execution_scope_of_run(run)).run()
+        executions = MongoExecutionHistoryRepository().find(execution_scope_of_run(run))
         execution_ids = [execution.execution_id for execution in executions]
         if not execution_ids:
             return []
-        docs = (
-            TaskResultHistoryDocument.find(
-                {
-                    "project_id": run.project_id,
-                    "chip_id": run.chip_id,
-                    "execution_id": {"$in": execution_ids},
-                }
-            )
-            .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
+        docs = MongoTaskResultHistoryRepository().find(
+            {
+                "project_id": run.project_id,
+                "chip_id": run.chip_id,
+                "execution_id": {"$in": execution_ids},
+            },
+            sort=[("start_at", SortDirection.ASCENDING)],
         )
         return [
             GateTaskResult(
@@ -198,12 +171,12 @@ class RunTriageService:
             for doc in docs
         ]
 
-    def evaluate(self, run: RunDocument) -> TriageGateResult:
+    def evaluate(self, run: RunRecord) -> TriageGateResult:
         return evaluate_triage_gate(self.gate_results(run))
 
     # -- Execution -----------------------------------------------------------------------
 
-    async def execute(self, run: RunDocument, end: RunFlowEndState | None = None) -> None:
+    async def execute(self, run: RunRecord, end: RunFlowEndState | None = None) -> None:
         """Run a claimed triage attempt to its end; every failure is recorded on the run.
 
         Every write names the attempt, so once a newer attempt claimed the run (after this
@@ -226,7 +199,7 @@ class RunTriageService:
             await asyncio.to_thread(attempt.fail, f"{type(exc).__name__}: {exc}")
 
     async def _execute(
-        self, run: RunDocument, attempt: _Attempt, end: RunFlowEndState | None
+        self, run: RunRecord, attempt: _Attempt, end: RunFlowEndState | None
     ) -> None:
         if run.triage is None:
             return
@@ -290,7 +263,7 @@ class RunTriageService:
 
         shown = run if end is None else run.model_copy(update={"flow_end_state": end})
         opening = build_triage_opening(
-            run=cast("RunDocument", shown),
+            run=cast("RunRecord", shown),
             gate=gate,
             config=config,
             agent_session_id=agent_session_id,
@@ -344,7 +317,7 @@ class RunTriageService:
 
     def _open_agent_session(
         self,
-        run: RunDocument,
+        run: RunRecord,
         gate: TriageGateResult,
         config: RunTriageConfig,
         username: str,
@@ -391,7 +364,7 @@ class RunTriageService:
 
     async def _open_agent_session_safely(
         self,
-        run: RunDocument,
+        run: RunRecord,
         gate: TriageGateResult,
         config: RunTriageConfig,
         username: str,
@@ -421,7 +394,7 @@ class RunTriageService:
             raise
 
     async def _close_agent_session(
-        self, run: RunDocument, agent_session_id: str, username: str
+        self, run: RunRecord, agent_session_id: str, username: str
     ) -> None:
         """Stop a recovery session this attempt opened but will not use.
 
@@ -469,23 +442,7 @@ class RunTriageService:
         many long-running older runs never keep a run that ended later from being reached.
         """
         limit = limit or self._sweep_batch
-        query: dict[str, Any] = {
-            "triage.status": RunTriageStatus.PENDING.value,
-            "status": RunDispatchStatus.DISPATCHED.value,
-            "flow_run_id": {"$nin": [None, ""]},
-        }
-        if self._cursor is not None:
-            requested_at, run_id = self._cursor
-            query["$or"] = [
-                {"requested_at": {"$gt": requested_at}},
-                {"requested_at": requested_at, "run_id": {"$gt": run_id}},
-            ]
-        runs = (
-            RunDocument.find(query)
-            .sort([("requested_at", SortDirection.ASCENDING), ("run_id", SortDirection.ASCENDING)])
-            .limit(limit)
-            .run()
-        )
+        runs = run_triage.list_pending(after=self._cursor, limit=limit)
         # A short page reached the newest pending run: the next call starts over.
         self._cursor = (runs[-1].requested_at, runs[-1].run_id) if len(runs) == limit else None
         bound = [run for run in runs if dispatch_status(run) == RunDispatchStatus.DISPATCHED]
@@ -526,8 +483,8 @@ class RunTriageService:
         return started
 
     async def _claim_and_spawn(
-        self, claim: Callable[[], RunDocument | None], end: RunFlowEndState
-    ) -> RunDocument | None:
+        self, claim: Callable[[], RunRecord | None], end: RunFlowEndState
+    ) -> RunRecord | None:
         """Claim a triage in a thread and start it, never leaving a claim unrun.
 
         A cancellation while the claim runs still waits for the claim to land; a claim that
@@ -632,9 +589,9 @@ def authorized_token(username: str, project_id: str) -> str:
     """
     from qdash.api.lib.project import get_project_context_editor
     from qdash.api.schemas.auth import User
-    from qdash.dbmodel.user import UserDocument
+    from qdash.repository.user import MongoUserRepository
 
-    user = UserDocument.find_one({"username": username}).run()
+    user = MongoUserRepository().find_by_username(username)
     if user is None or user.disabled:
         raise TriageRefusedError(f"User {username} no longer exists or is disabled")
     if not user.access_token:
@@ -660,31 +617,22 @@ def authorized_token(username: str, project_id: str) -> str:
 def fail_stale_triages() -> int:
     """Record ``failed`` for triages claimed longer than ``TRIAGE_STALE_AFTER`` ago."""
     timestamp = now()
-    result = RunDocument.get_collection().update_many(
-        {
-            "triage.status": {"$in": list(_ACTIVE)},
-            "triage.started_at": {"$lt": timestamp - TRIAGE_STALE_AFTER},
-        },
-        {
-            "$set": {
-                "triage.status": RunTriageStatus.FAILED.value,
-                "triage.error": "The triage did not finish; the API process running it stopped",
-                "triage.completed_at": timestamp,
-            }
-        },
+    return run_triage.fail_stale(
+        statuses=_ACTIVE,
+        started_before=timestamp - TRIAGE_STALE_AFTER,
+        error="The triage did not finish; the API process running it stopped",
+        at=timestamp,
     )
-    return int(result.modified_count)
 
 
-def _load(run_id: str) -> RunDocument | None:
-    return RunDocument.find_one({"run_id": run_id}).run()
+def _load(run_id: str) -> RunRecord | None:
+    return run_triage.find_run(run_id)
 
 
-def _claimed_run(raw: Mapping[str, Any] | None, attempt_id: str) -> RunDocument | None:
+def _claimed_run(run: RunRecord | None, attempt_id: str) -> RunRecord | None:
     """The run exactly as a claim wrote it, or None when the claim matched nothing."""
-    if raw is None:
+    if run is None:
         return None
-    run = cast("RunDocument", RunDocument.model_validate(raw))
     if run.triage is None or run.triage.attempt_id != attempt_id:
         # Unreachable for a conditional update that returns its own write; never adopt another.
         return None
@@ -702,7 +650,7 @@ def _busy_detail(run_id: str) -> str:
     return f"A triage of run {run_id} is already running"
 
 
-async def _settle_cancelled_claim(pending: asyncio.Future[RunDocument | None]) -> None:
+async def _settle_cancelled_claim(pending: asyncio.Future[RunRecord | None]) -> None:
     """Fail the exact attempt a claim cancelled in flight still wrote, if it wrote one."""
     try:
         claimed = await pending
@@ -715,14 +663,8 @@ async def _settle_cancelled_claim(pending: asyncio.Future[RunDocument | None]) -
     await asyncio.to_thread(attempt.fail, STOPPED_WITH_API)
 
 
-def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> RunDocument:
-    run = RunDocument.find_one(
-        {
-            "project_id": project_id,
-            "calibration_session_id": calibration_session_id,
-            "run_id": run_id,
-        }
-    ).run()
+def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> RunRecord:
+    run = run_triage.find_session_run(project_id, calibration_session_id, run_id)
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -731,7 +673,7 @@ def _session_run(project_id: str, calibration_session_id: str, run_id: str) -> R
     return run
 
 
-def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDocument | None:
+def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunRecord | None:
     """Record a hand-started triage already claimed, unless one of the run is active."""
     timestamp = now()
     state = RunTriageState(
@@ -742,17 +684,7 @@ def _claim_manual(run_id: str, config: RunTriageConfig, username: str) -> RunDoc
     )
     # Stored as a date, not JSON text, so the stale check compares it.
     stored = {**state.model_dump(mode="json"), "started_at": timestamp}
-    claimed = RunDocument.get_collection().find_one_and_update(
-        {
-            "run_id": run_id,
-            "$or": [
-                {"triage": None},
-                {"triage.status": {"$in": [value.value for value in SETTLED_TRIAGE_STATUSES]}},
-            ],
-        },
-        {"$set": {"triage": stored}},
-        return_document=ReturnDocument.AFTER,
-    )
+    claimed = run_triage.claim_settled(run_id, stored, settled=SETTLED_TRIAGE_STATUSES)
     return _claimed_run(claimed, cast("str", state.attempt_id))
 
 
@@ -772,38 +704,30 @@ class _Attempt:
     run_id: str
     attempt_id: str
 
-    def _held(self, statuses: Sequence[str]) -> dict[str, Any]:
-        return {
-            "run_id": self.run_id,
-            "triage.attempt_id": self.attempt_id,
-            "triage.status": {"$in": list(statuses)},
-        }
-
     def transition(self, expected: RunTriageStatus, **fields: Any) -> bool:
         """Write triage fields only while this attempt holds the run in ``expected``."""
         values = {
-            f"triage.{name}": value.value if isinstance(value, RunTriageStatus) else value
+            name: value.value if isinstance(value, RunTriageStatus) else value
             for name, value in fields.items()
         }
-        result = RunDocument.get_collection().update_one(
-            self._held([expected.value]), {"$set": values}
+        return run_triage.write_attempt(
+            self.run_id, self.attempt_id, statuses=[expected.value], fields=values
         )
-        return int(result.matched_count) == 1
 
     def fail(self, error: str) -> None:
-        RunDocument.get_collection().update_one(
-            self._held(_ACTIVE),
-            {
-                "$set": {
-                    "triage.status": RunTriageStatus.FAILED.value,
-                    "triage.error": error[:2_000],
-                    "triage.completed_at": now(),
-                }
+        run_triage.write_attempt(
+            self.run_id,
+            self.attempt_id,
+            statuses=_ACTIVE,
+            fields={
+                "status": RunTriageStatus.FAILED.value,
+                "error": error[:2_000],
+                "completed_at": now(),
             },
         )
 
 
-def _joinable_session(run: RunDocument, username: str) -> str | None:
+def _joinable_session(run: RunRecord, username: str) -> str | None:
     """The run's calibration session when the agent session may join it, else None.
 
     An automatic session usually closes once its run ended; the agent session then gets an
@@ -812,11 +736,9 @@ def _joinable_session(run: RunDocument, username: str) -> str | None:
     if run.calibration_session_id is None:
         return None
     from qdash.datamodel.calibration_session import CalibrationSessionStatus
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+    from qdash.repository.calibration_session import MongoCalibrationSessionRepository
 
-    session = CalibrationSessionDocument.find_one(
-        {"project_id": run.project_id, "calibration_session_id": run.calibration_session_id}
-    ).run()
+    session = MongoCalibrationSessionRepository().find(run.project_id, run.calibration_session_id)
     if (
         session is None
         or session.status != CalibrationSessionStatus.OPEN

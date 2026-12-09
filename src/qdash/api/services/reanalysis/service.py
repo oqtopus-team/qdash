@@ -54,7 +54,7 @@ if TYPE_CHECKING:
         EstimateQubitFrequencyConfig,
         EstimateResonatorFrequencyConfig,
     )
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -406,7 +406,7 @@ class ReanalysisService:
         qid: str,
         task_name: str,
         source_task_id: str | None,
-    ) -> TaskResultHistoryDocument:
+    ) -> TaskResultHistoryRecord:
         return source_loader.load_source_doc(
             project_id=project_id,
             chip_id=chip_id,
@@ -416,7 +416,7 @@ class ReanalysisService:
         )
 
     @staticmethod
-    def _load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:
+    def _load_raw_figure(doc: TaskResultHistoryRecord) -> go.Figure:
         return source_loader.load_raw_figure(doc)
 
     @staticmethod

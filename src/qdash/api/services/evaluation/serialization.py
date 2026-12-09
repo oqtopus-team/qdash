@@ -19,8 +19,7 @@ from qdash.datamodel.evaluation import (
 
 if TYPE_CHECKING:
     from qdash.api.services.evaluation.models import EvaluationRecord
-    from qdash.dbmodel.evaluation import EvaluationDocument
-    from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+    from qdash.repository.evaluation import EvaluationRunRecord, TaskEvaluationRecord
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +27,12 @@ TaskFigures = dict[str, tuple[list[str], list[str]]]
 """Figure and JSON figure paths of task results, keyed by task ID."""
 
 
-def _success(doc: EvaluationDocument) -> bool:
+def _success(doc: TaskEvaluationRecord) -> bool:
     diagnosis = doc.output.diagnosis if doc.output else None
     return isinstance(diagnosis, dict) and diagnosis.get("success") is True
 
 
-def to_item(doc: EvaluationDocument, figures: TaskFigures | None = None) -> EvaluationItem:
+def to_item(doc: TaskEvaluationRecord, figures: TaskFigures | None = None) -> EvaluationItem:
     """The API view of one evaluation, with the figures of its task result."""
     figure_path, json_figure_path = (figures or {}).get(doc.task_id, ([], []))
     return EvaluationItem(
@@ -61,7 +60,7 @@ def to_item(doc: EvaluationDocument, figures: TaskFigures | None = None) -> Eval
 
 
 def run_summary(
-    run: EvaluationRunDocument, evaluations: list[EvaluationDocument]
+    run: EvaluationRunRecord, evaluations: list[TaskEvaluationRecord]
 ) -> EvaluationRunSummary:
     """The run with counts derived from its evaluations."""
     completed = [doc for doc in evaluations if doc.status == "completed"]

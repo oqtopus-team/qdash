@@ -17,8 +17,7 @@ from qdash.api.services.pi_chat import thinking_level
 
 if TYPE_CHECKING:
     from qdash.api.schemas.evaluation import EvaluationRunSummary
-    from qdash.dbmodel.evaluation import EvaluationDocument
-    from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+    from qdash.repository.evaluation import EvaluationRunRecord, TaskEvaluationRecord
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +132,8 @@ class RunsPage:
 class RunSelection:
     """A created run, its queued evaluations, and why entities were left out."""
 
-    run: EvaluationRunDocument
-    evaluations: list[EvaluationDocument]
+    run: EvaluationRunRecord
+    evaluations: list[TaskEvaluationRecord]
     skipped: dict[str, str] = field(default_factory=dict)
 
 

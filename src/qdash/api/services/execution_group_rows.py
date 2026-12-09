@@ -47,15 +47,13 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentDecisionDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
+from qdash.repository.agent_session import (
+    AgentActionRecord,
+    AgentSessionRecord,
+    MongoAgentSessionRepository,
 )
-from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.repository.execution_history import ExecutionListRow
+from qdash.repository.calibration_session import MongoCalibrationSessionRepository
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -159,32 +157,27 @@ def page_items(
     )
     executions = {
         doc.execution_id: doc
-        for doc in ExecutionHistoryDocument.find(
-            {"project_id": project_id, "execution_id": {"$in": execution_ids}}
+        for doc in MongoExecutionHistoryRepository().list_rows_by_ids(
+            project_id=project_id, execution_ids=execution_ids
         )
-        .project(ExecutionListRow)
-        .run()
     }
-    sessions: dict[str, AgentSessionDocument] = {}
-    actions: dict[str, list[AgentActionDocument]] = {}
+    agent_sessions = MongoAgentSessionRepository()
+    sessions: dict[str, AgentSessionRecord] = {}
+    actions: dict[str, list[AgentActionRecord]] = {}
     open_interventions: Counter[str] = Counter()
     decisions: Counter[str] = Counter()
     if session_ids:
-        scope = {"project_id": project_id, "session_id": {"$in": session_ids}}
-        for session in AgentSessionDocument.find(scope).run():
+        for session in agent_sessions.list_sessions(project_id, session_ids):
             sessions[session.session_id] = session
-        for action in AgentActionDocument.find(scope).run():
+        for action in agent_sessions.list_actions(project_id, session_ids):
             actions.setdefault(action.session_id, []).append(action)
         for session in sessions.values():
             # Actions counted by the session but not written to their collection yet.
             actions[session.session_id] = with_pending(session, actions.get(session.session_id, []))
-        for doc in AgentInterventionDocument.get_collection().find(
-            {**scope, "status": {"$in": sorted(UNANSWERED_INTERVENTION_STATUSES)}},
-            {"_id": 0, "session_id": 1},
-        ):
-            open_interventions[str(doc["session_id"])] += 1
-        for doc in AgentDecisionDocument.get_collection().find(scope, {"_id": 0, "session_id": 1}):
-            decisions[str(doc["session_id"])] += 1
+        open_interventions = agent_sessions.count_interventions(
+            project_id, session_ids, statuses=UNANSWERED_INTERVENTION_STATUSES
+        )
+        decisions = agent_sessions.count_decisions(project_id, session_ids)
     # Every agent session of every calibration session row, for the targets and counts.
     all_nested = sorted(
         {agent_id for cs_id in cs_ids for agent_id in calib.agents.get(cs_id, [])} - set(sessions)
@@ -193,13 +186,7 @@ def page_items(
         s.session_id: list(s.policy.qids) for s in sessions.values()
     }
     if all_nested:
-        for doc in AgentSessionDocument.get_collection().find(
-            {"project_id": project_id, "session_id": {"$in": all_nested}},
-            {"_id": 0, "session_id": 1, "policy.qids": 1},
-        ):
-            nested_qids[str(doc["session_id"])] = [
-                str(q) for q in (doc.get("policy") or {}).get("qids") or []
-            ]
+        nested_qids.update(agent_sessions.policy_qids(project_id, all_nested))
     cs_decisions = _calibration_decisions(project_id, cs_ids)
 
     # Calibration sessions and reported origins of every execution on the page, and the
@@ -324,21 +311,7 @@ def _calibration_decisions(
         return found
     docs = cast(
         "Iterable[CalibrationDecisionProjection]",
-        CalibrationDecisionDocument.get_collection()
-        .find(
-            {"project_id": project_id, "calibration_session_id": {"$in": cs_ids}},
-            {
-                "_id": 0,
-                "decision_id": 1,
-                "calibration_session_id": 1,
-                "recorded_at": 1,
-                "quota_slot": 1,
-                "conclusion": 1,
-                "supersedes_decision_id": 1,
-                "experiment.target": 1,
-            },
-        )
-        .sort([("recorded_at", 1), ("quota_slot", 1)]),
+        MongoCalibrationSessionRepository().list_decision_rows(project_id, cs_ids),
     )
     for doc in docs:
         found.setdefault(str(doc["calibration_session_id"]), []).append(doc)

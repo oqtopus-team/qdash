@@ -7,7 +7,7 @@ history persistence operations.
 import logging
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Any, ClassVar, TypeAlias
+from typing import Annotated, Any, ClassVar, TypeAlias, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,13 @@ logger = logging.getLogger(__name__)
 # The stored execution this repository returns. Services name it through this alias so they
 # depend on the repository's contract, not on the persistence model.
 ExecutionHistoryRecord: TypeAlias = ExecutionHistoryDocument
+
+
+class ExecutionHeadRow(TypedDict, total=False):
+    """An execution's ID and start, as stored, for ordering rows of a list."""
+
+    execution_id: str
+    start_at: datetime | None
 
 
 class ExecutionStartRow(BaseModel):
@@ -140,11 +147,42 @@ class MongoExecutionHistoryRepository:
         project_id: str,
         chip_id: str,
         started_between: tuple[datetime, datetime] | None = None,
+        excluding: Sequence[str] | None = None,
     ) -> int:
-        """Count a chip's executions, with the same optional window as ``list_by_chip``."""
-        return ExecutionHistoryDocument.find(
-            self._chip_query(project_id, chip_id, started_between)
-        ).count()
+        """Count a chip's executions, with the same optional window as ``list_by_chip``.
+
+        ``excluding`` leaves out the executions with those IDs.
+        """
+        query = self._chip_query(project_id, chip_id, started_between)
+        if excluding is not None:
+            query["execution_id"] = {"$nin": list(excluding)}
+        return ExecutionHistoryDocument.find(query).count()
+
+    def list_heads_by_chip(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        started_between: tuple[datetime, datetime] | None,
+        excluding: Sequence[str],
+        limit: int,
+    ) -> list[ExecutionHeadRow]:
+        """The ID and start of a chip's newest executions, except those in ``excluding``.
+
+        Newest first; executions started at the same instant are ordered by ID, so the
+        order is stable across reads. Only the two fields are read.
+        """
+        query = self._chip_query(project_id, chip_id, started_between)
+        query["execution_id"] = {"$nin": list(excluding)}
+        cursor = (
+            ExecutionHistoryDocument.get_collection()
+            .find(query, {"_id": 0, "execution_id": 1, "start_at": 1})
+            .sort(
+                [("start_at", SortDirection.DESCENDING), ("execution_id", SortDirection.DESCENDING)]
+            )
+            .limit(limit)
+        )
+        return [ExecutionHeadRow(**row) for row in cursor]
 
     def list_started_since(
         self,
@@ -281,3 +319,22 @@ class MongoExecutionHistoryRepository:
         return ExecutionHistoryDocument.find(
             {"project_id": project_id, "execution_id": {"$in": list(execution_ids)}}
         ).run()
+
+    def list_rows_by_ids(
+        self,
+        *,
+        project_id: str,
+        execution_ids: Sequence[str],
+    ) -> list[ExecutionListRow]:
+        """A project's executions with the given IDs as list rows, in one query."""
+        return (
+            ExecutionHistoryDocument.find(
+                {"project_id": project_id, "execution_id": {"$in": list(execution_ids)}}
+            )
+            .project(ExecutionListRow)
+            .run()
+        )
+
+    def find(self, query: dict[str, Any]) -> list[ExecutionHistoryDocument]:
+        """The executions matching a query built by a service, such as a run's step scope."""
+        return ExecutionHistoryDocument.find(query).run()

@@ -15,7 +15,7 @@ import math
 import time
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
-from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSteer
+from qdash.repository.agent_chat_session import AgentChatMessage, AgentChatSteer
 
 if TYPE_CHECKING:
     from collections.abc import Callable

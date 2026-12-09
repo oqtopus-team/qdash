@@ -14,7 +14,7 @@ import base64
 import logging
 import os
 from contextlib import contextmanager, suppress
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
@@ -43,9 +43,11 @@ from qdash.api.services.pi_evaluation_service import (
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.evaluation import EvaluationVerdictIssue, EvaluationVerdictModel
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.evaluation import (
+    EvaluationRunRecord,
+    MongoEvaluationRepository,
+    TaskEvaluationRecord,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Collection, Generator
@@ -83,9 +85,11 @@ class EvaluationService:
         *,
         concurrency: int = DEFAULT_CONCURRENCY,
         evaluate: Callable[..., Awaitable[JsonObject]] = evaluate_task_result,
+        evaluation_repository: MongoEvaluationRepository | None = None,
     ) -> None:
         self._task_result_repo = task_result_repository
-        self._selector = RunSelector(chip_repository, task_result_repository)
+        self._evaluations = evaluation_repository or MongoEvaluationRepository()
+        self._selector = RunSelector(chip_repository, task_result_repository, self._evaluations)
         self._concurrency = max(1, concurrency)
         self._evaluate = evaluate
         # Background runs, referenced so the event loop does not drop them.
@@ -155,7 +159,7 @@ class EvaluationService:
         run = lifecycle.find_run(run_id)
         if run is None:
             return
-        pending = EvaluationDocument.find({"run_id": run_id, "status": "pending"}).to_list()
+        pending = self._evaluations.list_run_evaluations([run_id], statuses=["pending"])
         semaphore = asyncio.Semaphore(self._concurrency)
         model: dict[str, str] | None = None
         thinking: str | None = None
@@ -164,7 +168,7 @@ class EvaluationService:
         evaluation_model = model_from_identity(run.evaluation_model)
         heartbeat = asyncio.create_task(lifecycle.heartbeat(run_id))
 
-        async def one(doc: EvaluationDocument) -> None:
+        async def one(doc: TaskEvaluationRecord) -> None:
             async with semaphore:
                 await self._evaluate_one(
                     doc,
@@ -186,8 +190,8 @@ class EvaluationService:
 
     async def _evaluate_one(
         self,
-        doc: EvaluationDocument,
-        run: EvaluationRunDocument,
+        doc: TaskEvaluationRecord,
+        run: EvaluationRunRecord,
         auth: QDashAuth,
         *,
         model: dict[str, str] | None = None,
@@ -196,7 +200,7 @@ class EvaluationService:
     ) -> None:
         doc.status = "running"
         doc.started_at = now()
-        doc.save()
+        self._evaluations.save_evaluation(doc)
         try:
             record = await self._evaluate(
                 doc.task_id,
@@ -229,7 +233,7 @@ class EvaluationService:
         doc.status = "completed"
         doc.completed_at = now()
         doc.error = None
-        doc.save()
+        self._evaluations.save_evaluation(doc)
 
     # --- chat ------------------------------------------------------------------------------
 
@@ -275,7 +279,7 @@ class EvaluationService:
         """The recorder for one chat turn, filed under what the turn was admitted with.
 
         The turn's first request (not a reattach) stores its project, planner model
-        and task once (`AgentChatTurnDocument`); a later request of the same turn,
+        and task once (a `ChatTurnRecord`); a later request of the same turn,
         a retry or a reattach, reads that record and never what it says itself, so
         a call first reported by a replay is filed exactly as the original stream
         would have filed it. A reattach whose turn has no record (it was admitted
@@ -369,13 +373,13 @@ class EvaluationService:
 
     # --- reads ---------------------------------------------------------------------------
 
-    def summarize(self, run: EvaluationRunDocument) -> EvaluationRunSummary:
+    def summarize(self, run: EvaluationRunRecord) -> EvaluationRunSummary:
         """The run with counts derived from its evaluations."""
         if self._reconcile_run(run):
             refreshed = lifecycle.find_run(run.run_id)
             if refreshed is not None:
                 run = refreshed
-        evaluations = EvaluationDocument.find({"run_id": run.run_id}).to_list()
+        evaluations = self._evaluations.list_run_evaluations([run.run_id])
         return run_summary(run, evaluations)
 
     def list_runs(
@@ -408,23 +412,16 @@ class EvaluationService:
         to at least 0; there is no cap on how far back `skip` reaches.
         """
         size = max(1, min(limit, MAX_RUNS_PAGE))
-        query: dict[str, Any] = {"project_id": project_id}
-        if chip_id is not None and chip_id != "":
-            query["chip_id"] = chip_id
-        if task is not None and task != "":
-            query["task_name"] = task
-        runs = (
-            EvaluationRunDocument.find(query)
-            .sort(
-                [("requested_at", SortDirection.DESCENDING), ("run_id", SortDirection.DESCENDING)]
-            )
-            .skip(max(0, skip))
-            .limit(size + 1)
-            .to_list()
+        runs = self._evaluations.list_runs(
+            project_id=project_id,
+            chip_id=chip_id,
+            task_name=task,
+            skip=max(0, skip),
+            limit=size + 1,
         )
         has_more = len(runs) > size
         runs = runs[:size]
-        total = EvaluationRunDocument.find(query).count()
+        total = self._evaluations.count_runs(project_id=project_id, chip_id=chip_id, task_name=task)
         if not runs:
             return RunsPage(runs=[], has_more=False, total=total)
         for index, run in enumerate(runs):
@@ -432,8 +429,8 @@ class EvaluationService:
                 refreshed = lifecycle.find_run(run.run_id)
                 if refreshed is not None:
                     runs[index] = refreshed
-        by_run: dict[str, list[EvaluationDocument]] = {run.run_id: [] for run in runs}
-        for doc in EvaluationDocument.find({"run_id": {"$in": list(by_run)}}).to_list():
+        by_run: dict[str, list[TaskEvaluationRecord]] = {run.run_id: [] for run in runs}
+        for doc in self._evaluations.list_run_evaluations(list(by_run)):
             by_run.setdefault(doc.run_id, []).append(doc)
         return RunsPage(
             runs=[run_summary(run, by_run[run.run_id]) for run in runs],
@@ -446,7 +443,7 @@ class EvaluationService:
         run = self._require_run(project_id, run_id)
         if self._reconcile_run(run):
             run = self._require_run(project_id, run_id)
-        evaluations = EvaluationDocument.find({"run_id": run_id}).to_list()
+        evaluations = self._evaluations.list_run_evaluations([run_id])
         evaluations.sort(key=lambda doc: natural_key(doc.qid))
         figures = self._figures_of(project_id, [doc.task_id for doc in evaluations])
         return EvaluationRunDetailResponse(
@@ -468,11 +465,7 @@ class EvaluationService:
 
     def list_for_task(self, *, project_id: str, task_id: str) -> list[EvaluationItem]:
         """Every evaluation of one task result, newest first."""
-        docs = (
-            EvaluationDocument.find({"project_id": project_id, "task_id": task_id})
-            .sort([("requested_at", SortDirection.DESCENDING)])
-            .to_list()
-        )
+        docs = self._evaluations.list_for_task(project_id=project_id, task_id=task_id)
         figures = self._figures_of(project_id, [task_id])
         return [to_item(doc, figures) for doc in docs]
 
@@ -487,9 +480,7 @@ class EvaluationService:
         username: str,
     ) -> EvaluationItem:
         """Record a person's judgement; `agree=None` with no note clears it."""
-        doc = EvaluationDocument.find_one(
-            {"project_id": project_id, "evaluation_id": evaluation_id}
-        ).run()
+        doc = self._evaluations.find_evaluation(evaluation_id, project_id=project_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -507,7 +498,7 @@ class EvaluationService:
             current.append(event)
         doc.verdicts = current
         doc.verdict = max(current, key=lambda verdict: verdict.updated_at) if current else None
-        doc.save()
+        self._evaluations.save_evaluation(doc)
         return to_item(doc)
 
     def cancel_run(self, *, project_id: str, run_id: str) -> EvaluationRunSummary:
@@ -516,22 +507,10 @@ class EvaluationService:
         if run.status != "running":
             return self.summarize(run)
         completed_at = now()
-        # One conditional update: an evaluation that finishes while this runs keeps its
-        # result instead of being overwritten from a stale read.
-        EvaluationDocument.find(
-            {"run_id": run_id, "status": {"$in": ["pending", "running"]}}
-        ).update_many(
-            {
-                "$set": {
-                    "status": "cancelled",
-                    "error": "cancelled by user",
-                    "completed_at": completed_at,
-                }
-            }
-        ).run()
+        self._evaluations.cancel_unfinished(run_id, completed_at=completed_at)
         run.status = "cancelled"
         run.completed_at = completed_at
-        run.save()
+        self._evaluations.save_run(run)
         task = self._background.get(run_id)
         if task is not None:
             # The API calls this from a worker thread; a task is cancelled on its own loop.
@@ -563,14 +542,14 @@ class EvaluationService:
         if active is not None and not active.done():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="run is still active")
         retried = 0
-        for doc in EvaluationDocument.find({"run_id": run_id}).to_list():
+        for doc in self._evaluations.list_run_evaluations([run_id]):
             if doc.status not in {"failed", "interrupted", "cancelled"}:
                 continue
             doc.status = "pending"
             doc.started_at = None
             doc.completed_at = None
             doc.error = None
-            doc.save()
+            self._evaluations.save_evaluation(doc)
             retried += 1
         if retried == 0:
             raise HTTPException(
@@ -580,7 +559,7 @@ class EvaluationService:
         run.status = "running"
         run.completed_at = None
         run.heartbeat_at = None
-        run.save()
+        self._evaluations.save_run(run)
         lifecycle.refresh_run(run_id)
         return self.summarize(run), retried
 
@@ -588,9 +567,7 @@ class EvaluationService:
         self, *, project_id: str, evaluation_id: str, sha256: str
     ) -> tuple[bytes, str]:
         """Return a snapshotted figure only when the evaluation references its hash."""
-        doc = EvaluationDocument.find_one(
-            {"project_id": project_id, "evaluation_id": evaluation_id}
-        ).run()
+        doc = self._evaluations.find_evaluation(evaluation_id, project_id=project_id)
         if doc is None or doc.input is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="figure not found")
         referenced = {figure.sha256 for figure in doc.input.figures}
@@ -604,12 +581,12 @@ class EvaluationService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="figure not found")
         return base64.b64decode(asset.base64_data), asset.mime_type
 
-    def _reconcile_run(self, run: EvaluationRunDocument) -> bool:
+    def _reconcile_run(self, run: EvaluationRunRecord) -> bool:
         return lifecycle.reconcile_run(run, owned=run.run_id in self._background)
 
-    def _require_run(self, project_id: str, run_id: str) -> EvaluationRunDocument:
-        run = EvaluationRunDocument.find_one({"project_id": project_id, "run_id": run_id}).run()
-        if not isinstance(run, EvaluationRunDocument):
+    def _require_run(self, project_id: str, run_id: str) -> EvaluationRunRecord:
+        run = self._evaluations.find_run(run_id, project_id=project_id)
+        if run is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"evaluation run {run_id} not found"
             )
