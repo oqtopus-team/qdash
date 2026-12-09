@@ -15,13 +15,13 @@ from qdash.common.mux_mapping import (
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.task import TaskTypes
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.qubex.params_overlay import (
+from qdash.workflow.backends.base import BaseBackend
+from qdash.workflow.backends.qubex.params_overlay import (
     QubexParamsOverlay,
     prepare_qubex_params_overlay,
 )
-from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class QubexBackend(BaseBackend):
         plan: ProgressPlan | None = None,
     ) -> AbstractContextManager[None]:
         """Capture qubex tqdm sweeps for the current task."""
-        from qdash.workflow.engine.backend.qubex.progress import capture_qubex_progress
+        from qdash.workflow.backends.qubex.progress import capture_qubex_progress
 
         return capture_qubex_progress(reporter, task_name=task_name, plan=plan)
 
@@ -387,7 +387,7 @@ class QubexBackend(BaseBackend):
         # We keep only entries that belong to the qid that was just calibrated.
         # Note: qid is numeric (e.g. "16") but keys use label format (e.g. "Q16").
         if qid is not None:
-            from qdash.workflow.engine.backend.qubex.labels import qid_to_label_from_chip
+            from qdash.workflow.backends.qubex.labels import qid_to_label_from_chip
 
             label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
 

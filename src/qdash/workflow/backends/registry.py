@@ -1,15 +1,17 @@
 """Contract-validated registry of calibration backends.
 
 QDash owns the :class:`BaseBackend` contract; this module decides which
-implementations may stand behind a backend name. The built-in ``qubex`` and
-``fake`` backends always own their names. Another backend is enabled
-explicitly, by an ``adapter: "<module>:<attribute>"`` entry under
-``backends.<name>`` in ``config/app/backend.yaml``, or in process by
-:func:`register_backend`; neither may claim a built-in name or a name the other
-already claims.
+implementations may stand behind a backend name. Every backend, built in or
+not, is loaded the same way: from an ``adapter: "<module>:<attribute>"`` entry
+under ``backends.<name>`` in ``config/app/backend.yaml``. The built-in
+``qubex`` and ``fake`` names fall back to their QDash adapters when the entry
+omits ``adapter`` or the file does not exist. In process,
+:func:`register_backend` enables a backend under any other name that
+``backend.yaml`` does not already claim.
 
 An adapter or registered target is either a concrete ``BaseBackend`` subclass
-or a factory callable; QDash calls it with the session config mapping and
+or a factory callable. QDash calls it with the session config mapping, adds
+``mux_mapping=`` when the target declares a ``mux_mapping`` parameter, and
 rejects any result that is not a ``BaseBackend`` instance.
 """
 
@@ -22,8 +24,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+from typing_extensions import override
+
 from qdash.common.config.backend import load_backend_config
-from qdash.workflow.engine.backend.base import BaseBackend
+from qdash.workflow.backends.base import BaseBackend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -34,51 +38,35 @@ BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 # A validated target whose result is checked when the backend is created.
 _CheckedTarget = Callable[..., object]
 
-_BuiltinLoader = Callable[[Mapping[str, Any], "MuxMapping | None"], BaseBackend]
-
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
-
-class BackendRegistrationError(ValueError):
-    """A backend name or target violates QDash's backend contract."""
-
-
-def _load_qubex_backend(config: Mapping[str, Any], mux_mapping: "MuxMapping | None") -> BaseBackend:
-    try:
-        from qdash.workflow.engine.backend.qubex import QubexBackend
-
-        return QubexBackend(config, mux_mapping=mux_mapping)
-    except ImportError as e:
-        msg = "QubexBackend is not available. Did you install qubex?"
-        raise ImportError(msg) from e
-
-
-def _load_fake_backend(config: Mapping[str, Any], mux_mapping: "MuxMapping | None") -> BaseBackend:
-    # The fake backend accepts any MUX mapping and ignores it.
-    from qdash.workflow.engine.backend.fake import FakeBackend
-
-    return FakeBackend(config)
-
-
-# Each backend class module is imported when its backend is created, not when
-# this registry is imported.
-_BUILTIN_LOADERS: Final[Mapping[str, _BuiltinLoader]] = {
-    "qubex": _load_qubex_backend,
-    "fake": _load_fake_backend,
+# Adapters for the built-in names when backend.yaml gives none. Each module is
+# imported when its backend is created, not when this registry is imported.
+_DEFAULT_ADAPTER_SPECS: Final[Mapping[str, str]] = {
+    "qubex": "qdash.workflow.backends.qubex:QubexBackend",
+    "fake": "qdash.workflow.backends.fake:FakeBackend",
 }
+
+# Replaces an ImportError raised while loading or constructing an adapter whose
+# dependency is an optional install.
+_MISSING_DEPENDENCY_HINTS: Final[Mapping[str, str]] = {
+    "qdash.workflow.backends.qubex:QubexBackend": (
+        "QubexBackend is not available. Did you install qubex?"
+    ),
+}
+
+_MUX_MAPPING_PARAMETER: Final = "mux_mapping"
+_KEYWORD_PARAMETER_KINDS: Final = frozenset(
+    {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
+)
 
 _registered: dict[str, _CheckedTarget] = {}
 # Guards _registered so registration and discovery may run on different threads.
 _registry_lock = threading.Lock()
 
 
-@dataclass(frozen=True)
-class _PluginSource:
-    """Where a non-built-in backend name comes from."""
-
-    name: str
-    origin: str
-    load: Callable[[], object]
+class BackendRegistrationError(ValueError):
+    """A backend name or target violates QDash's backend contract."""
 
 
 @dataclass(frozen=True)
@@ -88,6 +76,10 @@ class AdapterSpec:
     module: str
     attribute: str
 
+    @override
+    def __str__(self) -> str:
+        return f"{self.module}:{self.attribute}"
+
     def load(self) -> object:
         """Import the module and return the referenced attribute."""
         target: object = importlib.import_module(self.module)
@@ -95,9 +87,19 @@ class AdapterSpec:
             try:
                 target = getattr(target, part)
             except AttributeError as e:
-                msg = f"Adapter '{self.module}:{self.attribute}' has no attribute {part!r}"
+                msg = f"Adapter '{self}' has no attribute {part!r}"
                 raise BackendRegistrationError(msg) from e
         return target
+
+
+@dataclass(frozen=True)
+class _BackendSource:
+    """Where a backend name's target comes from."""
+
+    name: str
+    origin: str
+    load: Callable[[], object]
+    adapter: AdapterSpec | None = None
 
 
 def validate_backend_name(name: str) -> str:
@@ -162,12 +164,13 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
     """Register a backend under ``name`` for this process.
 
     Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``;
-    this is for tests and code that embeds QDash. Built-in names cannot be
-    registered, and an existing registration is replaced only with ``overwrite=True``.
+    this is for tests and code that embeds QDash. The built-in names are
+    configured only through ``backend.yaml``, and an existing registration is
+    replaced only with ``overwrite=True``.
     """
     validate_backend_name(name)
-    if name in _BUILTIN_LOADERS:
-        msg = f"Backend {name!r} is built in and cannot be replaced"
+    if name in _DEFAULT_ADAPTER_SPECS:
+        msg = f"Backend {name!r} is built in; set its adapter in backend.yaml instead"
         raise BackendRegistrationError(msg)
     factory = validate_backend_target(name, target)
     with _registry_lock:
@@ -186,38 +189,49 @@ def _configured_adapters() -> dict[str, str]:
     }
 
 
-def _plugin_sources() -> dict[str, _PluginSource]:
-    """Collect registered and configured backends, rejecting conflicting names.
+def _adapter_source(name: str, adapter: str, origin: str) -> _BackendSource:
+    spec = parse_adapter(name, adapter)
+    return _BackendSource(name=name, origin=origin, load=spec.load, adapter=spec)
 
-    Adapters are parsed here but imported only when their backend is created.
+
+def _backend_sources() -> dict[str, _BackendSource]:
+    """Collect every backend source, rejecting conflicting names.
+
+    ``backend.yaml`` adapters replace the built-in defaults and must not claim a
+    name already registered in process. Adapters are parsed here but imported
+    only when their backend is created.
     """
+    sources = {
+        name: _adapter_source(name, adapter, f"default adapter {adapter!r}")
+        for name, adapter in _DEFAULT_ADAPTER_SPECS.items()
+    }
     with _registry_lock:
         registered = dict(_registered)
-    sources: dict[str, _PluginSource] = {
-        name: _PluginSource(name=name, origin="register_backend()", load=lambda f=factory: f)
-        for name, factory in registered.items()
-    }
+    for name, factory in registered.items():
+        sources[name] = _BackendSource(
+            name=name, origin="register_backend()", load=lambda f=factory: f
+        )
     for name, adapter in _configured_adapters().items():
-        origin = f"backend.yaml adapter {adapter!r}"
-        if name in _BUILTIN_LOADERS:
-            msg = f"Backend {name!r} is built in; remove its {origin}"
-            raise BackendRegistrationError(msg)
         validate_backend_name(name)
-        spec = parse_adapter(name, adapter)
-        existing = sources.get(name)
-        if existing is not None:
-            msg = f"Backend {name!r} {origin} conflicts with {existing.origin}"
+        origin = f"backend.yaml adapter {adapter!r}"
+        source = _adapter_source(name, adapter, origin)
+        if name in registered:
+            msg = f"Backend {name!r} {origin} conflicts with register_backend()"
             raise BackendRegistrationError(msg)
-        sources[name] = _PluginSource(name=name, origin=origin, load=spec.load)
+        sources[name] = source
     return sources
 
 
+def _ordered_names(sources: Mapping[str, _BackendSource]) -> tuple[str, ...]:
+    return (*_DEFAULT_ADAPTER_SPECS, *sorted(sources.keys() - _DEFAULT_ADAPTER_SPECS.keys()))
+
+
 def available_backends() -> tuple[str, ...]:
-    """Return the built-in backend names followed by the plugin backend names in order."""
-    return (*_BUILTIN_LOADERS, *sorted(_plugin_sources()))
+    """Return the built-in backend names followed by the other backend names in order."""
+    return _ordered_names(_backend_sources())
 
 
-def _load_plugin_target(source: _PluginSource) -> _CheckedTarget:
+def _load_target(source: _BackendSource) -> _CheckedTarget:
     try:
         target = source.load()
     except ImportError as e:
@@ -226,25 +240,48 @@ def _load_plugin_target(source: _PluginSource) -> _CheckedTarget:
     return validate_backend_target(source.name, target)
 
 
+def _accepts_mux_mapping(target: _CheckedTarget) -> bool:
+    """Return whether ``target`` declares a ``mux_mapping`` parameter it can take by keyword."""
+    try:
+        parameters = inspect.signature(target).parameters
+    except (TypeError, ValueError):
+        return False
+    parameter = parameters.get(_MUX_MAPPING_PARAMETER)
+    return parameter is not None and parameter.kind in _KEYWORD_PARAMETER_KINDS
+
+
+def _instantiate(
+    source: _BackendSource, config: Mapping[str, Any], mux_mapping: "MuxMapping | None"
+) -> object:
+    target = _load_target(source)
+    if _accepts_mux_mapping(target):
+        return target(config, mux_mapping=mux_mapping)
+    return target(config)
+
+
 def build_backend(
     name: str, config: Mapping[str, Any], *, mux_mapping: "MuxMapping | None" = None
 ) -> BaseBackend:
     """Create the backend registered as ``name``.
 
-    Plugin backends are called with ``config`` alone; only the Qubex backend
-    consumes ``mux_mapping``.
+    The target is called with ``config``, plus ``mux_mapping`` when it declares
+    a ``mux_mapping`` parameter, as ``QubexBackend`` does.
     """
-    # Conflicts are checked even for built-ins, so a hijack attempt fails loudly.
-    sources = _plugin_sources()
-    builtin = _BUILTIN_LOADERS.get(name)
-    if builtin is not None:
-        return builtin(config, mux_mapping)
+    # Every source is collected, so a conflicting configuration fails loudly
+    # even when an unrelated backend is selected.
+    sources = _backend_sources()
     source = sources.get(name)
     if source is None:
-        available = ", ".join(repr(n) for n in (*_BUILTIN_LOADERS, *sorted(sources)))
+        available = ", ".join(repr(n) for n in _ordered_names(sources))
         msg = f"Unsupported BACKEND: {name!r}. Available backends: {available}."
         raise ValueError(msg)
-    instance = _load_plugin_target(source)(config)
+    hint = _MISSING_DEPENDENCY_HINTS.get(str(source.adapter)) if source.adapter else None
+    try:
+        instance = _instantiate(source, config, mux_mapping)
+    except ImportError as e:
+        if hint is None:
+            raise
+        raise ImportError(hint) from e
     if not isinstance(instance, BaseBackend):
         msg = (
             f"Backend {name!r} factory from {source.origin} returned "

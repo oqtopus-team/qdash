@@ -12,7 +12,7 @@ from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

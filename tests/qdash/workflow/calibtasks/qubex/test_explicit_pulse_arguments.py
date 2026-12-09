@@ -15,7 +15,7 @@ from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchm
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 def _backend_for(exp: object) -> Any:

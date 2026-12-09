@@ -15,6 +15,7 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -26,7 +27,6 @@ from qdash.workflow.calibtasks.qubex.base import (
     required_rabi_normalization_inputs,
 )
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class CreateDRAGPIPulse(QubexTask):

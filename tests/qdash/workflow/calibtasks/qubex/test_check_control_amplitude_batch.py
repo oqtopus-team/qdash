@@ -21,7 +21,7 @@ from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

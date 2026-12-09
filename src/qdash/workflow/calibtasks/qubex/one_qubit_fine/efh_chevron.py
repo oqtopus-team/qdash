@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from qubex import Experiment
     from qubex.experiment.models.result import Result
 
+    from qdash.workflow.backends.qubex import QubexBackend
     from qdash.workflow.calibtasks.qubex.base import QubexTask
-    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 logger = logging.getLogger(__name__)

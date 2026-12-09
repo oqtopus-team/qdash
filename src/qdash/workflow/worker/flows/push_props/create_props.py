@@ -3,7 +3,7 @@ from typing import Any, cast
 from ruamel.yaml.comments import CommentedMap
 
 from qdash.repository.initialize import initialize_repository
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.worker.flows.push_props.formatter import format_number
 from qdash.workflow.worker.flows.push_props.io import ChipPropertyYAMLHandler
 from qdash.workflow.worker.flows.push_props.models import (
@@ -185,7 +185,7 @@ def create_chip_properties(
     qubit_models = chip_repo.get_all_qubit_models(project_id, chip_id)
     coupling_models = chip_repo.get_all_coupling_models(project_id, chip_id)
 
-    from qdash.workflow.engine.backend.factory import create_backend
+    from qdash.workflow.backends.factory import create_backend
 
     backend = create_backend(
         backend="qubex",

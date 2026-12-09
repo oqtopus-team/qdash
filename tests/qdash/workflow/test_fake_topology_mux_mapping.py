@@ -157,7 +157,7 @@ def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
 
 def _record_fake_connects(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """The qubit labels of every ``FakeExperiment`` connected from now on."""
-    from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
+    from qdash.workflow.backends.fake.fake_qubex import FakeExperiment
 
     connected: list[Any] = []
     connect = FakeExperiment.connect

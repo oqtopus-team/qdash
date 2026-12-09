@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 

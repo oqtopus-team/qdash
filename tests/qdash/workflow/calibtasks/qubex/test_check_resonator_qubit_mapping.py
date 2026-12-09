@@ -27,7 +27,7 @@ from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import assign_reado
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

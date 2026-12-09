@@ -18,6 +18,7 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -28,7 +29,6 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class CheckT1Average(QubexTask):

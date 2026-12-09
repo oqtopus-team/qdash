@@ -27,7 +27,7 @@ from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first
 from qdash.workflow.engine.progress import ProgressPlan
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 class CheckCKP(QubexTask):

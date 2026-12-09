@@ -8,7 +8,7 @@ from qdash.datamodel.task import (
     OutputParameterSpec,
     ParameterModel,
 )
-from qdash.workflow.engine.backend.fake import FakeBackend
+from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
 
 if TYPE_CHECKING:

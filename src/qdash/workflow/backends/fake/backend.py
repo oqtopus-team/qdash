@@ -4,10 +4,10 @@ from typing import Any, ClassVar
 from typing_extensions import override
 
 from qdash.datamodel.task import TaskTypes
-from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.fake.faults import raise_validation_fault
-from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.backends.base import BaseBackend
+from qdash.workflow.backends.fake.faults import raise_validation_fault
+from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 
 class FakeBackend(BaseBackend):
@@ -37,7 +37,7 @@ class FakeBackend(BaseBackend):
         if self._exp is not None:
             return
 
-        from qdash.workflow.engine.backend.fake.fake_qubex import FakeExperiment
+        from qdash.workflow.backends.fake.fake_qubex import FakeExperiment
 
         if self._config.get("task_type") == TaskTypes.QUBIT:
             qubits = [int(qid) for qid in self._config.get("qids", [])]

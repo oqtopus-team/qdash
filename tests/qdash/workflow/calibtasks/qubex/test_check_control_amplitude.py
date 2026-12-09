@@ -13,7 +13,7 @@ from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

@@ -6,10 +6,10 @@ from typing import Any, cast
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.qubex import QubexBackend
-from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.backends.base import BaseBackend
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.qubex import QubexBackend
+from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
 
 
 class _MinimalBackend(BaseBackend):

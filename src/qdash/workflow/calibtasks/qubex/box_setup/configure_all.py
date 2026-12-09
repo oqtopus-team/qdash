@@ -11,14 +11,14 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
+from qdash.workflow.backends.qubex.params_overlay import prepare_qubex_params_overlay
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.engine.backend.qubex import QubexBackend
-from qdash.workflow.engine.backend.qubex.params_overlay import prepare_qubex_params_overlay
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
 from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)

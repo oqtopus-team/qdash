@@ -16,12 +16,13 @@ from typing_extensions import override
 
 from qdash.common.config.backend import clear_cache as clear_backend_config_cache
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.engine import backend as backend_pkg
-from qdash.workflow.engine.backend import registry
-from qdash.workflow.engine.backend.base import BaseBackend
-from qdash.workflow.engine.backend.factory import create_backend, create_backend_for_execution
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.registry import (
+from qdash.workflow import backends as backend_pkg
+from qdash.workflow.backends import registry
+from qdash.workflow.backends.base import BaseBackend
+from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.qubex import QubexBackend
+from qdash.workflow.backends.registry import (
     BackendRegistrationError,
     available_backends,
     parse_adapter,
@@ -30,6 +31,7 @@ from qdash.workflow.engine.backend.registry import (
 from qdash.workflow.engine.config import CalibConfig
 
 ADAPTERS = "qdash_test_backend_adapters"
+REPO_BACKEND_YAML = Path(__file__).resolve().parents[4] / "config" / "app" / "backend.yaml"
 
 
 class CustomBackend(BaseBackend):
@@ -74,8 +76,27 @@ class NotABackend:
         self.config = config
 
 
+class MuxAwareBackend(CustomBackend):
+    def __init__(self, config: Mapping[str, Any], *, mux_mapping: object = None) -> None:
+        super().__init__(config)
+        self.mux_mapping = mux_mapping
+
+
+class ImportFailingBackend(CustomBackend):
+    def __init__(self, config: Mapping[str, Any]) -> None:
+        raise ImportError("hardware_sdk")
+
+
 def make_custom(config: Mapping[str, Any]) -> BaseBackend:
     return CustomBackend({**config, "from_factory": True})
+
+
+def make_mux_aware(config: Mapping[str, Any], mux_mapping: object = None) -> BaseBackend:
+    return MuxAwareBackend(config, mux_mapping=mux_mapping)
+
+
+def make_with_options(config: Mapping[str, Any], **options: object) -> BaseBackend:
+    return CustomBackend({**config, **options})
 
 
 def make_wrong(config: Mapping[str, Any]) -> object:
@@ -99,7 +120,11 @@ def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         "AbstractCustomBackend": AbstractCustomBackend,
         "BaseBackend": BaseBackend,
         "NotABackend": NotABackend,
+        "MuxAwareBackend": MuxAwareBackend,
+        "ImportFailingBackend": ImportFailingBackend,
         "make_custom": make_custom,
+        "make_mux_aware": make_mux_aware,
+        "make_with_options": make_with_options,
         "make_wrong": make_wrong,
         "Namespace": SimpleNamespace(Backend=CustomBackend),
         "NOT_CALLABLE": "not callable",
@@ -160,14 +185,15 @@ def test_creates_builtin_fake_backend() -> None:
 
 
 def test_creates_builtin_qubex_backend_with_mux_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
-    qubex_cls = MagicMock(return_value=MagicMock(spec=BaseBackend))
-    monkeypatch.setattr("qdash.workflow.engine.backend.qubex.QubexBackend", qubex_cls)
+    monkeypatch.setattr("qdash.workflow.backends.qubex.QubexBackend", MuxAwareBackend)
     mapping = MagicMock()
     config = {"chip_id": "chip-1"}
 
-    assert create_backend("qubex", config, mux_mapping=mapping) is qubex_cls.return_value
+    backend = create_backend("qubex", config, mux_mapping=mapping)
 
-    qubex_cls.assert_called_once_with(config, mux_mapping=mapping)
+    assert isinstance(backend, MuxAwareBackend)
+    assert backend.config == config
+    assert backend.mux_mapping is mapping
 
 
 def test_builtin_entries_without_adapter_are_accepted(write_backend_yaml: WriteBackendYaml) -> None:
@@ -175,6 +201,131 @@ def test_builtin_entries_without_adapter_are_accepted(write_backend_yaml: WriteB
 
     assert available_backends() == ("qubex", "fake")
     assert isinstance(create_backend("fake", {}), FakeBackend)
+
+
+def test_builtin_backends_load_through_explicit_adapters(
+    write_backend_yaml: WriteBackendYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("qdash.workflow.backends.qubex.QubexBackend", MuxAwareBackend)
+    write_backend_yaml(
+        {
+            "qubex": {"adapter": "qdash.workflow.backends.qubex:QubexBackend"},
+            "fake": {"adapter": "qdash.workflow.backends.fake:FakeBackend"},
+        }
+    )
+    mapping = MagicMock()
+
+    qubex = create_backend("qubex", {"chip_id": "chip-1"}, mux_mapping=mapping)
+    fake = create_backend("fake", {"chip_id": "chip-1"}, mux_mapping=mapping)
+
+    assert available_backends() == ("qubex", "fake")
+    assert isinstance(qubex, MuxAwareBackend)
+    assert qubex.mux_mapping is mapping
+    assert isinstance(fake, FakeBackend)
+    assert fake.config == {"chip_id": "chip-1"}
+
+
+def test_repository_backend_yaml_declares_the_default_adapters() -> None:
+    backends = yaml.safe_load(REPO_BACKEND_YAML.read_text(encoding="utf-8"))["backends"]
+
+    assert {name: backends[name]["adapter"] for name in ("qubex", "fake")} == dict(
+        registry._DEFAULT_ADAPTER_SPECS
+    )
+
+
+def test_default_adapters_point_at_the_builtin_classes() -> None:
+    targets = {
+        name: parse_adapter(name, adapter).load()
+        for name, adapter in registry._DEFAULT_ADAPTER_SPECS.items()
+    }
+
+    assert targets == {"qubex": QubexBackend, "fake": FakeBackend}
+
+
+@pytest.mark.parametrize("name", ["qubex", "fake"])
+def test_adapter_replaces_builtin_default(write_backend_yaml: WriteBackendYaml, name: str) -> None:
+    write_backend_yaml({name: {"adapter": f"{ADAPTERS}:CustomBackend"}})
+
+    backend = create_backend(name, {"chip_id": "chip-1"})
+
+    assert isinstance(backend, CustomBackend)
+    assert available_backends() == ("qubex", "fake")
+
+
+@pytest.mark.parametrize("name", ["qubex", "fake"])
+def test_builtin_adapter_is_contract_checked(
+    write_backend_yaml: WriteBackendYaml, name: str
+) -> None:
+    write_backend_yaml({name: {"adapter": f"{ADAPTERS}:NotABackend"}})
+
+    with pytest.raises(BackendRegistrationError, match="is not a BaseBackend subclass"):
+        create_backend(name, {})
+
+
+def test_missing_qubex_import_keeps_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A None entry makes the import of the qubex backend module raise ImportError.
+    monkeypatch.setitem(sys.modules, "qdash.workflow.backends.qubex", None)
+
+    with pytest.raises(
+        ImportError, match=r"QubexBackend is not available\. Did you install qubex\?"
+    ):
+        create_backend("qubex", {})
+
+
+def test_qubex_construction_import_error_keeps_install_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("qdash.workflow.backends.qubex.QubexBackend", ImportFailingBackend)
+
+    with pytest.raises(ImportError, match="Did you install qubex") as exc_info:
+        create_backend("qubex", {})
+
+    assert str(exc_info.value.__cause__) == "hardware_sdk"
+
+
+def test_custom_construction_import_error_is_not_rewritten(
+    write_backend_yaml: WriteBackendYaml,
+) -> None:
+    write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:ImportFailingBackend"}})
+
+    with pytest.raises(ImportError, match=r"^hardware_sdk$"):
+        create_backend("custom", {})
+
+
+@pytest.mark.parametrize("attribute", ["MuxAwareBackend", "make_mux_aware"])
+def test_mux_mapping_is_forwarded_to_targets_that_declare_it(
+    write_backend_yaml: WriteBackendYaml, attribute: str
+) -> None:
+    write_backend_yaml({"hardware": {"adapter": f"{ADAPTERS}:{attribute}"}})
+    mapping = MagicMock()
+
+    backend = create_backend("hardware", {"chip_id": "chip-1"}, mux_mapping=mapping)
+
+    assert isinstance(backend, MuxAwareBackend)
+    assert backend.config == {"chip_id": "chip-1"}
+    assert backend.mux_mapping is mapping
+
+
+@pytest.mark.parametrize("attribute", ["CustomBackend", "make_custom", "make_with_options"])
+def test_mux_mapping_is_not_passed_to_targets_without_the_parameter(
+    write_backend_yaml: WriteBackendYaml, attribute: str
+) -> None:
+    write_backend_yaml({"simple": {"adapter": f"{ADAPTERS}:{attribute}"}})
+
+    backend = create_backend("simple", {"chip_id": "chip-1"}, mux_mapping=MagicMock())
+
+    assert isinstance(backend, CustomBackend)
+    assert "mux_mapping" not in backend.config
+
+
+def test_registered_target_receives_mux_mapping_when_declared() -> None:
+    register_backend("in_process", MuxAwareBackend)
+    mapping = MagicMock()
+
+    backend = create_backend("in_process", {}, mux_mapping=mapping)
+
+    assert isinstance(backend, MuxAwareBackend)
+    assert backend.mux_mapping is mapping
 
 
 def test_entries_without_adapter_are_not_backends(write_backend_yaml: WriteBackendYaml) -> None:
@@ -217,7 +368,7 @@ def test_adapter_module_is_imported_only_when_selected(
     plugin_dir = tmp_path / "plugins"
     plugin_dir.mkdir()
     (plugin_dir / f"{module}.py").write_text(
-        "from qdash.workflow.engine.backend.fake import FakeBackend\n\n\n"
+        "from qdash.workflow.backends.fake import FakeBackend\n\n\n"
         "def make(config):\n    return FakeBackend(config)\n",
         encoding="utf-8",
     )
@@ -331,18 +482,6 @@ def test_rejects_invalid_adapter_backend_names(
 def test_register_backend_rejects_invalid_names(name: str) -> None:
     with pytest.raises(BackendRegistrationError, match="Invalid backend name"):
         register_backend(name, CustomBackend)
-
-
-@pytest.mark.parametrize("name", ["qubex", "fake"])
-def test_adapter_cannot_hijack_builtin_backends(
-    write_backend_yaml: WriteBackendYaml, name: str
-) -> None:
-    write_backend_yaml({name: {"adapter": f"{ADAPTERS}:CustomBackend"}})
-
-    with pytest.raises(BackendRegistrationError, match=f"Backend '{name}' is built in"):
-        create_backend(name, {})
-    with pytest.raises(BackendRegistrationError, match="is built in"):
-        available_backends()
 
 
 @pytest.mark.parametrize("name", ["qubex", "fake"])

@@ -14,23 +14,27 @@ BaseBackend
     - create_params_updater(): Return the writer for backend params files
     - save_note() / update_note(): Save or update the calibration note
 
-FakeBackend (``engine/backend/fake/``)
+FakeBackend (``backends/fake/``)
     Simulation backend for testing without real hardware.
     Runs Qubex task classes against the ``FakeExperiment`` simulator in ``fake_qubex/``.
 
-QubexBackend (``engine/backend/qubex/``)
+QubexBackend (``backends/qubex/``)
     Real hardware backend using the qubex library.
     Not exported here; import it directly:
-    ``from qdash.workflow.engine.backend.qubex import QubexBackend``.
+    ``from qdash.workflow.backends.qubex import QubexBackend``.
     Importing the package does not import qubex; constructing the backend does.
 
 create_backend
     Factory function to create backends by name.
 
-register_backend / available_backends (``engine/backend/registry.py``)
-    Contract-validated registry. Built-in ``qubex`` and ``fake`` backends
-    always own their names; other backends are enabled by an ``adapter`` in
-    ``config/app/backend.yaml`` or, in process, by ``register_backend()``.
+register_backend / available_backends (``backends/registry.py``)
+    Contract-validated registry. Every backend, built in or not, is loaded
+    from an ``adapter`` in ``config/app/backend.yaml``; ``qubex`` and ``fake``
+    fall back to their QDash adapters when the entry omits one. In process,
+    ``register_backend()`` enables a backend under any other name.
+
+This package never imports ``qdash.workflow.calibtasks``; calibration tasks
+depend on it, not the other way round.
 
 Backend Interface
 -----------------
@@ -61,7 +65,7 @@ Backend Interface
 
 Usage Example
 -------------
->>> from qdash.workflow.engine.backend import create_backend
+>>> from qdash.workflow.backends import create_backend
 >>> backend = create_backend(
 ...     backend="qubex",  # or "fake" for testing
 ...     config={
@@ -79,20 +83,23 @@ Adding a New Backend
 1. Implement the ``BaseBackend`` interface in an importable module and override
    the hooks it needs. Its constructor (or a factory function) takes the session
    config mapping.
-2. Enable it under its name in ``config/app/backend.yaml``; no packaging or
-   change to QDash is needed::
+2. Enable it under its name in ``config/app/backend.yaml``, the same way the
+   built-in backends are declared; no packaging or change to QDash is needed::
 
        backends:
+         qubex:
+           adapter: "qdash.workflow.backends.qubex:QubexBackend"
          my_backend:
            adapter: "my_lab.backend:MyBackend"
 
-   Names are lowercase identifiers and cannot be ``qubex`` or ``fake``.
+   Names are lowercase identifiers. A target that declares a ``mux_mapping``
+   parameter also receives the chip's MUX mapping.
 """
 
-from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
-from qdash.workflow.engine.backend.factory import create_backend
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.registry import (
+from qdash.workflow.backends.base import BackendSessionConfig, BaseBackend
+from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.registry import (
     BackendFactory,
     BackendRegistrationError,
     available_backends,
@@ -110,4 +117,4 @@ __all__ = [
     "register_backend",
 ]
 
-# QubexBackend is not exported here; import it from qdash.workflow.engine.backend.qubex.
+# QubexBackend is not exported here; import it from qdash.workflow.backends.qubex.

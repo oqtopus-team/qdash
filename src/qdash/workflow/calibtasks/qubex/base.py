@@ -43,7 +43,7 @@ from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
 from qdash.workflow.engine.task.provenance_recorder import resolve_qid
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 __all__ = [
     "EF_RABI_CONTEXT_PARAMETERS",

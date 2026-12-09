@@ -21,7 +21,7 @@ from .test_check_resonator_qubit_mapping import FakeExperiment as MappingFakeExp
 from .test_check_resonator_qubit_mapping import _make_task as make_mapping_task
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

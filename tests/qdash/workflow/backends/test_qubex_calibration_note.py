@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.backends.qubex import QubexBackend
 
 
 def test_update_note_keeps_base_and_transition_labels(
@@ -32,7 +32,7 @@ def test_update_note_keeps_base_and_transition_labels(
         ),
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.backend.qubex.labels.qid_to_label_from_chip",
+        "qdash.workflow.backends.qubex.labels.qid_to_label_from_chip",
         lambda *_args, **_kwargs: "Q00",
     )
 

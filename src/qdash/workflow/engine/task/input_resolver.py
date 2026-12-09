@@ -13,7 +13,7 @@ from qdash.workflow.engine.task import snapshot_parameters
 if TYPE_CHECKING:
     from qdash.datamodel.task import InputParameterModel
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
