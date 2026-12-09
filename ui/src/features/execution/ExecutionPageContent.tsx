@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -162,7 +162,6 @@ export function ExecutionPageContent() {
     changeGrouping,
     setPage,
     resetForProject,
-    isInitialized,
   } = useExecutionUrlState();
 
   const { projectId } = useProject();
@@ -201,14 +200,14 @@ export function ExecutionPageContent() {
 
   // Set the latest chip as default when chips are loaded and no chip is selected from URL
   useEffect(() => {
-    if (isInitialized && !selectedChip && sortedChips.length > 0) {
+    if (!selectedChip && sortedChips.length > 0) {
       const chipId = sortedChips[0].chip_id;
       // One URL update for the chip and the reset, so neither overwrites the other.
       if (projectSwitched.current) resetForProject(chipId);
       else setSelectedChip(chipId);
       projectSwitched.current = false;
     }
-  }, [isInitialized, selectedChip, sortedChips, setSelectedChip, resetForProject]);
+  }, [selectedChip, sortedChips, setSelectedChip, resetForProject]);
 
   const listParams = {
     chip_id: selectedChip || "",
@@ -262,7 +261,7 @@ export function ExecutionPageContent() {
   useEffect(() => {
     if (listTotal == null) return;
     const lastPage = Math.max(1, Math.ceil(listTotal / itemsPerPage));
-    if (currentPage > lastPage) setPage(lastPage, { replace: true });
+    if (currentPage > lastPage) void setPage(lastPage, { replace: true });
   }, [currentPage, listTotal, setPage]);
 
   const cancelMutation = useCancelExecution();
@@ -311,8 +310,12 @@ export function ExecutionPageContent() {
     setExpandedTaskIndex(null);
   }, [selectedExecutionId]);
 
+  // A list change applies its URL after the handler returns, so focus waits for the new list
+  // rather than landing on a card of the old one.
+  const [isChangingList, startListChange] = useTransition();
+
   useEffect(() => {
-    if (isSidebarOpen || isLoading || !pendingFocusRestore.current) return;
+    if (isSidebarOpen || isLoading || isChangingList || !pendingFocusRestore.current) return;
     const firstId = cardData[0]?.execution_id;
     const target =
       executionCards.current.get(pendingFocusRestore.current) ??
@@ -320,7 +323,7 @@ export function ExecutionPageContent() {
       executionListHeading.current;
     target?.focus({ preventScroll: true });
     pendingFocusRestore.current = null;
-  }, [cardData, isLoading, isSidebarOpen]);
+  }, [cardData, isLoading, isSidebarOpen, isChangingList]);
 
   useEffect(() => {
     if (isSidebarOpen) closeButtonRef.current?.focus({ preventScroll: true });
@@ -379,7 +382,7 @@ export function ExecutionPageContent() {
   const handleGroupingChange = (grouped: boolean) => {
     handleCloseSidebar();
     setExpandedSessions(new Set());
-    changeGrouping(grouped);
+    startListChange(() => changeGrouping(grouped));
   };
 
   // Chip selection change handler. A day picked for one chip means nothing for another, so
@@ -387,19 +390,19 @@ export function ExecutionPageContent() {
   const handleChipChange = (chipId: string) => {
     handleCloseSidebar();
     setExpandedSessions(new Set());
-    changeChip(chipId || null);
+    startListChange(() => changeChip(chipId || null));
   };
 
   // A new day starts on its first page.
   const handleDateChange = (date: string) => {
     handleCloseSidebar();
     setExpandedSessions(new Set());
-    changeDate(date);
+    startListChange(() => changeDate(date));
   };
 
   const handlePageChange = (page: number) => {
     handleCloseSidebar();
-    setPage(page);
+    startListChange(() => setPage(page));
   };
 
   if (isLoading) return <ExecutionPageSkeleton />;
