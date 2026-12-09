@@ -12,7 +12,7 @@ from qdash.common.utils.datetime import ensure_timezone, now
 
 if TYPE_CHECKING:
     from qdash.api.services.provenance.types import ParameterVersionRecord
-    from qdash.dbmodel.provenance import ParameterVersionDocument
+    from qdash.repository.provenance import ParameterVersionEntity
     from qdash.repository.provenance_types import LineageNode
 
 
@@ -43,7 +43,7 @@ def sanitize_error(value: Any) -> float:
 
 
 def build_version_response(
-    entity: ParameterVersionDocument | Mapping[str, Any],
+    entity: ParameterVersionEntity | Mapping[str, Any],
 ) -> ParameterVersionResponse:
     """A ParameterVersionResponse from a version document or a raw dict."""
     if isinstance(entity, Mapping):

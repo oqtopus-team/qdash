@@ -1,10 +1,14 @@
 """MongoDB repository for versioned parameter entities."""
 
-from typing import Any
+from typing import Any, TypeAlias
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import ParameterVersionDocument
+
+# The stored parameter version (a PROV-DM entity) this repository returns. Services name it
+# through this alias so they depend on the repository's contract, not on the persistence model.
+ParameterVersionEntity: TypeAlias = ParameterVersionDocument
 
 
 def parameter_version_entity_id(

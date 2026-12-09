@@ -31,11 +31,11 @@ if TYPE_CHECKING:
         BulkParameterHistoryEntry,
         RecentExecutionEntry,
     )
-    from qdash.dbmodel.provenance import ParameterVersionDocument
     from qdash.repository.provenance import (
         MongoActivityRepository,
         MongoParameterVersionRepository,
         MongoProvenanceRelationRepository,
+        ParameterVersionEntity,
     )
     from qdash.repository.provenance_types import LineageNode
 
@@ -354,7 +354,7 @@ class ProvenanceService:
 
     @staticmethod
     def _build_version_response(
-        entity: ParameterVersionDocument | Mapping[str, Any],
+        entity: ParameterVersionEntity | Mapping[str, Any],
     ) -> ParameterVersionResponse:
         return serialization.build_version_response(entity)
 

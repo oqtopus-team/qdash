@@ -14,6 +14,7 @@ from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.repository.provenance.activity import MongoActivityRepository
 from qdash.repository.provenance.parameter_version import (
     MongoParameterVersionRepository,
+    ParameterVersionEntity,
     parameter_version_entity_id,
 )
 from qdash.repository.provenance.relation import MongoProvenanceRelationRepository
@@ -32,6 +33,7 @@ __all__ = [
     "MongoParameterVersionRepository",
     "MongoProvenanceRelationRepository",
     "ParameterDiff",
+    "ParameterVersionEntity",
     "ProvenanceRelationType",
     "parameter_version_entity_id",
 ]
