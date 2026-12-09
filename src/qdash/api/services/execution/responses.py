@@ -12,13 +12,11 @@ from qdash.api.schemas.execution import (
 )
 from qdash.api.services.calibration_session_links import NO_RELATIONS, ExecutionRelations
 from qdash.common.utils.datetime import parse_elapsed_time
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_history import LIST_NOTE_KEYS
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import ExecutionListRow
+    from qdash.repository.execution_history import ExecutionHistoryRecord, ExecutionListRow
+    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 
 class ExecutionMetadata(TypedDict):
@@ -30,7 +28,7 @@ class ExecutionMetadata(TypedDict):
     username: str
 
 
-def execution_metadata(execution: ExecutionHistoryDocument) -> ExecutionMetadata:
+def execution_metadata(execution: ExecutionHistoryRecord) -> ExecutionMetadata:
     return {
         "chip_id": execution.chip_id,
         "name": execution.name,
@@ -40,7 +38,7 @@ def execution_metadata(execution: ExecutionHistoryDocument) -> ExecutionMetadata
 
 
 def execution_summary(
-    execution: ExecutionHistoryDocument | ExecutionListRow,
+    execution: ExecutionHistoryRecord | ExecutionListRow,
     agent_session: ExecutionAgentSessionLink | None = None,
     relations: ExecutionRelations = NO_RELATIONS,
 ) -> ExecutionResponseSummary:
@@ -84,18 +82,11 @@ def _elapsed(seconds: float | None) -> timedelta | None:
         return None
 
 
-def fetch_execution_tasks(project_id: str, execution_id: str) -> list[Task]:
+def fetch_execution_tasks(
+    task_results: MongoTaskResultHistoryRepository, project_id: str, execution_id: str
+) -> list[Task]:
     """The task results recorded under one execution, oldest start first."""
-    task_docs = (
-        TaskResultHistoryDocument.find(
-            {
-                "project_id": project_id,
-                "execution_id": execution_id,
-            }
-        )
-        .sort([("start_at", SortDirection.ASCENDING)])
-        .run()
-    )
+    task_docs = task_results.list_by_execution(project_id=project_id, execution_id=execution_id)
     return [
         Task(
             user_id=doc.user_id,

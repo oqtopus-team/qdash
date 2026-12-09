@@ -66,6 +66,7 @@ from qdash.repository import (
     MongoActivityRepository,
     MongoBackendRepository,
     MongoCalibrationNoteRepository,
+    MongoChipAdminRepository,
     MongoChipRepository,
     MongoCooldownRepository,
     MongoCooldownWiringEventRepository,
@@ -176,6 +177,7 @@ def get_chip_service() -> ChipService:
         chip_repository=get_chip_repository(),
         execution_counter_repository=get_execution_counter_repository(),
         task_result_repository=get_task_result_repository(),
+        chip_admin_repository=MongoChipAdminRepository(),
     )
 
 
@@ -224,6 +226,7 @@ def get_execution_service() -> ExecutionService:
     return ExecutionService(
         execution_history_repository=get_execution_history_repository(),
         execution_lock_repository=get_execution_lock_repository(),
+        task_result_history_repository=get_task_result_repository(),
     )
 
 

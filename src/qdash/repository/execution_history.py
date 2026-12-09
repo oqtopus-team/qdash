@@ -6,7 +6,7 @@ history persistence operations.
 
 import logging
 from datetime import datetime
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any, ClassVar, TypeAlias
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,10 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
+
+# The stored execution this repository returns. Services name it through this alias so they
+# depend on the repository's contract, not on the persistence model.
+ExecutionHistoryRecord: TypeAlias = ExecutionHistoryDocument
 
 
 class ExecutionStartRow(BaseModel):

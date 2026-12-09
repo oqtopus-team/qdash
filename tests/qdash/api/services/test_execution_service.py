@@ -18,6 +18,7 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.execution_lock import MongoExecutionLockRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 PROJECT_ID = "proj-1"
 CHIP_ID = "chip-1"
@@ -977,3 +978,24 @@ def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: A
     assert flagged_payload["warnings"] == [
         {"code": "low_quality_level", "message": "Peak SNR is weak"}
     ]
+
+
+def test_get_execution_reads_tasks_through_the_injected_repository(init_db: Any) -> None:
+    """Execution detail tasks come from the task result repository the service was given."""
+    _make_execution(execution_id="exec-injected", status="completed")
+    stored = _make_task(task_id="task-injected", execution_id="exec-injected", status="completed")
+    task_results = MagicMock(spec=MongoTaskResultHistoryRepository)
+    task_results.list_by_execution.return_value = [stored]
+    service = ExecutionService(
+        execution_history_repository=MongoExecutionHistoryRepository(),
+        execution_lock_repository=MongoExecutionLockRepository(),
+        task_result_history_repository=task_results,
+    )
+
+    detail = service.get_execution(project_id=PROJECT_ID, execution_id="exec-injected")
+
+    assert detail is not None
+    assert [task.task_id for task in detail.task] == ["task-injected"]
+    task_results.list_by_execution.assert_called_once_with(
+        project_id=PROJECT_ID, execution_id="exec-injected"
+    )

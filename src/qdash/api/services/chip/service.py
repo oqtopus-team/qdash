@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from starlette.exceptions import HTTPException
 
@@ -24,20 +24,13 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.api.services.note.scope import apply_scope, resolve_metric_note_scope, scope_fields
+from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
 from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_note import ChipNoteDocument
-from qdash.dbmodel.cooldown import CooldownDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.chip_admin import MongoChipAdminRepository
 from qdash.repository.protocols import (
     ChipRepository,
     ExecutionCounterRepository,
@@ -97,6 +90,9 @@ class ChipService:
         Repository for execution counter operations
     task_result_repository : TaskResultHistoryRepository
         Repository for task result history access
+    chip_admin_repository : MongoChipAdminRepository | None
+        Repository for chip metadata, note and deletion writes; the MongoDB repository
+        when omitted
 
     Example
     -------
@@ -114,11 +110,13 @@ class ChipService:
         chip_repository: ChipRepository,
         execution_counter_repository: ExecutionCounterRepository,
         task_result_repository: TaskResultHistoryRepository,
+        chip_admin_repository: MongoChipAdminRepository | None = None,
     ) -> None:
         """Initialize the service with repositories."""
         self._chip_repo = chip_repository
         self._counter_repo = execution_counter_repository
         self._task_result_repo = task_result_repository
+        self._admin_repo = chip_admin_repository or MongoChipAdminRepository()
 
     def get_chip_dates(self, project_id: str, chip_id: str) -> list[str]:
         """Get available dates for a chip.
@@ -349,43 +347,63 @@ class ChipService:
         body: UpdateChipRequest,
         username: str,
     ) -> ChipResponse:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
+        if chip is None:
+            raise HTTPException(status_code=404, detail="Chip not found")
         if body.topology_id is not None:
             try:
                 ChipInitializer.ensure_topology_documents(
                     project_id=project_id,
                     chip_id=chip_id,
                     topology_id=body.topology_id,
-                    size=doc.size,
+                    size=chip.size,
                 )
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e)) from e
-            doc.topology_id = body.topology_id
-        if body.activity_status is not None:
-            doc.activity_status = body.activity_status
-        if body.note is not None:
-            doc.note = NoteModel(content=body.note, updated_by=username, updated_at=now())
-        doc.system_info.update_time()
-        doc.save()
+        note = (
+            NoteModel(content=body.note, updated_by=username, updated_at=now())
+            if body.note is not None
+            else None
+        )
+        self._update_chip(
+            project_id,
+            chip_id,
+            topology_id=body.topology_id,
+            activity_status=body.activity_status,
+            note=note,
+        )
         result = self.get_chip_summary(project_id, chip_id)
         if result is None:  # pragma: no cover - we just saved it
             raise HTTPException(status_code=500, detail="Failed to reload chip")
         return result
 
+    def _update_chip(
+        self,
+        project_id: str,
+        chip_id: str,
+        *,
+        topology_id: str | None = None,
+        activity_status: Literal["active", "inactive"] | None = None,
+        note: NoteModel | None = None,
+    ) -> None:
+        """Write the given chip fields, or raise 404 when the chip was deleted meanwhile."""
+        if not self._admin_repo.update_chip(
+            project_id,
+            chip_id,
+            topology_id=topology_id,
+            activity_status=activity_status,
+            note=note,
+        ):
+            raise HTTPException(status_code=404, detail="Chip not found")
+
     # ---------- chip note edit ----------
 
-    @staticmethod
-    def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-        if doc is None:
+    def _global_note_or_404(self, project_id: str, chip_id: str) -> NoteModel:
+        """The chip's global note; raise 404 when the project has no such chip."""
+        note = self._admin_repo.find_global_note(project_id, chip_id)
+        if note is None:
             raise HTTPException(status_code=404, detail="Chip not found")
-        return doc
-
-    @staticmethod
-    def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
-        return ChipNoteDocument.find_one(
-            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope_key}
-        ).run()
+        return note
 
     def get_chip_note(
         self,
@@ -396,7 +414,7 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        global_note = self._global_note_or_404(project_id, chip_id)
         scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
@@ -405,12 +423,10 @@ class ChipService:
             end_at=end_at,
         )
         if scope.scope_type == "global":
-            return doc.note
+            return global_note
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is None:
-            return NoteModel()
-        return scoped_doc.note
+        scoped_note = self._admin_repo.find_scoped_note(project_id, chip_id, scope.scope_key)
+        return NoteModel() if scoped_note is None else scoped_note
 
     def upsert_chip_note(
         self,
@@ -423,7 +439,7 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        self._global_note_or_404(project_id, chip_id)
         scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
@@ -433,25 +449,10 @@ class ChipService:
         )
         note = NoteModel(content=content, updated_by=username, updated_at=now())
         if scope.scope_type == "global":
-            doc.note = note
-            doc.system_info.update_time()
-            doc.save()
+            self._update_chip(project_id, chip_id, note=note)
             return note
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is None:
-            scoped_doc = ChipNoteDocument(
-                project_id=project_id,
-                chip_id=chip_id,
-                note=note,
-                **scope_fields(scope),
-            )
-            scoped_doc.insert()
-        else:
-            scoped_doc.note = note
-            apply_scope(scoped_doc, scope)
-            scoped_doc.system_info.update_time()
-            scoped_doc.save()
+        self._admin_repo.save_scoped_note(project_id, chip_id, note, **scope_fields(scope))
         return note
 
     def delete_chip_note(
@@ -463,7 +464,7 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> SuccessResponse:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        self._global_note_or_404(project_id, chip_id)
         scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
@@ -472,69 +473,43 @@ class ChipService:
             end_at=end_at,
         )
         if scope.scope_type == "global":
-            doc.note = NoteModel()
-            doc.system_info.update_time()
-            doc.save()
+            self._update_chip(project_id, chip_id, note=NoteModel())
             return SuccessResponse(message="Chip note cleared")
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is not None:
-            scoped_doc.delete()
+        self._admin_repo.delete_scoped_note(project_id, chip_id, scope.scope_key)
         return SuccessResponse(message="Chip note cleared")
 
     # ---------- chip deletion ----------
 
     def get_deletion_impact(self, *, project_id: str, chip_id: str) -> ChipDeletionImpactResponse:
-        self._get_chip_document(project_id=project_id, chip_id=chip_id)
-
-        scope = {"project_id": project_id, "chip_id": chip_id}
-        qubit_count = QubitDocument.find(scope).count()
-        coupling_count = CouplingDocument.find(scope).count()
-        task_result_count = TaskResultHistoryDocument.find(scope).count()
-        qubit_history_count = QubitHistoryDocument.find(scope).count()
-        coupling_history_count = CouplingHistoryDocument.find(scope).count()
-        cooldowns_referencing = CooldownDocument.find(
-            {"project_id": project_id, "chip_ids": chip_id}
-        ).count()
-
+        self._global_note_or_404(project_id, chip_id)
+        counts = self._admin_repo.count_deletion_impact(project_id, chip_id)
         return ChipDeletionImpactResponse(
             chip_id=chip_id,
-            qubits=qubit_count,
-            couplings=coupling_count,
-            task_results=task_result_count,
-            qubit_history_snapshots=qubit_history_count,
-            coupling_history_snapshots=coupling_history_count,
-            cooldowns_referencing=cooldowns_referencing,
-            can_delete_safely=(qubit_count == 0 and coupling_count == 0),
+            qubits=counts.qubits,
+            couplings=counts.couplings,
+            task_results=counts.task_results,
+            qubit_history_snapshots=counts.qubit_history_snapshots,
+            coupling_history_snapshots=counts.coupling_history_snapshots,
+            cooldowns_referencing=counts.cooldowns_referencing,
+            can_delete_safely=(counts.qubits == 0 and counts.couplings == 0),
         )
 
     def delete_chip(self, *, project_id: str, chip_id: str, force: bool) -> SuccessResponse:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        self._global_note_or_404(project_id, chip_id)
+        counts = self._admin_repo.count_entities(project_id, chip_id)
 
-        scope = {"project_id": project_id, "chip_id": chip_id}
-        qubit_count = QubitDocument.find(scope).count()
-        coupling_count = CouplingDocument.find(scope).count()
-
-        if not force and (qubit_count > 0 or coupling_count > 0):
+        if not force and (counts.qubits > 0 or counts.couplings > 0):
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Chip has {qubit_count} qubit(s) and {coupling_count} coupling(s). "
+                    f"Chip has {counts.qubits} qubit(s) and {counts.couplings} coupling(s). "
                     "Pass force=true to cascade-delete them, or remove them first."
                 ),
             )
 
         # Cascade: hard-delete qubit + coupling docs (history retained for audit)
-        QubitDocument.get_collection().delete_many(scope)
-        CouplingDocument.get_collection().delete_many(scope)
-
-        # Detach this chip from any cool-downs that reference it
-        CooldownDocument.get_collection().update_many(
-            {"project_id": project_id, "chip_ids": chip_id},
-            {"$pull": {"chip_ids": chip_id}},
-        )
-
-        doc.delete()
+        self._admin_repo.delete_chip(project_id, chip_id)
         return SuccessResponse(message=f"Chip {chip_id} deleted")
 
     def list_qubits(

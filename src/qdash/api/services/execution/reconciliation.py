@@ -30,8 +30,10 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from qdash.api.services.orchestration import FlowRunController
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import MongoExecutionHistoryRepository
+    from qdash.repository.execution_history import (
+        ExecutionHistoryRecord,
+        MongoExecutionHistoryRepository,
+    )
     from qdash.repository.execution_lock import LockClaimInfo, MongoExecutionLockRepository
 
 logger = logging.getLogger(__name__)
@@ -57,7 +59,7 @@ def read_flow_run_states(
 
 
 def reconcile_with_prefect(
-    executions: list[ExecutionHistoryDocument], flow_runs: FlowRunController | None = None
+    executions: list[ExecutionHistoryRecord], flow_runs: FlowRunController | None = None
 ) -> None:
     """Close executions whose Prefect flow run has already finished.
 
@@ -71,7 +73,7 @@ def reconcile_with_prefect(
     are left untouched. Failures are logged, never raised.
     """
     try:
-        targets: dict[str, list[ExecutionHistoryDocument]] = {}
+        targets: dict[str, list[ExecutionHistoryRecord]] = {}
         for doc in executions:
             if doc.status not in OPEN_EXECUTION_STATUSES:
                 continue
@@ -98,7 +100,7 @@ def reconcile_with_prefect(
             state = run_states.get(flow_run_id)
             reported = flow_run_id in run_states
 
-            by_outcome: dict[ReconcileOutcome, list[ExecutionHistoryDocument]] = {}
+            by_outcome: dict[ReconcileOutcome, list[ExecutionHistoryRecord]] = {}
             for doc in docs:
                 outcome = reconcile_outcome(
                     state,
@@ -135,7 +137,7 @@ class LockReconciler:
 
     def reconcile(
         self, project_id: str, *, include_running: bool = True
-    ) -> ExecutionHistoryDocument | None:
+    ) -> ExecutionHistoryRecord | None:
         """Reconcile a project's lock claims; return its latest execution, as reconciled.
 
         Without ``include_running`` only scheduled and cancelling owners and unrecorded
