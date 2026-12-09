@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot, MessageSquare } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { toast } from "sonner";

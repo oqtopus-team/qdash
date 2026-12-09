@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { Check, CircleHelp, FileDiff, PenLine, X } from "lucide-react";
 import {

@@ -1,5 +1,3 @@
-"use client";
-
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import type { ProjectListItem, UserListItem } from "@/schemas";
 

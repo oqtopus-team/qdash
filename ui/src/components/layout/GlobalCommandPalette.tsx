@@ -1,5 +1,3 @@
-"use client";
-
 import { CircleHelp, Search } from "lucide-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";

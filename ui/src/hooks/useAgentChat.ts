@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo } from "react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { recoverMessageImages } from "@/lib/chatAttachments";

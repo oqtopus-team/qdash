@@ -1,5 +1,3 @@
-"use client";
-
 import { Pencil, RotateCcw, Trash2 } from "lucide-react";
 
 import {

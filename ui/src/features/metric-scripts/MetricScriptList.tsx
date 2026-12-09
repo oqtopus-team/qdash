@@ -1,5 +1,3 @@
-"use client";
-
 import { type ReactNode, useMemo, useState } from "react";
 
 import { AppLink } from "@/components/ui/AppLink";

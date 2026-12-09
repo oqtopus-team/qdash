@@ -1,5 +1,3 @@
-"use client";
-
 import { useCustomAvatarSpec } from "@/lib/avatar/avatarSpecs";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
 

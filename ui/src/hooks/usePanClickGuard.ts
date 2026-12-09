@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useRef } from "react";
 
 import type { HTMLAttributes, MouseEvent } from "react";

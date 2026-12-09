@@ -1,5 +1,3 @@
-"use client";
-
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Play, RotateCcw, Square } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";

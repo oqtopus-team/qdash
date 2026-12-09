@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 
 import { AlertTriangle, ChevronRight, Columns2, FolderOpen } from "lucide-react";

@@ -1,5 +1,3 @@
-"use client";
-
 import { Circle, CircleDot, type LucideIcon } from "lucide-react";
 
 import type { CalibrationSessionStatus } from "@/schemas";

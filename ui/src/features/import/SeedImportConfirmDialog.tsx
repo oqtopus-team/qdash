@@ -1,5 +1,3 @@
-"use client";
-
 import { AlertTriangle } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";

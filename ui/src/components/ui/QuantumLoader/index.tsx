@@ -1,5 +1,3 @@
-"use client";
-
 type QuantumLoaderProps = {
   size?: "sm" | "md" | "lg";
   showLabel?: boolean;

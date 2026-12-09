@@ -1,5 +1,3 @@
-"use client";
-
 import type { OnMount } from "@monaco-editor/react";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { AppLink } from "@/components/ui/AppLink";

@@ -1,5 +1,3 @@
-"use client";
-
 import { AppLink } from "@/components/ui/AppLink";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";

@@ -1,5 +1,3 @@
-"use client";
-
 import type { MetricCellStatus, MetricLegend } from "@/schemas";
 
 import { displayUnit, formatCompact, STATUS_GLYPHS, STATUS_LABELS } from "../format";

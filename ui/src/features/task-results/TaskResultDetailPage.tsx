@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, RefreshCw, ExternalLink, CheckCircle, UserRound, Pencil } from "lucide-react";

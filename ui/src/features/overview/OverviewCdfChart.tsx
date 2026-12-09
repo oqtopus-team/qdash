@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { memo, useMemo } from "react";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";

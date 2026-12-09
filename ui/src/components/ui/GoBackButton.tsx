@@ -1,5 +1,3 @@
-"use client";
-
 export function GoBackButton() {
   return (
     <button onClick={() => window.history.back()} className="btn btn-outline btn-primary px-8">

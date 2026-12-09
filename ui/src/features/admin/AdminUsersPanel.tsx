@@ -1,5 +1,3 @@
-"use client";
-
 import type { UserListItem } from "@/schemas";
 
 import { UserAvatar } from "@/components/ui/UserAvatar";

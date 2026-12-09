@@ -1,5 +1,3 @@
-"use client";
-
 import { AVAILABLE_THEMES } from "@/constants/themes";
 import { useTheme } from "@/contexts/ThemeContext";
 

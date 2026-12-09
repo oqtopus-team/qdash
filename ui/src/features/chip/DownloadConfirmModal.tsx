@@ -1,5 +1,3 @@
-"use client";
-
 import { Database, FileJson, Image, X } from "lucide-react";
 import type { ReactNode } from "react";
 

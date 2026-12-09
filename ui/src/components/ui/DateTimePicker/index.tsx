@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 import { toDateTimeLocal, toIsoSeconds } from "@/lib/utils/datetime";

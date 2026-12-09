@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot, UserRound } from "lucide-react";
 
 import type { ExecutionAgentSessionLink, ReportedLaunchOrigin } from "@/schemas";

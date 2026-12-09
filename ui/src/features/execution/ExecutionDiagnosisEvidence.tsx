@@ -1,5 +1,3 @@
-"use client";
-
 import { BookOpen, ImageIcon } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import {
   SWEEP_ARGUMENT_NAMES,
   SWEEP_FORM_TYPES,

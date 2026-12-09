@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PanelLeftOpen, Share2, SquarePen } from "lucide-react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";

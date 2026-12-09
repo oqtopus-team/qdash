@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { AlertCircle, Plus, RotateCcw, Settings, Tag, XCircle } from "lucide-react";

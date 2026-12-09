@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 
 import { AlertCircle, Check, Loader2 } from "lucide-react";

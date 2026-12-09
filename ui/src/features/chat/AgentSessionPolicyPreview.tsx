@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 
 type Bounds = { minimum?: number | null; maximum?: number | null };

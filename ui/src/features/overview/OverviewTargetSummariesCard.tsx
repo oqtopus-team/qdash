@@ -1,5 +1,3 @@
-"use client";
-
 import { ChevronDown } from "lucide-react";
 
 import { Card } from "@/components/ui/Card";

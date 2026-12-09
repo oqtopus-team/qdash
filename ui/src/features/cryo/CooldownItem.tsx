@@ -1,5 +1,3 @@
-"use client";
-
 import { forwardRef, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { isAxiosError } from "axios";

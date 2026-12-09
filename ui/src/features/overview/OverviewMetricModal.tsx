@@ -1,5 +1,3 @@
-"use client";
-
 import { GitBranch, X } from "lucide-react";
 
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { buildHeaders } from "@/lib/agentChat/sseUtils";
 import { storeSessionSteers } from "@/lib/agentChat/agentSteerStore";

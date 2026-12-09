@@ -1,5 +1,3 @@
-"use client";
-
 import { Download } from "lucide-react";
 import { stringify } from "yaml";
 import { saveBlob } from "@/lib/utils/download";

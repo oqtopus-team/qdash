@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useRef, useState } from "react";
 import { apiBranchSession } from "@/contexts/agentChat/api";
 import { generateId, serverMessageToLocal, summaryToSession } from "@/contexts/agentChat/wire";

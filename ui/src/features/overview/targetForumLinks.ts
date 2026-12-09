@@ -1,5 +1,3 @@
-"use client";
-
 import { useListForumPosts } from "@/client/forum/forum";
 
 type NoteTargetType = "qubit" | "coupling";

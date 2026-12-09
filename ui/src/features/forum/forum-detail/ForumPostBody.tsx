@@ -1,5 +1,3 @@
-"use client";
-
 import type { MutableRefObject, ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 

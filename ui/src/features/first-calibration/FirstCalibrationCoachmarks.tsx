@@ -1,5 +1,3 @@
-"use client";
-
 import { useLocation } from "@tanstack/react-router";
 import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

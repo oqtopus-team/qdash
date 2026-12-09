@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 
 import { useFlowArchiveBatch } from "@/features/workflow/useFlowArchiveBatch";

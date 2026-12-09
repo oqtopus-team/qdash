@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 import { CalendarRange, ChevronDown } from "lucide-react";

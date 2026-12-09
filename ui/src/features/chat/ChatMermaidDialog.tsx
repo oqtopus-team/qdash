@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useRef } from "react";
 import { Copy, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 

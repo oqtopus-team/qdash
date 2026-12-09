@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useRef, useState, useCallback } from "react";
 
 import { ArrowRightLeft, GitBranch } from "lucide-react";

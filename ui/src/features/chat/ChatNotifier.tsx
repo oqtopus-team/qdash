@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { toast } from "sonner";

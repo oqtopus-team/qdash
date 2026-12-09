@@ -1,5 +1,3 @@
-"use client";
-
 import { CalibrationGitHubSyncNotice } from "@/features/task-results/CalibrationGitHubSyncNotice";
 import type { ManualParameterUpdateResponse } from "@/schemas";
 

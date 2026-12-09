@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useMemo } from "react";
 
 import type { MetricCell, MetricScriptEvaluateResponse } from "@/schemas";

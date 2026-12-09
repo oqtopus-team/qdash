@@ -1,5 +1,3 @@
-"use client";
-
 import { useId } from "react";
 
 import { CheckCircle2, CircleAlert } from "lucide-react";

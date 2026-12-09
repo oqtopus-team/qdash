@@ -1,5 +1,3 @@
-"use client";
-
 import { lazyComponent } from "@/lib/lazyComponent";
 import { ChevronDown, Minimize2, MoveHorizontal } from "lucide-react";
 import { memo, useId, useMemo, useState } from "react";

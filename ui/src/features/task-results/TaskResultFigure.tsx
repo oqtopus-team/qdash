@@ -1,5 +1,3 @@
-"use client";
-
 import { useGetTaskResult } from "@/client/task/task";
 import { TaskFigure, type TaskFigureProps } from "@/components/charts/TaskFigure";
 

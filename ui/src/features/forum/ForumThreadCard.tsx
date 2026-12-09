@@ -1,5 +1,3 @@
-"use client";
-
 import { CalendarDays, ClipboardList, Crosshair, MessageSquare, UserRound } from "lucide-react";
 
 import { MarkdownContent } from "@/components/ui/MarkdownContent";

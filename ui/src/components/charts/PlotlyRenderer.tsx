@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { lazyComponent } from "@/lib/lazyComponent";
 import { useQuery } from "@tanstack/react-query";

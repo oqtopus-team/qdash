@@ -1,5 +1,3 @@
-"use client";
-
 import { AppLink } from "@/components/ui/AppLink";
 
 import { AlertCircle, CheckCircle2, Clock3, ExternalLink, HelpCircle, Loader2 } from "lucide-react";

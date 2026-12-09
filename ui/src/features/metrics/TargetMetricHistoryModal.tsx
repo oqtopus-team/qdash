@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, useMemo, useEffect, type ReactNode } from "react";
 
 import { ChevronRight, GitBranch, History, FileText } from "lucide-react";

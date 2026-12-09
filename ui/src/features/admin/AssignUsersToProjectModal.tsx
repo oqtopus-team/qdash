@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 
 import type { ProjectListItem, ProjectRole, UserListItem } from "@/schemas";

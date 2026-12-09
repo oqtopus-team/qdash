@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { FileText, History, ListTodo } from "lucide-react";
 

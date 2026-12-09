@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 import { Pencil, Save, StickyNote, X } from "lucide-react";

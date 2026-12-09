@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { ArrowRightLeft, ChevronDown } from "lucide-react";

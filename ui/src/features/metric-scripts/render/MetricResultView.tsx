@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState } from "react";
 
 import { CircleAlert, Hourglass, Map as MapIcon, RotateCcw, Table2 } from "lucide-react";

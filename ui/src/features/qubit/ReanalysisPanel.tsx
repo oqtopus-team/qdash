@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useId, useMemo } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";

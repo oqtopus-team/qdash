@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState, useRef, useCallback, memo } from "react";
 
 import { GitBranch } from "lucide-react";

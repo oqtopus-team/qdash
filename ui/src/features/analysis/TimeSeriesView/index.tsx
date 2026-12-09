@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useEffect } from "react";
 
 import { ChartLine } from "lucide-react";

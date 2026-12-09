@@ -1,5 +1,3 @@
-"use client";
-
 import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import type { SelectionMode } from "@/hooks/url-state/types";
 
