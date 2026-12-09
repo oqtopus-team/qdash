@@ -1,13 +1,23 @@
 """Contract-validated registry of calibration backends.
 
 QDash owns the :class:`BaseBackend` contract; this module decides which
-implementations may stand behind a backend name. Every backend, built in or
-not, is loaded the same way: from an ``adapter: "<module>:<attribute>"`` entry
-under ``backends.<name>`` in ``config/app/backend.yaml``. The built-in
-``qubex`` and ``fake`` names fall back to their QDash adapters when the entry
-omits ``adapter`` or the file does not exist. In process,
-:func:`register_backend` enables a backend under any other name that
-``backend.yaml`` does not already claim.
+implementations may stand behind a backend name. Every backend is loaded from
+an ``"<module>:<attribute>"`` adapter reference, taken from these sources in
+increasing precedence:
+
+1. The built-in defaults for ``qubex`` and ``fake``.
+2. ``qdash.backends`` entry points of installed packages, named after the
+   backend, such as ``qibocal = "qdash_qibocal.backend:QibocalBackend"``.
+   An entry point may not claim a built-in name, and two entry points may not
+   claim the same name.
+3. An explicit ``adapter`` under ``backends.<name>`` in
+   ``config/app/backend.yaml``, or an in-process :func:`register_backend`
+   call. Either replaces an entry point of the same name, so a deployment can
+   always override an installed package. ``backend.yaml`` and
+   :func:`register_backend` must not claim the same name.
+
+Entry point and adapter values are parsed when the backends are listed, but
+their modules are imported only when a backend is built or its class is read.
 
 An adapter or registered target is either a concrete ``BaseBackend`` subclass
 or a factory callable. QDash calls it with the session config mapping, adds
@@ -20,8 +30,10 @@ import inspect
 import keyword
 import re
 import threading
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from importlib.metadata import EntryPoint, entry_points
 from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
@@ -39,6 +51,9 @@ BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 
 # A validated target whose result is checked when the backend is created.
 _CheckedTarget = Callable[..., object]
+
+ENTRY_POINT_GROUP: Final = "qdash.backends"
+"""The entry point group through which an installed package provides backends."""
 
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -169,10 +184,12 @@ def validate_backend_target(name: str, target: object) -> _CheckedTarget:
 def register_backend(name: str, target: BackendFactory, *, overwrite: bool = False) -> None:
     """Register a backend under ``name`` for this process.
 
-    Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``;
-    this is for tests and code that embeds QDash. The built-in names are
-    configured only through ``backend.yaml``, and an existing registration is
-    replaced only with ``overwrite=True``.
+    Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``
+    or by installing a package with a ``qdash.backends`` entry point; this is for
+    tests and code that embeds QDash. A registration replaces an entry point of
+    the same name. The built-in names are configured only through
+    ``backend.yaml``, and an existing registration is replaced only with
+    ``overwrite=True``.
     """
     validate_backend_name(name)
     if name in _DEFAULT_ADAPTER_SPECS:
@@ -200,17 +217,59 @@ def _adapter_source(name: str, adapter: str, origin: str) -> _BackendSource:
     return _BackendSource(name=name, origin=origin, load=spec.load, adapter=spec)
 
 
+def _entry_point_origin(entry_point: EntryPoint) -> str:
+    """Describe ``entry_point`` with the distribution that declares it, for error messages."""
+    dist = entry_point.dist
+    declared_by = f"distribution {dist.name!r}" if dist is not None else "an unknown distribution"
+    return f"{ENTRY_POINT_GROUP} entry point {entry_point.value!r} from {declared_by}"
+
+
+def _entry_point_source(name: str, entry_point: EntryPoint) -> _BackendSource:
+    origin = _entry_point_origin(entry_point)
+    try:
+        return _adapter_source(name, entry_point.value, origin)
+    except BackendRegistrationError as e:
+        msg = f"{e} (declared by the {origin})"
+        raise BackendRegistrationError(msg) from e
+
+
+def _entry_point_sources() -> dict[str, _BackendSource]:
+    """Return a source for each ``qdash.backends`` entry point, without importing it."""
+    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
+    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+        try:
+            name = validate_backend_name(entry_point.name)
+        except BackendRegistrationError as e:
+            msg = f"{e} (declared by the {_entry_point_origin(entry_point)})"
+            raise BackendRegistrationError(msg) from e
+        claims[name].append(entry_point)
+    sources: dict[str, _BackendSource] = {}
+    for name, claimants in claims.items():
+        if name in _DEFAULT_ADAPTER_SPECS:
+            origin = _entry_point_origin(claimants[0])
+            msg = f"Backend {name!r} is built in; the {origin} cannot claim it"
+            raise BackendRegistrationError(msg)
+        if len(claimants) > 1:
+            listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
+            msg = f"Backend {name!r} is claimed by several entry points: {listed}"
+            raise BackendRegistrationError(msg)
+        sources[name] = _entry_point_source(name, claimants[0])
+    return sources
+
+
 def _backend_sources() -> dict[str, _BackendSource]:
     """Collect every backend source, rejecting conflicting names.
 
-    ``backend.yaml`` adapters replace the built-in defaults and must not claim a
-    name already registered in process. Adapters are parsed here but imported
-    only when their backend is created.
+    ``qdash.backends`` entry points add names beside the built-in defaults.
+    ``backend.yaml`` adapters and ``register_backend()`` targets replace both,
+    and must not claim the same name as each other. Adapters are parsed here but
+    imported only when their backend is created.
     """
     sources = {
         name: _adapter_source(name, adapter, f"default adapter {adapter!r}")
         for name, adapter in _DEFAULT_ADAPTER_SPECS.items()
     }
+    sources.update(_entry_point_sources())
     with _registry_lock:
         registered = dict(_registered)
     for name, factory in registered.items():
@@ -240,10 +299,13 @@ def available_backends() -> tuple[str, ...]:
 def _load_target(source: _BackendSource) -> _CheckedTarget:
     try:
         target = source.load()
+        return validate_backend_target(source.name, target)
     except ImportError as e:
         msg = f"Backend {source.name!r} could not be imported from {source.origin}"
         raise ImportError(msg) from e
-    return validate_backend_target(source.name, target)
+    except BackendRegistrationError as e:
+        msg = f"{e} (from {source.origin})"
+        raise BackendRegistrationError(msg) from e
 
 
 def _accepts_mux_mapping(target: _CheckedTarget) -> bool:

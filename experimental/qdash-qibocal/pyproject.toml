@@ -18,6 +18,9 @@ dependencies = [
     "qibolab>=0.2.8,<0.3",
 ]
 
+[project.entry-points."qdash.backends"]
+qibocal = "qdash_qibocal.backend:QibocalBackend"
+
 [project.entry-points."qdash.calibtasks"]
 qibocal = "qdash_qibocal.tasks"
 
