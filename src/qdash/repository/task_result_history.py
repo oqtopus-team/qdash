@@ -295,6 +295,14 @@ class MongoTaskResultHistoryRepository:
             doc.source_task_id = source_task_id
             doc.save()
 
+    def record_github_sync(
+        self, result: TaskResultHistoryDocument, sync: "Mapping[str, Any]"
+    ) -> None:
+        """Record on a stored task result how publishing its values to GitHub went."""
+        TaskResultHistoryDocument.get_collection().update_one(
+            {"_id": result.id}, {"$set": {"note.github_sync": dict(sync)}}
+        )
+
     def update_progress(
         self, *, project_id: str | None, task_id: str, progress: dict[str, object]
     ) -> None:

@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.api.services import calibration_audit_records as records_module
 from qdash.api.services.calibration_audit_records import (
     AuditTaskProjection,
     CalibrationAuditRecords,
@@ -28,6 +27,7 @@ from qdash.dbmodel.calibration_session import (
     CalibrationPipelineRunDocument,
     CalibrationSessionDocument,
 )
+from qdash.repository import calibration_audit as audit_repository
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -106,11 +106,11 @@ def _install(
 ) -> tuple[_FakeCollection, _FakeCollection]:
     execution_docs = _FakeDocument(raw=executions)
     task_docs = _FakeDocument(raw=tasks)
-    monkeypatch.setattr(records_module, "CalibrationPipelineRunDocument", _FakeDocument(runs))
-    monkeypatch.setattr(records_module, "CalibrationDecisionDocument", _FakeDocument(decisions))
-    monkeypatch.setattr(records_module, "AgentSessionDocument", _FakeDocument())
-    monkeypatch.setattr(records_module, "ExecutionHistoryDocument", execution_docs)
-    monkeypatch.setattr(records_module, "TaskResultHistoryDocument", task_docs)
+    monkeypatch.setattr(audit_repository, "CalibrationPipelineRunDocument", _FakeDocument(runs))
+    monkeypatch.setattr(audit_repository, "CalibrationDecisionDocument", _FakeDocument(decisions))
+    monkeypatch.setattr(audit_repository, "AgentSessionDocument", _FakeDocument())
+    monkeypatch.setattr(audit_repository, "ExecutionHistoryDocument", execution_docs)
+    monkeypatch.setattr(audit_repository, "TaskResultHistoryDocument", task_docs)
     return execution_docs.collection, task_docs.collection
 
 

@@ -36,22 +36,19 @@ from qdash.api.schemas.execution import (
 )
 from qdash.datamodel.calibration_session import (
     CalibrationAdmission,
-    CalibrationRunKind,
     CalibrationSessionStatus,
 )
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
-from qdash.dbmodel.pipeline_launch import PipelineLaunchDocument
+from qdash.repository import calibration_session_children as children
+from qdash.repository.calibration_session import MongoCalibrationSessionRepository
+from qdash.repository.pipeline_launch import MongoPipelineLaunchRepository
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import ExecutionListRow
+    from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.calibration_session_children import AgentAdmissionRow, RunLinkRow
+    from qdash.repository.execution_history import ExecutionHistoryRecord, ExecutionListRow
 
 
 @dataclass(frozen=True)
@@ -65,17 +62,14 @@ class ExecutionRelations:
 NO_RELATIONS = ExecutionRelations()
 
 
-def _flow_run_id(execution: ExecutionHistoryDocument | ExecutionListRow) -> str | None:
+def _flow_run_id(execution: ExecutionHistoryRecord | ExecutionListRow) -> str | None:
     value = (execution.note or {}).get("flow_run_id")
     return value if isinstance(value, str) and value else None
 
 
-def _run_id(execution: ExecutionHistoryDocument | ExecutionListRow) -> str | None:
+def _run_id(execution: ExecutionHistoryRecord | ExecutionListRow) -> str | None:
     value = (execution.note or {}).get("calibration_run_id")
     return value if isinstance(value, str) and value else None
-
-
-_NOT_AGENT_ACTION = {"run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
 
 
 def calibration_session_refs(
@@ -92,10 +86,7 @@ def calibration_session_refs(
             objective=str(doc.get("objective") or ""),
             status=CalibrationSessionStatus(str(doc["status"])),
         )
-        for doc in CalibrationSessionDocument.get_collection().find(
-            {"project_id": project_id, "calibration_session_id": {"$in": wanted}},
-            {"_id": 0, "calibration_session_id": 1, "chip_id": 1, "objective": 1, "status": 1},
-        )
+        for doc in MongoCalibrationSessionRepository().list_refs(project_id, wanted)
     }
 
 
@@ -114,7 +105,7 @@ def admitted_parent(session: Any) -> str | None:
 
 
 def agent_session_parents(
-    project_id: str, sessions: Iterable[AgentSessionDocument]
+    project_id: str, sessions: Iterable[AgentSessionRecord]
 ) -> dict[str, CalibrationSessionRef]:
     """Each admitted agent session's calibration session, on the same chip, in one query."""
     listed = list(sessions)
@@ -133,7 +124,7 @@ def agent_session_parents(
 
 def resolve_execution_relations(
     project_id: str,
-    executions: Iterable[ExecutionHistoryDocument | ExecutionListRow],
+    executions: Iterable[ExecutionHistoryRecord | ExecutionListRow],
     agent_links: Mapping[str, ExecutionAgentSessionLink | None] | None = None,
 ) -> dict[str, ExecutionRelations]:
     """Relations of each execution, keyed by execution ID; one with none is left out.
@@ -148,32 +139,16 @@ def resolve_execution_relations(
     flow_run_ids = sorted({fr for e in rows if (fr := _flow_run_id(e)) is not None})
     stamped_ids = sorted({r for e in rows if (r := _run_id(e)) is not None})
 
-    run_fields = {
-        "_id": 0,
-        "run_id": 1,
-        "calibration_session_id": 1,
-        "chip_id": 1,
-        "flow_run_id": 1,
-    }
-    runs: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    stamped: dict[str, dict[str, Any]] = {}
+    runs: dict[tuple[str, str], list[RunLinkRow]] = {}
+    stamped: dict[str, RunLinkRow] = {}
     if stamped_ids:
-        for doc in CalibrationPipelineRunDocument.get_collection().find(
-            {"project_id": project_id, "run_id": {"$in": stamped_ids}, **_NOT_AGENT_ACTION},
-            run_fields,
-        ):
+        for doc in children.list_run_links(project_id, stamped_ids):
             stamped[str(doc["run_id"])] = doc
     origins: dict[tuple[str, str], list[ReportedLaunchOrigin]] = {}
     if flow_run_ids:
-        for doc in CalibrationPipelineRunDocument.get_collection().find(
-            {"project_id": project_id, "flow_run_id": {"$in": flow_run_ids}, **_NOT_AGENT_ACTION},
-            run_fields,
-        ):
-            runs.setdefault((str(doc["chip_id"]), str(doc["flow_run_id"])), []).append(doc)
-        for doc in PipelineLaunchDocument.get_collection().find(
-            {"project_id": project_id, "flow_run_id": {"$in": flow_run_ids}},
-            {"_id": 0, "chip_id": 1, "flow_run_id": 1, "reported_origin": 1},
-        ):
+        for doc in children.list_flow_run_links(project_id, flow_run_ids):
+            runs.setdefault((str(doc["chip_id"]), str(doc.get("flow_run_id"))), []).append(doc)
+        for doc in MongoPipelineLaunchRepository().list_origins(project_id, flow_run_ids):
             try:
                 origin = ReportedLaunchOrigin.model_validate(doc.get("reported_origin"))
             except ValueError:
@@ -187,20 +162,11 @@ def resolve_execution_relations(
             if link is not None and link.linked and link.session_id
         }
     )
-    agents: dict[str, dict[str, Any]] = {}
+    agents: dict[str, AgentAdmissionRow] = {}
     if agent_ids:
         agents = {
             str(doc["session_id"]): doc
-            for doc in AgentSessionDocument.get_collection().find(
-                {"project_id": project_id, "session_id": {"$in": agent_ids}},
-                {
-                    "_id": 0,
-                    "session_id": 1,
-                    "chip_id": 1,
-                    "calibration_session_id": 1,
-                    "calibration_admission": 1,
-                },
-            )
+            for doc in children.list_agent_admissions(project_id, agent_ids)
         }
 
     # (calibration session, via, child id) candidates of each execution.
@@ -212,23 +178,19 @@ def resolve_execution_relations(
         if stamped_run is not None:
             # The worker named the run: that record alone, on the execution's chip. A run
             # without a calibration session relates the execution to none.
-            if stamped_run.get("chip_id") == execution.chip_id and stamped_run.get(
-                "calibration_session_id"
+            stamped_session = stamped_run.get("calibration_session_id")
+            if (
+                stamped_run.get("chip_id") == execution.chip_id
+                and stamped_session is not None
+                and stamped_session != ""
             ):
-                found.append(
-                    (
-                        str(stamped_run["calibration_session_id"]),
-                        "pipeline_run",
-                        str(stamped_run["run_id"]),
-                    )
-                )
+                found.append((stamped_session, "pipeline_run", str(stamped_run["run_id"])))
         elif flow_run_id is not None:
             for run in runs.get((execution.chip_id, flow_run_id), []):
-                if not run.get("calibration_session_id"):
+                run_session = run.get("calibration_session_id")
+                if run_session is None or run_session == "":
                     continue
-                found.append(
-                    (str(run["calibration_session_id"]), "pipeline_run", str(run["run_id"]))
-                )
+                found.append((run_session, "pipeline_run", str(run["run_id"])))
         link = links.get(execution.execution_id)
         agent = agents.get(link.session_id) if link is not None and link.linked else None
         if agent is not None and agent.get("chip_id") == execution.chip_id:

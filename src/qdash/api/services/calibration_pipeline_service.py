@@ -69,14 +69,13 @@ from qdash.datamodel.calibration_pipeline import (
 )
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_STEP_EXECUTION_MODES
 from qdash.datamodel.two_qubit_execution_mode import TWO_QUBIT_EXECUTION_MODES
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.repository.chip import MongoChipRepository
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
     from qdash.api.schemas.task_file import TaskInfo
+    from qdash.datamodel.chip import ChipModel
     from qdash.datamodel.task import TaskDocumentation
     from qdash.repository.task_definition import MongoTaskDefinitionRepository
 
@@ -117,8 +116,6 @@ def _describe_ids(ids: list[int]) -> str:
 
 
 def _default_chip_round_model(project_id: str, chip_id: str) -> ChipRoundModel:
-    from qdash.repository import MongoChipRepository
-
     return load_chip_round_model(project_id, chip_id, MongoChipRepository().get_coupling_ids)
 
 
@@ -355,8 +352,7 @@ class CalibrationPipelineService:
                     f"{chip_id}; add them to wiring.yaml or leave them out of the targets",
                 )
         recorded = {
-            canonical_qid(doc.qid)
-            for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
+            canonical_qid(qid) for qid in MongoChipRepository().get_qubit_ids(project_id, chip_id)
         }
         missing = [qid for qid in qids if canonical_qid(qid) not in recorded]
         if missing:
@@ -479,7 +475,7 @@ class CalibrationPipelineService:
         """Report a MUX layout the Qubex backend would refuse before connecting."""
         if backend != "qubex":
             return
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        chip = MongoChipRepository().find_by_id(project_id, chip_id)
         if chip is None:
             return
         try:
@@ -531,14 +527,11 @@ class CalibrationPipelineService:
         problems: list[PipelineProblem],
     ) -> tuple[ResolvedPipelineTargets | None, list[str]]:
         """The resolved targets, and the target qubits that exist on the chip."""
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        chip = MongoChipRepository().find_by_id(project_id, chip_id)
         if chip is None:
             problems.append(_problem("chip_id", f"chip {chip_id!r} is not in this project"))
             return None, []
-        known = {
-            doc.qid
-            for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
-        }
+        known = set(MongoChipRepository().get_qubit_ids(project_id, chip_id))
         targets = spec.targets
         if targets.pairs is not None and len(targets.pairs) > 0:
             return self._validate_pair_targets(project_id, chip_id, chip, spec, known, problems)
@@ -629,7 +622,7 @@ class CalibrationPipelineService:
         self,
         project_id: str,
         chip_id: str,
-        chip: ChipDocument,
+        chip: ChipModel,
         spec: CalibrationPipelineSpec,
         known: set[str],
         problems: list[PipelineProblem],
@@ -645,10 +638,7 @@ class CalibrationPipelineService:
         except MuxMappingError as exc:
             problems.append(_problem("targets.pairs", str(exc)))
             return None, []
-        couplings = {
-            doc.qid
-            for doc in CouplingDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
-        }
+        couplings = set(MongoChipRepository().get_coupling_ids(project_id, chip_id))
         for index, (control, target) in enumerate(targets.pairs or []):
             path = f"targets.pairs[{index}]"
             missing = [qid for qid in (control, target) if qid not in known]
