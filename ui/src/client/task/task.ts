@@ -749,8 +749,10 @@ export function useGetTaskEvaluationPrompts<TData = Awaited<ReturnType<typeof ge
  *     The task name (e.g. "CheckT1", "CheckRabi").
  * service : TaskService
  *     The task service instance.
- * backend : str
- *     The backend name (default "qubex").
+ * backend : str | None
+ *     The backend name. Omitted means the configured default backend
+ *     (``DEFAULT_BACKEND`` or ``backend.yaml``). Task knowledge is not
+ *     backend-specific, so the value does not change the response.
  *
  * Returns
  * -------

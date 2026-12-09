@@ -12,7 +12,7 @@ class BackendConfigResponse(UniversalBaseModel):
     Response model for backend configuration.
     """
 
-    default_backend: typing.Optional[str] = None
+    default_backend: str
     backends: typing.Optional[typing.Dict[str, BackendDefinitionResponse]] = None
     categories: typing.Optional[typing.Dict[str, typing.List[str]]] = None
 

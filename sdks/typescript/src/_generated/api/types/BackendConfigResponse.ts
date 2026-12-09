@@ -6,7 +6,7 @@ import type * as QDashApi from "../index.js";
  * Response model for backend configuration.
  */
 export interface BackendConfigResponse {
-    default_backend?: string | undefined;
+    default_backend: string;
     backends?: Record<string, QDashApi.BackendDefinitionResponse> | undefined;
     categories?: Record<string, string[]> | undefined;
 }
