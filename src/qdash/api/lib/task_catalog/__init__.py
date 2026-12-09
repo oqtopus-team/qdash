@@ -10,13 +10,15 @@ modules, so listing tasks cannot run workflow code:
 - ``discovery``: confined walk over a backend directory.
 - ``catalog``: deterministic catalog generation.
 - ``manifest``: the versioned catalog schema and the packaged built-in manifest.
-- ``overlay``: layering of ``CALIB_TASKS_EXTRA_PATHS`` directories over the base tasks.
+- ``overlay``: layering of plugin and ``CALIB_TASKS_EXTRA_PATHS`` tasks over the base tasks.
+- ``plugins``: static location of ``task_modules`` and ``qdash.calibtasks`` entry point sources.
 
 ``scripts/generate_task_catalog.py`` writes the catalog of ``src/qdash/workflow/calibtasks/``
 to ``builtin_task_catalog.json`` in this package. ``TaskFileService`` serves the built-in
 tasks from that manifest without reading the workflow sources, and parses sources with
 ``discover_tasks`` only for task directories an operator configures: ``CALIB_TASKS_PATH``
-replaces the built-in tasks, and each ``CALIB_TASKS_EXTRA_PATHS`` directory is overlaid on them.
+replaces the built-in tasks, the plugin task modules of a backend are overlaid on them, and
+each ``CALIB_TASKS_EXTRA_PATHS`` directory is overlaid on the result.
 """
 
 from qdash.api.lib.task_catalog.catalog import (
@@ -56,6 +58,12 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_parameter_metadata,
     extract_run_parameters,
 )
+from qdash.api.lib.task_catalog.plugins import (
+    PluginTaskSource,
+    plugin_backends,
+    plugin_task_sources,
+    resolve_module_source,
+)
 
 __all__ = [
     "BUILTIN_TASK_CATALOG_PATH",
@@ -63,6 +71,7 @@ __all__ = [
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
     "ConstantCollector",
+    "PluginTaskSource",
     "SourceExtraction",
     "TaskCatalog",
     "TaskCatalogError",
@@ -83,6 +92,9 @@ __all__ = [
     "merge_overlay_layers",
     "overlay_tasks",
     "parse_task_catalog",
+    "plugin_backends",
+    "plugin_task_sources",
     "render_task_catalog",
+    "resolve_module_source",
     "task_constant_collector",
 ]
