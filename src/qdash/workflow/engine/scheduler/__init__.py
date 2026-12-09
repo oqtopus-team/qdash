@@ -32,6 +32,14 @@ OneQubitScheduleResult
 OneQubitRoundScheduleResult
     Rounds of the parallel_by_round execution mode (OneQubitRound entries).
 
+Scheduler plugins
+-----------------
+The ``qdash.schedulers`` registry (``registry.py``) resolves a plugin that plans rounds
+from a backend's hardware-neutral ``WiringIR``: an explicit plugin name, then the
+backend's default plugin, then the generic ``ResourceConflictOneQubitScheduler`` or
+``ResourceConflictTwoQubitScheduler`` from ``qdash.plugin_sdk``. ``load_backend_wiring_ir``
+builds the ``WiringIR`` a plugin plans from.
+
 Conflict Types
 --------------
 1. **MUX Conflict**: Two qubits share the same MUX (multiplexer)
@@ -63,6 +71,16 @@ BOX_STANDALONE : str
     Identifier for qubits outside every MUX (run one at a time).
 """
 
+from qdash.plugin_sdk import (
+    OneQubitScheduleInput,
+    OneQubitSchedulerPlugin,
+    ResourceConflictOneQubitScheduler,
+    ResourceConflictTwoQubitScheduler,
+    SchedulePlan,
+    TwoQubitScheduleInput,
+    TwoQubitSchedulerPlugin,
+    WiringIR,
+)
 from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import (
@@ -77,6 +95,15 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
+from qdash.workflow.engine.scheduler.registry import (
+    SchedulerRegistrationError,
+    available_scheduler_plugins,
+    get_scheduler_plugin,
+    register_scheduler_plugin,
+    resolve_one_qubit_scheduler_plugin,
+    resolve_two_qubit_scheduler_plugin,
+)
+from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
 
 __all__ = [
     "BOX_A",
@@ -90,8 +117,23 @@ __all__ = [
     "MuxBatchStepInfo",
     "OneQubitRound",
     "OneQubitRoundScheduleResult",
+    "OneQubitScheduleInput",
     "OneQubitScheduleResult",
     # 1-Qubit Scheduler
     "OneQubitScheduler",
+    "OneQubitSchedulerPlugin",
     "OneQubitStageInfo",
+    "ResourceConflictOneQubitScheduler",
+    "ResourceConflictTwoQubitScheduler",
+    "SchedulePlan",
+    "SchedulerRegistrationError",
+    "TwoQubitScheduleInput",
+    "TwoQubitSchedulerPlugin",
+    "WiringIR",
+    "available_scheduler_plugins",
+    "get_scheduler_plugin",
+    "load_backend_wiring_ir",
+    "register_scheduler_plugin",
+    "resolve_one_qubit_scheduler_plugin",
+    "resolve_two_qubit_scheduler_plugin",
 ]

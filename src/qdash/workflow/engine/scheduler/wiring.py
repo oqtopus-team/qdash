@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
+
+from qdash.common.wiring_ir import wiring_rows_to_ir
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import WiringIR
 
 
 def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:
@@ -99,3 +104,26 @@ def load_optional_wiring_config(
     if wiring_path is None:
         return None
     return _read_wiring_file(chip_id, wiring_path)
+
+
+def load_backend_wiring_ir(
+    chip_id: str,
+    *,
+    backend_name: str | None = None,
+    wiring_config_path: str | Path | None = None,
+) -> WiringIR | None:
+    """The chip's wiring as a ``WiringIR``, for the scheduler plugins.
+
+    An explicit ``wiring_config_path`` is read as a Qubex ``wiring.yaml``. Otherwise
+    backend ``backend_name`` (the deployment's default when None) converts its own wiring
+    through ``BaseBackend.load_wiring_ir``; None means it describes none.
+
+    Raises:
+        FileNotFoundError: The explicit wiring file, or the one the backend reads, does
+            not exist.
+    """
+    if wiring_config_path is not None:
+        return wiring_rows_to_ir(_read_wiring_file(chip_id, Path(wiring_config_path)))
+    from qdash.workflow.backends.registry import backend_class
+
+    return backend_class(backend_name).load_wiring_ir(chip_id)
