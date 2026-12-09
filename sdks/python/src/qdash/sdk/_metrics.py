@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import override
 
 from qdash.sdk._http import api_errors, read_options
-from qdash.sdk.errors import QDashTransportError
 
 if TYPE_CHECKING:
     from qdash.sdk._config import QDashConfig
@@ -37,8 +36,8 @@ class MetricsConfig:
 
     ``qubit_metrics`` and ``coupling_metrics`` map a metric name to its display metadata.
     ``color_scale`` and ``cdf_groups`` are the heatmap and CDF settings. A section the server
-    left out is an empty mapping. ``raw`` is the whole response, including sections a newer
-    server adds. The mappings are read-only views, not deep copies: nested values stay as
+    left out (only ``cdf_groups`` is optional in the API contract) is an empty mapping. ``raw``
+    is the whole response, including sections a newer server adds. The mappings are read-only views, not deep copies: nested values stay as
     reported and mutable.
     """
 
@@ -76,14 +75,16 @@ class Metrics:
     def config(self) -> MetricsConfig:
         """The metrics display configuration; one request, retried within ``read_attempts``."""
         with api_errors():
-            raw: Any = self._api.metrics.get_metrics_config(
+            reported = self._api.metrics.get_metrics_config(
                 request_options=read_options(self._config)
             )
-        if not isinstance(raw, Mapping):
-            raise QDashTransportError(
-                "metrics config response must be a JSON object", status_code=200, body=raw
-            )
-        return MetricsConfig.from_reported(raw)
+        # The generated client validates the body into a model (a non-object or off-contract
+        # body is a transport error); dump only the fields the server sent so ``raw`` and the
+        # sections mirror the response, including fields a newer server adds.
+        payload: dict[str, Any] = reported.model_dump(
+            mode="json", by_alias=True, exclude_unset=True
+        )
+        return MetricsConfig.from_reported(payload)
 
     @override
     def __repr__(self) -> str:
