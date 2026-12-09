@@ -128,7 +128,7 @@ regardless of change size, including documentation-only changes.
 - Keep feature UI in `ui/src/features/<feature>/`. Keep `ui/src/components/` for shared cross-app UI: reusable primitives in `ui/src/components/ui/`, charts in `ui/src/components/charts/`, selectors in `ui/src/components/selectors/`, and layout in `ui/src/components/layout/`.
 - Keep DaisyUI as the visual and theme foundation. Use the established Radix-based primitives in `ui/src/components/ui/` for interactions that need robust focus management, keyboard navigation, portals, dismissal, or collision-aware positioning.
 - Do not treat Radix as a wholesale DaisyUI replacement. Prefer DaisyUI for buttons, cards, inputs, badges, tables, and semantic colors; add a headless primitive only when the interaction behavior requires it.
-- Use TanStack Query for server state and `nuqs` for URL query state when matching existing patterns.
+- Use TanStack Query for server state. Declare URL query state with route-level `validateSearch` (Zod) and a `getRouteApi` hook in `ui/src/hooks/url-state/`; do not add `nuqs` hooks, and do not mix the two on one route.
 - Derive values from props, URL params, or query data instead of mirroring them with `useState` and `useEffect`.
 - Build multi-field forms with React Hook Form and a Zod schema through `@hookform/resolvers/zod`; mirror the backend schema's validation limits.
 - When adding or changing a dialog, form, icon-only button, or other interactive structure, assert `expectNoA11yViolations()` from `@/test/a11y` in its Vitest test.

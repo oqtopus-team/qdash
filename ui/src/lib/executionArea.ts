@@ -30,7 +30,7 @@ export interface ExecutionListContext {
 }
 
 /** A page number read from a URL: a whole number of at least 1, otherwise the first page. */
-export function cleanPage(page: number | null | undefined): number {
+function cleanPage(page: number | null | undefined): number {
   return page != null && Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }
 

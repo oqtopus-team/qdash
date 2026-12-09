@@ -35,6 +35,10 @@ waiting for the real delay.
 Render, act, and assert by role, label, or visible text. Cover the states the component owns:
 loading, empty, error, success, pending actions, validation, keyboard behavior, and URL changes.
 Use `findBy*` or `waitFor`, never fixed sleeps.
+Render a component that only links or reads the URL with `renderWithRouter` from `@/test/router`;
+it records navigation on a spy. Render a page or hook that reads its route's validated search
+with `renderAtRoute`, which gives the route the same `validateSearch` and default stripping,
+performs navigation within the page, and lists each history change in `urlUpdates`.
 
 Mock generated hooks for feature composition, not the component under test. For query behavior,
 use a fresh query client with retries disabled for expected failures. Reset spies and globals.

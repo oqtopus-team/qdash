@@ -17,7 +17,7 @@ project data and permissions.
 | `components/selectors/` | Shared selection controls, such as chip, task, and date selectors |
 | `components/layout/` | Navigation and global layout |
 | `contexts/` | Cross-route state |
-| `hooks/url-state/` | Shareable filters through `nuqs` |
+| `hooks/url-state/` | Shareable filters: route `validateSearch` hooks, and `nuqs` hooks not yet migrated |
 | `client/`, `schemas/` | Generated API hooks and types |
 
 ## Dependency Direction
@@ -71,7 +71,7 @@ See [API Integration](/developer-guide/ui/api-integration/) for project-specific
 | State | Owner |
 | --- | --- |
 | Server records | TanStack Query |
-| Shareable filters | `nuqs` URL-state hooks |
+| Shareable filters | URL-state hooks over the route's `validateSearch` ([rules](/developer-guide/ui/guidelines/#validate-url-search-params-on-the-route)) |
 | Authentication, project, theme | Context |
 | Local interaction | React state or a focused hook |
 | Multi-field forms | React Hook Form and Zod |

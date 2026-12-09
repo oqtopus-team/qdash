@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { withNuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ExecutionPageContent } from "@/features/execution/ExecutionPageContent";
-import { renderWithRouter } from "@/test/router";
+import { EXECUTION_SEARCH_DEFAULTS, executionSearchSchema } from "@/hooks/url-state";
+import { type UrlUpdate, renderAtRoute } from "@/test/router";
 
 let loadingNextPage = false;
 const DEFAULT_DETAIL = { note: { flow_run_id: "flow-123" }, task: [] };
@@ -157,15 +157,19 @@ vi.mock("@/hooks/useDateNavigation", () => ({
 }));
 
 // The page keeps its chip, day, grouping and page in the URL; tests start on chip-1.
-const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
-function render(ui: React.ReactElement, searchParams = "chip=chip-1") {
-  return renderWithRouter(ui, {
-    url: `/execution?${searchParams}`,
-    wrapper: withNuqsTestingAdapter({ searchParams, onUrlUpdate, hasMemory: true }),
+let urlUpdates: UrlUpdate[] = [];
+async function render(ui: React.ReactElement, search = "?chip=chip-1") {
+  const view = await renderAtRoute(ui, {
+    url: `/execution${search}`,
+    path: "/execution/",
+    validateSearch: executionSearchSchema,
+    searchDefaults: EXECUTION_SEARCH_DEFAULTS,
   });
+  urlUpdates = view.urlUpdates;
+  return view;
 }
-const lastUpdate = () => onUrlUpdate.mock.calls[onUrlUpdate.mock.calls.length - 1]?.[0];
-const lastQuery = () => lastUpdate()?.queryString;
+const lastUpdate = () => urlUpdates[urlUpdates.length - 1];
+const lastQuery = () => lastUpdate()?.searchStr;
 
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({
@@ -255,8 +259,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
     cleanup();
   });
 
-  it("does not cancel immediately but shows a confirmation dialog when Cancel is clicked", () => {
-    render(<ExecutionPageContent />);
+  it("does not cancel immediately but shows a confirmation dialog when Cancel is clicked", async () => {
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
 
@@ -270,19 +274,19 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockCancelMutate).not.toHaveBeenCalled();
   });
 
-  it("shows the activity chart and lets it pick the day filter", () => {
-    render(<ExecutionPageContent />);
+  it("shows the activity chart and lets it pick the day filter", async () => {
+    await render(<ExecutionPageContent />);
 
     expect(screen.getByText("ActivityChart 30d")).toBeTruthy();
     expect(screen.getByText("selected:latest")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "pick-day" }));
 
-    expect(screen.getByText("selected:20260101")).toBeTruthy();
+    expect(await screen.findByText("selected:20260101")).toBeTruthy();
   });
 
-  it("opens a non-modal details panel", () => {
-    render(<ExecutionPageContent />);
+  it("opens a non-modal details panel", async () => {
+    await render(<ExecutionPageContent />);
 
     fireEvent.click(screen.getByText("Running Execution"));
 
@@ -293,7 +297,7 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(panel.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("links the details panel to the execution's calibration session in this project", () => {
+  it("links the details panel to the execution's calibration session in this project", async () => {
     executionDetail = {
       ...DEFAULT_DETAIL,
       calibration_session: {
@@ -305,7 +309,7 @@ describe("ExecutionPageContent cancel confirmation", () => {
         pipeline_run_id: "cpr-1",
       },
     };
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
     expect(
@@ -313,14 +317,14 @@ describe("ExecutionPageContent cancel confirmation", () => {
     ).toBe("/calibration-sessions/cs-1?project=project-1&from=executions&chip=chip-1");
   });
 
-  it("shows no calibration notice for an ordinary execution", () => {
-    render(<ExecutionPageContent />);
+  it("shows no calibration notice for an ordinary execution", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     expect(screen.queryByTestId("execution-calibration-notice")).toBeNull();
   });
 
-  it("browses adjacent executions without closing the panel and resets its scroll", () => {
-    render(<ExecutionPageContent />);
+  it("browses adjacent executions without closing the panel and resets its scroll", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
     const previous = within(panel).getByRole("button", {
@@ -347,8 +351,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(within(panel).getByRole("heading", { name: "Running Execution" })).toBeTruthy();
   });
 
-  it("moves focus into the panel and returns it to the last viewed execution on close", () => {
-    render(<ExecutionPageContent />);
+  it("moves focus into the panel and returns it to the last viewed execution on close", async () => {
+    await render(<ExecutionPageContent />);
     const firstCard = screen.getByRole("button", {
       name: "View Running Execution execution details",
     });
@@ -369,26 +373,28 @@ describe("ExecutionPageContent cancel confirmation", () => {
 
   it.each(["Change chip", "Next"])(
     "restores focus after %s replaces the execution list",
-    (name) => {
-      render(<ExecutionPageContent />);
+    async (name) => {
+      await render(<ExecutionPageContent />);
       fireEvent.click(screen.getByText("Running Execution"));
       const panel = screen.getByRole("complementary", { name: "Execution details" });
       panel.scrollTop = 300;
       fireEvent.click(screen.getByRole("button", { name }));
-      expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "View Other Execution execution details" }),
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("button", { name: "View Other Execution execution details" }),
+        ),
       );
       expect(panel.scrollTop).toBe(0);
       expect(panel.getAttribute("aria-hidden")).toBe("true");
     },
   );
 
-  it("waits for the new page to load before restoring focus", () => {
+  it("waits for the new page to load before restoring focus", async () => {
     loadingNextPage = true;
-    const { rerender } = render(<ExecutionPageContent />);
+    const { rerender } = await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getByText("Skeleton")).toBeTruthy();
+    expect(await screen.findByText("Skeleton")).toBeTruthy();
     loadingNextPage = false;
     rerender(<ExecutionPageContent />);
     expect(document.activeElement).toBe(
@@ -396,16 +402,20 @@ describe("ExecutionPageContent cancel confirmation", () => {
     );
   });
 
-  it("focuses the list heading when changing the date leaves no results", () => {
-    render(<ExecutionPageContent />);
+  it("focuses the list heading when changing the date leaves no results", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     fireEvent.click(screen.getByRole("button", { name: "Change date" }));
-    expect(screen.getByText("No executions found")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Recent executions" }));
+    expect(await screen.findByText("No executions found")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Recent executions" }),
+      ),
+    );
   });
 
-  it("returns focus to the last viewed card after navigating forward then backward", () => {
-    render(<ExecutionPageContent />);
+  it("returns focus to the last viewed card after navigating forward then backward", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     fireEvent.click(screen.getByRole("button", { name: "Next execution" }));
     fireEvent.click(screen.getByRole("button", { name: "Previous execution" }));
@@ -415,8 +425,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
     );
   });
 
-  it("does not close the panel for Escape handled by another dialog or during composition", () => {
-    render(<ExecutionPageContent />);
+  it("does not close the panel for Escape handled by another dialog or during composition", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
     fireEvent.keyDown(document, { key: "Escape", isComposing: true });
@@ -429,8 +439,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
     dialog.remove();
   });
 
-  it("cancels the execution with its flow_run_id after confirming in the dialog", () => {
-    render(<ExecutionPageContent />);
+  it("cancels the execution with its flow_run_id after confirming in the dialog", async () => {
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     // Confirm inside the modal.
@@ -440,8 +450,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockCancelMutate.mock.calls[0][0]).toEqual({ flowRunId: "flow-123" });
   });
 
-  it("closes the dialog without cancelling when Close is clicked", () => {
-    render(<ExecutionPageContent />);
+  it("closes the dialog without cancelling when Close is clicked", async () => {
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -454,9 +464,9 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockCancelMutate).not.toHaveBeenCalled();
   });
 
-  it("shows a success toast when the cancellation request succeeds", () => {
+  it("shows a success toast when the cancellation request succeeds", async () => {
     mockCancelMutate.mockImplementation((_vars, { onSuccess }) => onSuccess());
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
@@ -465,9 +475,9 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  it("invalidates the execution list and detail queries after a successful cancellation", () => {
+  it("invalidates the execution list and detail queries after a successful cancellation", async () => {
     mockCancelMutate.mockImplementation((_vars, { onSuccess }) => onSuccess());
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
@@ -476,9 +486,9 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["/executions/exec-1"] });
   });
 
-  it("does not invalidate any query when the cancellation request fails", () => {
+  it("does not invalidate any query when the cancellation request fails", async () => {
     mockCancelMutate.mockImplementation((_vars, { onError }) => onError({}));
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
@@ -486,11 +496,11 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
-  it("shows an error toast with the server detail when cancellation fails", () => {
+  it("shows an error toast with the server detail when cancellation fails", async () => {
     mockCancelMutate.mockImplementation((_vars, { onError }) =>
       onError({ response: { data: { detail: "Execution already finished" } } }),
     );
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
@@ -499,9 +509,9 @@ describe("ExecutionPageContent cancel confirmation", () => {
     expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
-  it("shows a fallback error toast when the server provides no detail", () => {
+  it("shows a fallback error toast when the server provides no detail", async () => {
     mockCancelMutate.mockImplementation((_vars, { onError }) => onError({}));
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
@@ -521,10 +531,10 @@ describe("ExecutionPageContent failure investigation", () => {
     executionDetail = DEFAULT_DETAIL;
   });
 
-  it("opens the investigation in the floating chat, not a second sidebar", () => {
+  it("opens the investigation in the floating chat, not a second sidebar", async () => {
     const log = `Traceback (most recent call last):\n${"/app/qdash/workflow/calibtasks/qubex/".repeat(20)}base.py`;
     executionDetail = { status: "failed", chip_id: "chip-1", message: log, task: [] };
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
@@ -546,9 +556,9 @@ describe("ExecutionPageContent failure investigation", () => {
     expect(panel.getAttribute("aria-hidden")).toBe("false");
   });
 
-  it("still offers an investigation when the failure recorded no message", () => {
+  it("still offers an investigation when the failure recorded no message", async () => {
     executionDetail = { status: "failed", chip_id: "chip-1", message: "", task: [] };
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
 
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
@@ -573,8 +583,8 @@ describe("ExecutionPageContent status presentation", () => {
     executionDetail = DEFAULT_DETAIL;
   });
 
-  it("labels list statuses with text and a static icon instead of a pulse", () => {
-    render(<ExecutionPageContent />);
+  it("labels list statuses with text and a static icon instead of a pulse", async () => {
+    await render(<ExecutionPageContent />);
 
     const runningCard = screen.getByRole("button", {
       name: "View Running Execution execution details",
@@ -586,7 +596,7 @@ describe("ExecutionPageContent status presentation", () => {
     expect(document.querySelector(".status-pulse")).toBeNull();
   });
 
-  it("renders task rows flat with text status cues and toggles their figures", () => {
+  it("renders task rows flat with text status cues and toggles their figures", async () => {
     executionDetail = {
       ...DEFAULT_DETAIL,
       status: "running",
@@ -595,7 +605,7 @@ describe("ExecutionPageContent status presentation", () => {
         { name: "CheckT1", qid: "1", status: "unexpected" },
       ],
     };
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
 
@@ -817,8 +827,8 @@ describe("ExecutionPageContent calibration session groups", () => {
     groupedItems = null;
   });
 
-  it("shows the objective, its records' counts, and links in the open project", () => {
-    render(<ExecutionPageContent />);
+  it("shows the objective, its records' counts, and links in the open project", async () => {
+    await render(<ExecutionPageContent />);
     expect(screen.getByText("Shorten the 0-1 ZX90")).toBeTruthy();
     expect(
       screen.getByText("4 executions, 3 of them in 1 calibration session; 2 rows"),
@@ -839,8 +849,8 @@ describe("ExecutionPageContent calibration session groups", () => {
     expect(screen.queryByText("zx90_q0_q1_c03_step1")).toBeNull();
   });
 
-  it("expands to every run with its step executions and the nested agent session", () => {
-    render(<ExecutionPageContent />);
+  it("expands to every run with its step executions and the nested agent session", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByRole("button", { expanded: false, name: /Shorten the 0-1 ZX90/ }));
     expect(screen.getByText("zx90_q0_q1_c03_step1")).toBeTruthy();
     expect(screen.getByText(/Carries out decision cd-12345/)).toBeTruthy();
@@ -940,8 +950,8 @@ describe("ExecutionPageContent automatic calibration sessions", () => {
     groupedItems = null;
   });
 
-  it("shows a scheduled workflow run as one row with every step execution", () => {
-    render(<ExecutionPageContent />);
+  it("shows a scheduled workflow run as one row with every step execution", async () => {
+    await render(<ExecutionPageContent />);
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText(/1 run · 2 executions/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { expanded: false, name: /Workflow nightly_1q/ }));
@@ -971,8 +981,8 @@ describe("ExecutionPageContent agent session groups", () => {
     executionDetail = DEFAULT_DETAIL;
   });
 
-  it("shows a session as one row with its own status and explains the counts", () => {
-    render(<ExecutionPageContent />);
+  it("shows a session as one row with its own status and explains the counts", async () => {
+    await render(<ExecutionPageContent />);
 
     expect(screen.getByText("qdash-one-qubit-calibration")).toBeTruthy();
     // The group status is the session's, not a failure of its last execution.
@@ -990,8 +1000,8 @@ describe("ExecutionPageContent agent session groups", () => {
     expect(latestCall(mockListExecutions)?.[1].query.enabled).toBe(false);
   });
 
-  it("expands a session and opens a child in the existing details panel", () => {
-    render(<ExecutionPageContent />);
+  it("expands a session and opens a child in the existing details panel", async () => {
+    await render(<ExecutionPageContent />);
     const toggle = screen.getByRole("button", { expanded: false, name: /qdash-one-qubit/ });
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -1008,7 +1018,7 @@ describe("ExecutionPageContent agent session groups", () => {
     expect(screen.queryByText("agent:CheckRabi-agent-exec-1")).toBeNull();
   });
 
-  it("links the details panel to the execution's agent session", () => {
+  it("links the details panel to the execution's agent session", async () => {
     executionDetail = {
       ...DEFAULT_DETAIL,
       chip_id: "chip-1",
@@ -1019,7 +1029,7 @@ describe("ExecutionPageContent agent session groups", () => {
         status: "active",
       },
     };
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByText("Running Execution"));
     const panel = screen.getByRole("complementary", { name: "Execution details" });
     expect(within(panel).getByText(/One measurement of agent session/)).toBeTruthy();
@@ -1028,8 +1038,8 @@ describe("ExecutionPageContent agent session groups", () => {
     ).toBe("/execution/chip-1/sessions/session-1");
   });
 
-  it("switches to the calibration session view on the same chip, in this project", () => {
-    render(<ExecutionPageContent />);
+  it("switches to the calibration session view on the same chip, in this project", async () => {
+    await render(<ExecutionPageContent />);
     const views = screen.getByRole("navigation", { name: "Execution views" });
     const executions = within(views).getByRole("link", { name: "Executions" });
     const sessions = within(views).getByRole("link", { name: "Calibration sessions" });
@@ -1045,19 +1055,19 @@ describe("ExecutionPageContent agent session groups", () => {
     ).toBe(true);
   });
 
-  it("switches to the flat list without grouping", () => {
-    render(<ExecutionPageContent />);
+  it("switches to the flat list without grouping", async () => {
+    await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Group sessions" }));
 
-    expect(latestCall(mockListExecutions)?.[1].query.enabled).toBe(true);
+    await waitFor(() => expect(latestCall(mockListExecutions)?.[1].query.enabled).toBe(true));
     expect(latestCall(mockListGroups)?.[1].query.enabled).toBe(false);
     expect(screen.queryByText("qdash-one-qubit-calibration")).toBeNull();
     expect(screen.getByText("40 executions")).toBeTruthy();
     expect(screen.getByText("Completed Execution")).toBeTruthy();
   });
 
-  it("resets expanded groups and the panel when the project changes", () => {
-    const { rerender } = render(<ExecutionPageContent />);
+  it("resets expanded groups and the panel when the project changes", async () => {
+    const { rerender } = await render(<ExecutionPageContent />);
     fireEvent.click(screen.getByRole("button", { expanded: false, name: /qdash-one-qubit/ }));
     fireEvent.click(screen.getByText("agent:CheckRabi-agent-exec-1"));
     expect(
@@ -1077,13 +1087,13 @@ describe("ExecutionPageContent agent session groups", () => {
     expect(options?.request?.headers["X-Project-Id"]).toBe("project-2");
   });
 
-  it("gives a session card the accent of an execution card in the same state", () => {
-    const sessionCard = (status: string) => {
+  it("gives a session card the accent of an execution card in the same state", async () => {
+    const sessionCard = async (status: string) => {
       groupedItems = [
         { ...SESSION_ROW, agent_session: { ...SESSION_ROW.agent_session, status } },
         MANUAL_ROW,
       ];
-      const view = render(<ExecutionPageContent />);
+      const view = await render(<ExecutionPageContent />);
       const card = screen.getByTestId("agent-session-card");
       const className = card.className;
       view.unmount();
@@ -1091,27 +1101,27 @@ describe("ExecutionPageContent agent session groups", () => {
     };
 
     // The manual row is a running execution card.
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
     const runningCard = screen.getByRole("button", {
       name: "View Running Execution execution details",
     });
     expect(runningCard.className).toContain("border-l-info");
     cleanup();
 
-    const active = sessionCard("active");
+    const active = await sessionCard("active");
     expect(active).toContain("border-l-4");
     expect(active).toContain("border-l-info");
-    expect(sessionCard("completed")).toContain("border-l-success");
-    expect(sessionCard("cancelled")).toContain("border-l-neutral");
-    expect(sessionCard("waiting_for_human")).toContain("border-l-warning");
-    const expired = sessionCard("expired");
+    expect(await sessionCard("completed")).toContain("border-l-success");
+    expect(await sessionCard("cancelled")).toContain("border-l-neutral");
+    expect(await sessionCard("waiting_for_human")).toContain("border-l-warning");
+    const expired = await sessionCard("expired");
     expect(expired).toContain("border-l-base-300");
     expect(expired).not.toMatch(/border-l-(info|success|warning|error|neutral)/);
   });
 
-  it("reports a grouped list that cannot be loaded", () => {
+  it("reports a grouped list that cannot be loaded", async () => {
     groupedError = true;
-    render(<ExecutionPageContent />);
+    await render(<ExecutionPageContent />);
     expect(screen.getByRole("alert").textContent).toContain(
       "Execution history could not be loaded",
     );
@@ -1127,7 +1137,6 @@ describe("ExecutionPageContent view kept in the URL", () => {
     groupedError = false;
     currentProjectId = "project-1";
     chipList = DEFAULT_CHIPS;
-    window.history.replaceState(null, "", "/execution");
   });
 
   afterEach(() => {
@@ -1139,8 +1148,8 @@ describe("ExecutionPageContent view kept in the URL", () => {
     return within(panel).getByRole("link", { name: "View Details" }).getAttribute("href") ?? "";
   };
 
-  it("opens an old bookmark as the grouped latest runs on the first page", () => {
-    render(<ExecutionPageContent />, "chip=chip-1");
+  it("opens an old bookmark as the grouped latest runs on the first page", async () => {
+    await render(<ExecutionPageContent />, "?chip=chip-1");
 
     const [args, options] = latestCall(mockListGroups) ?? [];
     expect(options?.query.enabled).toBe(true);
@@ -1153,8 +1162,8 @@ describe("ExecutionPageContent view kept in the URL", () => {
     expect(screen.getByText("selected:latest")).toBeTruthy();
   });
 
-  it("reads invalid values as the defaults, before the first request", () => {
-    render(<ExecutionPageContent />, "chip=chip-1&date=20261345&flat=maybe&page=-4");
+  it("reads invalid values as the defaults, before the first request", async () => {
+    await render(<ExecutionPageContent />, "?chip=chip-1&date=20261345&flat=maybe&page=-4");
 
     // No request ever carries the invalid day or page.
     for (const [args] of [...mockListGroups.mock.calls, ...mockListExecutions.mock.calls]) {
@@ -1165,8 +1174,8 @@ describe("ExecutionPageContent view kept in the URL", () => {
     expect(screen.getByText("selected:latest")).toBeTruthy();
   });
 
-  it("restores a day, the flat list and page 2, and links the execution page back to them", () => {
-    render(<ExecutionPageContent />, `chip=chip-1&date=${BUSY_DAY}&flat=true&page=2`);
+  it("restores a day, the flat list and page 2, and links the execution page back to them", async () => {
+    await render(<ExecutionPageContent />, `?chip=chip-1&date=${BUSY_DAY}&flat=true&page=2`);
 
     // The very first flat request already asks for that day and page.
     const [first] = mockListExecutions.mock.calls[0] as [ListArgs];
@@ -1187,72 +1196,81 @@ describe("ExecutionPageContent view kept in the URL", () => {
   });
 
   it("moves a page past the end to the last page without a history entry", async () => {
-    render(<ExecutionPageContent />, "chip=chip-1&page=9");
+    await render(<ExecutionPageContent />, "?chip=chip-1&page=9");
 
-    await vi.waitFor(() =>
-      expect(lastUpdate()).toMatchObject({
-        queryString: "?chip=chip-1&page=2",
-        options: { history: "replace" },
-      }),
+    await waitFor(() =>
+      expect(lastUpdate()).toEqual({ searchStr: "?chip=chip-1&page=2", history: "replace" }),
     );
   });
 
   it("adds a history entry for each change, so Back returns to the previous view", async () => {
-    const { unmount } = render(<ExecutionPageContent />, "chip=chip-1");
+    const { back } = await render(<ExecutionPageContent />, "?chip=chip-1");
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await vi.waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&page=2"));
-    expect(lastUpdate().options.history).toBe("push");
+    await waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&page=2"));
+    expect(lastUpdate()?.history).toBe("push");
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Group sessions" }));
-    await vi.waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&flat=true"));
-    expect(lastUpdate().options.history).toBe("push");
+    await waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&flat=true"));
+    expect(lastUpdate()?.history).toBe("push");
 
     fireEvent.click(screen.getByText("pick-day"));
-    await vi.waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&flat=true&date=20260101"));
+    await waitFor(() => expect(lastQuery()).toBe("?chip=chip-1&flat=true&date=20260101"));
 
-    // Back to the earlier entry renders that entry's view again.
-    unmount();
-    vi.clearAllMocks();
-    render(<ExecutionPageContent />, "chip=chip-1&page=2");
+    // Back to the earlier entries renders their views again.
+    await back();
+    expect(latestCall(mockListExecutions)?.[0]).toMatchObject({ skip: 0 });
+    expect(latestCall(mockListExecutions)?.[0].date).toBeUndefined();
+    await back();
     expect(latestCall(mockListGroups)?.[0]).toMatchObject({ skip: 20 });
     expect(latestCall(mockListGroups)?.[1].query.enabled).toBe(true);
   });
 
   it("resets the day and page when another chip is picked", async () => {
-    render(<ExecutionPageContent />, `chip=chip-1&date=${BUSY_DAY}&flat=true&page=2`);
+    await render(<ExecutionPageContent />, `?chip=chip-1&date=${BUSY_DAY}&flat=true&page=2`);
 
     fireEvent.click(screen.getByRole("button", { name: "Change chip" }));
 
     // The flat list stays; the old chip's day and page do not.
-    await vi.waitFor(() => expect(lastQuery()).toBe("?chip=chip-2&flat=true"));
-    expect(lastUpdate().options.history).toBe("push");
+    await waitFor(() => expect(lastQuery()).toBe("?chip=chip-2&flat=true"));
+    expect(lastUpdate()?.history).toBe("push");
     expect(latestCall(mockListExecutions)?.[0]).toMatchObject({ chip_id: "chip-2", skip: 0 });
     expect(latestCall(mockListExecutions)?.[0].date).toBeUndefined();
   });
 
   it("drops the day and page when the project is switched", async () => {
-    // The switch has removed the chip from the URL, and the new project's chips are loading.
+    const { rerender, goTo } = await render(
+      <ExecutionPageContent />,
+      `?chip=chip-1&date=${BUSY_DAY}&page=2`,
+    );
+    // The switch adds an entry without the chip, and the new project's chips are loading.
     chipList = null;
-    const { rerender } = render(<ExecutionPageContent />, `date=${BUSY_DAY}&page=2`);
-    window.history.replaceState(null, "", "/execution?project=project-2");
+    await goTo(`/execution?date=${BUSY_DAY}&page=2&project=project-2`);
     currentProjectId = "project-2";
     rerender(<ExecutionPageContent />);
-    expect(onUrlUpdate).not.toHaveBeenCalled();
+    expect(urlUpdates).toHaveLength(1);
 
     // Its default chip is picked with the old day and page dropped, in one update.
     chipList = DEFAULT_CHIPS;
     rerender(<ExecutionPageContent />);
-    await vi.waitFor(() => expect(lastQuery()).toBe("?chip=chip-1"));
-    expect(onUrlUpdate).toHaveBeenCalledTimes(1);
-    expect(lastUpdate().options.history).toBe("replace");
-    expect(latestCall(mockListGroups)?.[0]).toMatchObject({ skip: 0 });
+    await waitFor(() =>
+      expect(lastUpdate()).toEqual({
+        searchStr: "?project=project-2&chip=chip-1",
+        history: "replace",
+      }),
+    );
+    expect(urlUpdates).toHaveLength(2);
+    expect(latestCall(mockListGroups)?.[0]).toMatchObject({ chip_id: "chip-1", skip: 0 });
+    expect(latestCall(mockListGroups)?.[0].date).toBeUndefined();
   });
 
-  it("asks for no list while the chip is not one of the open project's", () => {
+  it("asks for no list while the chip is not one of the open project's", async () => {
     // Back to another project's entry: its chip shows before that project's chips load.
     chipList = null;
-    const { rerender } = render(<ExecutionPageContent />, `chip=chip-9&date=${BUSY_DAY}&page=2`);
+    const { rerender } = await render(
+      <ExecutionPageContent />,
+      `?chip=chip-9&date=${BUSY_DAY}&page=2`,
+    );
     expect(screen.getByText("Skeleton")).toBeTruthy();
     for (const [, options] of [...mockListGroups.mock.calls, ...mockListExecutions.mock.calls]) {
       expect((options as ListOptions).query.enabled).toBe(false);
@@ -1265,20 +1283,29 @@ describe("ExecutionPageContent view kept in the URL", () => {
     expect(latestCall(mockListExecutions)?.[1].query.enabled).toBe(false);
   });
 
-  it("keeps the view when Back returns to an entry of another project", () => {
-    const { rerender } = render(<ExecutionPageContent />, `chip=chip-1&date=${BUSY_DAY}&page=2`);
-
-    // Back restores an entry that names its own chip with its project.
-    window.history.replaceState(
-      null,
-      "",
-      `/execution?chip=chip-1&date=${BUSY_DAY}&page=2&project=project-2`,
+  it("keeps the view when Back returns to an entry of another project", async () => {
+    const { rerender, goTo, back } = await render(
+      <ExecutionPageContent />,
+      `?chip=chip-1&date=${BUSY_DAY}&page=2&project=project-1`,
     );
+    // Switching to project-2 adds an entry without the chip; once that project's chips load,
+    // its default chip is picked.
+    chipList = null;
+    await goTo(`/execution?date=${BUSY_DAY}&page=2&project=project-2`);
     currentProjectId = "project-2";
     rerender(<ExecutionPageContent />);
+    chipList = DEFAULT_CHIPS;
+    rerender(<ExecutionPageContent />);
+    await waitFor(() => expect(lastQuery()).toBe("?project=project-2&chip=chip-1"));
+    const updatesBeforeBack = urlUpdates.length;
 
-    expect(onUrlUpdate).not.toHaveBeenCalled();
+    // Back restores the earlier entry, which names its own chip with its project.
+    await back();
+    currentProjectId = "project-1";
+    rerender(<ExecutionPageContent />);
+
+    expect(urlUpdates).toHaveLength(updatesBeforeBack);
     expect(latestCall(mockListGroups)?.[0]).toMatchObject({ date: BUSY_DAY, skip: 20 });
-    expect(latestCall(mockListGroups)?.[1].query.queryKey).toContain("project-2");
+    expect(latestCall(mockListGroups)?.[1].query.queryKey).toContain("project-1");
   });
 });
