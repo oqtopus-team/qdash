@@ -107,9 +107,12 @@ Prerequisites explain expected state but do not enforce it: `input_spec` does.
 Set the optional `evaluation_guidance` to tell an AI triage how to judge the task's results and
 figures, such as which figure indices to pass to `qcal_evaluate`. The post-run triage and the
 execution diagnosis list the guidance of each flagged task that declares it.
-Run `task generate-task-catalog` after editing declarations. Static parsing lives in
-`qdash.api.lib.task_catalog` and is tested in `tests/qdash/api/lib/test_task_catalog.py`; catalog
-coverage is tested in `tests/scripts/test_generate_task_catalog.py`.
+Run `task generate-task-catalog` after editing declarations. It writes the built-in catalog
+manifest, `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, which the API serves without
+reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
+`tests/qdash/api/lib/test_task_catalog.py`; manifest drift is tested in
+`tests/qdash/api/lib/test_task_catalog_manifest.py`, and catalog coverage in
+`tests/scripts/test_generate_task_catalog.py`.
 
 ## Add a backend
 

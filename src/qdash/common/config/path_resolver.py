@@ -7,7 +7,6 @@ from pathlib import Path
 
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
-    CALIBTASKS_DIR,
     QUBEX_CONFIG_BASE,
     SERVICE_DIR,
     TEMPLATES_DIR,
@@ -61,13 +60,14 @@ def resolve_config_base_path() -> Path:
     )
 
 
-def resolve_calibtasks_base_path() -> Path:
-    """Resolve the calibration task directory for host and container execution."""
-    return _resolve_runtime_base_path(
-        env_name=("CALIB_TASKS_PATH", "CALTASKS_PATH"),
-        container_path=CALIBTASKS_DIR,
-        repo_local_path=REPO_WORKFLOW_DIR / "calibtasks",
-    )
+def resolve_custom_calibtasks_path() -> Path | None:
+    """Return the task directory an operator configured, or None for the built-in tasks.
+
+    ``CALIB_TASKS_PATH`` (or the legacy ``CALTASKS_PATH``) names it; a path that does not
+    exist is ignored. Without one, the API serves the built-in task catalog manifest and
+    never reads the workflow task sources.
+    """
+    return _first_existing_env_path("CALIB_TASKS_PATH", "CALTASKS_PATH")
 
 
 def resolve_workflow_path(container_path: Path, relative_path: str) -> Path:

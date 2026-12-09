@@ -53,7 +53,7 @@ tasks:
       - uv run python scripts/generate_triage_report_contract.py
 
   generate-task-catalog:
-    desc: Generate task metadata catalog from workflow classes
+    desc: Generate the API's built-in task catalog manifest from the workflow task sources
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
 

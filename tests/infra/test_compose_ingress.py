@@ -402,8 +402,11 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
     assert "--bind :5730" in " ".join(services["api"]["command"])
 
 
+# The API mounts the tasks only for the Agent's source search and, when CALIB_TASKS_PATH
+# is set, reads custom tasks from there; built-in tasks come from its catalog manifest.
+API_CUSTOM_TASKS = "/app/source/qdash/workflow/calibtasks"
 CALIBTASKS_TARGETS = {
-    "api": ("/app/qdash/workflow/calibtasks", "/app/source/qdash/workflow/calibtasks"),
+    "api": (API_CUSTOM_TASKS,),
     "user-flow-worker": ("/app/qdash/workflow/calibtasks",),
 }
 
@@ -434,6 +437,27 @@ def test_services_mount_calibtasks_from_calib_tasks_path(
         assert {target: sources.get(target) for target in targets} == dict.fromkeys(
             targets, expected
         ), name
+    api_targets = {volume["target"] for volume in services["api"]["volumes"]}
+    assert "/app/qdash/workflow/calibtasks" not in api_targets
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({"CALIB_TASKS_PATH": "/srv/tasks"}, (API_CUSTOM_TASKS, "")),
+        ({"CALIBTASKS_PATH": "/srv/legacy"}, ("", API_CUSTOM_TASKS)),
+        ({}, ("", "")),
+    ],
+    ids=["new-name", "legacy-name", "default"],
+)
+def test_api_reads_task_sources_only_from_a_custom_directory(
+    tmp_path: Path, settings: dict[str, str], expected: tuple[str, str]
+) -> None:
+    """Unset, the API serves its built-in manifest; set, it reads the mounted directory."""
+    env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
+    api_environment = environment(render(tmp_path, env)["services"]["api"])
+
+    assert (api_environment["CALIB_TASKS_PATH"], api_environment["CALTASKS_PATH"]) == expected
 
 
 SDK_SERVICES = ("api", "user-flow-worker")

@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def _get_task_names_cached() -> tuple[str, ...]:
-    """Get task names from task files (cached).
+    """Get the task names of the default backend (cached).
 
     Returns a tuple for cache compatibility.
     """
@@ -62,13 +62,11 @@ def _get_task_names_cached() -> tuple[str, ...]:
         logger.warning("Failed to load default backend: %s", e)
         default_backend = "qubex"
 
-    service = get_task_file_service()
-    backend_path = service.base_path / default_backend
-    if not backend_path.exists() or not backend_path.is_dir():
-        logger.warning("Backend directory not found: %s", backend_path)
+    try:
+        return tuple(get_task_file_service().task_names(default_backend))
+    except HTTPException as exc:
+        logger.warning("Task catalog lists no backend %s: %s", default_backend, exc.detail)
         return ()
-    tasks = service.discover_source_tasks(backend_path)
-    return tuple(task.name for task in tasks)
 
 
 def get_task_names() -> list[str]:

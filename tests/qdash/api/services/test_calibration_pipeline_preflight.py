@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
+from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services.calibration_pipeline_preflight import (
     PreflightTask,
@@ -449,15 +448,10 @@ def test_no_target_qubits_means_no_prerequisite_problems() -> None:
 
 # ------------------------------------------------- persistence policy of earlier calls
 
-TASK_CATALOG_PATH = (
-    Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks/task_catalog.json"
-)
-
 
 def catalog_tasks(*names: str) -> dict[str, PreflightTask]:
-    """Task metadata as the API serves it, from the generated qubex catalog."""
-    catalog = json.loads(TASK_CATALOG_PATH.read_text(encoding="utf-8"))
-    infos = {task["name"]: task for task in catalog["backends"]["qubex"]}
+    """Task metadata as the API serves it, from the built-in qubex catalog."""
+    infos = {task["name"]: task for task in load_builtin_task_catalog()["backends"]["qubex"]}
     return {
         name: PreflightTask.from_task_info(TaskInfo.model_validate(infos[name])) for name in names
     }

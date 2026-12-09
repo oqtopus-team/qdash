@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.lib.task_catalog import build_task_catalog
+from qdash.api.lib.task_catalog import build_task_catalog, load_builtin_task_catalog
 from qdash.datamodel.task import TaskDocumentation
 from qdash.workflow.calibtasks.base import BaseTask
 
@@ -75,17 +75,16 @@ def test_static_parameters_match_the_runtime_declaration() -> None:
 
 # Task names used by templates, step defaults, and the pi-qdash calibration skills must carry
 # documentation in the packaged catalog that the API serves.
-CATALOG_PATH = ROOT / "src/qdash/workflow/calibtasks/task_catalog.json"
 TEMPLATE_DIR = ROOT / "src/qdash/workflow/templates"
 SKILL_DIR = ROOT / "packages/pi-qdash/skills"
 
 
 def _packaged_catalog() -> dict[str, dict[str, Any]]:
     """Packaged catalog entries keyed by task name; fake entries fill qubex gaps."""
-    backends = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["backends"]
+    backends = load_builtin_task_catalog()["backends"]
     entries: dict[str, dict[str, Any]] = {}
     for backend in ("fake", "qubex"):
-        entries.update({task["name"]: task for task in backends[backend]})
+        entries.update({str(task["name"]): task for task in backends[backend]})
     return entries
 
 
