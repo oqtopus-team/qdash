@@ -274,6 +274,8 @@ dev = [
     "pytest-xdist==3.8.0",
     "ty==1.0.0",
     "mongomock==4.3.0",
+    # Starlette's TestClient uses httpx2 and warns when it falls back to httpx.
+    "httpx2==2.18.0",
     "go-task-bin>=3.41.0",
     "pyyaml==6.0.3",
     "types-pyyaml>=6.0.12.20250809",
