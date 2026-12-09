@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ import sys
 import textwrap
 import threading
 import types
+from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -217,3 +219,549 @@ def test_failed_load_of_one_backend_keeps_another_backends_tasks(
     succeeding.join(10)
     assert "HealthyProbe" in BaseTask.registry.get("backend_a", {})
     assert "BrokenProbe" not in BaseTask.registry.get("backend_b", {})
+
+
+_PLUGIN_PREFIX = "_qdash_test_plugin"
+
+
+def _task_source(class_name: str, task_name: str, backend: str, origin: str) -> str:
+    return textwrap.dedent(
+        f"""
+        from qdash.workflow.calibtasks.base import BaseTask
+
+
+        class {class_name}(BaseTask):
+            name = "{task_name}"
+            backend = "{backend}"
+            task_type = "qubit"
+            origin = "{origin}"
+        """
+    )
+
+
+@pytest.fixture
+def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[types.SimpleNamespace]:
+    """Give a test its own ``backend.yaml``, plugin import root, and loader state."""
+    from qdash.common.config.backend import clear_cache
+    from qdash.common.config.loader import ConfigLoader
+
+    config_dir = tmp_path / "config"
+    plugin_root = tmp_path / "site-packages"
+    extra_root = tmp_path / "extra"
+    for directory in (config_dir / "app", plugin_root, extra_root):
+        directory.mkdir(parents=True)
+    # Built-in tasks register only on first import, so import them before the snapshot that
+    # teardown restores; otherwise later tests in this process would find them missing.
+    for package in ("qdash.workflow.calibtasks.qubex", "qdash.workflow.calibtasks.fake"):
+        importlib.import_module(package)
+    snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.setattr(loader, "_loaded_backends", set())
+    monkeypatch.setattr(extensions, "_failed_modules", set())
+    monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(extra_root))
+    monkeypatch.syspath_prepend(str(plugin_root))
+    monkeypatch.setattr(loader, "entry_points", _entry_points_from([]))
+    clear_cache()
+
+    def write_backend_yaml(content: str) -> None:
+        (config_dir / "app" / "backend.yaml").write_text(textwrap.dedent(content))
+        clear_cache()
+
+    def write_module(dotted: str, source: str) -> None:
+        path = plugin_root.joinpath(*dotted.split(".")).with_suffix(".py")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for parent in path.parent.relative_to(plugin_root).parents:
+            (plugin_root / parent / "__init__.py").touch()
+        (path.parent / "__init__.py").touch()
+        path.write_text(source)
+
+    yield types.SimpleNamespace(
+        write_backend_yaml=write_backend_yaml,
+        write_module=write_module,
+        extra_root=extra_root,
+    )
+    clear_cache()
+    BaseTask.registry.clear()
+    BaseTask.registry.update(snapshot)
+    for name in [
+        name for name in sys.modules if name.startswith((_PLUGIN_PREFIX, EXTENSION_PACKAGE_PREFIX))
+    ]:
+        del sys.modules[name]
+
+
+def _entry_points_from(
+    specs: list[tuple[str, str]],
+) -> Callable[..., EntryPoints]:
+    """Stand in for ``importlib.metadata.entry_points`` with ``(name, module)`` pairs."""
+    discovered = EntryPoints(
+        EntryPoint(name=name, value=value, group=loader.ENTRY_POINT_GROUP) for name, value in specs
+    )
+
+    def select(*, group: str, name: str) -> EntryPoints:
+        return discovered.select(group=group, name=name)
+
+    return select
+
+
+def _origin(backend: str, task_name: str) -> str:
+    return str(vars(BaseTask.registry[backend][task_name])["origin"])
+
+
+def test_task_modules_register_the_backend_tasks(plugin_env: types.SimpleNamespace) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.tasks", _task_source("LabProbe", "LabProbe", "lab", "module")
+    )
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.tasks
+        """
+    )
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "LabProbe") == "module"
+    assert "lab" in loader._loaded_backends
+
+
+def test_local_directories_override_entry_points_which_override_task_modules(
+    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.module_tasks",
+        _task_source("ModuleShared", "Shared", "lab", "module")
+        + _task_source("ModuleOnly", "ModuleOnly", "lab", "module")
+        + _task_source("ModuleLocal", "Local", "lab", "module"),
+    )
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.entry_point_tasks",
+        _task_source("EntryShared", "Shared", "lab", "entry_point")
+        + _task_source("EntryLocal", "Local", "lab", "entry_point"),
+    )
+    local = plugin_env.extra_root / "lab" / "local.py"
+    local.parent.mkdir()
+    local.write_text(_task_source("LocalOverride", "Local", "lab", "local"))
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.module_tasks
+        """
+    )
+    monkeypatch.setattr(
+        loader, "entry_points", _entry_points_from([("lab", f"{_PLUGIN_PREFIX}.entry_point_tasks")])
+    )
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "ModuleOnly") == "module"
+    assert _origin("lab", "Shared") == "entry_point"
+    assert _origin("lab", "Local") == "local"
+
+
+def test_entry_points_load_only_for_the_requested_backend(
+    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.lab_tasks", _task_source("LabProbe", "LabProbe", "lab", "entry_point")
+    )
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.other_tasks", "raise RuntimeError('wrong backend')\n"
+    )
+    monkeypatch.setattr(
+        loader,
+        "entry_points",
+        _entry_points_from(
+            [("other", f"{_PLUGIN_PREFIX}.other_tasks"), ("lab", f"{_PLUGIN_PREFIX}.lab_tasks")]
+        ),
+    )
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "LabProbe") == "entry_point"
+    assert f"{_PLUGIN_PREFIX}.other_tasks" not in sys.modules
+
+
+@pytest.mark.parametrize(
+    "module", ["", "my_lab..tasks", "my_lab.class", " my_lab.tasks", "my-lab.tasks", "my_lab:tasks"]
+)
+def test_malformed_task_module_raises_before_importing(
+    plugin_env: types.SimpleNamespace, module: str
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.tasks", _task_source("LabProbe", "LabProbe", "lab", "module")
+    )
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.tasks
+              - {json.dumps(module)}
+        """
+    )
+
+    with pytest.raises(ValueError, match=r"task module .* is malformed"):
+        ensure_backend_tasks_loaded("lab")
+
+    assert "lab" not in loader._loaded_backends
+    assert f"{_PLUGIN_PREFIX}.tasks" not in sys.modules
+
+
+def test_missing_task_module_raises_and_retries_on_the_next_call(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.late_tasks
+        """
+    )
+
+    with pytest.raises(ImportError, match=f"task module '{_PLUGIN_PREFIX}.late_tasks'"):
+        ensure_backend_tasks_loaded("lab")
+    assert "lab" not in loader._loaded_backends
+
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.late_tasks", _task_source("LabProbe", "LabProbe", "lab", "module")
+    )
+    importlib.invalidate_caches()
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "LabProbe") == "module"
+
+
+def test_fake_loads_qubex_and_fake_task_modules_before_routing(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
+    )
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.fake_tasks", _task_source("FakeExtra", "FakeExtra", "fake", "plugin")
+    )
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          qubex:
+            task_modules:
+              - {_PLUGIN_PREFIX}.qubex_tasks
+          fake:
+            task_modules:
+              - {_PLUGIN_PREFIX}.fake_tasks
+            tasks:
+              One Qubit:
+                - CheckT1
+                - FakeExtra
+        """
+    )
+
+    ensure_backend_tasks_loaded("fake")
+
+    assert _origin("fake", "FakeExtra") == "plugin"
+    assert _origin("fake", "CheckT1") == "plugin"
+
+
+def test_failed_plugin_import_rolls_back_its_registrations(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.healthy", _task_source("Healthy", "Healthy", "lab", "module")
+    )
+    broken = _task_source("Partial", "Partial", "lab", "module")
+    plugin_env.write_module(f"{_PLUGIN_PREFIX}.broken", broken + "raise RuntimeError('boom')\n")
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.healthy
+              - {_PLUGIN_PREFIX}.broken
+        """
+    )
+
+    with pytest.raises(RuntimeError, match="boom"):
+        ensure_backend_tasks_loaded("lab")
+
+    assert BaseTask.registry.get("lab", {}) == {}
+    assert "lab" not in loader._loaded_backends
+
+    plugin_env.write_module(f"{_PLUGIN_PREFIX}.broken", broken)
+    importlib.invalidate_caches()
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "Healthy") == "module"
+    assert _origin("lab", "Partial") == "module"
+
+
+def test_declared_order_wins_when_an_earlier_module_imports_a_later_one(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.later", _task_source("LaterShared", "Shared", "lab", "later")
+    )
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.first",
+        f"from {_PLUGIN_PREFIX} import later  # noqa: F401\n"
+        + _task_source("FirstShared", "Shared", "lab", "first"),
+    )
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.first
+              - {_PLUGIN_PREFIX}.later
+        """
+    )
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "Shared") == "later"
+
+
+def _write_package_with_task_submodule(plugin_env: types.SimpleNamespace, origin: str) -> None:
+    """Write ``<prefix>.pkg`` whose ``__init__`` imports ``Shared`` from ``.tasks``."""
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.pkg.tasks", _task_source("PackageShared", "Shared", "lab", origin)
+    )
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.pkg.__init__", "from .tasks import PackageShared  # noqa: F401\n"
+    )
+
+
+def test_retry_after_rollback_reruns_a_package_init(plugin_env: types.SimpleNamespace) -> None:
+    _write_package_with_task_submodule(plugin_env, "package")
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.pkg
+              - {_PLUGIN_PREFIX}.late_tasks
+        """
+    )
+
+    with pytest.raises(ImportError, match="late_tasks"):
+        ensure_backend_tasks_loaded("lab")
+    assert BaseTask.registry.get("lab", {}) == {}
+
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.late_tasks", _task_source("LateProbe", "LateProbe", "lab", "module")
+    )
+    importlib.invalidate_caches()
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "Shared") == "package"
+    assert _origin("lab", "LateProbe") == "module"
+
+
+def test_declared_package_wins_over_an_earlier_module_that_imports_it(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    _write_package_with_task_submodule(plugin_env, "package")
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.first",
+        f"import {_PLUGIN_PREFIX}.pkg  # noqa: F401\n"
+        + _task_source("FirstShared", "Shared", "lab", "first"),
+    )
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          lab:
+            task_modules:
+              - {_PLUGIN_PREFIX}.first
+              - {_PLUGIN_PREFIX}.pkg
+        """
+    )
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert _origin("lab", "Shared") == "package"
+
+
+def test_entry_point_naming_an_attribute_is_rejected(
+    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.tasks", _task_source("LabProbe", "LabProbe", "lab", "entry_point")
+    )
+    monkeypatch.setattr(
+        loader, "entry_points", _entry_points_from([("lab", f"{_PLUGIN_PREFIX}.tasks:register")])
+    )
+
+    with pytest.raises(ValueError, match="must reference a Python module"):
+        ensure_backend_tasks_loaded("lab")
+
+    assert "lab" not in loader._loaded_backends
+    assert f"{_PLUGIN_PREFIX}.tasks" not in sys.modules
+
+
+@pytest.mark.parametrize("order", [("qubex", "fake"), ("fake", "qubex")])
+def test_qubex_local_override_wins_in_either_load_order(
+    plugin_env: types.SimpleNamespace, order: tuple[str, str]
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
+    )
+    local = plugin_env.extra_root / "qubex" / "local_t1.py"
+    local.parent.mkdir()
+    local.write_text(_task_source("LocalT1", "CheckT1", "qubex", "local"))
+    plugin_env.write_backend_yaml(
+        f"""
+        backends:
+          qubex:
+            task_modules:
+              - {_PLUGIN_PREFIX}.qubex_tasks
+          fake:
+            tasks:
+              One Qubit:
+                - CheckT1
+        """
+    )
+
+    for backend in order:
+        ensure_backend_tasks_loaded(backend)
+
+    assert _origin("qubex", "CheckT1") == "local"
+    assert _origin("fake", "CheckT1") == "local"
+    assert loader._loaded_backends == {"qubex", "fake"}
+
+
+_PLUGIN_BACKEND = textwrap.dedent(
+    """
+    from qdash.workflow.backends.base import BaseBackend
+
+
+    class LabBackend(BaseBackend):
+        name = "lab"
+
+        def __init__(self, config):
+            self.config = config
+
+        def connect(self):
+            pass
+
+        def disconnect(self):
+            pass
+
+        @property
+        def is_connected(self):
+            return True
+
+        def version(self):
+            return "lab-1"
+
+        def get_instance(self):
+            return "lab-instrument"
+    """
+)
+
+_PLUGIN_TASK = textwrap.dedent(
+    """
+    from qdash.workflow.calibtasks.base import BaseTask
+    from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+
+
+    class LabProbe(BaseTask):
+        name = "LabProbe"
+        backend = "lab"
+        task_type = "qubit"
+
+        def preprocess(self, backend, qid):
+            return PreProcessResult(input_parameters={})
+
+        def postprocess(self, backend, execution_id, run_result, qid):
+            return PostProcessResult(output_parameters={})
+
+        def run(self, backend, qid):
+            return RunResult(raw_result={"instance": backend.get_instance(), "qid": qid})
+
+        def batch_run(self, backend, qids):
+            return RunResult(raw_result=None)
+    """
+)
+
+_PLUGIN_SCRIPT = textwrap.dedent(
+    """
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.modules["qubex"] = None
+    sys.modules["qxcore"] = None
+
+    from qdash.common.config.loader import ConfigLoader
+
+    ConfigLoader._CONFIG_DIR = Path(sys.argv[1])
+
+    from qdash.workflow.backends.registry import build_backend
+    from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, generate_task_instances
+
+    backend = build_backend("lab", {})
+    ensure_backend_tasks_loaded("lab")
+    task = generate_task_instances(["LabProbe"], {"LabProbe": {}}, "lab")["LabProbe"]
+    print(json.dumps({
+        "backend": type(backend).__name__,
+        "raw": task.run(backend, "0").raw_result,
+        "loaded": sorted(
+            name for name in sys.modules
+            if name.startswith(("qdash.workflow.calibtasks.qubex", "qdash.workflow.calibtasks.fake"))
+        ),
+    }))
+    """
+)
+
+
+def test_plugin_backend_adapter_and_task_modules_run_without_qubex(tmp_path: Path) -> None:
+    package = tmp_path / "site-packages" / "lab_plugin"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "backend.py").write_text(_PLUGIN_BACKEND)
+    (package / "tasks.py").write_text(_PLUGIN_TASK)
+    config_dir = tmp_path / "config"
+    (config_dir / "app").mkdir(parents=True)
+    (config_dir / "app" / "backend.yaml").write_text(
+        textwrap.dedent(
+            """
+            default_backend: lab
+            backends:
+              lab:
+                adapter: "lab_plugin.backend:LabBackend"
+                task_modules:
+                  - lab_plugin.tasks
+                tasks:
+                  One Qubit:
+                    - LabProbe
+            """
+        )
+    )
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(
+            filter(None, [str(package.parent), os.environ.get("PYTHONPATH")])
+        ),
+        "CALIB_TASKS_EXTRA_PATHS": "",
+    }
+
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _PLUGIN_SCRIPT, str(config_dir)],
+        capture_output=True,
+        check=False,
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout.strip().splitlines()[-1]) == {
+        "backend": "LabBackend",
+        "raw": {"instance": "lab-instrument", "qid": "0"},
+        "loaded": [],
+    }

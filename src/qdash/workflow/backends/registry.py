@@ -119,7 +119,11 @@ def validate_backend_name(name: str) -> str:
     return name
 
 
-def _is_dotted_identifier(path: str) -> bool:
+def is_dotted_identifier(path: str) -> bool:
+    """Return whether ``path`` is a dotted Python identifier such as ``my_lab.tasks``.
+
+    Empty segments, keywords, and whitespace are rejected.
+    """
     return all(part.isidentifier() and not keyword.iskeyword(part) for part in path.split("."))
 
 
@@ -130,7 +134,7 @@ def parse_adapter(backend: str, adapter: str) -> AdapterSpec:
     surrounding whitespace.
     """
     module, sep, attribute = adapter.partition(":")
-    if not sep or not _is_dotted_identifier(module) or not _is_dotted_identifier(attribute):
+    if not sep or not is_dotted_identifier(module) or not is_dotted_identifier(attribute):
         msg = (
             f"Backend {backend!r} adapter {adapter!r} is malformed: expected "
             "'<module.path>:<AttributeName>', such as 'my_lab.backend:MyBackend'"

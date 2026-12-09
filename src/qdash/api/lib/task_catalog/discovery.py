@@ -4,8 +4,9 @@ Sources are walked through ``ConfinedTree`` from the task base directory:
 directory links are never followed, every component is opened without following
 links, and a file link is read only when its target is a regular file inside the
 walked directory. Each file is parsed from the descriptor the walk checked, never
-reopened by path. Hidden entries, ``__pycache__``, ``__init__.py``, files over
-``MAX_TASK_SOURCE_BYTES``, and files that are not UTF-8 are skipped.
+reopened by path. Hidden entries, ``__pycache__``, ``__init__.py`` (unless a plugin
+package is parsed whole), files over ``MAX_TASK_SOURCE_BYTES``, and files that are not
+UTF-8 are skipped.
 
 Results are ordered by relative path, so discovery is deterministic for a given
 tree.
@@ -48,6 +49,8 @@ def discover_tasks(
     directory: Path,
     collector: ConstantCollector | None = None,
     include: Callable[[str, bool], bool] | None = None,
+    *,
+    include_package_init: bool = False,
 ) -> TaskDiscovery:
     """Return the tasks declared by the Python files under ``directory``.
 
@@ -63,13 +66,17 @@ def discover_tasks(
     include : Callable[[str, bool], bool] | None
         Filter for walked entries, called with the name and whether it is a
         directory. Defaults to ``is_task_entry``.
+    include_package_init : bool
+        Also parse ``__init__.py`` files, each ordered after the other entries of its
+        directory, as a package's own classes register after the submodules it imports.
 
     """
     collector = collector or task_constant_collector(base_path)
-    tasks_by_file: list[tuple[tuple[str, ...], list[TaskInfo]]] = []
+    tasks_by_file: list[tuple[tuple[tuple[int, str], ...], list[TaskInfo]]] = []
     discovery = TaskDiscovery()
     for entry in iter_python_files(base_path, directory, include):
-        if entry.parts[-1] == "__init__.py":
+        is_package_init = entry.parts[-1] == "__init__.py"
+        if is_package_init and not include_package_init:
             continue
         relative = Path(*entry.parts)
         relative_path = str(relative)
@@ -79,7 +86,12 @@ def discover_tasks(
         extraction = extract_tasks_from_source(
             content, relative_path, collector, origin=directory / relative
         )
-        tasks_by_file.append((relative.parts, extraction.tasks))
+        # A package's __init__.py sorts after every sibling entry of its directory.
+        sort_key = (
+            *((0, part) for part in relative.parts[:-1]),
+            (1, "") if is_package_init else (0, relative.parts[-1]),
+        )
+        tasks_by_file.append((sort_key, extraction.tasks))
         for error in extraction.documentation_errors:
             if error not in discovery.documentation_errors:
                 discovery.documentation_errors.append(error)
