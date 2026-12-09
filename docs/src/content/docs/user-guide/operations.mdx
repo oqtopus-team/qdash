@@ -56,32 +56,6 @@ and unknown launch outcomes. Closing a session does not cancel admitted work. If
 cannot be established, keep the new API and investigate. Reopen access only after every service
 uses the selected release. See [deployment compatibility](/developer-guide/agent/calibration-sessions/#deployment-compatibility).
 
-## Upgrade Saved Flow Storage
-
-Saved flow sources live in MongoDB. When you upgrade from a release that stored them as files,
-the API imports each file at startup and the worker points each saved flow's deployment at the
-stored source; you move no files. Deployment IDs, schedules, and run history stay as they were.
-
-<Steps>
-
-1. Upgrade with the saved-flow files still in `src/qdash/workflow/user_flows/` of the checkout,
-   which the `api` service mounts at `/app/qdash/workflow/user_flows/`.
-2. Run `docker compose logs api | grep "User flow source import"`. The line reports `migrated`,
-   `already_migrated`, and `files_missing`.
-3. If `files_missing` is not 0, the warnings logged before that line name each flow. Put its
-   file back at `src/qdash/workflow/user_flows/<project>/<name>.py` and run
-   `docker compose exec api python -m qdash.dbmodel.migration import-user-flows --execute`.
-   The workflow editor cannot open a flow without stored source. If its file is lost, save the
-   flow again with its source through `POST /flows`, for example with the Agent's flow save tool
-   or the SDK's `QDash.api.flow.save_flow`.
-4. Run `docker compose logs user-flow-worker | grep "deployment relocation"` and confirm
-   `failed=0`. A failed deployment is retried on the next worker start.
-
-</Steps>
-
-After `files_missing=0`, you can delete `src/qdash/workflow/user_flows/`; QDash no longer reads
-it.
-
 ## Open a Database Shell
 
 Databases expose no host port. Use their container credentials:
