@@ -95,8 +95,8 @@ Show field errors next to their inputs. Check a new or changed form with
 
 ## Validate URL Search Params on the Route
 
-Keep shareable filters, pages, and views in the URL. A new page declares its search params on
-its route rather than adding a `nuqs` hook:
+Keep shareable filters, pages, and views in the URL. Each page declares its search params on
+its route:
 
 - Give the route `validateSearch` with a Zod schema that ends every field in `.catch(default)`
   or `.optional().catch(undefined)`, so a missing, repeated, or malformed value reads as its
@@ -109,16 +109,19 @@ its route rather than adding a `nuqs` hook:
   values stay out of the URL.
 - Read and write through a hook in `ui/src/hooks/url-state/` that calls
   `getRouteApi("<route id>")`. Update with `navigate({ search: (prev) => ({ ...prev, ...changes }) })`
-  to keep params the hook does not own, and pass `hash: true` and `resetScroll: false` as `nuqs` did.
+  to keep params the hook does not own, and pass `hash: true` and `resetScroll: false` so a
+  filter change keeps the hash and the scroll position.
 
-Router navigation applies after the setter returns, while `nuqs` updated its state at once. A
-setter that a caller must wait for returns the navigation promise; await it inside
-`useTransition` before acting on the new view, as `ExecutionPageContent` does for focus.
+Router navigation applies after the setter returns, not at once. A setter that a caller must
+wait for returns the navigation promise; await it inside `useTransition` before acting on the
+new view, as `ExecutionPageContent` does for focus. For the same reason, a text input that shows
+the URL's value would snap back while the user types. Spread `useSearchTextInput(value, write)`
+from `ui/src/hooks/url-state/` onto such an input instead; it shows the typed text until the
+URL reads it back.
 
-Do not use `nuqs` and `validateSearch` on the same route. Migrate the remaining `nuqs` hooks one
-route at a time, and keep each parameter's name, default, and omission from the URL unchanged so
-existing links keep working. `useInboxUrlState` and `useExecutionUrlState` show the pattern;
-test such a hook or page with `renderAtRoute` from `@/test/router`.
+Keep each parameter's name, default, and omission from the URL unchanged when you change a
+route's schema, so existing links keep working. `useInboxUrlState` and `useExecutionUrlState`
+show the pattern; test such a hook or page with `renderAtRoute` from `@/test/router`.
 
 ## Draw Charts from One Theme
 
