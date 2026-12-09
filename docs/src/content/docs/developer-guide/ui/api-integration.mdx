@@ -81,6 +81,11 @@ export const Route = createFileRoute("/_auth/home")({
 });
 ```
 
+`prefetchLoaderDeps` keys the loader by the whole query string. When the page has search params
+the prefetch does not read, such as chart options, use `prefetchLoaderDepsOn("chip", ...)`
+instead: it keys the loader by `project` and the named params only, so changing another param
+does not run the prefetch again.
+
 `startPagePrefetch` skips the prefetch without a session, before a project is selected, and when
 the URL names a project other than the stored one. It does not wait for the requests or rethrow
 their failures; the page's own queries retry and report errors as usual.

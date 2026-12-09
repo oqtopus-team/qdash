@@ -36,6 +36,21 @@ export function prefetchLoaderDeps({ search }: { search: Record<string, unknown>
 }
 
 /**
+ * `loaderDeps` that key the loader by `project` and the named search params only, the ones its
+ * prefetch reads. A change to any other param, such as a chart option, keeps the router's match
+ * and does not run the prefetch again.
+ */
+export function prefetchLoaderDepsOn(
+  ...keys: string[]
+): (options: { search: Record<string, unknown> }) => PrefetchDeps {
+  const picked = ["project", ...keys];
+  return ({ search }) =>
+    prefetchLoaderDeps({
+      search: Object.fromEntries(picked.filter((key) => key in search).map((k) => [k, search[k]])),
+    });
+}
+
+/**
  * The project a page may prefetch for, or null when it must not prefetch.
  *
  * Requests carry the stored project, and generated query keys do not include it. Without a

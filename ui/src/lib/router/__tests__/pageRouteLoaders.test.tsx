@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRouter } from "@tanstack/react-router";
-import { QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, type QueryKey, useQuery } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
@@ -39,6 +39,26 @@ import {
   readTaskResultsSkip,
   taskResultsListParams,
 } from "@/features/task-results/taskResultsQuery";
+import { getGetDashboardQueryKey, getListDashboardsQueryKey } from "@/client/dashboard/dashboard";
+import {
+  getGetEvaluationRunQueryKey,
+  getListEvaluationRunsQueryKey,
+  getListExecutionTriagesQueryKey,
+  useListEvaluationRuns,
+} from "@/client/evaluation/evaluation";
+import { getListFlowsQueryKey } from "@/client/flow/flow";
+import { getListMetricScriptsQueryKey } from "@/client/metric-script/metric-script";
+import { getGetTaskResultQueryKey } from "@/client/task/task";
+import {
+  evaluationRunsListParams,
+  executionTriagesListParams,
+} from "@/features/evaluations/evaluationsPrefetch";
+import {
+  allFlowSchedulesQueryOptions,
+  flowListQueryOptions,
+  flowQueryOptions,
+  flowSchedulesQueryOptions,
+} from "@/features/workflow/workflowQueries";
 import { EXECUTION_SEARCH_DEFAULTS } from "@/hooks/url-state";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { parseSearch, stringifySearch } from "@/lib/router/search";
@@ -72,6 +92,8 @@ const RESPONSES: Record<string, unknown> = {
     ],
   },
   "/task-files/settings": { default_backend: "qubex" },
+  "/dashboards/dash-1": { dashboard_id: "dash-1", chip_id: "OLD" },
+  "/dashboards/dash-2": { dashboard_id: "dash-2", chip_id: null },
 };
 
 const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
@@ -442,6 +464,18 @@ describe("page route loaders", () => {
       "/execution?chip=64Q&project=project-b",
       "/execution",
     ],
+    [
+      "no project is selected for the workflow editor",
+      () => localStorage.removeItem(PROJECT_STORAGE_KEY),
+      "/workflow/my-flow",
+      "/workflow/my-flow",
+    ],
+    [
+      "the dashboard URL names another project",
+      () => undefined,
+      "/dashboards/dash-1?project=project-b",
+      "/dashboards/dash-1",
+    ],
   ])("makes no request when %s", async (_label, arrange, href, pathname) => {
     arrange();
     const { queryClient, router } = setup();
@@ -480,5 +514,233 @@ describe("page route loaders", () => {
     expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
     expect(requests.map((request) => request.url)).toEqual(["/chips"]);
     expect(queryClient.getQueryState(getListChipsQueryKey())?.status).toBe("error");
+  });
+});
+
+describe("detail and analysis route loaders", () => {
+  function wrapperFor(queryClient: QueryClient) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+  }
+
+  it("fills the qubit detail queries for the path's chip", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/chip/64Q/qubit/3" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getGetChipQueryKey("64Q"),
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+      getListChipsQueryKey(),
+      getListCooldownsQueryKey({ chip_id: "64Q" }),
+    ]);
+  });
+
+  it("fills the Analysis queries the page waits for", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/analysis?aview=histogram&chip=64Q" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [getListChipsQueryKey(), getGetMetricsConfigQueryKey()]);
+  });
+
+  it("fills the AI Evaluations runs page the URL's filters select", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/evaluations?chip=64Q&page=2" });
+    await settled(queryClient);
+
+    const params = evaluationRunsListParams("64Q", "", 2);
+    expect(getListEvaluationRunsQueryKey(params)).toEqual([
+      "/evaluations/runs",
+      { chip_id: "64Q", task: undefined, skip: 25, limit: 25 },
+    ]);
+    expectCached(queryClient, [
+      getListChipsQueryKey(),
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+      getListEvaluationRunsQueryKey(params),
+    ]);
+  });
+
+  it("fills the execution diagnoses list for the executions scope", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/evaluations?scope=executions" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getListChipsQueryKey(),
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+      getListExecutionTriagesQueryKey(executionTriagesListParams("", 1)),
+    ]);
+  });
+
+  it("fills the evaluation run detail query", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/evaluations/run-1" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [getGetEvaluationRunQueryKey("run-1")]);
+  });
+
+  it("fills the task result detail queries", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/task-results/task-1" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getGetTaskResultQueryKey("task-1"),
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+    ]);
+  });
+
+  it("fills the Workflow page's flow list and schedules", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/workflow" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      flowListQueryOptions().queryKey,
+      allFlowSchedulesQueryOptions().queryKey,
+    ]);
+  });
+
+  it("fills the workflow editor's flows, Explorer list and schedules", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/workflow/my-flow?split=other-flow" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      flowQueryOptions("my-flow").queryKey,
+      flowQueryOptions("other-flow").queryKey,
+      getListFlowsQueryKey({ include_archived: true }),
+      flowSchedulesQueryOptions("my-flow").queryKey,
+    ]);
+  });
+
+  it("fills the Dashboards list, and the metric scripts only on their tab", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/dashboards" });
+    await settled(queryClient);
+    expectCached(queryClient, [getListDashboardsQueryKey()]);
+
+    await router.navigate({ href: "/dashboards?tab=scripts" });
+    await settled(queryClient);
+    expectCached(queryClient, [getListDashboardsQueryKey(), getListMetricScriptsQueryKey()]);
+  });
+
+  it("fills a dashboard's queries with the chip the page shows", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/dashboards/dash-1" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getGetDashboardQueryKey("dash-1"),
+      getListChipsQueryKey(),
+      getGetChipQueryKey("OLD"),
+    ]);
+  });
+
+  it("falls back to the default chip, and skips a URL chip the project does not have", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/dashboards/dash-2" });
+    await settled(queryClient);
+    expect(queryClient.getQueryState(getGetChipQueryKey("64Q"))?.status).toBe("success");
+
+    await router.navigate({ href: "/dashboards/dash-1?chip=OTHER" });
+    await settled(queryClient);
+    expect(requests.some((request) => request.url === "/chips/OTHER")).toBe(false);
+  });
+
+  it("serves the evaluation and workflow pages' queries from the prefetched cache", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/evaluations?chip=64Q&task=CheckT1" });
+    await router.navigate({ href: "/workflow/my-flow" });
+    await settled(queryClient);
+    const prefetched = requests.length;
+
+    const { result } = renderHook(
+      () => [
+        useListEvaluationRuns(evaluationRunsListParams("64Q", "CheckT1", 1)),
+        useQuery(flowQueryOptions("my-flow")),
+        useQuery({ ...flowSchedulesQueryOptions("my-flow"), refetchInterval: 10_000 }),
+      ],
+      { wrapper: wrapperFor(queryClient) },
+    );
+
+    expect(result.current.every((query) => query.isSuccess && !query.isFetching)).toBe(true);
+    await settled(queryClient);
+    expect(requests).toHaveLength(prefetched);
+  });
+
+  it.each([
+    ["/analysis", "/analysis?aview=histogram&param=t2_echo"],
+    [
+      "/chip/64Q/qubit/3",
+      "/chip/64Q/qubit/3?qview=timeseries&start=2026-01-01T00:00&end=2026-01-02T00:00",
+    ],
+    ["/dashboards/dash-1?chip=64Q", "/dashboards/dash-1?chip=64Q&panel=x"],
+    ["/workflow/my-flow", "/workflow/my-flow?space=alice"],
+  ])("does not prefetch again when %s changes only unrelated params", async (href, next) => {
+    const { queryClient, router } = setup();
+    const prefetchQuery = vi.spyOn(queryClient, "prefetchQuery");
+
+    await router.navigate({ href });
+    await settled(queryClient);
+    const calls = prefetchQuery.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+
+    // Past the query stale time, a rerun prefetch would request again.
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .forEach((query) => query.invalidate());
+    await router.navigate({ href: next });
+    await settled(queryClient);
+
+    expect(prefetchQuery.mock.calls.length).toBe(calls);
+  });
+
+  it("prefetches again when a param the prefetch reads changes", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/evaluations?chip=64Q" });
+    await settled(queryClient);
+    await router.navigate({ href: "/evaluations?chip=64Q&page=2" });
+    await settled(queryClient);
+
+    expect(
+      queryClient.getQueryState(
+        getListEvaluationRunsQueryKey(evaluationRunsListParams("64Q", "", 2)),
+      )?.status,
+    ).toBe("success");
+  });
+
+  it("completes a detail navigation when every prefetch request fails", async () => {
+    failRequests = true;
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/dashboards/dash-1" });
+    await settled(queryClient);
+
+    expect(router.state.location.pathname).toBe("/dashboards/dash-1");
+    expect(router.state.status).toBe("idle");
+    expect(router.state.matches.every((match) => match.status === "success")).toBe(true);
+    expect(queryClient.getQueryState(getGetDashboardQueryKey("dash-1"))?.status).toBe("error");
   });
 });

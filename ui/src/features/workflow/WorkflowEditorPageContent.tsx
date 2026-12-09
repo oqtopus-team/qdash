@@ -11,16 +11,12 @@ import { useChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useExecutionAvailability } from "@/hooks/useExecutionAvailability";
 import { useFlowExecutionPlan } from "@/hooks/useFlowExecutionPlan";
+import { flowSchedulesQueryOptions } from "@/features/workflow/workflowQueries";
 import { useToast } from "@/components/ui/Toast";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
 import { useGetCurrentUser } from "@/client/auth/auth";
-import {
-  deleteFlow,
-  getListFlowsQueryKey,
-  useListFlows,
-  listFlowSchedules,
-} from "@/client/flow/flow";
+import { deleteFlow, getListFlowsQueryKey, useListFlows } from "@/client/flow/flow";
 import {
   AlertTriangle,
   Archive,
@@ -191,8 +187,7 @@ export function WorkflowEditorPageContent({ name: routeName }: { name: string })
 
   // Fetch schedules for the active workflow
   const { data: schedulesData } = useQuery({
-    queryKey: ["flow-schedules", name],
-    queryFn: () => listFlowSchedules(name),
+    ...flowSchedulesQueryOptions(name),
     refetchInterval: 10000,
     enabled: Boolean(name),
   });

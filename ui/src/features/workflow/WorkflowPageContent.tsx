@@ -6,11 +6,12 @@ import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus, RotateCcw, Trash2, X } from "lucide-react";
 
-import { deleteFlow, listFlows } from "@/client/flow/flow";
+import { deleteFlow } from "@/client/flow/flow";
 import { ArchiveFlowsDialog } from "@/features/workflow/ArchiveFlowsDialog";
 import { FlowFolderSection, type FlowSelection } from "@/features/workflow/FlowFolderTree";
 import { FlowSchedulesSection } from "@/features/workflow/FlowSchedulesSection";
 import { useFlowArchiveBatch } from "@/features/workflow/useFlowArchiveBatch";
+import { flowListQueryOptions } from "@/features/workflow/workflowQueries";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -55,10 +56,7 @@ export function WorkflowPageContent() {
   const toast = useToast();
   const queryClient = useQueryClient();
   // Both tabs come from one list; archived flows are filtered here, not on the server.
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["flows", { include_archived: true }],
-    queryFn: () => listFlows({ include_archived: true }),
-  });
+  const { data, isLoading, error } = useQuery(flowListQueryOptions());
 
   const [view, setView] = useState<FlowView>("active");
   const tabRefs = useRef<Partial<Record<FlowView, HTMLButtonElement | null>>>({});

@@ -26,7 +26,8 @@ import { executionDetailHref } from "@/lib/executionArea";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { ExecutionTriageResponse } from "@/schemas";
 
-import { lastRunsPage, runsPage, runsPageParams } from "./evaluationRunsPaging";
+import { lastRunsPage, runsPage } from "./evaluationRunsPaging";
+import { executionTriagesListParams } from "./evaluationsPrefetch";
 
 function DiagnosisCard({
   triage,
@@ -97,17 +98,14 @@ export function ExecutionDiagnosesList({
     isError,
     isFetching,
     refetch,
-  } = useListExecutionTriages(
-    { chip_id: chipId || undefined, ...runsPageParams(page) },
-    {
-      query: {
-        refetchInterval: (query) =>
-          query.state.data?.data.evaluations.some(executionTriageActive)
-            ? EXECUTION_TRIAGE_POLL_MS
-            : false,
-      },
+  } = useListExecutionTriages(executionTriagesListParams(chipId, page), {
+    query: {
+      refetchInterval: (query) =>
+        query.state.data?.data.evaluations.some(executionTriageActive)
+          ? EXECUTION_TRIAGE_POLL_MS
+          : false,
     },
-  );
+  });
   const data = response?.data;
   const paging = data
     ? runsPage(
