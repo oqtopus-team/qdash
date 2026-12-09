@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
+
+from isolation import imported_modules
 
 from qdash.api.lib.task_catalog import ConstantCollector, default_import_roots, discover_tasks
 from qdash.api.lib.task_catalog.plugins import resolve_module_source
@@ -71,7 +72,19 @@ def test_the_task_module_resolves_to_its_package_directory():
     assert resolve_module_source("qdash_qibocal.tasks") == [(TASKS_DIR, None)]
 
 
-def test_catalog_parsing_imports_no_qibocal():
-    discover()
-    assert "qibocal" not in sys.modules
-    assert "qibolab" not in sys.modules
+def test_catalog_parsing_imports_no_plugin_code():
+    modules = imported_modules(
+        f"""
+        from pathlib import Path
+        from qdash.api.lib.task_catalog import (
+            ConstantCollector, default_import_roots, discover_tasks,
+        )
+        src = Path({str(SRC)!r})
+        collector = ConstantCollector(import_roots=(src, *default_import_roots()))
+        tasks = discover_tasks(
+            src, src / "qdash_qibocal" / "tasks", collector, include_package_init=True
+        ).tasks
+        assert len(tasks) == 4, tasks
+        """
+    )
+    assert not modules & {"qdash_qibocal", "qibocal", "qibolab", "qibo"}

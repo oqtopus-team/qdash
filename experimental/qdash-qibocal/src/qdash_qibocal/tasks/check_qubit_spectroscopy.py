@@ -16,8 +16,10 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
+from qdash_qibocal.fits import qubit_spectroscopy_curve
 from qdash_qibocal.tasks.base import (
     QibocalTask,
+    fitted_entry,
     frequency_sweep,
     iq_magnitude,
     qubit_entry,
@@ -127,10 +129,13 @@ class CheckQubitSpectroscopy(QibocalTask):
             frequency_hz = finite_or_none(qubit_entry(output.results.frequency, target))
         except KeyError:
             frequency_hz = None
+        fit_y = qubit_spectroscopy_curve(fitted_entry(output.results, target), frequencies)
         figure = signal_figure(
             title=f"Qubit spectroscopy Q{qid}",
             x=hz_array_to_ghz(frequencies),
             y=iq_magnitude(iq[:, 0], iq[:, 1]),
+            fit_x=None if fit_y is None else hz_array_to_ghz(frequencies),
+            fit_y=fit_y,
             x_title="Drive frequency (GHz)",
             y_title="Signal (a.u.)",
             marker_x=None if frequency_hz is None else hz_to_ghz(frequency_hz),

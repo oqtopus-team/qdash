@@ -17,13 +17,12 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.tasks.base import QibocalTask, qubit_entry, signal_figure
+from qdash_qibocal.fits import decay_curve
+from qdash_qibocal.tasks.base import QibocalTask, fitted_entry, qubit_entry, signal_figure
 from qdash_qibocal.units import ns_to_us
 
 if TYPE_CHECKING:
     from qdash.workflow.backends.base import BaseBackend
-
-_FIT_PARAMETER_COUNT = 3
 
 
 def _value_and_error(entry: Any) -> tuple[float | None, float | None]:
@@ -33,16 +32,6 @@ def _value_and_error(entry: Any) -> tuple[float | None, float | None]:
         error = finite_or_none(entry[1]) if len(entry) > 1 else None
         return value, error
     return finite_or_none(entry), None
-
-
-def _decay_curve(fitted: Any, waits_ns: np.ndarray) -> np.ndarray | None:
-    """Evaluate Qibocal's T1 model ``p0 - p1 * exp(-t / p2)`` over ``waits_ns``."""
-    if not isinstance(fitted, Sequence) or len(fitted) != _FIT_PARAMETER_COUNT:
-        return None
-    p0, p1, p2 = (finite_or_none(value) for value in fitted)
-    if p0 is None or p1 is None or p2 is None or p2 == 0:
-        return None
-    return p0 - p1 * np.exp(-waits_ns / p2)
 
 
 class CheckT1(QibocalTask):
@@ -110,17 +99,17 @@ class CheckT1(QibocalTask):
         waits_ns = np.asarray(trace.wait, dtype=float)
         try:
             t1_ns, t1_err_ns = _value_and_error(qubit_entry(output.results.t1, target))
-            fitted = qubit_entry(output.results.fitted_parameters, target)
         except KeyError:
-            t1_ns, t1_err_ns, fitted = None, None, None
-        fit_y = _decay_curve(fitted, waits_ns)
+            t1_ns, t1_err_ns = None, None
+        fit_y = decay_curve(fitted_entry(output.results, target), waits_ns)
+        waits_us = [ns_to_us(wait) for wait in waits_ns]
         figure = signal_figure(
             title=f"T1 Q{qid}",
-            x=[ns_to_us(wait) for wait in waits_ns],
+            x=waits_us,
             y=trace.signal,
             x_title="Delay before readout (μs)",
             y_title="Signal (a.u.)",
-            fit_x=None if fit_y is None else [ns_to_us(wait) for wait in waits_ns],
+            fit_x=None if fit_y is None else waits_us,
             fit_y=fit_y,
         )
         if t1_ns is None or t1_ns <= 0:

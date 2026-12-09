@@ -1,0 +1,147 @@
+"""The four tasks on real Qibocal and the built-in emulator; skipped without Qibocal.
+
+Run in an environment where qibocal and qibolab are installed alongside QDash, as the
+README describes.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from qdash_qibocal.backend import QibocalBackend, QibocalOptions
+from qdash_qibocal.tasks import (
+    CheckQubitSpectroscopy,
+    CheckRabi,
+    CheckResonatorSpectroscopy,
+    CheckT1,
+)
+
+update = pytest.importorskip("qibocal.update")
+qibolab = pytest.importorskip("qibolab")
+
+CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
+
+
+@pytest.fixture(autouse=True)
+def no_platform_folders(monkeypatch):
+    monkeypatch.delenv("QIBOLAB_PLATFORMS", raising=False)
+
+
+def run_chain(qid):
+    store: dict[str, dict[str, dict[str, object]]] = {}
+    backend = QibocalBackend({"chip_id": "emu"}, calibration_loader=lambda q: store.get(q, {}))
+    results = {}
+    try:
+        for task_class in CHAIN:
+            task = task_class()
+            task.preprocess(backend, qid)
+            task.prepare_run(backend, qid)
+            run_result = task.run(backend, qid)
+            result = task.postprocess(backend, "exec", run_result, qid)
+            assert result.validation_error is None, (task_class.name, result.validation_error)
+            record = store.setdefault(qid, {})
+            for name, output in result.output_parameters.items():
+                record[name] = {"value": output.value, "unit": output.unit}
+            results[task_class.name] = result
+    finally:
+        backend.disconnect()
+    return results
+
+
+@pytest.mark.parametrize("qid", ["0", "7", "15"])
+def test_the_chain_recovers_the_emulator_ground_truth(qid):
+    from qdash_qibocal.emulator import emulator_truths
+
+    truth = emulator_truths()[int(qid)]
+    results = run_chain(qid)
+    outputs = {
+        name: output.value
+        for result in results.values()
+        for name, output in result.output_parameters.items()
+    }
+    assert outputs["readout_frequency"] == pytest.approx(truth.resonator_frequency / 1e9, abs=2e-4)
+    assert outputs["qubit_frequency"] == pytest.approx(truth.qubit_frequency / 1e9, abs=5e-4)
+    assert outputs["pi_amplitude"] == pytest.approx(truth.pi_amplitude, abs=0.01)
+    assert outputs["t1"] == pytest.approx(truth.t1_ns / 1e3, rel=0.1)
+    for result in results.values():
+        assert [trace.name for trace in result.figures[0].data] == ["signal", "fit"]
+
+
+def test_the_default_platform_falls_back_to_the_built_in_emulator(tmp_path, monkeypatch):
+    from qdash_qibocal.emulator import PLATFORM_NAME
+    from qdash_qibocal.runtime import load_platform
+
+    monkeypatch.setenv("QIBOLAB_PLATFORMS", str(tmp_path))
+    platform = load_platform(QibocalOptions())
+    assert platform.name == PLATFORM_NAME
+    assert len(platform.qubits) == 16
+
+
+def write_platform(folder, body):
+    folder.mkdir()
+    (folder / "platform.py").write_text(body)
+
+
+@pytest.mark.parametrize("via", ["runcard", "env"])
+def test_a_broken_external_emulator_platform_raises_instead_of_falling_back(
+    tmp_path, monkeypatch, via
+):
+    from qdash_qibocal.runtime import load_platform
+
+    write_platform(
+        tmp_path / "emulator",
+        "def create():\n    raise RuntimeError('broken external emulator')\n",
+    )
+    if via == "env":
+        monkeypatch.setenv("QIBOLAB_PLATFORMS", str(tmp_path))
+        options = QibocalOptions()
+    else:
+        options = QibocalOptions(runcard=str(tmp_path))
+    with pytest.raises(RuntimeError, match="broken external emulator"):
+        load_platform(options)
+
+
+def test_an_external_emulator_platform_replaces_the_built_in_one(tmp_path):
+    from qdash_qibocal.runtime import load_platform
+
+    write_platform(
+        tmp_path / "emulator",
+        "from qibolab import create_platform\n\n"
+        "def create():\n    return create_platform('dummy')\n",
+    )
+    platform = load_platform(QibocalOptions(runcard=str(tmp_path)))
+    assert platform.name == qibolab.create_platform("dummy").name
+
+
+def test_other_platform_names_do_not_fall_back(tmp_path):
+    from qdash_qibocal.runtime import load_platform
+
+    with pytest.raises((RuntimeError, ValueError)):
+        load_platform(QibocalOptions(platform="missing", runcard=str(tmp_path)))
+    assert (
+        load_platform(QibocalOptions(platform="dummy")).name
+        == qibolab.create_platform("dummy").name
+    )
+
+
+def test_qibocal_updates_apply_to_the_emulator():
+    from qdash_qibocal.runtime import open_executor_session
+
+    session = open_executor_session(QibocalOptions())
+    platform = session.platform
+    try:
+        update.readout_frequency(7.1e9, platform, 0)
+        update.drive_frequency(5.1e9, platform, 0)
+        update.drive_amplitude(0.25, False, platform, 0)
+        update.drive_duration(48.0, False, platform, 0)
+        update.readout_amplitude(0.05, platform, 0)
+        session.apply_parameters(0, {"pi_amplitude": 0.24, "readout_frequency": 7.05e9})
+        [(_, rx)] = platform.natives.single_qubit[0].RX
+        [(_, mz)] = platform.natives.single_qubit[0].MZ
+        assert rx.amplitude == 0.24
+        assert rx.duration == 48.0
+        assert mz.probe.amplitude == 0.05
+        assert platform.config(platform.qubits[0].probe).frequency == 7.05e9
+        assert platform.config(platform.qubits[0].drive).frequency == 5.1e9
+    finally:
+        session.close()

@@ -15,7 +15,14 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.tasks.base import QibocalTask, frequency_sweep, qubit_entry, signal_figure
+from qdash_qibocal.fits import resonator_curve
+from qdash_qibocal.tasks.base import (
+    QibocalTask,
+    fitted_entry,
+    frequency_sweep,
+    qubit_entry,
+    signal_figure,
+)
 from qdash_qibocal.units import hz_array_to_ghz, hz_to_ghz
 
 if TYPE_CHECKING:
@@ -111,10 +118,13 @@ class CheckResonatorSpectroscopy(QibocalTask):
             frequency_hz = finite_or_none(qubit_entry(output.results.frequency, target))
         except KeyError:
             frequency_hz = None
+        fit_y = resonator_curve(fitted_entry(output.results, target), trace.freq)
         figure = signal_figure(
             title=f"Resonator spectroscopy Q{qid}",
             x=hz_array_to_ghz(trace.freq),
             y=trace.signal,
+            fit_x=None if fit_y is None else hz_array_to_ghz(trace.freq),
+            fit_y=fit_y,
             x_title="Readout frequency (GHz)",
             y_title="Signal (a.u.)",
             marker_x=None if frequency_hz is None else hz_to_ghz(frequency_hz),

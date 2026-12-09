@@ -8,7 +8,9 @@ requires-python = ">=3.11,<3.13"
 # QDash itself (the `qdash` distribution with its workflow package) must already be
 # installed in the environment; it is not published to PyPI, so it is not listed here.
 # runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
+# qibocal pulls plotly 7, whose static image export (fig.write_image) needs kaleido 1.
 dependencies = [
+    "kaleido>=1.0.0",
     "numpy>=1.26.0",
     "qibo>=0.3.1,<0.4",
     "qibocal>=0.2.7,<0.3",
@@ -41,7 +43,8 @@ addopts = "--tb=short"
 
 # `uv run --project ../.. ty check` from this directory type checks the plugin against the
 # QDash checkout. Task classes narrow BaseTask's class-level specs on purpose, as QDash's own
-# calibtasks do, and runtime.py needs qibocal, which QDash's environment does not install.
+# calibtasks do, and runtime.py and emulator.py need qibocal and qibolab, which QDash's
+# environment does not install.
 [tool.ty.environment]
 python-version = "3.11"
 extra-paths = ["src", "../../src", "../../sdks/python/src", "../../clients/python/src"]
@@ -57,7 +60,7 @@ incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/qdash_qibocal/runtime.py"]
+include = ["src/qdash_qibocal/runtime.py", "src/qdash_qibocal/emulator.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

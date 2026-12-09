@@ -1,7 +1,10 @@
 """Default Qibocal session: a Qibolab platform driven through a Qibocal ``Executor``.
 
-This is the only module that imports ``qibocal`` and ``qibolab``; the backend imports it
-when it connects. It was written against qibocal 0.2.7 and qibolab 0.2.x, where a
+This module and :mod:`qdash_qibocal.emulator`, which it imports, are the only ones that
+import ``qibocal`` or ``qibolab``; the backend imports this module when it connects. When the
+configured platform is the default ``emulator`` and neither the runcard folder nor
+``$QIBOLAB_PLATFORMS`` provides it, the session falls back to the built-in emulator.
+It was written against qibocal 0.2.7 and qibolab 0.2.x, where a
 protocol is bound with ``qibocal.protocols.PROTOCOLS[name](**parameters)`` and executed
 by calling an ``Executor``.
 
@@ -22,14 +25,14 @@ from qibocal.auto.execute import Executor
 from qibocal.calibration import CalibrationPlatform
 from qibocal.calibration.calibration import Calibration, QubitCalibration
 from qibocal.protocols import PROTOCOLS
-from qibolab import create_platform
+from qibolab import Platform, create_platform, locate_platform
 
-from qdash_qibocal.backend import ProtocolOutput, QibocalOptions, QubitTarget
+from qdash_qibocal.backend import DEFAULT_PLATFORM, ProtocolOutput, QibocalOptions, QubitTarget
+from qdash_qibocal.emulator import create_emulator_platform
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
 
-    from qibolab import Platform
 
 PLATFORMS_ENV: Final = "QIBOLAB_PLATFORMS"
 
@@ -63,22 +66,28 @@ def _calibration_platform(platform: Platform) -> CalibrationPlatform:
         calibrated = CalibrationPlatform.from_platform(platform)
     except (RuntimeError, ValueError):
         calibrated = CalibrationPlatform(**vars(platform), calibration=Calibration())
-    if calibrated.calibration is None:
-        calibrated.calibration = Calibration()
+    calibration = calibrated.calibration or Calibration()
+    calibrated.calibration = calibration
     for qubit in calibrated.qubits:
-        calibrated.calibration.single_qubits.setdefault(qubit, QubitCalibration())
+        calibration.single_qubits.setdefault(qubit, QubitCalibration())
     return calibrated
+
+
+def _qubit_calibration(platform: CalibrationPlatform, qubit: QubitTarget) -> QubitCalibration:
+    if platform.calibration is None:
+        raise RuntimeError("The Qibocal platform has no calibration")
+    return platform.calibration.single_qubits[qubit]
 
 
 def _set_readout_frequency(platform: CalibrationPlatform, qubit: QubitTarget, hz: float) -> None:
     update.readout_frequency(hz, platform, qubit)
     # Qibocal protocols probe at the dressed frequency when the calibration has one.
-    platform.calibration.single_qubits[qubit].resonator.dressed_frequency = hz
+    _qubit_calibration(platform, qubit).resonator.dressed_frequency = hz
 
 
 def _set_qubit_frequency(platform: CalibrationPlatform, qubit: QubitTarget, hz: float) -> None:
     update.drive_frequency(hz, platform, qubit)
-    platform.calibration.single_qubits[qubit].qubit.frequency_01 = hz
+    _qubit_calibration(platform, qubit).qubit.frequency_01 = hz
 
 
 def _set_readout_amplitude(platform: CalibrationPlatform, qubit: QubitTarget, amp: float) -> None:
@@ -140,9 +149,38 @@ class ExecutorSession:
             self.platform.disconnect()
 
 
+def _external_platform_exists(name: str, runcard: str | None) -> bool:
+    """Return whether ``runcard`` or ``$QIBOLAB_PLATFORMS`` holds a platform folder ``name``.
+
+    This uses Qibolab's own lookup, which raises ``RuntimeError`` when the search path is
+    unset and ``ValueError`` when no folder matches, without loading the platform.
+    """
+    with _platform_search_path(runcard):
+        try:
+            locate_platform(name)
+        except (RuntimeError, ValueError):
+            return False
+    return True
+
+
+def load_platform(options: QibocalOptions) -> Platform:
+    """Return the Qibolab platform ``options.platform``.
+
+    A platform folder found in ``options.runcard`` or ``$QIBOLAB_PLATFORMS`` always wins,
+    and any error raised while loading it propagates. Only the default name, ``emulator``,
+    falls back to the built-in emulator, and only when no folder of that name exists, so a
+    broken external platform never silently turns into simulated data.
+    """
+    if options.platform == DEFAULT_PLATFORM and not _external_platform_exists(
+        options.platform, options.runcard
+    ):
+        return create_emulator_platform()
+    with _platform_search_path(options.runcard):
+        return create_platform(options.platform)
+
+
 def open_executor_session(options: QibocalOptions) -> ExecutorSession:
     """Load and connect the Qibolab platform ``options.platform``."""
-    with _platform_search_path(options.runcard):
-        platform = _calibration_platform(create_platform(options.platform))
+    platform = _calibration_platform(load_platform(options))
     platform.connect()
     return ExecutorSession(platform)

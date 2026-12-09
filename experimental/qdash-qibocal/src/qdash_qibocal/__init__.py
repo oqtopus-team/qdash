@@ -2,5 +2,6 @@
 
 ``qdash_qibocal.backend:QibocalBackend`` is the backend adapter and
 ``qdash_qibocal.tasks`` the task module. Neither imports ``qibocal`` or ``qibolab``;
-only ``qdash_qibocal.runtime`` does, when the backend connects.
+only ``qdash_qibocal.runtime`` and the built-in emulator it loads do, when the backend
+connects.
 """

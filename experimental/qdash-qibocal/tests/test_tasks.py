@@ -105,6 +105,11 @@ def test_initial_parameters_chain_to_t1(make_backend, sessions, store):
     for result in (resonator, qubit, rabi, t1):
         assert len(result.figures) == 1
         assert isinstance(result.figures[0], go.Figure)
+        assert [trace.name for trace in result.figures[0].data] == ["signal", "fit"]
+        signal_trace, fit_trace = result.figures[0].data
+        # The fit is drawn in the data's own coordinates.
+        assert list(fit_trace.x) == pytest.approx(list(signal_trace.x))
+        assert list(fit_trace.y) == pytest.approx(list(signal_trace.y), abs=1e-6)
     # The T1 figure overlays the fitted decay on the measured signal, in μs.
     t1_figure = t1.figures[0]
     assert [trace.name for trace in t1_figure.data] == ["signal", "fit"]
@@ -173,6 +178,44 @@ def test_a_failed_fit_keeps_the_figure_and_rejects_the_result(
     assert "fit failed" in result.validation_error
     assert result.output_parameters == {}
     assert len(result.figures) == 1
+
+
+def test_rabi_falls_back_to_the_iq_magnitude_without_a_drawable_fit(make_backend, sessions, store):
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "unit": "GHz"},
+    }
+    backend = make_backend()
+    backend.connect()
+    sessions[0].malformed_rabi_fit = True
+    _, result = execute(CheckRabi, backend, store)
+    assert result.validation_error is None
+    figure = result.figures[0]
+    assert [trace.name for trace in figure.data] == ["signal"]
+    assert figure.layout.yaxis.title.text == "Signal magnitude (a.u.)"
+
+
+@pytest.mark.parametrize("container", ["none", "absent"])
+@pytest.mark.parametrize("task_class", CHAIN)
+def test_missing_fitted_parameters_drop_only_the_fit_curve(
+    task_class, container, make_backend, sessions, store
+):
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "unit": "GHz"},
+        "pi_amplitude": {"value": 0.2, "unit": "a.u."},
+        "pi_duration": {"value": 40.0, "unit": "ns"},
+    }
+    backend = make_backend()
+    backend.connect()
+    sessions[0].fitted_parameters_container = container
+    _, result = execute(task_class, backend, store)
+    assert result.validation_error is None
+    assert result.output_parameters
+    figure = result.figures[0]
+    assert [trace.name for trace in figure.data] == ["signal"]
+    if task_class is CheckRabi:
+        assert figure.layout.yaxis.title.text == "Signal magnitude (a.u.)"
 
 
 def test_tasks_reject_another_backend():

@@ -15,7 +15,14 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.tasks.base import QibocalTask, iq_magnitude, qubit_entry, signal_figure
+from qdash_qibocal.fits import match_sign, principal_component, rabi_amplitude_curve
+from qdash_qibocal.tasks.base import (
+    QibocalTask,
+    fitted_entry,
+    iq_magnitude,
+    qubit_entry,
+    signal_figure,
+)
 
 if TYPE_CHECKING:
     from qdash.workflow.backends.base import BaseBackend
@@ -98,12 +105,22 @@ class CheckRabi(QibocalTask):
             duration = finite_or_none(qubit_entry(output.results.length, target))
         except KeyError:
             amplitude = duration = None
+        # Qibocal fits the first principal component of (I, Q), so the data are plotted in
+        # that space whenever the fit can be drawn; otherwise the IQ magnitude is shown.
+        fit_y = rabi_amplitude_curve(fitted_entry(output.results, target), trace.amp)
+        if fit_y is None:
+            y, y_title = iq_magnitude(trace.i, trace.q), "Signal magnitude (a.u.)"
+        else:
+            y = match_sign(principal_component(trace.i, trace.q), fit_y)
+            y_title = "Signal, first principal component (a.u.)"
         figure = signal_figure(
             title=f"Rabi amplitude Q{qid}",
             x=trace.amp,
-            y=iq_magnitude(trace.i, trace.q),
+            y=y,
             x_title="Drive amplitude (a.u.)",
-            y_title="Signal (a.u.)",
+            y_title=y_title,
+            fit_x=None if fit_y is None else trace.amp,
+            fit_y=fit_y,
             marker_x=amplitude,
             marker_label="pi_amplitude",
         )

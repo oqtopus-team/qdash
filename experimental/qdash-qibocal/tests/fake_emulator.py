@@ -54,6 +54,10 @@ class FakeEmulatorSession:
     runs: list[tuple[str, list[QubitTarget], dict[str, Any]]] = field(default_factory=list)
     closed: bool = False
     fail_fit: bool = False
+    # Return Rabi fit parameters in a shape the task cannot draw.
+    malformed_rabi_fit: bool = False
+    # "none" sets results.fitted_parameters to None; "absent" omits the attribute.
+    fitted_parameters_container: str = "mapping"
 
     def apply_parameters(self, target: QubitTarget, parameters: Mapping[str, float]) -> None:
         self.applied.append((target, dict(parameters)))
@@ -75,6 +79,10 @@ class FakeEmulatorSession:
                     results[name][target] = value
             for name, value in acquired.items():
                 data.setdefault(name, {})[target] = value
+        if self.fitted_parameters_container == "none":
+            results["fitted_parameters"] = None  # ty: ignore[invalid-assignment]
+        elif self.fitted_parameters_container == "absent":
+            results.pop("fitted_parameters", None)
         return ProtocolOutput(results=SimpleNamespace(**results), data=SimpleNamespace(**data))
 
     def _resonator_spectroscopy(
@@ -83,7 +91,9 @@ class FakeEmulatorSession:
         freq = _sweep(parameters["frequency"], self.probe_hz)
         signal = _lorentzian(freq, RESONATOR_HZ, 1e6, 0.8)
         trace = _record(freq=freq, signal=signal, phase=np.zeros_like(freq))
-        return {"frequency": RESONATOR_HZ}, {"data": trace}
+        # Qibocal's [amplitude, center, sigma, offset, slope] of the same Lorentzian dip.
+        fitted = [-0.8 * np.pi * 1e6, RESONATOR_HZ, 1e6, 1.0, 0.0]
+        return {"frequency": RESONATOR_HZ, "fitted_parameters": fitted}, {"data": trace}
 
     def _qubit_spectroscopy(
         self, parameters: dict[str, Any]
@@ -93,7 +103,11 @@ class FakeEmulatorSession:
         contrast = 0.5 if abs(self.probe_hz - RESONATOR_HZ) < 1e6 else 0.0
         magnitude = _lorentzian(freq, QUBIT_HZ, 2e6, contrast)
         iq = np.column_stack([magnitude, np.zeros_like(magnitude)])
-        return {"frequency": QUBIT_HZ}, {"data": iq, "drive_frequencies": list(freq)}
+        fitted = [-contrast * np.pi * 2e6, QUBIT_HZ, 2e6, 1.0]
+        return {"frequency": QUBIT_HZ, "fitted_parameters": fitted}, {
+            "data": iq,
+            "drive_frequencies": list(freq),
+        }
 
     def _rabi_amplitude_signal(
         self, parameters: dict[str, Any]
@@ -103,9 +117,13 @@ class FakeEmulatorSession:
         amp = np.arange(parameters["min_amp"], parameters["max_amp"], parameters["step_amp"])
         i = 0.5 * (1 - np.cos(np.pi * amp / pi_amp))
         trace = _record(amp=amp, i=i, q=np.zeros_like(amp))
-        return {"amplitude": pi_amp, "length": length, "fitted_parameters": [0.5, 0.5]}, {
-            "data": trace
-        }
+        # Qibocal fits [offset, amplitude, period, phase] to the centered principal component.
+        fitted = (
+            [0.5, 0.5]
+            if self.malformed_rabi_fit
+            else [0.5 - float(np.mean(i)), -0.5, 2 * pi_amp, 0.0]
+        )
+        return {"amplitude": pi_amp, "length": length, "fitted_parameters": fitted}, {"data": trace}
 
     def _t1_signal(self, parameters: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         wait = np.arange(

@@ -138,6 +138,23 @@ def qubit_entry(mapping: Mapping[Any, Any], target: QubitTarget) -> Any:
     raise KeyError(target)
 
 
+def fitted_entry(results: Any, target: QubitTarget) -> Any:
+    """Return Qibocal's ``fitted_parameters`` for ``target``, or ``None`` without a fit.
+
+    Fit curves are optional decoration, so a results object without a mapping of fitted
+    parameters (a protocol that does not record them, or ``None`` after a failed fit) only
+    drops the curve instead of failing postprocessing.
+    """
+    # Qibocal results are protocol-specific dataclasses; not every one records fits.
+    fitted = getattr(results, "fitted_parameters", None)
+    if not isinstance(fitted, Mapping):
+        return None
+    try:
+        return qubit_entry(fitted, target)
+    except KeyError:
+        return None
+
+
 def frequency_sweep(frequency_range: Any, width_mhz: float, step_mhz: float) -> tuple[Any, ...]:
     """Return a Qibocal ``frequency`` range in Hz from QDash run parameters.
 

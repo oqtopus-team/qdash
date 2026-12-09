@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import importlib
 import importlib.util
 import math
-import sys
 
 import pytest
+from isolation import imported_modules
 
 from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
 from qdash_qibocal import units
@@ -28,11 +27,16 @@ def test_backend_is_database_only():
 
 
 def test_importing_the_plugin_does_not_import_qibocal():
-    importlib.import_module("qdash_qibocal.backend")
-    importlib.import_module("qdash_qibocal.tasks")
-
-    assert "qibocal" not in sys.modules
-    assert "qibolab" not in sys.modules
+    modules = imported_modules(
+        """
+        import qdash_qibocal.backend
+        import qdash_qibocal.emulator_model
+        import qdash_qibocal.fits
+        import qdash_qibocal.tasks
+        """
+    )
+    assert "qdash_qibocal" in modules
+    assert not modules & {"qibocal", "qibolab", "qibo"}
 
 
 def test_options_default_to_the_emulator_platform():
