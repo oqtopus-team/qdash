@@ -7,7 +7,6 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "rea
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, LockKeyhole, Play, RefreshCw, RotateCcw } from "lucide-react";
-import { parseAsString, useQueryState } from "nuqs";
 
 import type { ExecutionResponseDetail, TaskInfo, TaskResultResponse } from "@/schemas";
 
@@ -20,6 +19,8 @@ import { ParametersTable } from "@/features/metrics/ParametersTable";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { useToast } from "@/components/ui/Toast";
 import { useExecutionAvailability } from "@/hooks/useExecutionAvailability";
+import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
+import { CLEARED_TASK_RUN, useTasksUrlState } from "@/hooks/url-state/useTasksUrlState";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { isExecutionInProgress, isExecutionTerminal } from "@/lib/executionStatus";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -66,19 +67,23 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
   );
   const defaultChipId = chips[0]?.chip_id ?? "";
 
-  const [chipIdQuery, setChipIdQuery] = useQueryState("chip", parseAsString);
-  const [targetQuery, setTargetQuery] = useQueryState("target", parseAsString);
-  const [executionIdQuery, setExecutionIdQuery] = useQueryState("execution", parseAsString);
-  const [submittedChipIdQuery, setSubmittedChipIdQuery] = useQueryState(
-    "executionChip",
-    parseAsString,
-  );
-  const [submittedTargetQuery, setSubmittedTargetQuery] = useQueryState(
-    "executionTarget",
-    parseAsString,
-  );
+  const {
+    search: {
+      chip: chipIdQuery,
+      target: targetQuery,
+      execution: executionIdQuery,
+      executionChip: submittedChipIdQuery,
+      executionTarget: submittedTargetQuery,
+    },
+    update: updateSearch,
+  } = useTasksUrlState();
   const chipId = sourceTask ? (sourceTask.chip_id ?? "") : (chipIdQuery ?? "");
-  const target = sourceTask ? sourceTask.qid : (targetQuery ?? "");
+  // The target the user sees, even before the router has written it to the URL.
+  const targetInput = useSearchTextInput(
+    sourceTask ? sourceTask.qid : (targetQuery ?? ""),
+    (next) => updateSearch({ target: next }),
+  );
+  const target = targetInput.value;
   const executionId = executionIdQuery ?? "";
   const submittedChipId = submittedChipIdQuery ?? "";
   const submittedTarget = submittedTargetQuery ?? "";
@@ -110,8 +115,8 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
   );
 
   useEffect(() => {
-    if (!sourceTask && !chipIdQuery && defaultChipId) setChipIdQuery(defaultChipId);
-  }, [sourceTask, chipIdQuery, defaultChipId, setChipIdQuery]);
+    if (!sourceTask && !chipIdQuery && defaultChipId) updateSearch({ chip: defaultChipId });
+  }, [sourceTask, chipIdQuery, defaultChipId, updateSearch]);
 
   useEffect(() => {
     const formKey = JSON.stringify([
@@ -126,23 +131,10 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
     reset(buildTaskRunDefaults(task, prefill));
     const taskKey = `${backend}:${task.name}`;
     if (previousTask.current !== taskKey) {
-      setTargetQuery(null);
-      setExecutionIdQuery(null);
-      setSubmittedChipIdQuery(null);
-      setSubmittedTargetQuery(null);
+      updateSearch({ target: undefined, ...CLEARED_TASK_RUN });
       previousTask.current = taskKey;
     }
-  }, [
-    backend,
-    reset,
-    setExecutionIdQuery,
-    setSubmittedChipIdQuery,
-    setSubmittedTargetQuery,
-    setTargetQuery,
-    sourceTask,
-    prefill,
-    task,
-  ]);
+  }, [backend, reset, sourceTask, prefill, task, updateSearch]);
 
   const {
     data: executionResponse,
@@ -227,9 +219,11 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
           ...(sourceTask ? { source_task_id: sourceTask.task_id } : {}),
         },
       );
-      setExecutionIdQuery(response.data.execution_id);
-      setSubmittedChipIdQuery(chipId);
-      setSubmittedTargetQuery(requestedTarget);
+      updateSearch({
+        execution: response.data.execution_id,
+        executionChip: chipId,
+        executionTarget: requestedTarget,
+      });
       toast.success(`${task.name} started`);
     } catch (error: unknown) {
       toast.error(getApiErrorMessage(error, "Failed to start task"));
@@ -485,7 +479,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
                     className="select select-bordered w-full"
                     value={chipId}
                     disabled={Boolean(sourceTask)}
-                    onChange={(event) => setChipIdQuery(event.target.value)}
+                    onChange={(event) => updateSearch({ chip: event.target.value })}
                   >
                     <SelectedLabel />
                     <option value="" disabled>
@@ -505,8 +499,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
                   <span className="label-text mb-1">Qubit or coupling</span>
                   <input
                     className="input input-bordered w-full"
-                    value={target}
-                    onChange={(event) => setTargetQuery(event.target.value)}
+                    {...targetInput}
                     disabled={isExecutionActive || Boolean(sourceTask)}
                     placeholder="e.g. 0 or 0-1"
                   />
@@ -827,11 +820,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
                   <div className="flex flex-wrap justify-end gap-2">
                     <button
                       className="btn btn-sm btn-ghost"
-                      onClick={() => {
-                        setExecutionIdQuery(null);
-                        setSubmittedChipIdQuery(null);
-                        setSubmittedTargetQuery(null);
-                      }}
+                      onClick={() => updateSearch(CLEARED_TASK_RUN)}
                     >
                       <RotateCcw data-icon="inline-start" />
                       Adjust and run again

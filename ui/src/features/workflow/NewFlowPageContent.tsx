@@ -7,7 +7,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { parseAsString, useQueryState } from "nuqs";
 
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { useToast } from "@/components/ui/Toast";
@@ -41,6 +40,8 @@ import { JOURNEY_QUERY_VALUE, suggestJourneyFlowName } from "@/lib/firstCalibrat
 import { formatMuxIds, summarizeFlowCode } from "@/lib/flowCodeSummary";
 import { pickDefaultTemplate } from "@/lib/flowTemplates";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
+import { useNewFlowUrlState } from "@/hooks/url-state/useNewFlowUrlState";
+import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 // Monaco Editor is only available on client side
@@ -107,7 +108,6 @@ export function NewFlowPageContent() {
   const name = useWatch({ control, name: "name" });
   const username = useWatch({ control, name: "username" });
   const [code, setCode] = useState("");
-  const [chipId, setChipId] = useQueryState("chip_id", parseAsString.withDefault(""));
   const [cursorPosition, setCursorPosition] = useState({ line: 1, column: 1 });
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [isSidebarVisible, setIsSidebarVisible] = useState(true);
@@ -119,11 +119,19 @@ export function NewFlowPageContent() {
   const nameFieldErrorId = useId();
   const usernameInputId = useId();
   const usernameErrorId = useId();
-  // Templates are listed per backend, like the task catalog on the Tasks page.
-  const [selectedBackend, setSelectedBackend] = useQueryState("backend", parseAsString);
-  // A link may name the template to open first, e.g. after creating a fake preset chip.
-  const [requestedTemplateId] = useQueryState("template", parseAsString);
-  const [journeyParam] = useQueryState("journey", parseAsString);
+  const {
+    chipId: chipIdParam,
+    setChipId,
+    // Templates are listed per backend, like the task catalog on the Tasks page.
+    backend: selectedBackend,
+    setBackend: setSelectedBackend,
+    // A link may name the template to open first, e.g. after creating a fake preset chip.
+    requestedTemplateId,
+    journey: journeyParam,
+  } = useNewFlowUrlState();
+  // The chip the user sees, even before the router has written it to the URL.
+  const chipIdInput = useSearchTextInput(chipIdParam, setChipId);
+  const chipId = chipIdInput.value;
   const journey = useFirstCalibrationJourney();
   const journeyState = journey.state?.status === "active" ? journey.state : null;
   const fromJourney = journeyParam === JOURNEY_QUERY_VALUE && journeyState !== null;
@@ -693,8 +701,7 @@ export function NewFlowPageContent() {
                     type="text"
                     placeholder="64Qv3"
                     className="input input-bordered input-sm"
-                    value={chipId}
-                    onChange={(e) => setChipId(e.target.value)}
+                    {...chipIdInput}
                   />
                 </div>
 

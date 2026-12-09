@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { useNavigate } from "@tanstack/react-router";
-import { parseAsString, useQueryState } from "nuqs";
 import { Fragment, useMemo, useState } from "react";
 
 import { useGetEvaluationRun } from "@/client/evaluation/evaluation";
@@ -20,6 +19,7 @@ import { TaskFigure } from "@/components/charts/TaskFigure";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PierreDiffViewer } from "@/components/ui/PierreDiffViewer";
+import { useEvaluationCompareUrlState } from "@/hooks/url-state/useEvaluationCompareUrlState";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { EvaluationItem, EvaluationRunSummary } from "@/schemas";
 
@@ -400,8 +400,7 @@ function MissingSide({
 /** Two evaluation runs side by side: settings, totals, and every entity's two judgements. */
 export function EvaluationComparePageContent() {
   const navigate = useNavigate();
-  const [runA, setRunA] = useQueryState("a", parseAsString);
-  const [runB, setRunB] = useQueryState("b", parseAsString);
+  const { runA, runB, setRunA, setRunB, swap } = useEvaluationCompareUrlState();
   const queryA = useRun(runA);
   const queryB = useRun(runB);
   const [onlyDifferences, setOnlyDifferences] = useState(false);
@@ -425,11 +424,6 @@ export function EvaluationComparePageContent() {
       else next.add(qid);
       return next;
     });
-  const swap = () => {
-    void setRunA(runB);
-    void setRunB(runA);
-  };
-
   const header = (
     <div className="mb-6 flex items-start justify-between gap-4">
       <div className="flex min-w-0 items-start gap-3">
@@ -510,7 +504,7 @@ export function EvaluationComparePageContent() {
         <MissingSide
           known={known.run}
           knownSide={dataA ? "a" : "b"}
-          onPick={(runId) => void (dataA ? setRunB(runId) : setRunA(runId))}
+          onPick={(runId) => (dataA ? setRunB(runId) : setRunA(runId))}
         />
       </PageContainer>
     );

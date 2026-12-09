@@ -10,20 +10,24 @@ import { searchFlag, searchPage } from "@/lib/router/searchSchema";
 export const EXECUTION_SEARCH_DEFAULTS = { date: "latest", flat: false, page: 1 } as const;
 
 /**
- * The Executions list's URL: the chip, a picked day (`date`, absent for the latest runs), the
- * flat list instead of grouped sessions (`flat=true`), and the page. A missing or invalid value
- * reads as its default, so an old link opens the grouped latest runs. The execution and
- * calibration session pages read `date`, `flat` and `page` with the same meaning through
- * `executionViewParsers`.
+ * The Executions list's view as a URL holds it: a picked day (`date`, absent for the latest
+ * runs), the flat list instead of grouped sessions (`flat=true`), and the page. A missing or
+ * invalid value reads as its default, so an old link opens the grouped latest runs. The
+ * execution and calibration session pages carry the same fields to link back to the list.
  */
-export const executionSearchSchema = z.object({
-  chip: z.string().optional().catch(undefined),
+export const executionViewSearchShape = {
   date: z
     .string()
     .refine((value) => value === EXECUTION_SEARCH_DEFAULTS.date || isExecutionDay(value))
     .catch(EXECUTION_SEARCH_DEFAULTS.date),
   flat: searchFlag,
   page: searchPage,
+};
+
+/** The Executions list's URL: the chip, and the view `executionViewSearchShape` reads. */
+export const executionSearchSchema = z.object({
+  chip: z.string().optional().catch(undefined),
+  ...executionViewSearchShape,
 });
 
 interface UseExecutionUrlStateResult {

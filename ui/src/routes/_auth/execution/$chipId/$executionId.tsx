@@ -1,12 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, stripSearchParams } from "@tanstack/react-router";
 import { Suspense } from "react";
 
 import { ExecutionDetailClient } from "@/features/execution/ExecutionClient";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { prefetchExecutionDetailPage } from "@/features/execution/executionDetailPrefetch";
+import {
+  EXECUTION_DETAIL_SEARCH_DEFAULTS,
+  executionDetailSearchSchema,
+} from "@/hooks/url-state/useExecutionDetailUrlState";
 import { prefetchLoaderDeps, startPagePrefetch } from "@/lib/router/prefetch";
 
 export const Route = createFileRoute("/_auth/execution/$chipId/$executionId")({
+  validateSearch: executionDetailSearchSchema,
+  search: { middlewares: [stripSearchParams(EXECUTION_DETAIL_SEARCH_DEFAULTS)] },
   loaderDeps: prefetchLoaderDeps,
   loader: ({ context, deps, params }) =>
     startPagePrefetch(context.queryClient, deps, (request) =>
@@ -18,7 +24,6 @@ export const Route = createFileRoute("/_auth/execution/$chipId/$executionId")({
 function ExecutionDetailPage() {
   const { chipId, executionId } = Route.useParams();
 
-  // The page reads the Executions list view it links back to from the query string.
   return (
     <Suspense fallback={<ExecutionDetailPageSkeleton />}>
       <ExecutionDetailClient chipId={chipId} executionId={executionId} />

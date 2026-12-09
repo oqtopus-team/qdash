@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 
 import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";
-import { useQueryStates } from "nuqs";
 
 import {
   type ExecutionCrumb,
@@ -12,7 +11,7 @@ import {
   executionListHref,
   runAnchorId,
 } from "@/lib/executionArea";
-import { executionViewParsers } from "@/hooks/url-state";
+import { useExecutionListReturn } from "@/hooks/url-state/useExecutionDetailUrlState";
 import { executionDetailPollInterval } from "@/lib/executionPolling";
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
@@ -98,7 +97,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   // The project the execution was read from; links to its calibration session stay in it.
   const { projectId } = useProject();
   // The Executions list view this page was opened from; an absent or invalid value is the default.
-  const [listView] = useQueryStates(executionViewParsers);
+  const listView = useExecutionListReturn();
   const {
     data: executionDetailData,
     isLoading: isDetailLoading,

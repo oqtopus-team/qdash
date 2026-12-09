@@ -1,19 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { EvaluationItem, EvaluationRunDetailResponse, EvaluationRunSummary } from "@/schemas";
 
-import { renderWithRouter } from "@/test/router";
+import {
+  EVALUATION_COMPARE_SEARCH_DEFAULTS,
+  evaluationCompareSearchSchema,
+} from "@/hooks/url-state/useEvaluationCompareUrlState";
+import { renderAtRoute } from "@/test/router";
 
 import { EvaluationComparePageContent } from "../EvaluationComparePageContent";
-
-const query = { a: "evr_a" as string | null, b: "evr_b" as string | null };
-const setQuery = vi.fn();
-vi.mock("nuqs", () => ({
-  parseAsString: {},
-  useQueryState: (key: "a" | "b") => [query[key], setQuery],
-}));
 
 vi.mock("@/components/ui/PierreDiffViewer", () => ({
   PierreDiffViewer: ({ oldContent, newContent }: { oldContent: string; newContent: string }) => (
@@ -98,26 +95,29 @@ function item(runId: string, qid: string, diagnosis: Record<string, unknown>): E
   };
 }
 
-/** Renders the compare page. */
-function renderPage() {
+/** Renders the compare page at `search`, by default comparing `evr_a` with `evr_b`. */
+function renderPage(search = "?a=evr_a&b=evr_b") {
   const client = new QueryClient();
-  return renderWithRouter(
+  return renderAtRoute(
     <QueryClientProvider client={client}>
       <EvaluationComparePageContent />
     </QueryClientProvider>,
+    {
+      url: `/evaluations/compare${search}`,
+      path: "/evaluations/compare",
+      validateSearch: evaluationCompareSearchSchema,
+      searchDefaults: EVALUATION_COMPARE_SEARCH_DEFAULTS,
+    },
   );
 }
 
 afterEach(() => {
   cleanup();
-  setQuery.mockClear();
-  query.a = "evr_a";
-  query.b = "evr_b";
   for (const key of Object.keys(runs)) delete runs[key];
 });
 
 describe("EvaluationComparePageContent", () => {
-  it("lines up the two runs by entity and flags differing settings and outcomes", () => {
+  it("lines up the two runs by entity and flags differing settings and outcomes", async () => {
     runs.evr_a = {
       run: summary("evr_a"),
       evaluations: [
@@ -132,7 +132,7 @@ describe("EvaluationComparePageContent", () => {
         item("evr_b", "Q2", { fit_reliability: { assessment: "unreliable" }, success: false }),
       ],
     };
-    renderPage();
+    await renderPage();
 
     expect(screen.getByText("Compare runs · CheckT1 · 64Qv1")).toBeTruthy();
     const examples = screen.getByTestId("setting-examples");
@@ -173,19 +173,29 @@ describe("EvaluationComparePageContent", () => {
     );
   });
 
-  it("asks for the other run when only one is in the URL", () => {
-    query.b = null;
+  it("swaps the two runs in the URL, replacing its entry", async () => {
     runs.evr_a = { run: summary("evr_a"), evaluations: [] };
-    renderPage();
+    runs.evr_b = { run: summary("evr_b"), evaluations: [] };
+    const { urlUpdates } = await renderPage("?project=lab-a&a=evr_a&b=evr_b");
+
+    fireEvent.click(screen.getByRole("button", { name: "Swap" }));
+    await waitFor(() =>
+      expect(urlUpdates).toEqual([
+        { searchStr: "?project=lab-a&a=evr_b&b=evr_a", history: "replace" },
+      ]),
+    );
+  });
+
+  it("asks for the other run when only one is in the URL", async () => {
+    runs.evr_a = { run: summary("evr_a"), evaluations: [] };
+    await renderPage("?a=evr_a");
     expect(screen.getByText("Choose run B")).toBeTruthy();
     expect(screen.getByTestId("run-picker")).toBeTruthy();
     expect(screen.queryByTestId("compare-table")).toBeNull();
   });
 
-  it("points to the runs list when no run is chosen", () => {
-    query.a = null;
-    query.b = null;
-    renderPage();
+  it("points to the runs list when no run is chosen", async () => {
+    await renderPage("");
     expect(screen.getByText("Choose two runs")).toBeTruthy();
   });
 });

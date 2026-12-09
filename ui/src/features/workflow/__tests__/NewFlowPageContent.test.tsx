@@ -10,7 +10,12 @@ import {
   storedJourney,
 } from "@/features/first-calibration/__tests__/journeyTestUtils";
 import { NewFlowPageContent } from "@/features/workflow/NewFlowPageContent";
-import { renderWithRouter } from "@/test/router";
+import {
+  NEW_FLOW_SEARCH_DEFAULTS,
+  newFlowSearchSchema,
+} from "@/hooks/url-state/useNewFlowUrlState";
+import { stringifySearch } from "@/lib/router/search";
+import { renderAtRoute } from "@/test/router";
 
 const mocks = vi.hoisted(() => ({
   saveFlow: vi.fn(),
@@ -30,11 +35,6 @@ vi.mock("@monaco-editor/react", () => ({
   default: function MockEditor({ value }: { value: string }) {
     return <pre data-testid="editor">{value}</pre>;
   },
-}));
-
-vi.mock("nuqs", () => ({
-  parseAsString: { withDefault: () => ({}) },
-  useQueryState: (key: string) => [mocks.query[key] ?? null, vi.fn()],
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -106,7 +106,8 @@ vi.mock("@/client/task-file/task-file", () => ({
   listTaskFileBackends: () => Promise.resolve({ data: { backends: [{ name: "fake" }] } }),
 }));
 
-function renderPage() {
+/** Renders the page at a URL holding `mocks.query`. */
+async function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -115,8 +116,17 @@ function renderPage() {
       <NewFlowPageContent />
     </QueryClientProvider>
   );
-  const view = renderWithRouter(page(), { url: "/workflow/new" });
-  return { navigate: view.navigate, rerender: () => view.rerender(page()) };
+  const view = await renderAtRoute(page(), {
+    url: `/workflow/new${stringifySearch(mocks.query)}`,
+    path: "/workflow/new",
+    validateSearch: newFlowSearchSchema,
+    searchDefaults: NEW_FLOW_SEARCH_DEFAULTS,
+  });
+  return {
+    navigate: view.navigate,
+    urlUpdates: view.urlUpdates,
+    rerender: () => view.rerender(page()),
+  };
 }
 
 function nameInput() {
@@ -158,7 +168,7 @@ describe("NewFlowPageContent", () => {
 
   it("creates the flow without overwriting and reports it to the guide", async () => {
     mocks.saveFlow.mockResolvedValue({ data: { name: "first_calibration" } });
-    const { navigate } = renderPage();
+    const { navigate } = await renderPage();
 
     await save();
 
@@ -178,7 +188,7 @@ describe("NewFlowPageContent", () => {
   });
 
   it("summarizes the tasks and MUX targets of the code for the guide, read only", async () => {
-    renderPage();
+    await renderPage();
 
     const summary = await screen.findByRole("region", {
       name: "What this flow runs",
@@ -192,10 +202,28 @@ describe("NewFlowPageContent", () => {
     expect(mocks.saveFlow).not.toHaveBeenCalled();
   });
 
+  it("keeps every typed chip ID keystroke and replaces the URL's entry with it", async () => {
+    const { urlUpdates } = await renderPage();
+    const chip = screen.getByPlaceholderText("64Qv3") as HTMLInputElement;
+    expect(chip.value).toBe("chip-a");
+
+    // The second keystroke lands before the router has applied the first.
+    fireEvent.change(chip, { target: { value: "c" } });
+    fireEvent.change(chip, { target: { value: "ch" } });
+    expect(chip.value).toBe("ch");
+    await waitFor(() =>
+      expect(urlUpdates[urlUpdates.length - 1]).toEqual({
+        searchStr: "?chip_id=ch&backend=fake&journey=first-calibration",
+        history: "replace",
+      }),
+    );
+    expect(chip.value).toBe("ch");
+  });
+
   it("shows no guide summary in the ordinary editor", async () => {
     mocks.query.journey = null;
     try {
-      renderPage();
+      await renderPage();
       await waitFor(() =>
         expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE),
       );
@@ -207,7 +235,7 @@ describe("NewFlowPageContent", () => {
 
   it("keeps the inputs and asks for another name when the name is taken", async () => {
     mocks.saveFlow.mockRejectedValue(conflict("first_calibration"));
-    const { navigate } = renderPage();
+    const { navigate } = await renderPage();
     // The template sets the description when it loads; type after that.
     await waitFor(() => expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE));
     fireEvent.change(screen.getByPlaceholderText("Describe your flow..."), {
@@ -236,7 +264,7 @@ describe("NewFlowPageContent", () => {
   it("ignores a save that answers after the user switched project", async () => {
     const pending = deferred<{ data: { name: string } }>();
     mocks.saveFlow.mockReturnValue(pending.promise);
-    const view = renderPage();
+    const view = await renderPage();
 
     await save();
     expect(mocks.saveFlow).toHaveBeenCalledTimes(1);
@@ -258,7 +286,7 @@ describe("NewFlowPageContent", () => {
   it("ignores a failed save that answers after the user switched project", async () => {
     const pending = deferred<never>();
     mocks.saveFlow.mockReturnValue(pending.promise);
-    const view = renderPage();
+    const view = await renderPage();
 
     await save();
     mocks.projectId = "project-2";
@@ -301,7 +329,7 @@ describe("NewFlowPageContent metadata form", () => {
   }
 
   it("shows a missing or malformed flow name next to the field instead of saving", async () => {
-    renderPage();
+    await renderPage();
     await waitForTemplate();
 
     await clickSave();
@@ -323,7 +351,7 @@ describe("NewFlowPageContent metadata form", () => {
   });
 
   it("opens the hidden properties panel and focuses the invalid name on Save", async () => {
-    renderPage();
+    await renderPage();
     await waitForTemplate();
     const toggle = screen.getAllByRole("button", { name: "Hide properties" })[0];
     fireEvent.click(toggle);
@@ -342,7 +370,7 @@ describe("NewFlowPageContent metadata form", () => {
 
   it("shows a missing username next to the field instead of saving", async () => {
     mocks.currentUsername = "";
-    renderPage();
+    await renderPage();
     await waitForTemplate();
     fireEvent.change(nameInput(), { target: { value: "daily_t1" } });
 
@@ -360,7 +388,7 @@ describe("NewFlowPageContent metadata form", () => {
 
   it("submits the trimmed metadata and the normalized tags", async () => {
     mocks.saveFlow.mockResolvedValue({ data: { name: "daily_t1" } });
-    const { navigate } = renderPage();
+    const { navigate } = await renderPage();
     await waitForTemplate();
     fireEvent.change(nameInput(), { target: { value: "  daily_t1 " } });
     fireEvent.change(screen.getByPlaceholderText("Describe your flow..."), {
@@ -395,7 +423,7 @@ describe("NewFlowPageContent metadata form", () => {
 
   it("leaves an empty entrypoint out of the request", async () => {
     mocks.saveFlow.mockResolvedValue({ data: { name: "daily_t1" } });
-    renderPage();
+    await renderPage();
     await waitForTemplate();
     fireEvent.change(nameInput(), { target: { value: "daily_t1" } });
     fireEvent.change(screen.getByPlaceholderText("simple_flow"), { target: { value: "  " } });
