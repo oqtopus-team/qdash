@@ -153,9 +153,44 @@ reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and 
 
 ## Add a backend
 
-Add a package under `engine/backend/` that implements `BaseBackend`, and register its
-construction in `engine/backend/factory.py`. Express backend-specific behavior through the
-`BaseBackend` hooks instead of backend-name branches in the engine:
+QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
+enabled. `qubex` and `fake` are built in. To add a backend without changing QDash or packaging a
+distribution, put its implementation in a module the workflow worker can import, for example
+through `PYTHONPATH`, and point an `adapter` at it under the backend's name:
+
+```yaml
+backends:
+  my_backend:
+    description: "Lab backend"
+    adapter: "my_lab.backend:MyBackend"
+```
+
+The adapter names either a concrete `BaseBackend` subclass or a factory function.
+`create_backend` calls it with the session config mapping, the `BackendSessionConfig` keys plus
+any backend-specific keys, and rejects a result that is not a `BaseBackend` instance. Only the
+Qubex backend receives the MUX mapping. Tests and code that embed QDash can call
+`register_backend(name, target)` from `qdash.workflow.engine.backend` instead.
+
+The registry in `engine/backend/registry.py` enforces these rules:
+
+- A backend name is a lowercase identifier, such as `my_backend`.
+- An adapter is `<module.path>:<AttributeName>`, and both sides are dotted Python identifiers.
+- The built-in names `qubex` and `fake` take no `adapter`; setting one makes every backend lookup
+  fail.
+- An `adapter` and a `register_backend` call that claim the same name also fail every lookup.
+- `available_backends()` reads `backend.yaml` without importing any adapter. An adapter module is
+  imported when its backend is created, so a module that fails to import affects only that
+  backend.
+- An entry without an `adapter` that is not built in or registered is not a backend; without
+  `backend.yaml`, only the built-in and registered backends exist.
+
+An unknown name raises a `ValueError` that lists `available_backends()`. An execution selects the
+backend by its `backend_name`, and looks up tasks registered under the same name. Provide those
+tasks with a [custom task directory](#add-a-custom-task-outside-the-package) named after the
+backend, and enable them under the backend's `tasks` in `config/app/backend.yaml`.
+
+Express backend-specific behavior through the `BaseBackend` hooks instead of backend-name
+branches in the engine:
 
 | Hook | Called by | Default |
 | --- | --- | --- |
@@ -193,6 +228,7 @@ Runtime code lives under `src/qdash/workflow/engine/`; run policy is under
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `engine/backend/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `engine/backend/registry.py` | Built-in backends, `backend.yaml` adapters, and their contract checks |
 | `engine/backend/base.py` | `BaseBackend` contract and lifecycle hooks |
 | `engine/backend/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
 | `engine/backend/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |

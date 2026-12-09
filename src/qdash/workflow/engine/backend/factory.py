@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.datamodel.task import RunParameterModel, TaskTypes
 from qdash.workflow.engine.backend.base import BackendSessionConfig, BaseBackend
+from qdash.workflow.engine.backend.registry import build_backend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -69,30 +70,11 @@ def _session_readout_duration(config: "CalibConfig") -> float:
 def create_backend(
     backend: str, config: Mapping[str, Any], *, mux_mapping: "MuxMapping | None" = None
 ) -> BaseBackend:
-    """Return the appropriate backend based on the backend configuration.
+    """Create the backend registered as ``backend``.
 
-    ``mux_mapping`` is the chip's MUX membership. The Qubex backend rejects a
-    mapping it cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``);
-    other backends accept any mapping and ignore it.
+    ``backend`` names a built-in backend (``qubex`` or ``fake``) or a plugin
+    from :mod:`qdash.workflow.engine.backend.registry`. ``mux_mapping`` is the
+    chip's MUX membership. The Qubex backend rejects a mapping it cannot drive
+    (see ``QubexBackend.ensure_mux_mapping_compatible``); other backends ignore it.
     """
-    if backend == "qubex":
-        return _load_qubex_backend(config, mux_mapping)
-    if backend == "fake":
-        return _load_fake_backend(config)
-    raise ValueError(f"Unsupported BACKEND: {backend}. Supported backends are 'qubex' and 'fake'.")
-
-
-def _load_qubex_backend(config: Mapping[str, Any], mux_mapping: "MuxMapping | None") -> BaseBackend:
-    try:
-        from qdash.workflow.engine.backend.qubex import QubexBackend
-
-        return QubexBackend(config, mux_mapping=mux_mapping)
-    except ImportError as e:
-        msg = "QubexBackend is not available. Did you install qubex?"
-        raise ImportError(msg) from e
-
-
-def _load_fake_backend(config: Mapping[str, Any]) -> BaseBackend:
-    from qdash.workflow.engine.backend.fake import FakeBackend
-
-    return FakeBackend(config)
+    return build_backend(backend, config, mux_mapping=mux_mapping)
