@@ -334,10 +334,9 @@ def test_from_profile_owns_a_client_with_the_configured_transport(tmp_path: Path
         "timeout_seconds = 4\nproxy = http://proxy.local:3128\nverify_tls = false\n",
         encoding="utf-8",
     )
-    with (
-        pytest.warns(QDashConfigDeprecationWarning),
-        QDash.from_profile("lab", path, project_id="other") as qdash,
-    ):
+    with pytest.warns(QDashConfigDeprecationWarning):
+        session = QDash.from_profile("lab", path, project_id="other")
+    with session as qdash:
         http_client = qdash._http_client
         assert qdash.project_id == "other"
         assert http_client.timeout.read == 4.0

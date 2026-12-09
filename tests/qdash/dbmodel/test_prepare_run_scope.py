@@ -9,7 +9,7 @@ own and drops it afterwards. Never point it at a server holding real data.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -18,7 +18,7 @@ import pytest
 from pymongo import ASCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
-import qdash.dbmodel.migration as migration
+import qdash.dbmodel.migration.run_scope as run_scope_migration
 from qdash.dbmodel.migration import MigrationError, migrate_prepare_run_scope
 from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RUN_SCOPE_INDEX
 
@@ -38,7 +38,7 @@ SCOPE_FILTER = {"idempotency_scope": {"$type": "string"}}
 
 @pytest.fixture
 def db() -> Generator[Database[Any], None, None]:
-    uri = os.getenv("QDASH_MIGRATION_TEST_MONGO_URI")
+    uri = os.getenv("QDASH_MIGRATION_TEST_MONGO_URI", "")
     client: Any = MongoClient(uri) if uri else mongomock.MongoClient()
     name = f"qdash_prepare_run_scope_{uuid4().hex[:12]}"
     try:
@@ -49,17 +49,17 @@ def db() -> Generator[Database[Any], None, None]:
 
 
 def _ago(**delta: float) -> datetime:
-    return datetime.now(timezone.utc) - timedelta(**delta)
+    return datetime.now(UTC) - timedelta(**delta)
 
 
 def _legacy_index(db: Database[Any], **options: Any) -> None:
     db[RUN_COLLECTION].create_index(
-        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, **{"unique": True, **options}
+        LEGACY_KEYS, name=LEGACY_SESSION_KEY_INDEX, unique=True, **options
     )
 
 
 def _scope_index(db: Database[Any], keys: Any = None, **options: Any) -> None:
-    spec = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
+    spec: dict[str, Any] = {"unique": True, "partialFilterExpression": SCOPE_FILTER, **options}
     db[RUN_COLLECTION].create_index(
         keys or SCOPE_KEYS, name=RUN_SCOPE_INDEX, **{k: v for k, v in spec.items() if v is not None}
     )
@@ -304,7 +304,7 @@ class TestReadiness:
         self, ready_db: Database[Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         reads = 0
-        real = migration._run_scope_readiness
+        real = run_scope_migration._run_scope_readiness
 
         def readiness(database: Database[Any], *, at: datetime) -> dict[str, Any]:
             nonlocal reads
@@ -313,7 +313,7 @@ class TestReadiness:
                 _run(database, "r-late", status="dispatching", updated_at=_ago(seconds=1))
             return real(database, at=at)
 
-        monkeypatch.setattr(migration, "_run_scope_readiness", readiness)
+        monkeypatch.setattr(run_scope_migration, "_run_scope_readiness", readiness)
         with pytest.raises(MigrationError, match="recheck before the drop"):
             migrate_prepare_run_scope(ready_db, dry_run=False, writers_quiesced=True)
         assert LEGACY_SESSION_KEY_INDEX in _indexes(ready_db)

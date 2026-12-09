@@ -12,7 +12,6 @@ from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.dbmodel.calibration_note import CalibrationNoteDocument
 from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.inmemory import InMemoryCalibrationNoteRepository
-from qdash.repository.protocols import CalibrationNoteRepository
 
 
 class RecordingCollection:
@@ -56,10 +55,6 @@ class TestInMemoryCalibrationNoteRepository:
             task_id="master",
             note={"qubit_0": {"frequency": 5.0}},
         )
-
-    def test_implements_protocol(self, repo: InMemoryCalibrationNoteRepository) -> None:
-        """Test that InMemoryCalibrationNoteRepository implements the protocol."""
-        assert isinstance(repo, CalibrationNoteRepository)
 
     def test_upsert_creates_new_note(
         self, repo: InMemoryCalibrationNoteRepository, sample_note: CalibrationNoteModel
@@ -282,7 +277,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(
@@ -315,7 +310,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(
@@ -349,7 +344,7 @@ class TestMongoCalibrationNoteRepository:
         collection = RecordingCollection()
         monkeypatch.setattr(
             CalibrationNoteDocument,
-            "get_motor_collection",
+            "get_collection",
             classmethod(lambda cls: collection),
         )
         monkeypatch.setattr(

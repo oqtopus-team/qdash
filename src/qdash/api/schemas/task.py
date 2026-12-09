@@ -1,22 +1,25 @@
 """Schema definitions for task router."""
 
 import logging
-from datetime import datetime, timedelta
+from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    field_serializer,
-    field_validator,
     model_validator,
 )
 
 from qdash.api.schemas.flow import CALIBRATION_SESSION_FIELD, IDEMPOTENCY_KEY_FIELD
-from qdash.common.utils.datetime import format_elapsed_time, parse_elapsed_time
 from qdash.datamodel.evaluation import EvaluationExampleModel
-from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.datamodel.field_types import ElapsedTime
+from qdash.datamodel.task import (
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+    TaskWarning,
+)
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.datamodel.task_settings import (
     LEGACY_UPDATE_CALIBRATION_PARAMETERS,
@@ -246,35 +249,38 @@ class EvaluationPromptPreviewResponse(BaseModel):
     examples_used: int = Field(default=0, description="How many of them the prompts show")
 
     @classmethod
-    def from_runtime(cls, payload: dict[str, Any]) -> "EvaluationPromptPreviewResponse":
-        """Build the response from the runtime's preview body."""
+    def from_runtime(cls, payload: Mapping[str, object]) -> "EvaluationPromptPreviewResponse":
+        """Build the response from the runtime's preview body.
+
+        The body is unvalidated JSON from another process, so each field is read only when
+        it has the expected type and falls back to its default otherwise.
+        """
         knowledge = payload.get("knowledge")
-        if not isinstance(knowledge, dict):
+        if not isinstance(knowledge, Mapping):
             knowledge = {}
         questions = payload.get("questions")
         examples = payload.get("examples")
+        model = payload.get("model")
+        chars = knowledge.get("chars")
+        sha256 = knowledge.get("sha256")
         examples_used = payload.get("examples_used")
         return cls(
             task_name=str(payload.get("task_name") or ""),
             with_examples=payload.get("with_examples") is True,
-            model=payload.get("model") if isinstance(payload.get("model"), str) else None,
+            model=model if isinstance(model, str) else None,
             questions=[
                 EvaluationPromptQuestion(
                     key=str(q.get("key") or ""), prompt=str(q.get("prompt") or "")
                 )
                 for q in (questions if isinstance(questions, list) else [])
-                if isinstance(q, dict)
+                if isinstance(q, Mapping)
             ],
-            knowledge_chars=knowledge.get("chars")
-            if isinstance(knowledge.get("chars"), int)
-            else None,
-            knowledge_sha256=knowledge.get("sha256")
-            if isinstance(knowledge.get("sha256"), str)
-            else None,
+            knowledge_chars=chars if isinstance(chars, int) else None,
+            knowledge_sha256=sha256 if isinstance(sha256, str) else None,
             examples=[
                 EvaluationExampleModel.model_validate(e)
                 for e in (examples if isinstance(examples, list) else [])
-                if isinstance(e, dict)
+                if isinstance(e, Mapping)
             ],
             examples_used=examples_used if isinstance(examples_used, int) else 0,
         )
@@ -356,22 +362,14 @@ class TaskResultResponse(BaseModel):
     tags: list[str] = []
     message: str = ""
     stack_trace: str = ""
+    warnings: list[TaskWarning] = Field(
+        default_factory=list,
+        description="Borderline quality warnings the task reported; empty for clean or older results.",
+    )
     source_task_id: str | None = None
     re_executions: list[ReExecutionEntry] = []
     start_at: datetime | None = None
     end_at: datetime | None = None
-    elapsed_time: timedelta | None = None
+    elapsed_time: ElapsedTime = None
 
     model_config = ConfigDict(from_attributes=True)
-
-    @field_validator("elapsed_time", mode="before")
-    @classmethod
-    def _parse_elapsed_time(cls, v: Any) -> timedelta | None:
-        """Parse elapsed_time from various formats."""
-        return parse_elapsed_time(v)
-
-    @field_serializer("elapsed_time")
-    @classmethod
-    def _serialize_elapsed_time(cls, v: timedelta | None) -> str | None:
-        """Serialize elapsed_time to H:MM:SS format."""
-        return format_elapsed_time(v) if v else None

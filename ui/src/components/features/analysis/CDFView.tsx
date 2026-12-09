@@ -3,7 +3,6 @@
 import { useMemo, useEffect, useCallback } from "react";
 
 import type { PlotData } from "plotly.js";
-import Select from "react-select";
 
 import { useListChips } from "@/client/chip/chip";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
@@ -12,28 +11,27 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
+import { MultiCombobox } from "@/components/ui/Combobox";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
-import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-import { useCDFUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useCDFUrlState, useRangeModeUrlState } from "@/hooks/url-state";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
+import {
+  isPercentageMetric,
+  type MetricType,
+  MetricTypeSwitch,
+  SelectionModeToggle,
+  ErrorRateToggle,
+} from "./AnalysisControls";
 
 interface CumulativeDataPoint {
   value: number;
   cdf: number;
   survivalFunction: number;
   qid: string;
-}
-
-type MetricType = "qubit" | "coupling";
-
-// Helper function to check if a metric uses percentage unit
-function isPercentageMetric(unit: string | undefined): boolean {
-  return unit === "%";
 }
 
 /** Metrics in palette order, so a chart line and its statistics label share one color. */
@@ -132,8 +130,6 @@ export function CDFView() {
     });
     return configs;
   }, [selectedParameters, qubitMetrics, couplingMetrics]);
-
-  const parameterSelectStyles = useSelectStyles<{ value: string; label: string }, true>();
 
   // Check if any selected parameter has best mode supported
   const isBestModeSupported = useMemo(() => {
@@ -693,38 +689,19 @@ export function CDFView() {
           <div className="flex flex-col gap-3 sm:gap-4">
             {/* Row 1a: Type + Chip + Parameters */}
             <div className="flex flex-col sm:flex-row flex-wrap items-start gap-2 sm:gap-3">
-              <ViewSwitch
-                ariaLabel="Metric target"
-                size="sm"
-                value={currentMetricType}
-                onValueChange={handleMetricTypeChange}
-                items={[
-                  { value: "qubit", label: "1Q", title: "Qubit" },
-                  { value: "coupling", label: "2Q", title: "Coupling" },
-                ]}
-              />
+              <MetricTypeSwitch value={currentMetricType} onValueChange={handleMetricTypeChange} />
 
               <div className="w-full sm:w-64">
                 <ChipSelector selectedChip={selectedChip} onChipSelect={setSelectedChip} />
               </div>
 
               <div className="w-full sm:flex-1">
-                <Select<{ value: string; label: string }, true>
-                  isMulti
+                <MultiCombobox
                   options={availableParameters}
-                  value={selectedParameters
-                    .map((p) => {
-                      const config = selectedMetricConfigs[p];
-                      return config ? { value: p, label: config.title } : null;
-                    })
-                    .filter((item): item is { value: string; label: string } => item !== null)}
-                  onChange={(options) => {
-                    const values = options ? options.map((option) => option!.value) : [];
-                    setSelectedParameters(values);
-                  }}
+                  value={selectedParameters}
+                  onValueChange={setSelectedParameters}
                   placeholder="Select parameters"
-                  className="text-base-content"
-                  styles={parameterSelectStyles}
+                  aria-label="Parameters"
                 />
               </div>
             </div>
@@ -740,41 +717,14 @@ export function CDFView() {
 
             {/* Mode + Display Toggle + Export */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <div className="join">
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "latest" ? "btn-primary" : ""}`}
-                  onClick={() => setSelectionMode("latest")}
-                >
-                  Latest
-                </button>
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "best" ? "btn-primary" : ""} ${!isBestModeSupported ? "btn-disabled" : ""}`}
-                  onClick={() => setSelectionMode("best")}
-                  disabled={!isBestModeSupported}
-                  title={!isBestModeSupported ? "Best mode not available" : "Show best values"}
-                >
-                  Best
-                </button>
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "average" ? "btn-primary" : ""}`}
-                  onClick={() => setSelectionMode("average")}
-                  title="Show average values"
-                >
-                  Average
-                </button>
-              </div>
+              <SelectionModeToggle
+                value={selectionMode}
+                onChange={setSelectionMode}
+                isBestModeSupported={isBestModeSupported}
+              />
 
               {hasPercentageMetrics && (
-                <label className="choice-field text-sm">
-                  <span className="text-sm">Fidelity</span>
-                  <input
-                    type="checkbox"
-                    className="toggle toggle-primary toggle-xs sm:toggle-sm"
-                    checked={showAsErrorRate}
-                    onChange={(e) => setShowAsErrorRate(e.target.checked)}
-                  />
-                  <span className="text-sm">Error</span>
-                </label>
+                <ErrorRateToggle checked={showAsErrorRate} onChange={setShowAsErrorRate} />
               )}
 
               <button

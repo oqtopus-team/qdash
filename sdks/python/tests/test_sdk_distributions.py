@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import email
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -27,13 +29,18 @@ UV = shutil.which("uv")
 STABLE = "41.2.3"
 BETA = "41.2.4b17"
 
-pytestmark = pytest.mark.skipif(UV is None, reason="uv is not installed")
+pytestmark = [
+    pytest.mark.skipif(UV is None, reason="uv is not installed"),
+    # The module-scoped dists fixture builds once per worker, so pytest-xdist's loadgroup
+    # keeps this module's tests on one worker.
+    pytest.mark.xdist_group("sdk_distributions"),
+]
 
 CHECK_SDK = """
 import importlib.util
 import math
 
-from qdash.calibration import CouplingTargets, TwoQubitCalibration, pipeline_spec
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit, pipeline_spec
 from qdash.sdk import (
     CalibrationSession,
     QDash,
@@ -43,13 +50,19 @@ from qdash.sdk import (
     Workflow,
     WorkflowRun,
 )
-from qdash.sdk.calibration import CustomOneQubit, QubitTargets, TaskCall, sweep
+from qdash.sdk.calibration import OneQubit, QubitTargets, sweep
 from qdash.sdk.pipeline import Pipeline
 from qdash.sdk.types import ExecutionResponseDetail
 
 pairs = pipeline_spec(
     CouplingTargets([("0", "1")]),
-    [TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])],
+    [
+        TwoQubit(
+            execution_mode="manual",
+            rounds=[[("0", "1")]],
+            tasks=[TaskCall(name="CheckCrossResonance")],
+        )
+    ],
 )
 assert pairs["targets"] == {"pairs": [["0", "1"]]}, pairs
 assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
@@ -57,9 +70,9 @@ assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
 time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
 spec = Pipeline(
     targets=QubitTargets(["0", "1"]),
-    steps=[CustomOneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
+    steps=[OneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
 ).to_spec()
-assert spec["steps"][0]["type"] == "CustomOneQubit", spec
+assert spec["steps"][0]["type"] == "OneQubit", spec
 
 # Opening a session and reaching its operations sends nothing to the unreachable host.
 with QDash(QDashConfig(base_url="http://qdash.invalid", api_token="t")) as session:
@@ -118,11 +131,15 @@ def build(package: str, version: str, out_dir: Path) -> tuple[Path, Path]:
 @pytest.fixture(scope="module")
 def dists(tmp_path_factory: pytest.TempPathFactory) -> dict[tuple[str, str], tuple[Path, Path]]:
     out_dir = tmp_path_factory.mktemp("dist")
-    return {
-        (package, version): build(package, version, out_dir)
+    keys = [
+        (package, version)
         for package in ("qdash-client", "qdash-sdk")
         for version in (STABLE, BETA)
-    }
+    ]
+    # Each build is a separate uv process writing differently named files, so they can overlap.
+    with ThreadPoolExecutor(max_workers=len(keys)) as pool:
+        built = pool.map(lambda key: build(key[0], key[1], out_dir), keys)
+        return dict(zip(keys, built, strict=True))
 
 
 def wheel_metadata(wheel: Path) -> email.message.Message:
@@ -163,6 +180,20 @@ def test_both_packages_carry_the_version_and_the_sdk_needs_no_client(dists, vers
     client = wheel_metadata(dists["qdash-client", version][1])
     assert client["Version"] == version
     assert not any("qdash-sdk" in r for r in client.get_all("Requires-Dist") or [])
+
+
+@pytest.mark.parametrize("package", ["qdash-client", "qdash-sdk"])
+def test_published_metadata_has_no_upper_bounds_or_pins(dists, package: str) -> None:
+    # Users install these next to their own stacks, so only floors may constrain resolution.
+    sdist, wheel = dists[package, STABLE]
+
+    for metadata in (wheel_metadata(wheel), sdist_metadata(sdist)):
+        specifiers = [metadata["Requires-Python"]]
+        specifiers += [r.split(";")[0] for r in metadata.get_all("Requires-Dist") or []]
+        for specifier in specifiers:
+            # Only floors and exclusions are allowed; "<", "<=", "==", "===" and "~=" all cap.
+            operators = re.findall(r"[<>=!~]=?=?", specifier)
+            assert operators and set(operators) <= {">=", ">", "!="}, specifier
 
 
 def test_each_wheel_ships_only_its_own_namespace(dists) -> None:
@@ -212,12 +243,16 @@ def venv_python(tmp_path: Path) -> Path:
 
 def uv_pip(python: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     assert UV is not None
-    return subprocess.run(  # noqa: S603
-        [UV, "pip", *args, "--python", str(python)],
-        capture_output=True,
-        text=True,
-        check=check,
-    )
+    command = [UV, "pip", *args, "--python", str(python)]
+    if args[0] == "install":
+        # The dependencies are usually in uv's cache already; offline skips the index round
+        # trips. A cold cache fails offline, and the install then goes to the index.
+        offline = subprocess.run(  # noqa: S603
+            [*command, "--offline"], capture_output=True, text=True, check=False
+        )
+        if offline.returncode == 0:
+            return offline
+    return subprocess.run(command, capture_output=True, text=True, check=check)  # noqa: S603
 
 
 def run_check(python: Path, script: str, cwd: Path) -> None:

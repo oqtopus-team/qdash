@@ -52,7 +52,7 @@ class RawAgentSessionClient:
         self,
         *,
         chip_id: typing.Optional[str] = None,
-        status: typing.Optional[typing.Sequence[AgentSessionStatus]] = None,
+        status: typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]] = None,
         mine: typing.Optional[bool] = None,
         limit: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
@@ -64,7 +64,7 @@ class RawAgentSessionClient:
         ----------
         chip_id : typing.Optional[str]
 
-        status : typing.Optional[typing.Sequence[AgentSessionStatus]]
+        status : typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]]
             Only sessions in these statuses
 
         mine : typing.Optional[bool]
@@ -417,7 +417,7 @@ class RawAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message.
+        and queues its Slack message and its Forum thread.
 
         Parameters
         ----------
@@ -438,7 +438,7 @@ class RawAgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -1210,8 +1210,8 @@ class RawAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message is attempted, and it is saved even when the
-        session has no actions left or has expired.
+        The record is saved before any Slack message or Forum thread is attempted, and it is
+        saved even when the session has no actions left or has expired.
 
         Parameters
         ----------
@@ -1960,7 +1960,7 @@ class AsyncRawAgentSessionClient:
         self,
         *,
         chip_id: typing.Optional[str] = None,
-        status: typing.Optional[typing.Sequence[AgentSessionStatus]] = None,
+        status: typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]] = None,
         mine: typing.Optional[bool] = None,
         limit: typing.Optional[int] = None,
         request_options: typing.Optional[RequestOptions] = None,
@@ -1972,7 +1972,7 @@ class AsyncRawAgentSessionClient:
         ----------
         chip_id : typing.Optional[str]
 
-        status : typing.Optional[typing.Sequence[AgentSessionStatus]]
+        status : typing.Optional[typing.Union[AgentSessionStatus, typing.Sequence[AgentSessionStatus]]]
             Only sessions in these statuses
 
         mine : typing.Optional[bool]
@@ -2325,7 +2325,7 @@ class AsyncRawAgentSessionClient:
         Authorize and audit an action proposal without executing it.
 
         An authorized ``request_human`` also records an intervention, pauses the session on it,
-        and queues its Slack message.
+        and queues its Slack message and its Forum thread.
 
         Parameters
         ----------
@@ -2346,7 +2346,7 @@ class AsyncRawAgentSessionClient:
         diagnosis : typing.Optional[str]
 
         autonomous : typing.Optional[bool]
-            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target, and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
+            The proposal is an autonomous step that runs without a per-call approval. QDash then also requires that the signed-in user created the session, that its autonomy is auto, that no measurement of the session is running, that an undispatched identical action is dispatched instead, that the task and qubit stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), and that a finished identical measurement is repeated only with repeat_of_action_id. A refused step is not recorded and uses no action budget. Only valid for run_task.
 
         repeat_of_action_id : typing.Optional[str]
             The finished identical action an autonomous step measures again on purpose
@@ -3118,8 +3118,8 @@ class AsyncRawAgentSessionClient:
         """
         Record that the agent needs a person and pause the session if it is active.
 
-        The record is saved before any Slack message is attempted, and it is saved even when the
-        session has no actions left or has expired.
+        The record is saved before any Slack message or Forum thread is attempted, and it is
+        saved even when the session has no actions left or has expired.
 
         Parameters
         ----------

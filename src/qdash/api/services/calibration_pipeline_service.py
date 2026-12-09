@@ -20,7 +20,9 @@ from qdash.api.schemas.calibration_pipeline import (
     PipelineStepTypeInfo,
     ResolvedPipelineStep,
     ResolvedPipelineTargets,
+    ResolvedStepReference,
     ResolvedTaskCall,
+    ResolvedTaskCallSettings,
     ValidatePipelineResponse,
 )
 from qdash.api.services.calibration_pipeline_preflight import (
@@ -43,19 +45,20 @@ from qdash.common.config.backend import (
 from qdash.common.manual_rounds import mux_target_qids
 from qdash.common.mux_mapping import (
     MuxMappingError,
+    canonical_qid,
     qubex_mux_mapping_errors,
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_pipeline import (
+    SPEC_V3_CHANGES,
     SPEC_VERSION,
     STEP_CATALOG,
     CalibrationPipelineSpec,
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
-    LegacyExecutionModeError,
     PipelineStep,
-    migrate_pipeline_spec,
+    legacy_spec_problems,
     pipeline_spec_json_schema,
     pipeline_warnings,
     step_calls,
@@ -96,8 +99,7 @@ def _pydantic_problems(error: ValidationError) -> list[PipelineProblem]:
         # Discriminated unions add the chosen tag as a location segment; drop it.
         path = ".".join(part for part in parts if part not in STEP_CATALOG) or "spec"
         message = item["msg"]
-        if message.startswith("Value error, "):
-            message = message[len("Value error, ") :]
+        message = message.removeprefix("Value error, ")
         problems.append(_problem(path, message))
     return problems
 
@@ -255,9 +257,10 @@ class CalibrationPipelineService:
         backend, backend_problem = self.resolve_backend(backend_name)
         problems: list[PipelineProblem] = [backend_problem] if backend_problem else []
 
-        version = spec.get("spec_version", 1) if isinstance(spec, dict) else None
-        if version != SPEC_VERSION:
-            return self._reject_old_version(spec, version, backend, problems)
+        legacy = legacy_spec_problems(spec)
+        if legacy:
+            version = spec.get("spec_version", 1)
+            return self._reject_legacy_spec(version, legacy, backend, problems)
 
         try:
             parsed = CalibrationPipelineSpec.model_validate(spec)
@@ -302,6 +305,68 @@ class CalibrationPipelineService:
             ),
         )
 
+    def initial_target_qids(
+        self, project_id: str, chip_id: str, spec: CalibrationPipelineSpec
+    ) -> tuple[list[str] | None, PipelineProblem | None]:
+        """The qubits a run of ``spec`` starts from, as the worker resolves its targets.
+
+        Qubit and pair targets name them. MUX targets are expanded with the chip's MUX
+        mapping and wiring, as ``MuxTargets`` does on the worker; when that data cannot be
+        read the expansion is a problem, never a guess. On a chip with a topology, a
+        selected MUX without a wiring row is a problem too, as the worker refuses it; a
+        chip without a topology skips unwired MUXes, as the worker does. A resolved qubit
+        without a qubit record on the chip is a problem: the worker would schedule it, and
+        dropping it would run fewer qubits than were reviewed.
+        """
+        targets = spec.targets
+        if targets.qids is not None and len(targets.qids) > 0:
+            return list(targets.qids), None
+        if targets.pairs is not None and len(targets.pairs) > 0:
+            return targets.pair_qids(), None
+        model = self._chip_round_model(project_id, chip_id)
+        if model.mapping_error is not None:
+            return None, _problem("targets.mux_ids", model.mapping_error)
+        if model.wiring is None:
+            reason = model.wiring_error or f"the wiring of chip {chip_id!r} could not be read"
+            return None, _problem(
+                "targets.mux_ids", f"the MUX targets could not be expanded to qubits: {reason}"
+            )
+        qids = mux_target_qids(
+            targets.mux_ids or [], targets.exclude_qids, model.wiring, model.mux_mapping
+        )
+        if not qids:
+            return None, _problem("targets.mux_ids", "the MUX targets select no qubit")
+        mapping = model.mux_mapping
+        if mapping is not None and not mapping.unbounded:
+            # The worker's scheduler refuses a topology MUX with selected qubits but no
+            # wiring row; a chip without a topology keeps skipping unwired MUXes instead.
+            wired = {entry["mux"] for entry in model.wiring}
+            unwired = sorted(
+                {
+                    mux
+                    for qid in qids
+                    if (mux := mapping.find_mux(qid)) is not None and mux not in wired
+                }
+            )
+            if unwired:
+                return None, _problem(
+                    "targets.mux_ids",
+                    f"MUXes {unwired} of the chip topology have no row in the wiring of chip "
+                    f"{chip_id}; add them to wiring.yaml or leave them out of the targets",
+                )
+        recorded = {
+            canonical_qid(doc.qid)
+            for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
+        }
+        missing = [qid for qid in qids if canonical_qid(qid) not in recorded]
+        if missing:
+            return None, _problem(
+                "targets.mux_ids",
+                f"qubits {missing} of the MUX targets have no qubit record on chip {chip_id}; "
+                "add their records or list them in targets.exclude_qids",
+            )
+        return qids, None
+
     def _validate_manual_rounds(
         self,
         project_id: str,
@@ -325,9 +390,9 @@ class CalibrationPipelineService:
         model = self._chip_round_model(project_id, chip_id)
         targets = spec.targets
         initial: list[str] | None
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             initial = list(targets.qids)
-        elif targets.pairs:
+        elif targets.pairs is not None and len(targets.pairs) > 0:
             initial = targets.pair_qids()
         elif model.wiring is not None:
             initial = mux_target_qids(
@@ -353,53 +418,24 @@ class CalibrationPipelineService:
         return warnings
 
     @staticmethod
-    def _reject_old_version(
-        spec: Any,
+    def _reject_legacy_spec(
         version: Any,
+        legacy: list[tuple[str, str]],
         backend: str,
         problems: list[PipelineProblem],
     ) -> ValidatePipelineResponse:
-        """A version 1 spec is rejected with the same pipeline converted to version 2.
+        """An older spec, or one with removed step types, is rejected without conversion.
 
-        A version 1 spec whose one-qubit step uses the removed ``mode`` gets no
-        converted spec, only a problem at that step naming its ``execution_mode``
-        replacement, so callers are never told to submit a spec that is invalid.
+        Each problem names the change one part of the spec needs; a last problem at
+        ``spec_version`` describes every change version 3 made.
         """
-        try:
-            migration = migrate_pipeline_spec(spec)
-        except LegacyExecutionModeError as exc:
-            problems.extend(_problem(path, message) for path, message in exc.problems)
-            return ValidatePipelineResponse(
-                valid=False,
-                problems=problems,
-                backend_name=backend,
-                spec_version=version if isinstance(version, int) else None,
-            )
-        except (ValueError, TypeError, AttributeError) as exc:
-            problems.append(
-                _problem(
-                    "spec_version",
-                    f"spec_version must be {SPEC_VERSION}: {exc}",
-                )
-            )
-            return ValidatePipelineResponse(valid=False, problems=problems, backend_name=backend)
-        notes = "; ".join(migration.notes)
-        problems.append(
-            _problem(
-                "spec_version",
-                f"this is a version {version} spec; QDash accepts spec_version "
-                f"{SPEC_VERSION}, where tasks are TaskCall objects "
-                '({"name": ..., "call_id": ..., "run": ...}) and task_run_parameters '
-                "became task_parameters.<task>.run. Submit migrated_spec, which runs the "
-                "same tasks with the same settings" + (f" ({notes})" if notes else ""),
-            )
-        )
+        problems.extend(_problem(path, message) for path, message in legacy)
+        problems.append(_problem("spec_version", SPEC_V3_CHANGES))
         return ValidatePipelineResponse(
             valid=False,
             problems=problems,
             backend_name=backend,
             spec_version=version if isinstance(version, int) else None,
-            migrated_spec=migration.spec,
         )
 
     @staticmethod
@@ -410,7 +446,7 @@ class CalibrationPipelineService:
         continue_on_failure = step_continue_on_failure(step)
         reference = None
         if isinstance(step, FilterByStatusStep | FilterByMetricStep) and step.step is not None:
-            reference = {"step": step.step, "call_id": step.call_id}
+            reference = ResolvedStepReference(step=step.step, call_id=step.call_id)
         return ResolvedPipelineStep(
             index=index,
             type=step.type,
@@ -423,7 +459,9 @@ class CalibrationPipelineService:
                     call_id=call.resolved_call_id,
                     name=call.name,
                     on_failure=call.on_failure or ("continue" if continue_on_failure else "stop"),
-                    settings=call.effective_settings(defaults),
+                    settings=ResolvedTaskCallSettings.model_validate(
+                        call.effective_settings(defaults)
+                    ),
                 )
                 for call in calls
             ],
@@ -502,9 +540,9 @@ class CalibrationPipelineService:
             for doc in QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run()
         }
         targets = spec.targets
-        if targets.pairs:
+        if targets.pairs is not None and len(targets.pairs) > 0:
             return self._validate_pair_targets(project_id, chip_id, chip, spec, known, problems)
-        if targets.qids:
+        if targets.qids is not None and len(targets.qids) > 0:
             try:
                 mapping = resolve_topology_mux_mapping(chip.topology_id)
             except MuxMappingError as exc:
@@ -565,23 +603,26 @@ class CalibrationPipelineService:
                     )
                 )
         self._validate_configure_all_mux_ids(spec, groups, chip_id, problems)
+        mux_qids = [qid for mux in targets.mux_ids or [] if mux in groups for qid in groups[mux]]
+        # A member of a selected MUX may be excluded without a qubit record: excluding it
+        # is how a MUX with a missing record is targeted.
+        members = {canonical_qid(qid) for qid in mux_qids}
         for index, qid in enumerate(targets.exclude_qids):
-            if qid not in known:
+            if qid not in known and canonical_qid(qid) not in members:
                 problems.append(
                     _problem(
                         f"targets.exclude_qids[{index}]",
                         f"qubit {qid!r} is not on chip {chip_id}",
                     )
                 )
-        excluded = set(targets.exclude_qids)
-        mux_qids = [qid for mux in targets.mux_ids or [] if mux in groups for qid in groups[mux]]
+        excluded = {canonical_qid(qid) for qid in targets.exclude_qids}
         return (
             ResolvedPipelineTargets(
                 qids=[],
                 mux_ids=list(targets.mux_ids or []),
                 exclude_qids=list(targets.exclude_qids),
             ),
-            [qid for qid in mux_qids if qid in known and qid not in excluded],
+            [qid for qid in mux_qids if qid in known and canonical_qid(qid) not in excluded],
         )
 
     def _validate_pair_targets(
@@ -740,11 +781,11 @@ class CalibrationPipelineService:
         spec: CalibrationPipelineSpec, problems: list[PipelineProblem]
     ) -> None:
         tasks_in_pipeline = set(spec.all_tasks())
-        for task in spec.task_parameters:
-            if task not in tasks_in_pipeline:
-                problems.append(
-                    _problem(
-                        f"task_parameters.{task}",
-                        f"task {task!r} does not run in this pipeline",
-                    )
-                )
+        problems.extend(
+            _problem(
+                f"task_parameters.{task}",
+                f"task {task!r} does not run in this pipeline",
+            )
+            for task in spec.task_parameters
+            if task not in tasks_in_pipeline
+        )

@@ -9,6 +9,7 @@ Used by workflow components for managing calibration execution state.
 import logging
 import os
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 from pymongo import MongoClient, ReturnDocument
@@ -43,7 +44,7 @@ class MongoExecutionRepository:
         username: str | None = None,
         password: str | None = None,
         database: str | None = None,
-    ):
+    ) -> None:
         """Initialize MongoExecutionRepository.
 
         Parameters
@@ -69,7 +70,11 @@ class MongoExecutionRepository:
         )
         self._username = username or os.getenv("MONGO_INITDB_ROOT_USERNAME")
         self._password = password or os.getenv("MONGO_INITDB_ROOT_PASSWORD")
-        self._database: str = database if database else os.getenv("MONGO_DB_NAME") or "qdash"
+        self._database: str = (
+            database
+            if database is not None and database != ""
+            else os.getenv("MONGO_DB_NAME") or "qdash"
+        )
 
     def _get_client(self) -> MongoClient[Any]:
         """Get MongoDB client.
@@ -114,7 +119,7 @@ class MongoExecutionRepository:
         """
         ExecutionHistoryDocument.upsert_document(execution)
         # Auto-register tags
-        if execution.tags and execution.project_id:
+        if execution.tags and execution.project_id is not None and execution.project_id != "":
             TagDocument.insert_tags(execution.tags, execution.username, execution.project_id)
 
     def find_by_id(self, execution_id: str) -> ExecutionModel | None:
@@ -174,7 +179,7 @@ class MongoExecutionRepository:
                 return None
             return str(doc["execution_id"])
         except Exception as e:
-            logger.warning(f"Failed to claim scheduled execution: {e}")
+            logger.warning("Failed to claim scheduled execution: %s", e)
             return None
 
     def update_with_optimistic_lock(
@@ -216,24 +221,14 @@ class MongoExecutionRepository:
                 try:
                     # Get current state
                     doc = collection.find_one({"execution_id": execution_id})
-                    if doc is None:
-                        if initial_model:
-                            model = initial_model
-                        else:
-                            raise ValueError(f"Execution {execution_id} not found")
-                    else:
-                        model = self._doc_to_model(doc)
+                    model = self._model_for_update(doc, execution_id, initial_model)
 
                     # Execute update function
                     update_func(model)
 
                     # Update system_info timestamp
-                    if hasattr(model, "system_info"):
-                        if isinstance(model.system_info, SystemInfoModel):
-                            model.system_info = model.system_info.model_copy()
-                            model.system_info.updated_at = SystemInfoModel().updated_at
-                        elif isinstance(model.system_info, dict):
-                            model.system_info["updated_at"] = SystemInfoModel().updated_at
+                    model.system_info = model.system_info.model_copy()
+                    model.system_info.updated_at = SystemInfoModel().updated_at
 
                     # Prepare update operations
                     update_ops = self._build_update_ops(model)
@@ -262,12 +257,12 @@ class MongoExecutionRepository:
                     logger.info("Retrying update due to concurrent modification")
                     continue
 
-                except Exception as e:
-                    logger.error(f"Error during update retry: {e}")
+                except Exception:
+                    logger.exception("Error during update retry")
                     raise
 
-        except Exception as e:
-            logger.error(f"DB transaction failed: {e}")
+        except Exception:
+            logger.exception("DB transaction failed")
             raise
 
     def _ensure_document_exists(
@@ -326,7 +321,11 @@ class MongoExecutionRepository:
 
         # Convert elapsed_time to seconds for MongoDB storage
         elapsed_time = model.elapsed_time
-        elapsed_seconds = elapsed_time.total_seconds() if elapsed_time else None
+        elapsed_seconds = (
+            elapsed_time.total_seconds()
+            if elapsed_time is not None and elapsed_time != timedelta(0)
+            else None
+        )
 
         return {
             "$set": {
@@ -345,6 +344,18 @@ class MongoExecutionRepository:
                 "system_info": update_data["system_info"],
             }
         }
+
+    def _model_for_update(
+        self,
+        doc: dict[str, Any] | None,
+        execution_id: str,
+        initial_model: ExecutionModel | None,
+    ) -> ExecutionModel:
+        if doc is not None:
+            return self._doc_to_model(doc)
+        if initial_model:
+            return initial_model
+        raise ValueError(f"Execution {execution_id} not found")
 
     def _doc_to_model(self, doc: dict[str, Any]) -> ExecutionModel:
         """Convert MongoDB document to ExecutionModel.

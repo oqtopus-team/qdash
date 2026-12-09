@@ -1,0 +1,74 @@
+"""Schema definitions for read-only Agent diagnoses of executions."""
+
+from pydantic import BaseModel, Field
+
+from qdash.agent.contracts import ChatThinkingLevel
+from qdash.datamodel.execution_triage import ExecutionTriageModel
+
+
+class ChatModelSelection(BaseModel):
+    """A configured model selected for a diagnosis, by provider and name.
+
+    It names one of ``chat_models`` as ``chat_model`` and one of ``evaluation_models`` as
+    ``evaluation_model``.
+    """
+
+    provider: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1)
+
+
+class TriageExecutionRequest(BaseModel):
+    """What part of an execution to diagnose; both unset diagnoses the whole execution."""
+
+    qid: str | None = Field(
+        default=None, min_length=1, description="Only this qubit or coupling of the execution"
+    )
+    task_id: str | None = Field(
+        default=None, min_length=1, description="Only this task result of the execution"
+    )
+    chat_model: ChatModelSelection | None = Field(
+        default=None,
+        description=(
+            "Configured chat model to diagnose with; defaults to the first chat model whose "
+            "credential the agent runtime has (chat_models[0] when unknown)"
+        ),
+    )
+    thinking: ChatThinkingLevel | None = Field(
+        default=None,
+        description="How much the Agent thinks; unset keeps the model's configured effort",
+    )
+    evaluation_model: ChatModelSelection | None = Field(
+        default=None,
+        description=(
+            "Configured evaluation model (one of evaluation_models) the Agent passes to its "
+            "qcal_evaluate calls; defaults to the first configured evaluation model whose "
+            "credential the agent runtime has (evaluation_models[0] when unknown). Unset with "
+            "none available, qcal_evaluate falls back to its own default model"
+        ),
+    )
+
+
+class ExecutionTriageResponse(ExecutionTriageModel):
+    """One read-only Agent diagnosis of an execution."""
+
+
+class ExecutionTriagesResponse(BaseModel):
+    """The diagnoses of one execution, newest first."""
+
+    execution_id: str
+    latest: ExecutionTriageResponse | None = Field(
+        default=None, description="The newest diagnosis of the whole execution, if any"
+    )
+    evaluations: list[ExecutionTriageResponse] = Field(
+        default_factory=list, description="Recent diagnoses of every scope, newest first"
+    )
+
+
+class ListExecutionTriagesResponse(BaseModel):
+    """One page of execution diagnoses of the project, newest first."""
+
+    evaluations: list[ExecutionTriageResponse]
+    skip: int = Field(..., description="Newer diagnoses skipped before this page")
+    limit: int = Field(..., description="Most diagnoses this page could hold")
+    has_more: bool = Field(..., description="Older diagnoses follow this page")
+    total: int = Field(..., description="Diagnoses matching the filters across every page")

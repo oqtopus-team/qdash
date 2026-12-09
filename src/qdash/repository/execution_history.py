@@ -8,10 +8,10 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from bunnet import SortDirection
 from pydantic import BaseModel
 
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ class MongoExecutionHistoryRepository:
         the half-open window ``[start, end)``; executions without a start time are
         excluded by it.
         """
-        results: list[ExecutionHistoryDocument] = (
+        return (
             ExecutionHistoryDocument.find(
                 self._chip_query(project_id, chip_id, started_between),
                 sort=[("start_at", SortDirection.DESCENDING)],
@@ -78,7 +78,6 @@ class MongoExecutionHistoryRepository:
             .limit(limit)
             .run()
         )
-        return results
 
     def count_by_chip(
         self,
@@ -108,7 +107,7 @@ class MongoExecutionHistoryRepository:
         query: dict[str, Any] = {"project_id": project_id, "start_at": {"$gte": since}}
         if chip_id is not None:
             query["chip_id"] = chip_id
-        results: list[ExecutionStartRow] = (
+        return (
             ExecutionHistoryDocument.find(
                 query,
                 sort=[("start_at", SortDirection.ASCENDING)],
@@ -116,11 +115,10 @@ class MongoExecutionHistoryRepository:
             .project(ExecutionStartRow)
             .run()
         )
-        return results
 
     def find_latest_by_project(self, project_id: str) -> ExecutionHistoryDocument | None:
         """Find the most recently started execution for a project."""
-        results: list[ExecutionHistoryDocument] = (
+        results = (
             ExecutionHistoryDocument.find(
                 {"project_id": project_id},
                 sort=[("start_at", SortDirection.DESCENDING)],
@@ -164,14 +162,13 @@ class MongoExecutionHistoryRepository:
         A pipeline run creates one execution per step it reaches; they share
         ``note.flow_run_id``.
         """
-        docs: list[ExecutionHistoryDocument] = (
+        return (
             ExecutionHistoryDocument.find(
                 {"project_id": project_id, "note.flow_run_id": flow_run_id}
             )
             .sort([("start_at", SortDirection.ASCENDING)])
             .run()
         )
-        return docs
 
     def find_by_flow_run_id(
         self,

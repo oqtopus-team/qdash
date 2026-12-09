@@ -1,10 +1,10 @@
 import logging
-from typing import cast
 
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from qdash.api.lib.auth_cache import cached_user
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.initialize import initialize
@@ -57,7 +57,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
             bcrypt.checkpw(_password_bytes(plain_password), hashed_password.encode("utf-8"))
         )
     except Exception as e:
-        logger.debug(f"Password verification failed: {e}")
+        logger.debug("Password verification failed: %s", e)
         return False
 
 
@@ -68,68 +68,81 @@ def get_password_hash(password: str) -> str:
         logger.error(msg)
         raise ValueError(msg)
     salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS, prefix=b"2b")
-    return cast("str", bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8"))
+    return bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8")
+
+
+def _user_in_db(user: UserDocument | None) -> UserInDB | None:
+    logger.debug("Database lookup result: %s", user is not None)
+    return UserInDB.model_validate(user, from_attributes=True) if user is not None else None
 
 
 def get_user(username: str) -> UserInDB | None:
     """Retrieve a user from the database by username."""
-    logger.debug(f"Looking up user in database: {username}")
-    query = UserDocument.find_one({"username": username}).run()
-    user = query
-    logger.debug(f"Database lookup result: {user is not None}")
-
-    if user:
-        return UserInDB(
-            user_id=user.user_id,
-            username=user.username,
-            display_name=user.display_name,
-            organization=user.organization,
-            avatar_key=user.avatar_key,
-            disabled=user.disabled,
-            default_project_id=user.default_project_id,
-            must_change_password=user.must_change_password,
-            system_role=user.system_role,
-            hashed_password=user.hashed_password,
-            access_token=user.access_token,
-        )
-    return None
+    logger.debug("Looking up user in database: %s", username)
+    return _user_in_db(UserDocument.find_one({"username": username}).run())
 
 
-def get_user_by_token(access_token: str) -> UserInDB | None:
-    """Retrieve a user from the database by access token."""
+def get_user_by_token(access_token: str) -> User | None:
+    """Retrieve a user from the database by access token, without its credentials.
+
+    The row is read as a ``UserDocument``, whose defaults fill fields that legacy rows
+    lack, and copied into ``User`` once.
+    """
     logger.debug("Looking up user by access token")
-    query = UserDocument.find_one({"access_token": access_token}).run()
-    user = query
-    logger.debug(f"Database lookup result: {user is not None}")
+    user = UserDocument.find_one({"access_token": access_token}).run()
+    return User.model_validate(user, from_attributes=True) if user is not None else None
 
-    if user:
-        return UserInDB(
-            user_id=user.user_id,
-            username=user.username,
-            display_name=user.display_name,
-            organization=user.organization,
-            avatar_key=user.avatar_key,
-            disabled=user.disabled,
-            default_project_id=user.default_project_id,
-            must_change_password=user.must_change_password,
-            system_role=user.system_role,
-            hashed_password=user.hashed_password,
-            access_token=user.access_token,
-        )
-    return None
+
+def _load_user_for_token(access_token: str) -> User | None:
+    user = get_user_by_token(access_token)
+    if user is None or type(user) is User:
+        return user
+    # A subclass such as UserInDB carries credentials that must not travel with the request;
+    # model_validate would return such an instance unchanged.
+    return User.model_validate(user.model_dump(include=set(User.model_fields)))
 
 
 def authenticate_user(username: str, password: str) -> UserInDB | None:
     """Authenticate a user by username and password."""
-    logger.debug(f"Authenticating user: {username}")
+    logger.debug("Authenticating user: %s", username)
     user = get_user(username)
     if not user:
-        logger.error(f"User not found: {username}")
+        logger.error("User not found: %s", username)
         return None
     if not verify_password(password, user.hashed_password):
-        logger.error(f"Invalid password for user: {username}")
+        logger.error("Invalid password for user: %s", username)
         return None
-    logger.debug(f"Authentication successful for user: {username}")
+    logger.debug("Authentication successful for user: %s", username)
+    return user
+
+
+def _authenticated_user(
+    credentials: HTTPAuthorizationCredentials | None, *, missing_detail: str
+) -> User:
+    """Resolve an enabled user from Bearer token credentials, or raise 401/403."""
+    if not credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=missing_detail,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = credentials.credentials
+    user = cached_user(token, lambda: _load_user_for_token(token))
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if user.disabled is True:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="User account is disabled",
+        )
+
     return user
 
 
@@ -138,56 +151,13 @@ def get_current_user(
 ) -> User:
     """Get user from Bearer token.
 
-    Parameters
-    ----------
-    credentials : HTTPAuthorizationCredentials
-        Bearer token credentials from Authorization header
-
-    Returns
-    -------
-    User
-        User information
-
     Raises
     ------
     HTTPException
-        If token is not provided or invalid
+        If token is not provided or invalid, or the user is disabled
 
     """
-    if not credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authorization header is required",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    token = credentials.credentials
-    user = get_user_by_token(token)
-
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid access token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    if user.disabled:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is disabled",
-        )
-
-    return User(
-        user_id=user.user_id,
-        username=user.username,
-        display_name=user.display_name,
-        organization=user.organization,
-        avatar_key=user.avatar_key,
-        disabled=user.disabled,
-        default_project_id=user.default_project_id,
-        must_change_password=user.must_change_password,
-        system_role=user.system_role,
-    )
+    return _authenticated_user(credentials, missing_detail="Authorization header is required")
 
 
 def get_current_active_user(
@@ -195,55 +165,14 @@ def get_current_active_user(
 ) -> User:
     """Get the currently active user from Bearer token.
 
-    Parameters
-    ----------
-    credentials : HTTPAuthorizationCredentials
-        Bearer token credentials from Authorization header
-
-    Returns
-    -------
-    User
-        User information
-
     Raises
     ------
     HTTPException
-        If token is not provided or invalid
+        If token is not provided or invalid, or the user is disabled
 
     """
-    if not credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authorization header with Bearer token is required",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    token = credentials.credentials
-    user = get_user_by_token(token)
-
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid access token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    if user.disabled:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is disabled",
-        )
-
-    return User(
-        user_id=user.user_id,
-        username=user.username,
-        display_name=user.display_name,
-        organization=user.organization,
-        avatar_key=user.avatar_key,
-        disabled=user.disabled,
-        default_project_id=user.default_project_id,
-        must_change_password=user.must_change_password,
-        system_role=user.system_role,
+    return _authenticated_user(
+        credentials, missing_detail="Authorization header with Bearer token is required"
     )
 
 

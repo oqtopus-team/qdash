@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
+import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
 import {
   cancelledApprovalMessage,
   canonicalArgs,
@@ -20,9 +20,9 @@ import {
   requireWriteApproval,
   recordGateApproval,
   unserializableArgsMessage,
-} from "../.test-dist/lib/write-approval.js";
+} from "../.test-dist/lib/approval/write-approval.js";
 import qdashExtension from "../.test-dist/qdash.js";
-import { gateDialogMessage } from "../.test-dist/lib/write-gate.js";
+import { gateDialogMessage } from "../.test-dist/lib/approval/write-gate.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
 
 const FORGED = [true, "true", "yes", 1, { approved: true }];
@@ -115,12 +115,14 @@ test("no reviewed write offers confirmWrite or tells the model to set it", () =>
 test("the write gate ignores a model's confirmWrite: without a UI it refuses, with one it always asks", async () => {
   const { toolCall } = loadPi();
   for (const name of REVIEWED_WRITE_TOOL_NAMES) {
+    // A pipeline run names exactly one source; a spec keeps the call well formed.
+    const base = name === "qdash_run_pipeline" ? { spec: {} } : {};
     for (const confirmWrite of FORGED) {
-      const refused = await toolCall({ toolName: name, toolCallId: `m-${name}`, input: { confirmWrite } }, noUi());
+      const refused = await toolCall({ toolName: name, toolCallId: `m-${name}`, input: { ...base, confirmWrite } }, noUi());
       assert.deepEqual(refused, { block: true, reason: noApprovalMessage(name) }, name);
     }
     const asked = [];
-    const declined = await toolCall({ toolName: name, toolCallId: `d-${name}`, input: { confirmWrite: true } }, withUi(false, asked));
+    const declined = await toolCall({ toolName: name, toolCallId: `d-${name}`, input: { ...base, confirmWrite: true } }, withUi(false, asked));
     assert.deepEqual(declined, { block: true, reason: "QDash write operation rejected by user" }, name);
     assert.equal(asked.length, 1, name);
   }

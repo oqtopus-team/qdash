@@ -22,9 +22,19 @@ from .agent_candidate_rejection import AgentCandidateRejection
 from .agent_candidate_response import AgentCandidateResponse
 from .agent_candidate_set_commit_response import AgentCandidateSetCommitResponse
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_context import AgentChatContext
+from .agent_chat_investigation_context import AgentChatInvestigationContext
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_session_response import AgentChatSessionResponse
 from .agent_chat_session_summary import AgentChatSessionSummary
+from .agent_chat_share_block_schema import AgentChatShareBlockSchema
+from .agent_chat_share_block_type import AgentChatShareBlockType
+from .agent_chat_share_message_schema import AgentChatShareMessageSchema
+from .agent_chat_share_message_schema_incomplete import AgentChatShareMessageSchemaIncomplete
+from .agent_chat_share_message_schema_role import AgentChatShareMessageSchemaRole
+from .agent_chat_share_response import AgentChatShareResponse
+from .agent_chat_share_status_response import AgentChatShareStatusResponse
+from .agent_chat_share_summary import AgentChatShareSummary
 from .agent_chat_steer_schema import AgentChatSteerSchema
 from .agent_chat_steer_schema_placement import AgentChatSteerSchemaPlacement
 from .agent_chat_turn_schema import AgentChatTurnSchema
@@ -34,9 +44,11 @@ from .agent_decision_assessment import AgentDecisionAssessment
 from .agent_decision_next_action import AgentDecisionNextAction
 from .agent_decision_response import AgentDecisionResponse
 from .agent_evaluation_mode import AgentEvaluationMode
+from .agent_forum_thread_status import AgentForumThreadStatus
 from .agent_intervention_attempt import AgentInterventionAttempt
 from .agent_intervention_decision import AgentInterventionDecision
 from .agent_intervention_event import AgentInterventionEvent
+from .agent_intervention_forum_thread_response import AgentInterventionForumThreadResponse
 from .agent_intervention_reason import AgentInterventionReason
 from .agent_intervention_response import AgentInterventionResponse
 from .agent_intervention_response_record import AgentInterventionResponseRecord
@@ -79,6 +91,7 @@ from .agent_skill import AgentSkill
 from .agent_skill_list import AgentSkillList
 from .agent_system_prompt import AgentSystemPrompt
 from .all_config_response import AllConfigResponse
+from .archive_flow_response import ArchiveFlowResponse
 from .artifact_preview_response import ArtifactPreviewResponse
 from .artifact_preview_response_rows_item_value import ArtifactPreviewResponseRowsItemValue
 from .backend_config_response import BackendConfigResponse
@@ -124,14 +137,11 @@ from .calibration_pipeline_spec_steps_item import (
     CalibrationPipelineSpecStepsItem,
     CalibrationPipelineSpecStepsItem_BringUp,
     CalibrationPipelineSpecStepsItem_ConfigureAll,
-    CalibrationPipelineSpecStepsItem_CustomOneQubit,
-    CalibrationPipelineSpecStepsItem_CustomTwoQubit,
     CalibrationPipelineSpecStepsItem_FilterByMetric,
     CalibrationPipelineSpecStepsItem_FilterByStatus,
     CalibrationPipelineSpecStepsItem_GenerateCrSchedule,
-    CalibrationPipelineSpecStepsItem_OneQubitCheck,
-    CalibrationPipelineSpecStepsItem_OneQubitFineTune,
-    CalibrationPipelineSpecStepsItem_TwoQubitCalibration,
+    CalibrationPipelineSpecStepsItem_OneQubit,
+    CalibrationPipelineSpecStepsItem_TwoQubit,
 )
 from .calibration_recommendation_ref import CalibrationRecommendationRef
 from .calibration_run_kind import CalibrationRunKind
@@ -152,6 +162,7 @@ from .cell_assessment import CellAssessment
 from .cell_check import CellCheck
 from .cell_check_value import CellCheckValue
 from .cell_reference import CellReference
+from .chat_model_selection import ChatModelSelection
 from .chip_config_options import ChipConfigOptions
 from .chip_config_options_backend import ChipConfigOptionsBackend
 from .chip_config_options_preset import ChipConfigOptionsPreset
@@ -178,10 +189,6 @@ from .create_chip_response import CreateChipResponse
 from .create_chip_response_activity_status import CreateChipResponseActivityStatus
 from .create_evaluation_run_response import CreateEvaluationRunResponse
 from .cryostat_response import CryostatResponse
-from .custom_one_qubit_step import CustomOneQubitStep
-from .custom_one_qubit_step_execution_mode import CustomOneQubitStepExecutionMode
-from .custom_two_qubit_step import CustomTwoQubitStep
-from .custom_two_qubit_step_execution_mode import CustomTwoQubitStepExecutionMode
 from .dashboard_panel_model import DashboardPanelModel
 from .dashboard_panel_model_type import DashboardPanelModelType
 from .dashboard_panel_response import DashboardPanelResponse
@@ -239,6 +246,9 @@ from .execution_plan_step_schedule import ExecutionPlanStepSchedule
 from .execution_plan_step_scope import ExecutionPlanStepScope
 from .execution_response_detail import ExecutionResponseDetail
 from .execution_response_summary import ExecutionResponseSummary
+from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
+from .execution_triage_response import ExecutionTriageResponse
+from .execution_triages_response import ExecutionTriagesResponse
 from .fidelity_condition import FidelityCondition
 from .file_tree_node import FileTreeNode
 from .filter_by_metric_step import FilterByMetricStep
@@ -298,6 +308,7 @@ from .list_dashboards_response import ListDashboardsResponse
 from .list_evaluation_runs_response import ListEvaluationRunsResponse
 from .list_evaluations_response import ListEvaluationsResponse
 from .list_execution_groups_response import ListExecutionGroupsResponse
+from .list_execution_triages_response import ListExecutionTriagesResponse
 from .list_executions_response import ListExecutionsResponse
 from .list_flow_schedules_response import ListFlowSchedulesResponse
 from .list_flows_response import ListFlowsResponse
@@ -398,10 +409,8 @@ from .note_model import NoteModel
 from .note_upsert_request import NoteUpsertRequest
 from .notification_response import NotificationResponse
 from .numeric_bounds import NumericBounds
-from .one_qubit_check_step import OneQubitCheckStep
-from .one_qubit_check_step_execution_mode import OneQubitCheckStepExecutionMode
-from .one_qubit_fine_tune_step import OneQubitFineTuneStep
-from .one_qubit_fine_tune_step_execution_mode import OneQubitFineTuneStepExecutionMode
+from .one_qubit_step import OneQubitStep
+from .one_qubit_step_execution_mode import OneQubitStepExecutionMode
 from .operation_error_detail import OperationErrorDetail
 from .panel_layout_model import PanelLayoutModel
 from .parameter_change_response import ParameterChangeResponse
@@ -418,10 +427,15 @@ from .parameter_version_response import ParameterVersionResponse
 from .parameter_version_response_value import ParameterVersionResponseValue
 from .password_reset_response import PasswordResetResponse
 from .pipeline_catalog_response import PipelineCatalogResponse
+from .pipeline_plan_response import PipelinePlanResponse
+from .pipeline_plan_unprocessable_response import PipelinePlanUnprocessableResponse
+from .pipeline_plan_unprocessable_response_detail import PipelinePlanUnprocessableResponseDetail
 from .pipeline_problem import PipelineProblem
+from .pipeline_problems_detail import PipelineProblemsDetail
 from .pipeline_progress import PipelineProgress
 from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
+from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
 from .position import Position
 from .project_list_item import ProjectListItem
@@ -451,15 +465,25 @@ from .recent_executions_response import RecentExecutionsResponse
 from .recommended_task_response import RecommendedTaskResponse
 from .relative_period import RelativePeriod
 from .reported_launch_origin import ReportedLaunchOrigin
+from .request_field_error import RequestFieldError
+from .request_field_error_loc_item import RequestFieldErrorLocItem
 from .requested_parameter_change_model import RequestedParameterChangeModel
 from .requested_parameter_change_model_previous import RequestedParameterChangeModelPrevious
 from .requested_parameter_change_model_value import RequestedParameterChangeModelValue
 from .resolved_pipeline_step import ResolvedPipelineStep
+from .resolved_pipeline_step_kind import ResolvedPipelineStepKind
 from .resolved_pipeline_targets import ResolvedPipelineTargets
+from .resolved_step_reference import ResolvedStepReference
 from .resolved_task_call import ResolvedTaskCall
+from .resolved_task_call_on_failure import ResolvedTaskCallOnFailure
+from .resolved_task_call_settings import ResolvedTaskCallSettings
 from .retry_evaluation_run_response import RetryEvaluationRunResponse
 from .run_flow_end_state import RunFlowEndState
 from .run_flow_status import RunFlowStatus
+from .run_triage_config import RunTriageConfig
+from .run_triage_mode import RunTriageMode
+from .run_triage_state import RunTriageState
+from .run_triage_status import RunTriageStatus
 from .save_flow_response import SaveFlowResponse
 from .schedule_flow_response import ScheduleFlowResponse
 from .script_diagnostic import ScriptDiagnostic
@@ -533,6 +557,7 @@ from .task_result_response_output_parameters_value_calibrated_at_source import (
     TaskResultResponseOutputParametersValueCalibratedAtSource,
 )
 from .task_settings import TaskSettings
+from .task_warning import TaskWarning
 from .template_preview_panel import TemplatePreviewPanel
 from .template_preview_panel_type import TemplatePreviewPanelType
 from .template_script_to_create import TemplateScriptToCreate
@@ -540,8 +565,10 @@ from .time_series_data import TimeSeriesData
 from .token_response import TokenResponse
 from .transform_step_record import TransformStepRecord
 from .transform_step_record_kind import TransformStepRecordKind
-from .two_qubit_calibration_step import TwoQubitCalibrationStep
-from .two_qubit_calibration_step_execution_mode import TwoQubitCalibrationStepExecutionMode
+from .triage_execution_request import TriageExecutionRequest
+from .triage_execution_request_thinking import TriageExecutionRequestThinking
+from .two_qubit_step import TwoQubitStep
+from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 from .ui_settings import UiSettings
 from .ui_task_files_settings import UiTaskFilesSettings
 from .unread_notification_count_response import UnreadNotificationCountResponse
@@ -580,9 +607,19 @@ __all__ = [
     "AgentCandidateResponse",
     "AgentCandidateSetCommitResponse",
     "AgentChatBranchSchema",
+    "AgentChatContext",
+    "AgentChatInvestigationContext",
     "AgentChatMessageSchema",
     "AgentChatSessionResponse",
     "AgentChatSessionSummary",
+    "AgentChatShareBlockSchema",
+    "AgentChatShareBlockType",
+    "AgentChatShareMessageSchema",
+    "AgentChatShareMessageSchemaIncomplete",
+    "AgentChatShareMessageSchemaRole",
+    "AgentChatShareResponse",
+    "AgentChatShareStatusResponse",
+    "AgentChatShareSummary",
     "AgentChatSteerSchema",
     "AgentChatSteerSchemaPlacement",
     "AgentChatTurnSchema",
@@ -592,9 +629,11 @@ __all__ = [
     "AgentDecisionNextAction",
     "AgentDecisionResponse",
     "AgentEvaluationMode",
+    "AgentForumThreadStatus",
     "AgentInterventionAttempt",
     "AgentInterventionDecision",
     "AgentInterventionEvent",
+    "AgentInterventionForumThreadResponse",
     "AgentInterventionReason",
     "AgentInterventionResponse",
     "AgentInterventionResponseRecord",
@@ -637,6 +676,7 @@ __all__ = [
     "AgentSkillList",
     "AgentSystemPrompt",
     "AllConfigResponse",
+    "ArchiveFlowResponse",
     "ArtifactPreviewResponse",
     "ArtifactPreviewResponseRowsItemValue",
     "BackendConfigResponse",
@@ -681,14 +721,11 @@ __all__ = [
     "CalibrationPipelineSpecStepsItem",
     "CalibrationPipelineSpecStepsItem_BringUp",
     "CalibrationPipelineSpecStepsItem_ConfigureAll",
-    "CalibrationPipelineSpecStepsItem_CustomOneQubit",
-    "CalibrationPipelineSpecStepsItem_CustomTwoQubit",
     "CalibrationPipelineSpecStepsItem_FilterByMetric",
     "CalibrationPipelineSpecStepsItem_FilterByStatus",
     "CalibrationPipelineSpecStepsItem_GenerateCrSchedule",
-    "CalibrationPipelineSpecStepsItem_OneQubitCheck",
-    "CalibrationPipelineSpecStepsItem_OneQubitFineTune",
-    "CalibrationPipelineSpecStepsItem_TwoQubitCalibration",
+    "CalibrationPipelineSpecStepsItem_OneQubit",
+    "CalibrationPipelineSpecStepsItem_TwoQubit",
     "CalibrationRecommendationRef",
     "CalibrationRunKind",
     "CalibrationRunStateResponse",
@@ -708,6 +745,7 @@ __all__ = [
     "CellCheck",
     "CellCheckValue",
     "CellReference",
+    "ChatModelSelection",
     "ChipConfigOptions",
     "ChipConfigOptionsBackend",
     "ChipConfigOptionsPreset",
@@ -734,10 +772,6 @@ __all__ = [
     "CreateChipResponseActivityStatus",
     "CreateEvaluationRunResponse",
     "CryostatResponse",
-    "CustomOneQubitStep",
-    "CustomOneQubitStepExecutionMode",
-    "CustomTwoQubitStep",
-    "CustomTwoQubitStepExecutionMode",
     "DashboardPanelModel",
     "DashboardPanelModelType",
     "DashboardPanelResponse",
@@ -795,6 +829,9 @@ __all__ = [
     "ExecutionPlanStepScope",
     "ExecutionResponseDetail",
     "ExecutionResponseSummary",
+    "ExecutionTriageEvidenceTask",
+    "ExecutionTriageResponse",
+    "ExecutionTriagesResponse",
     "FidelityCondition",
     "FileTreeNode",
     "FilterByMetricStep",
@@ -854,6 +891,7 @@ __all__ = [
     "ListEvaluationRunsResponse",
     "ListEvaluationsResponse",
     "ListExecutionGroupsResponse",
+    "ListExecutionTriagesResponse",
     "ListExecutionsResponse",
     "ListFlowSchedulesResponse",
     "ListFlowsResponse",
@@ -942,10 +980,8 @@ __all__ = [
     "NoteUpsertRequest",
     "NotificationResponse",
     "NumericBounds",
-    "OneQubitCheckStep",
-    "OneQubitCheckStepExecutionMode",
-    "OneQubitFineTuneStep",
-    "OneQubitFineTuneStepExecutionMode",
+    "OneQubitStep",
+    "OneQubitStepExecutionMode",
     "OperationErrorDetail",
     "PanelLayoutModel",
     "ParameterChangeResponse",
@@ -962,10 +998,15 @@ __all__ = [
     "ParameterVersionResponseValue",
     "PasswordResetResponse",
     "PipelineCatalogResponse",
+    "PipelinePlanResponse",
+    "PipelinePlanUnprocessableResponse",
+    "PipelinePlanUnprocessableResponseDetail",
     "PipelineProblem",
+    "PipelineProblemsDetail",
     "PipelineProgress",
     "PipelineStepProgress",
     "PipelineStepTypeInfo",
+    "PipelineStepTypeInfoKind",
     "PipelineTargets",
     "Position",
     "ProjectListItem",
@@ -993,15 +1034,25 @@ __all__ = [
     "RecommendedTaskResponse",
     "RelativePeriod",
     "ReportedLaunchOrigin",
+    "RequestFieldError",
+    "RequestFieldErrorLocItem",
     "RequestedParameterChangeModel",
     "RequestedParameterChangeModelPrevious",
     "RequestedParameterChangeModelValue",
     "ResolvedPipelineStep",
+    "ResolvedPipelineStepKind",
     "ResolvedPipelineTargets",
+    "ResolvedStepReference",
     "ResolvedTaskCall",
+    "ResolvedTaskCallOnFailure",
+    "ResolvedTaskCallSettings",
     "RetryEvaluationRunResponse",
     "RunFlowEndState",
     "RunFlowStatus",
+    "RunTriageConfig",
+    "RunTriageMode",
+    "RunTriageState",
+    "RunTriageStatus",
     "SaveFlowResponse",
     "ScheduleFlowResponse",
     "ScriptDiagnostic",
@@ -1061,6 +1112,7 @@ __all__ = [
     "TaskResultResponseOutputParametersValueCalibratedAtDatabaseUpdatesItem",
     "TaskResultResponseOutputParametersValueCalibratedAtSource",
     "TaskSettings",
+    "TaskWarning",
     "TemplatePreviewPanel",
     "TemplatePreviewPanelType",
     "TemplateScriptToCreate",
@@ -1068,8 +1120,10 @@ __all__ = [
     "TokenResponse",
     "TransformStepRecord",
     "TransformStepRecordKind",
-    "TwoQubitCalibrationStep",
-    "TwoQubitCalibrationStepExecutionMode",
+    "TriageExecutionRequest",
+    "TriageExecutionRequestThinking",
+    "TwoQubitStep",
+    "TwoQubitStepExecutionMode",
     "UiSettings",
     "UiTaskFilesSettings",
     "UnreadNotificationCountResponse",

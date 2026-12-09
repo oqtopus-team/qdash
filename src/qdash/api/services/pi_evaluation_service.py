@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import httpx
 
-from qdash.api.services.pi_chat_service import RUNTIME_URL, QDashAuth, _runtime_headers
+from qdash.api.services.pi_chat import RUNTIME_URL, QDashAuth, runtime_headers
 
 logger = logging.getLogger(__name__)
 
@@ -58,21 +58,21 @@ async def evaluate_task_result(
     payload: dict[str, Any] = {"task_id": task_id, "mode": mode}
     if with_examples:
         payload["with_examples"] = True
-    if question:
+    if question is not None and question != "":
         payload["question"] = question
-    if knowledge_draft_id:
+    if knowledge_draft_id is not None and knowledge_draft_id != "":
         payload["knowledge_draft_id"] = knowledge_draft_id
-    if max_figures:
+    if max_figures is not None and max_figures != 0:
         payload["max_figures"] = max_figures
-    if model:
+    if model is not None and len(model) > 0:
         # The planner in planner mode; in direct mode only pi-qcaleval's fallback.
         payload["model"] = {"provider": model["provider"], "name": model["name"]}
-    if evaluation_model:
+    if evaluation_model is not None and len(evaluation_model) > 0:
         payload["evaluation_model"] = {
             "provider": evaluation_model["provider"],
             "name": evaluation_model["name"],
         }
-    if thinking_level:
+    if thinking_level is not None and thinking_level != "":
         payload["thinking_level"] = thinking_level
     # trust_env=False: the runtime is an internal service, so an ambient
     # HTTP(S)_PROXY must not be applied to it.
@@ -81,7 +81,7 @@ async def evaluate_task_result(
     ) as client:
         response = await client.post(
             f"{RUNTIME_URL}/evaluate",
-            headers={**_runtime_headers(), **auth.headers()},
+            headers={**runtime_headers(), **auth.headers()},
             json=payload,
         )
     return _runtime_result(response)
@@ -108,14 +108,14 @@ async def preview_evaluation_prompts(
     payload: dict[str, Any] = {"task_name": task_name}
     if with_examples:
         payload["with_examples"] = True
-    if knowledge_draft_id:
+    if knowledge_draft_id is not None and knowledge_draft_id != "":
         payload["knowledge_draft_id"] = knowledge_draft_id
     async with httpx.AsyncClient(
         timeout=PREVIEW_TIMEOUT, trust_env=False, transport=transport
     ) as client:
         response = await client.post(
             f"{RUNTIME_URL}/evaluation-prompts",
-            headers={**_runtime_headers(), **auth.headers()},
+            headers={**runtime_headers(), **auth.headers()},
             json=payload,
         )
     return _runtime_result(response)

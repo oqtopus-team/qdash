@@ -114,7 +114,7 @@ class TaskContextBuilder:
         task_result: dict[str, Any] | None,
     ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[str]]:
         """Extract the task-result fields the context is built from."""
-        if not task_result:
+        if task_result is None or len(task_result) == 0:
             return {}, {}, {}, []
         return (
             task_result.get("input_parameters", {}),
@@ -160,9 +160,9 @@ class TaskContextBuilder:
         if not config.task_chat.multimodal:
             return image_base64, expected_images, experiment_images
 
-        if task_result:
+        if task_result is not None and len(task_result) > 0:
             experiment_images = self._load_figures_as_base64(figure_paths)
-        if not image_base64:
+        if image_base64 is None or image_base64 == "":
             image_base64 = self._load_figure_as_base64(figure_paths)
         # Example figures illustrate labeled outcomes; they follow the expected plot.
         expected_images = self._collect_expected_images(

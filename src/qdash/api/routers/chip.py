@@ -57,7 +57,7 @@ from qdash.api.services.chip import (
     ChipService,
 )
 from qdash.api.services.chip.initializer import ChipAlreadyExistsError
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.datamodel.note import NoteModel
 
 router = APIRouter()
@@ -85,7 +85,7 @@ def list_chips(
     Returns chip metadata (id, size, topology, qubit/coupling counts).
     For detailed qubit/coupling data, use the dedicated endpoints.
     """
-    logger.debug(f"Listing chips for project: {ctx.project_id}")
+    logger.debug("Listing chips for project: %s", ctx.project_id)
     chips = chip_service.list_chips_summary(ctx.project_id)
     return ListChipsResponse(chips=chips, total=len(chips))
 
@@ -132,6 +132,15 @@ def list_chip_config_sources(
     )
 
 
+def _check_preset_topology(
+    scaffolder: ChipConfigScaffolder, preset_id: str, topology_id: str
+) -> None:
+    """Raise ``ChipConfigError`` unless the preset targets the chip's topology."""
+    preset = scaffolder.resolve_preset(preset_id)
+    if topology_id != preset.topology_id:
+        raise ChipConfigError(f"The '{preset_id}' preset needs the {preset.topology_id} topology")
+
+
 @router.post(
     "/chips",
     response_model=CreateChipResponse,
@@ -174,7 +183,7 @@ def create_chip(
         source cannot be used
 
     """
-    logger.debug(f"Creating chip {request.chip_id} for project: {ctx.project_id}")
+    logger.debug("Creating chip %s for project: %s", request.chip_id, ctx.project_id)
     options = request.config
     create_config = options is None or options.create
 
@@ -183,11 +192,7 @@ def create_chip(
         topology_id, topology = ChipInitializer._load_topology(request.topology_id, request.size)
         preset_id = options.preset if options else None
         if preset_id is not None:
-            preset = scaffolder.resolve_preset(preset_id)
-            if topology_id != preset.topology_id:
-                raise ChipConfigError(
-                    f"The '{preset_id}' preset needs the {preset.topology_id} topology"
-                )
+            _check_preset_topology(scaffolder, preset_id, topology_id)
         config_result = None
         if create_config:
             outcome = scaffolder.scaffold(
@@ -237,10 +242,10 @@ def create_chip(
         )
     except (ValueError, ChipConfigError) as e:
         # Handle validation errors (duplicate chip, invalid size, bad config source, etc.)
-        logger.warning(f"Validation error creating chip {request.chip_id}: {e}")
+        logger.warning("Validation error creating chip %s: %s", request.chip_id, e)
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.error(f"Error creating chip {request.chip_id}: {e}")
+        logger.exception("Error creating chip %s", request.chip_id)
         raise HTTPException(status_code=500, detail=f"Failed to create chip: {e!s}") from e
 
 
@@ -326,7 +331,7 @@ def get_chip_dates(
         List of available dates
 
     """
-    logger.debug(f"Fetching dates for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching dates for chip %s, project: %s", chip_id, ctx.project_id)
     dates = chip_service.get_chip_dates(ctx.project_id, chip_id)
     return ChipDatesResponse(data=dates)
 
@@ -367,7 +372,7 @@ def get_chip_mux(
         Multiplexer details
 
     """
-    logger.debug(f"Fetching mux details for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching mux details for chip %s, project: %s", chip_id, ctx.project_id)
 
     return chip_service.get_mux_detail(
         project_id=ctx.project_id,
@@ -458,7 +463,7 @@ def get_chip(
         Chip details
 
     """
-    logger.debug(f"Fetching chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching chip %s, project: %s", chip_id, ctx.project_id)
     summary = chip_service.get_chip_summary(ctx.project_id, chip_id)
     if summary is None:
         raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
@@ -577,7 +582,7 @@ def list_chip_qubits(
         List of qubits with pagination info
 
     """
-    logger.debug(f"Listing qubits for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Listing qubits for chip %s, project: %s", chip_id, ctx.project_id)
     qubits, total = chip_service.list_qubits(
         project_id=ctx.project_id,
         chip_id=chip_id,
@@ -621,7 +626,7 @@ def get_chip_qubit(
         Qubit data
 
     """
-    logger.debug(f"Fetching qubit {qid} for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching qubit %s for chip %s, project: %s", qid, chip_id, ctx.project_id)
     qubit = chip_service.get_qubit(ctx.project_id, chip_id, qid)
     if qubit is None:
         raise HTTPException(status_code=404, detail=f"Qubit {qid} not found in chip {chip_id}")
@@ -641,10 +646,15 @@ def reanalyze_resonator_spectroscopy(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
 ) -> ReanalyzeResponse:
-    """Re-run the resonator-spectroscopy analysis on a previously stored figure.
+    """Re-run the resonator-spectroscopy analysis on a stored or inline figure.
 
-    Returns the marked figure and the re-estimated `readout_frequency` for
-    the requested qubit. The DB is **not** mutated; this is a preview only.
+    The figure is the stored raw figure of `source_task_id` (or the qubit's
+    latest result), or the Plotly JSON given in `figure`.
+
+    Returns the marked figure and the re-estimated `readout_frequency`,
+    `optimal_power`, and `readout_amplitude` for the requested qubit, plus a PNG
+    of the marked figure when `include_image` is true. The DB is **not**
+    mutated; this is a preview only.
     """
     return reanalysis_service.reanalyze_resonator_spectroscopy(
         project_id=ctx.project_id,
@@ -652,6 +662,8 @@ def reanalyze_resonator_spectroscopy(
         qid=qid,
         params=request.parameters,
         source_task_id=request.source_task_id,
+        figure=request.figure,
+        include_image=request.include_image,
     )
 
 
@@ -668,11 +680,16 @@ def reanalyze_qubit_spectroscopy(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
 ) -> ReanalyzeResponse:
-    """Re-run the qubit-spectroscopy analysis on a previously stored figure.
+    """Re-run the qubit-spectroscopy analysis on a stored or inline figure.
 
-    Returns the marked figure and the re-estimated `qubit_frequency`,
-    `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the requested
-    qubit. The DB is **not** mutated; this is a preview only.
+    The figure is the stored raw figure of `source_task_id` (or the qubit's
+    latest result), or the Plotly JSON given in `figure`.
+
+    Returns the marked figure and the re-estimated `qubit_frequency`
+    (also as `coarse_qubit_frequency`), `coarse_control_amplitude`,
+    `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the
+    requested qubit, plus a PNG of the marked figure when `include_image` is
+    true. The DB is **not** mutated; this is a preview only.
     """
     return reanalysis_service.reanalyze_qubit_spectroscopy(
         project_id=ctx.project_id,
@@ -680,6 +697,8 @@ def reanalyze_qubit_spectroscopy(
         qid=qid,
         params=request.parameters,
         source_task_id=request.source_task_id,
+        figure=request.figure,
+        include_image=request.include_image,
     )
 
 
@@ -719,7 +738,7 @@ def list_chip_couplings(
         List of couplings with pagination info
 
     """
-    logger.debug(f"Listing couplings for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Listing couplings for chip %s, project: %s", chip_id, ctx.project_id)
     couplings, total = chip_service.list_couplings(
         project_id=ctx.project_id,
         chip_id=chip_id,
@@ -760,7 +779,9 @@ def get_chip_coupling(
         Coupling data
 
     """
-    logger.debug(f"Fetching coupling {coupling_id} for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug(
+        "Fetching coupling %s for chip %s, project: %s", coupling_id, chip_id, ctx.project_id
+    )
     coupling = chip_service.get_coupling(ctx.project_id, chip_id, coupling_id)
     if coupling is None:
         raise HTTPException(
@@ -800,7 +821,7 @@ def get_chip_metrics_summary(
         Aggregated metrics summary
 
     """
-    logger.debug(f"Fetching metrics summary for chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching metrics summary for chip %s, project: %s", chip_id, ctx.project_id)
     summary = chip_service.get_metrics_summary(ctx.project_id, chip_id)
     if summary is None:
         raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
@@ -830,7 +851,7 @@ def get_chip_metric_heatmap(
     - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
                 qubit_qubit_coupling_strength
 
-    Coupling strength is stored, returned, and displayed in MHz.
+    Coupling strength is stored and returned in GHz, and scaled to MHz for display.
 
     Parameters
     ----------
@@ -849,7 +870,7 @@ def get_chip_metric_heatmap(
         Metric values keyed by qubit/coupling ID
 
     """
-    logger.debug(f"Fetching heatmap for {metric} on chip {chip_id}, project: {ctx.project_id}")
+    logger.debug("Fetching heatmap for %s on chip %s, project: %s", metric, chip_id, ctx.project_id)
     heatmap = chip_service.get_metric_heatmap(ctx.project_id, chip_id, metric)
     if heatmap is None:
         raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")

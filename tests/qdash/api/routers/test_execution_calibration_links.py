@@ -68,7 +68,7 @@ def _plain_execution(
         name="manual-flow",
         execution_id=execution_id,
         calib_data_path="/tmp",
-        note={"flow_run_id": flow_run_id} if flow_run_id else {},
+        note={"flow_run_id": flow_run_id} if flow_run_id is not None and flow_run_id != "" else {},
         status="completed",
         tags=[],
         chip_id=chip_id,
@@ -325,7 +325,7 @@ class TestAgentSessionMembership:
     def test_an_unadmitted_or_standalone_agent_relates_nothing(self, test_client):
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id},
             {"$set": {"calibration_admission": CalibrationAdmission.PENDING.value}},
         )

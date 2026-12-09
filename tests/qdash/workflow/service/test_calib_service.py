@@ -11,7 +11,7 @@ import pytest
 
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.calib_service import LEGACY_OPTION_MIGRATIONS, CalibService
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import QubitTargets
 from tests.qdash.workflow.context_helpers import grant_all_contexts, granted_context
 
@@ -82,7 +82,7 @@ def test_every_removed_option_fails_with_its_migration(name: str) -> None:
 
     message = str(raised.value)
     assert f"{name}: {LEGACY_OPTION_MIGRATIONS[name]}" in message
-    assert "services.md" in message
+    assert "services.mdx" in message
 
 
 def test_removed_options_are_reported_together_before_any_lookup(monkeypatch) -> None:
@@ -127,7 +127,7 @@ def test_flow_entry_resolves_and_authorizes_the_context(monkeypatch, recorded_ru
 
 def test_from_context_requires_a_resolved_context() -> None:
     with pytest.raises(TypeError, match="resolve_calib_context"):
-        CalibService.from_context(object())  # type: ignore[arg-type]
+        CalibService.from_context(object())  # ty: ignore[invalid-argument-type]
 
 
 def _deployment_github(monkeypatch: pytest.MonkeyPatch, github: dict[str, Any]) -> None:
@@ -151,7 +151,7 @@ def test_run_hands_typed_settings_to_qdash_owned_execution(monkeypatch, recorded
         note={"why": "test"},
         default_run_parameters={"readout_duration": 1024},
     )
-    steps = [CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])]
+    steps = [OneQubit(tasks=[TaskCall(name="CheckRabi")])]
 
     result = cal.run(QubitTargets(["0"]), steps=steps)
 
@@ -206,9 +206,9 @@ def test_deployment_policy_defaults_to_enabled_on_main(monkeypatch) -> None:
 
 
 def test_raw_session_settings_never_sync_github() -> None:
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    settings = SessionSettings(
+    settings = RuntimeSettings(
         username="alice", chip_id="chip-1", project_id="project-1", backend_name="qubex"
     )
 

@@ -5,12 +5,10 @@ from __future__ import annotations
 import itertools
 import json
 import random
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-import pytest
-
-from qdash.api.services.agent_chat_session_service import merge_saved_messages
+from qdash.api.services.agent_chat import merge_saved_messages
 from qdash.dbmodel.agent_chat_session import (
     AgentChatMessage,
     AgentChatServerTurn,
@@ -19,10 +17,7 @@ from qdash.dbmodel.agent_chat_session import (
     TurnStatus,
 )
 
-# Documents are built in memory; bunnet needs its collection set up for that.
-pytestmark = pytest.mark.usefixtures("init_db")
-
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _m(content: str, role: str = "user", rid: str | None = None) -> AgentChatMessage:
@@ -45,7 +40,7 @@ def _doc(
             updated_at=T0,
             status=status,
         )
-        if rid
+        if rid is not None and rid != ""
         else None
     )
     return AgentChatSessionDocument(username="alice", session_id="s1", messages=messages, turn=turn)

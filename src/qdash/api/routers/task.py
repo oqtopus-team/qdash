@@ -41,9 +41,9 @@ from qdash.api.services.catalog_task_run import (
     run_catalog_task,
     validate_overrides,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.flow import FlowService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore, task_archive
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import (
     EvaluationRuntimeError,
     preview_evaluation_prompts,
@@ -67,7 +67,9 @@ logger = logging.getLogger(__name__)
 def list_tasks(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str | None = Query(None, description="Optional backend name to filter tasks by"),
+    backend: Annotated[
+        str | None, Query(description="Optional backend name to filter tasks by")
+    ] = None,
 ) -> ListTaskResponse:
     """List all tasks.
 
@@ -112,7 +114,7 @@ async def quick_run_task(
     task, backend_name = resolve_catalog_task(task_file_service, task_name, body.backend_name)
 
     source = None
-    if body.source_task_id:
+    if body.source_task_id is not None and body.source_task_id != "":
         source = task_service.get_task_result(ctx.project_id, body.source_task_id)
         if source.username != ctx.user.username:
             raise HTTPException(
@@ -219,6 +221,12 @@ def list_task_knowledge(
     summary="Get raw markdown for a task knowledge entry",
     operation_id="getTaskKnowledgeMarkdown",
     response_class=Response,
+    responses={
+        200: {
+            "description": "The task's knowledge as Markdown, images inlined as data URIs",
+            "content": {"text/markdown": {"schema": {"type": "string"}}},
+        }
+    },
 )
 def get_task_knowledge_markdown(
     task_name: str,
@@ -274,12 +282,12 @@ async def get_task_evaluation_prompts(
     ctx: Annotated[ProjectContext, Depends(get_project_context)],
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
     drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
-    with_examples: bool = Query(
-        False, description="Lay out the task's labeled examples, as an in-context evaluation"
-    ),
-    knowledge_draft_id: str | None = Query(
-        None, description="Build the prompts from this uploaded knowledge draft"
-    ),
+    with_examples: Annotated[
+        bool, Query(description="Lay out the task's labeled examples, as an in-context evaluation")
+    ] = False,
+    knowledge_draft_id: Annotated[
+        str | None, Query(description="Build the prompts from this uploaded knowledge draft")
+    ] = None,
 ) -> EvaluationPromptPreviewResponse:
     """The prompts the evaluation model would receive for a task.
 
@@ -288,7 +296,7 @@ async def get_task_evaluation_prompts(
     examples when asked, as the requesting user, without a figure or a model
     call.
     """
-    if knowledge_draft_id:
+    if knowledge_draft_id is not None and knowledge_draft_id != "":
         draft = drafts.get(ctx.project_id, knowledge_draft_id)
         if draft.task_name != task_name:
             raise HTTPException(
@@ -321,7 +329,7 @@ async def get_task_evaluation_prompts(
 def get_task_knowledge(
     task_name: str,
     service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str = Query("qubex", description="Backend name"),
+    backend: Annotated[str, Query(description="Backend name")] = "qubex",
 ) -> TaskKnowledgeResponse:
     """Get structured domain knowledge for a calibration task.
 

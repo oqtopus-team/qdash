@@ -8,7 +8,10 @@ from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
     DEFAULT_SHOTS,
 )
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,6 +22,7 @@ from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
 )
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -59,60 +63,56 @@ class CheckT1Average(QubexTask):
         ),
     )
 
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam normalizes measured IQ values; its readout duration is validated.
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",)
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(),
-        "hpi_duration": InputParameterSpec.required_database(),
-        "readout_amplitude": InputParameterSpec.required_database(),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",)
-        ),
-    }
+    )
 
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(100), np.log10(500 * 1000), 51),
             description="Time range for T1 time",
         ),
         "shots": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots for T1 time",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval for T1 time",
         ),
         "n_runs": RunParameterSpec(
-            unit="",
+            unit=Unit.none,
             value_type="int",
             default=10,
             description="Number of T1 measurement repetitions",
         ),
     }
 
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "t1_average": OutputParameterSpec(unit="μs", description="Mean T1 time"),
-        "t1_std": OutputParameterSpec(unit="μs", description="T1 standard deviation"),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.t1_average,
+        params.t1_std,
+    )
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         labels = [exp.get_qubit_label(int(qid))]
         label = labels[0]
         readout_amp_param = self.input_parameters["readout_amplitude"]
-        if readout_amp_param is not None:
-            exp.params.readout_amplitude[label] = readout_amp_param.value
+        exp.params.readout_amplitude[label] = readout_amp_param.value
 
         n_runs = int(self.run_parameters["n_runs"].get_value())
 
@@ -121,7 +121,7 @@ class CheckT1Average(QubexTask):
         r2_values = []
         results = []
 
-        for i in range(n_runs):
+        for _ in range(n_runs):
             result = exp.t1_experiment(
                 time_range=self.run_parameters["time_range"].get_value(),
                 n_shots=self.run_parameters["shots"].get_value(),
@@ -147,6 +147,7 @@ class CheckT1Average(QubexTask):
             r2={qid: r2_avg},
         )
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -169,9 +170,7 @@ class CheckT1Average(QubexTask):
         output_parameters = self.attach_execution_id(execution_id)
 
         fluctuation_fig = self._make_fluctuation_figure(t1_values, t1_err_values, r2_values, qid)
-        figures = [fluctuation_fig]
-        for r in results:
-            figures.append(r.data[label].fit()["fig"])
+        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
 
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

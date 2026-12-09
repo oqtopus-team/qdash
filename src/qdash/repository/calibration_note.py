@@ -8,13 +8,13 @@ import logging
 import time
 from typing import Any
 
-from bunnet import SortDirection
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.dbmodel.calibration_note import CalibrationNoteDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +35,7 @@ class MongoCalibrationNoteRepository:
 
     """
 
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
+    _user_id_for_username = staticmethod(user_id_for_username)
 
     def find_one(
         self,
@@ -207,7 +204,7 @@ class MongoCalibrationNoteRepository:
             },
         }
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -221,7 +218,7 @@ class MongoCalibrationNoteRepository:
                 # Convert raw document to CalibrationNoteDocument then to model
                 doc = CalibrationNoteDocument.model_validate(result)
                 return self._to_model(doc)
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert attempt %d/%d for %s, retrying...",
@@ -238,6 +235,9 @@ class MongoCalibrationNoteRepository:
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def upsert_on_insert(
@@ -276,7 +276,7 @@ class MongoCalibrationNoteRepository:
             },
         }
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -289,7 +289,7 @@ class MongoCalibrationNoteRepository:
                 )
                 doc = CalibrationNoteDocument.model_validate(result)
                 return self._to_model(doc)
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert_on_insert attempt %d/%d for %s, retrying...",
@@ -304,6 +304,9 @@ class MongoCalibrationNoteRepository:
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def merge_note_fields(
@@ -341,7 +344,7 @@ class MongoCalibrationNoteRepository:
             update_ops["user_id"] = self._user_id_for_username(username)
         update_ops["timestamp"] = now()
 
-        collection = CalibrationNoteDocument.get_motor_collection()
+        collection = CalibrationNoteDocument.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -354,8 +357,7 @@ class MongoCalibrationNoteRepository:
                     },
                     upsert=True,
                 )
-                return
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on merge_note_fields attempt %d/%d for %s, retrying...",
@@ -364,12 +366,17 @@ class MongoCalibrationNoteRepository:
                     query_filter,
                 )
                 time.sleep(0.1 * (2**attempt))
+            else:
+                return
 
         logger.error(
             "Failed to merge_note_fields after %d attempts: %s",
             max_retries,
             query_filter,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     def _to_model(self, doc: CalibrationNoteDocument) -> CalibrationNoteModel:

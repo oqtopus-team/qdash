@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 from typing import Annotated
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, status
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
@@ -20,6 +20,7 @@ from starlette.exceptions import HTTPException
 from qdash.api.dependencies import (
     get_execution_group_service,
     get_execution_service,
+    get_execution_triage_service,
     get_flow_service,
 )
 from qdash.api.lib.project import (
@@ -43,13 +44,19 @@ from qdash.api.schemas.execution_group import (
     AgentSessionGraphResponse,
     ListExecutionGroupsResponse,
 )
+from qdash.api.schemas.execution_triage import (
+    ExecutionTriageResponse,
+    ExecutionTriagesResponse,
+    TriageExecutionRequest,
+)
 from qdash.api.services.artifact_preview_service import preview_netcdf
-from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_service import (
+from qdash.api.services.execution import (
     MAX_SIX_HOUR_ACTIVITY_DAYS,
     ExecutionService,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.execution_group_service import ExecutionGroupService
+from qdash.api.services.execution_triage_service import ExecutionTriageService
+from qdash.api.services.flow import FlowService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
@@ -148,9 +155,7 @@ def download_artifacts_as_archive(
     paths: Annotated[list[str], Query(min_length=1, max_length=100)],
 ) -> FileResponse:
     """Download multiple figure JSON and raw NetCDF artifacts as one ZIP file."""
-    resolved_paths: list[Path] = []
-    for path in paths:
-        resolved_paths.append(_served_file(path))
+    resolved_paths = [_served_file(path) for path in paths]
 
     with NamedTemporaryFile(delete=False, suffix=".zip") as temporary_file:
         archive_path = Path(temporary_file.name)
@@ -457,11 +462,103 @@ def get_execution(
         Detailed execution information
 
     """
-    logger.debug(f"Fetching execution {execution_id}, project: {ctx.project_id}")
+    logger.debug("Fetching execution %s, project: %s", execution_id, ctx.project_id)
     execution = execution_service.get_execution(ctx.project_id, execution_id)
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
     return execution
+
+
+@router.post(
+    "/executions/{execution_id}/triage",
+    response_model=ExecutionTriageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a read-only AI diagnosis of an ended execution",
+    operation_id="triageExecution",
+    responses={
+        400: {
+            "model": Detail,
+            "description": (
+                "The Agent is disabled on this server, chat_model is not a configured chat "
+                "model, or evaluation_model is not a configured evaluation model"
+            ),
+        },
+        403: {"model": Detail, "description": "The caller may not run the Agent's turn"},
+        404: {
+            "model": Detail,
+            "description": "The execution, or its qubit or task result in scope, does not exist",
+        },
+        409: {
+            "model": Detail,
+            "description": (
+                "The execution has not ended, or a diagnosis of the same execution, qubit, "
+                "and task result is already pending or running"
+            ),
+        },
+        503: {
+            "model": Detail,
+            "description": "No chat model has its API key set in the agent runtime",
+        },
+    },
+)
+async def triage_execution(
+    execution_id: str,
+    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    body: Annotated[TriageExecutionRequest | None, Body()] = None,
+) -> ExecutionTriageResponse:
+    """Diagnose the execution's failed and warned task results with the Agent, read-only.
+
+    The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+    returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+    one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+    task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+    task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+    for this diagnosis; unset, the default chat model runs at its configured effort.
+    ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+    unset, the first available configured evaluation model is used, if any. Poll
+    ``GET /executions/{execution_id}/triage`` for its progress.
+    """
+    request = body or TriageExecutionRequest()
+    try:
+        return await service.trigger(
+            project_id=ctx.project_id,
+            execution_id=execution_id,
+            username=ctx.user.username,
+            qid=request.qid,
+            task_id=request.task_id,
+            chat_model=request.chat_model,
+            thinking=request.thinking,
+            evaluation_model=request.evaluation_model,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Starting the diagnosis of execution %s failed", execution_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"The diagnosis of execution {execution_id} could not be started",
+        ) from exc
+
+
+@router.get(
+    "/executions/{execution_id}/triage",
+    response_model=ExecutionTriagesResponse,
+    summary="Get the AI diagnoses of an execution",
+    operation_id="getExecutionTriage",
+    responses={404: {"model": Detail}},
+)
+def get_execution_triage(
+    execution_id: str,
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+) -> ExecutionTriagesResponse:
+    """Return the execution's recent diagnoses, newest first, of every scope.
+
+    ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+    qubit or task result is only in ``evaluations``.
+    """
+    return service.for_execution(ctx.project_id, execution_id)
 
 
 @router.post(

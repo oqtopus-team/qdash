@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, PrivateAttr
 
+from qdash.common.mux_mapping import canonical_qid
 from qdash.common.utils.datetime import now
 from qdash.datamodel.task import (
     BaseTaskResultModel,
@@ -34,13 +35,18 @@ class TaskStateManager(BaseModel):
     calib_data : CalibDataModel
         Container for calibration data
     _upstream_task_id : str
-        Upstream task ID for dependency tracking
+        Upstream task ID for dependency tracking. Global and system tasks always
+        use it; qubit and coupling tasks use it unless per-qid IDs are set.
+    _upstream_task_ids_by_qid : dict[str, str] | None
+        Per-qid upstream task IDs for qubit and coupling tasks. When set, a qid
+        without an entry has no upstream instead of borrowing another qid's.
 
     """
 
     task_result: TaskResultModel = TaskResultModel()
     calib_data: CalibDataModel = CalibDataModel(qubit={}, coupling={})
     _upstream_task_id: str = ""
+    _upstream_task_ids_by_qid: dict[str, str] | None = PrivateAttr(default=None)
     # Published calib_data keys per (task_name, task_type, qid), so a rollback
     # removes publish targets as well as the raw output names.
     _published_parameter_names: dict[tuple[str, str, str], list[str]] = PrivateAttr(
@@ -49,27 +55,46 @@ class TaskStateManager(BaseModel):
 
     def __init__(self, qids: list[str] | None = None, **data: Any) -> None:
         super().__init__(**data)
-        if qids:
+        if qids is not None:
             for qid in qids:
                 self.task_result.qubit_tasks[qid] = []
                 self.task_result.coupling_tasks[qid] = []
                 self.calib_data.qubit[qid] = {}
 
-    # ------------------------------------------------------------------ #
     # Upstream task ID
-    # ------------------------------------------------------------------ #
 
     def set_upstream_task_id(self, task_id: str) -> None:
-        """Set upstream task ID for dependency tracking."""
+        """Set one upstream task ID for every task, clearing any per-qid IDs."""
         self._upstream_task_id = task_id
+        self._upstream_task_ids_by_qid = None
 
-    def _get_upstream_task_id(self) -> str:
-        """Get upstream task ID or empty string if not set."""
+    def set_upstream_task_ids_by_qid(
+        self, upstream_ids: Mapping[str, str], fallback_task_id: str = ""
+    ) -> None:
+        """Set per-qid upstream task IDs for qubit and coupling tasks.
+
+        Each qubit or coupling task links to the entry for its own qid, so a
+        MUX-distributed or batched qid chains to its own previous run. Global
+        and system tasks have no per-qid identity and use ``fallback_task_id``.
+        Qubit aliases such as ``"Q01"`` and ``"1"`` share one entry; coupling
+        IDs such as ``"0-1"`` are not qubit IDs and keep their own form.
+        """
+        self._upstream_task_id = fallback_task_id
+        self._upstream_task_ids_by_qid = {
+            canonical_qid(qid): task_id for qid, task_id in upstream_ids.items()
+        }
+
+    def _get_upstream_task_id(self, task_type: str = TaskTypes.GLOBAL, qid: str = "") -> str:
+        """Get the upstream task ID for a task, or an empty string if it has none."""
+        if self._upstream_task_ids_by_qid is None:
+            return self._upstream_task_id
+        if task_type == TaskTypes.QUBIT:
+            return self._upstream_task_ids_by_qid.get(canonical_qid(qid), "")
+        if task_type == TaskTypes.COUPLING:
+            return self._upstream_task_ids_by_qid.get(qid, "")
         return self._upstream_task_id
 
-    # ------------------------------------------------------------------ #
     # Lookup delegation
-    # ------------------------------------------------------------------ #
 
     def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
         """Find a task by name in the appropriate container."""
@@ -85,12 +110,18 @@ class TaskStateManager(BaseModel):
 
     def _create_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
         """Create a new task of the appropriate type."""
-        return lookup.create_task(task_name, task_type, qid, self._upstream_task_id)
+        return lookup.create_task(
+            task_name, task_type, qid, self._get_upstream_task_id(task_type, qid)
+        )
 
     def _ensure_task_exists(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
         """Ensure a task exists in the appropriate container."""
         return lookup.ensure_task_exists(
-            self.task_result, task_name, task_type, qid, self._upstream_task_id
+            self.task_result,
+            task_name,
+            task_type,
+            qid,
+            self._get_upstream_task_id(task_type, qid),
         )
 
     def get_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel:
@@ -101,15 +132,15 @@ class TaskStateManager(BaseModel):
         """Ensure a task exists, creating it if needed."""
         return self._ensure_task_exists(task_name, task_type, qid)
 
-    # ------------------------------------------------------------------ #
     # Status transitions
-    # ------------------------------------------------------------------ #
 
     def start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Start a task (set status to RUNNING and record start time)."""
         task = self._ensure_task_exists(task_name, task_type, qid)
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
+        # Warnings describe one attempt's result; a new attempt starts without them.
+        task.warnings = []
 
     def end_task(self, task_name: str, task_type: str, qid: str) -> None:
         """End a task (record end time and calculate elapsed time)."""
@@ -179,9 +210,7 @@ class TaskStateManager(BaseModel):
                 task.status = TaskStatusModel.SKIPPED
                 task.message = message
 
-    # ------------------------------------------------------------------ #
     # Parameter management
-    # ------------------------------------------------------------------ #
 
     def put_input_parameters(
         self, task_name: str, input_parameters: dict[str, Any], task_type: str, qid: str
@@ -255,9 +284,7 @@ class TaskStateManager(BaseModel):
         task = self.get_task(task_name, task_type, qid)
         return dict(task.output_parameters)
 
-    # ------------------------------------------------------------------ #
     # Calibration data delegation
-    # ------------------------------------------------------------------ #
 
     def _clear_qubit_calib_data(self, qid: str, parameter_names: list[str]) -> None:
         """Clear specific parameters from qubit calibration data."""
@@ -291,9 +318,7 @@ class TaskStateManager(BaseModel):
         """Check if all tasks are system types only."""
         return data_ops.has_only_system_tasks(self.task_result, task_names)
 
-    # ------------------------------------------------------------------ #
     # Artifacts
-    # ------------------------------------------------------------------ #
 
     def set_figure_paths(
         self,

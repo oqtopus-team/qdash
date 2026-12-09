@@ -4,12 +4,13 @@ version = "0.1.0"
 description = "QDash workflow service dependency project"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "prefect[dask]>=3,<4",
+    "prefect[dask]==3.9.6",
     "pymongo==4.18.3",
-    "bunnet==1.3.0",
     "slack-sdk==3.41.0",
     "python-dotenv>=1.2.2",
     "numpy>=1.26.0",
+    "pint>=0.24",
+    "scipy",
     "matplotlib>=3.8.0,<4.0.0",
     "pyyaml==6.0.3",
     "qubex[backend]",
@@ -23,6 +24,7 @@ dependencies = [
     "openai",
     "fastapi",
     "uvicorn[standard]",
+    "typing-extensions>=4.12.0",
 ]
 
 [tool.uv]

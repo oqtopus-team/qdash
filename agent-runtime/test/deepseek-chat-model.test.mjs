@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, chatModelAvailability } from "../src/models-config.ts";
+import { buildModelsConfig, chatModelAvailability, evaluationModelAvailability } from "../src/config/models-config.ts";
 
 // The committed DeepSeek chat model and the availability the chat menus read, resolved the
 // way the runtime resolves them. Offline: requests go to a local fake endpoint only, and
@@ -21,6 +21,9 @@ const KEY = "deepseek-test-key-1234567890";
 const KEY_NAMES = [
   "OPENAI_API_KEY",
   "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "GOOGLE_CLOUD_API_KEY",
   "OPENAI_COMPATIBLE_API_KEY_CHAT",
   "OPENAI_COMPATIBLE_API_KEY_DEEPSEEK",
 ];
@@ -166,13 +169,15 @@ test("chat models without a configured key are unavailable, in declared order", 
     "openai/gpt-6-sol",
     "openai-compatible-chat/qwen3.8-flash-next",
     "anthropic/claude-opus-5-5",
+    "openai/gpt-6-astra",
+    "google/gemini-4-neon",
     `${PROVIDER}/${MODEL}`,
   ]);
   assert.ok(none.every((model) => model.available === false));
 
   // Empty and whitespace-only keys count as missing.
   const blank = await withKeys(
-    { OPENAI_API_KEY: "   ", ANTHROPIC_API_KEY: "", OPENAI_COMPATIBLE_API_KEY_DEEPSEEK: " \t" },
+    { OPENAI_API_KEY: "   ", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: " ", OPENAI_COMPATIBLE_API_KEY_DEEPSEEK: " \t" },
     () => availability(t, env()),
   );
   assert.ok(blank.every((model) => model.available === false));
@@ -185,6 +190,8 @@ test("chat models without a configured key are unavailable, in declared order", 
     "openai/gpt-6-sol": false,
     "openai-compatible-chat/qwen3.8-flash-next": false,
     "anthropic/claude-opus-5-5": true,
+    "openai/gpt-6-astra": false,
+    "google/gemini-4-neon": false,
     [`${PROVIDER}/${MODEL}`]: true,
   });
   assert.equal(JSON.stringify(some).includes(KEY), false);
@@ -198,6 +205,8 @@ test("chat models without a configured key are unavailable, in declared order", 
     "openai/gpt-6-sol": true,
     "openai-compatible-chat/qwen3.8-flash-next": true,
     "anthropic/claude-opus-5-5": false,
+    "openai/gpt-6-astra": true,
+    "google/gemini-4-neon": false,
     [`${PROVIDER}/${MODEL}`]: false,
   });
 });
@@ -216,4 +225,27 @@ test("availability names chat.yaml's providers, maps aliases, and drops duplicat
     { provider: "bedrock", name: "jp.anthropic.claude-sonnet-4-6", available: true },
     { provider: "openai", name: "gpt-6-sol", available: false },
   ]);
+});
+
+test("evaluation availability names evaluation.yaml's models in order and tolerates a missing file", () => {
+  const yaml = `evaluation_models:
+  - provider: openai-compatible-evaluation
+    name: vlm
+  - provider: google
+    name: gemini-4-neon
+  - provider: google
+    name: gemini-4-neon
+  - provider: bedrock
+    name: jp.anthropic.claude-sonnet-4-6
+`;
+  assert.deepEqual(
+    evaluationModelAvailability(yaml, new Set(["google/gemini-4-neon", "amazon-bedrock/jp.anthropic.claude-sonnet-4-6"])),
+    [
+      { provider: "openai-compatible-evaluation", name: "vlm", available: false },
+      { provider: "google", name: "gemini-4-neon", available: true },
+      { provider: "bedrock", name: "jp.anthropic.claude-sonnet-4-6", available: true },
+    ],
+  );
+  assert.deepEqual(evaluationModelAvailability(undefined, new Set(["google/gemini-4-neon"])), []);
+  assert.deepEqual(evaluationModelAvailability("chat_models: []\n", new Set()), []);
 });

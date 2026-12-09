@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import importlib
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, settings
+
+if TYPE_CHECKING:
+    from qdash.calibration import TaskCall as TaskCallDefinition
 
 simple_module = importlib.import_module("qdash.workflow.templates.simple")
 
@@ -27,9 +30,9 @@ def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_session(monkeypatch, simple_module, FakeCalibService)
 
 
-def _step(result: dict[str, Any]) -> CustomOneQubit:
+def _step(result: dict[str, Any]) -> OneQubit:
     (step,) = result["steps"]
-    assert isinstance(step, CustomOneQubit)
+    assert isinstance(step, OneQubit)
     return step
 
 
@@ -52,7 +55,7 @@ def test_simple_calibration_default_calls_carry_the_hpi_duration() -> None:
 
 
 def test_simple_calibration_custom_calls_keep_only_their_own_settings() -> None:
-    tasks = [
+    tasks: list[TaskCallDefinition] = [
         TaskCall(name="CheckRabi", run={"shots": 512}),
         TaskCall(
             name="CreateHPIPulse",
@@ -104,14 +107,14 @@ def test_simple_calibration_accepts_mapping_entries_as_given() -> None:
         username="alice",
         chip_id="64Q",
         qids=["0"],
-        tasks=[{"name": "CreateHPIPulse"}],
+        tasks=cast("Any", [{"name": "CreateHPIPulse"}]),
     )
 
     assert effective_settings(_step(result).tasks) == [("CreateHPIPulse", settings())]
 
 
 def test_simple_calibration_rejects_an_empty_task_list() -> None:
-    # A CustomOneQubit step needs a call, in a workflow as in a pipeline spec the SDK sends.
+    # A OneQubit step needs a call, in a workflow as in a pipeline spec the SDK sends.
     with pytest.raises(ValueError, match="at least 1 item"):
         simple_module.simple_calibration(username="alice", chip_id="64Q", qids=["0"], tasks=[])
 
@@ -132,7 +135,7 @@ def test_simple_calibration_still_rejects_plain_task_names() -> None:
             username="alice",
             chip_id="64Q",
             qids=["0"],
-            tasks=["CreateHPIPulse"],
+            tasks=cast("Any", ["CreateHPIPulse"]),
         )
 
 

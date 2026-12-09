@@ -39,19 +39,19 @@
   },
   "scripts": {
     "build": "tsup src/index.ts src/models.ts src/generated/api.ts --format esm --dts --sourcemap --clean --out-dir dist",
-    "check": "tsc --noEmit && vitest run",
+    "check": "tsgo --noEmit && vitest run",
     "generate": "orval --config ./orval.config.cjs",
-    "generate:ui": "cd ../../ui && orval --config ./orval.config.cjs",
     "prepack": "bun run build",
     "test": "vitest run"
   },
   "dependencies": {
-    "axios": "^1.11.0",
-    "ini": "^6.0.0"
+    "axios": "^1.0.0",
+    "ini": "^4.0.0 || ^5.0.0 || ^6.0.0"
   },
   "devDependencies": {
     "@types/ini": "^4.1.1",
     "@types/node": "^24.0.0",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "orval": "8.22.0",
     "tsup": "^8.5.0",
     "typescript": "^5.8.0",

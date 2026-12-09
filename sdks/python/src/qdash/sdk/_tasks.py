@@ -13,6 +13,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from typing_extensions import override
+
 from qdash.calibration import TaskCall
 from qdash.sdk._generated import _authoring as models
 from qdash.sdk._http import api_errors, given, read_options
@@ -21,6 +23,7 @@ from qdash.sdk._workflows import check_recorded_launch
 from qdash.sdk.errors import QDashConfigError, QDashNotFoundError
 
 if TYPE_CHECKING:
+    import builtins
     from collections.abc import Mapping, Sequence
 
     from qdash.sdk._config import QDashConfig
@@ -68,7 +71,7 @@ def _names(value: object, label: str) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, str) or not isinstance(value, list | tuple):
-        raise ValueError(f"the task definition's {label} must be a list of names, got {value!r}")
+        raise ValueError(f"the task definition's {label} must be a list of names, got {value!r}")  # noqa: TRY004 - invalid task definition data; callers expect ValueError
     return tuple(str(name) for name in value)
 
 
@@ -148,7 +151,7 @@ class TaskParameters:
         chip_id: str,
         qid: str,
         backend_name: str,
-        input: dict[str, Any],
+        input: dict[str, Any],  # noqa: A002 - mirrors the task-call ``input`` key
         run: dict[str, Any],
         unresolved: Sequence[str] = (),
     ) -> None:
@@ -267,6 +270,7 @@ class TaskParameters:
             options["update_calibration_parameters"] = update_calibration_parameters
         return TaskCall(**options)
 
+    @override
     def __repr__(self) -> str:
         return (
             f"TaskParameters(name={self.name!r}, chip_id={self.chip_id!r}, qid={self.qid!r}, "
@@ -333,9 +337,11 @@ class TaskRun(Run):
             if task.name == self.name and task.qid == self.qid
         ]
 
+    @override
     def __repr__(self) -> str:
         return f"TaskRun(name={self.name!r}, qid={self.qid!r}, execution_id={self.execution_id!r})"
 
+    @override
     def _progress_label(self) -> str:
         return f"task {self.name} on {self.qid} (run {self.execution_id})"
 
@@ -353,7 +359,7 @@ class Tasks:
 
     def list(
         self, *, backend_name: str | None = None, enabled_only: bool = False
-    ) -> list[TaskInfo]:
+    ) -> builtins.list[TaskInfo]:
         """The task definitions of ``backend_name``, as the Task Workbench lists them.
 
         Each :class:`~qdash.sdk.types.TaskInfo` carries the task's ``input_parameters``,
@@ -534,7 +540,7 @@ class Tasks:
         key = _optional_identifier("idempotency_key", idempotency_key)
         reconfigure = _flag("reconfigure", reconfigure)
         update_params = _flag("update_params", update_params)
-        if not self._project_id:
+        if self._project_id is None or self._project_id == "":
             raise QDashConfigError(
                 "running a task needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"
@@ -616,7 +622,7 @@ class Tasks:
             settings = self._api.task_file.get_task_file_settings(
                 request_options=read_options(self._config)
             )
-        if not settings.default_backend:
+        if settings.default_backend is None or settings.default_backend == "":
             raise QDashConfigError(
                 "the server reports no default task backend; pass backend_name=..."
             )

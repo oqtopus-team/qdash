@@ -10,7 +10,7 @@ import {
   evidenceSummary,
   figureCount,
   figureRecord,
-} from "../src/evaluate.ts";
+} from "../src/context/evaluate.ts";
 
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n" + "x".repeat(80), "latin1").toString("base64");
 
@@ -305,7 +305,7 @@ test("evidence summary tolerates missing or partial details", () => {
   });
 });
 
-import { evidenceContext, evidenceSweeps, hostRecord, plannerInstruction, plannerOutcome, recordFromDetails, sweepRangeFormat } from "../src/evaluate.ts";
+import { evidenceContext, evidenceSweeps, hostRecord, plannerInstruction, plannerOutcome, recordFromDetails, sweepRangeFormat } from "../src/context/evaluate.ts";
 
 test("the context names the task, target and status, and the task's message, never the metrics", () => {
   assert.equal(
@@ -323,6 +323,21 @@ test("the context names the task, target and status, and the task's message, nev
   // No details, or no task name: the caller falls back to the evidence text.
   assert.equal(evidenceContext(undefined), undefined);
   assert.equal(evidenceContext({ evidence: { target: { id: "Q05" } } }), undefined);
+});
+
+test("the context states sweeps in the runtime's own number format", () => {
+  const context = (sweeps) => evidenceContext({ evidence: { task: { name: "CheckT1" }, sweeps } })?.split("\n")[1];
+  // A near-integer log-spaced endpoint keeps the runtime's four-significant-digit form;
+  // pi-qdash's evidence tool rounds the same value to 500000.
+  assert.equal(
+    context([{ name: "time_range", unit: "ns", spacing: "log", start: 100, stop: 499999.99999994, points: 51 }]),
+    "Sweep: time_range 100 to 5e+5 ns, 51 points log-spaced.",
+  );
+  // A sweep reported without a unit, or in arbitrary units, names none.
+  assert.equal(
+    context([{ name: "amp", spacing: "linear", start: 0, stop: 0.5, points: 6, step: 0.1 }, { name: "detuning", unit: "a.u.", spacing: "list", start: -1, stop: 1, points: 3 }]),
+    "Sweep: amp 0 to 0.5 in steps of 0.1 (6 points); detuning -1 to 1, 3 points.",
+  );
 });
 
 test("without evidence details the evidence text is the context", async () => {
@@ -515,7 +530,7 @@ test("the sweep gives the status question its range format, unless the knowledge
   assert.deepEqual(bareCall.args.criteria, { range_format: "(<min time_range>, <max time_range>) [ns]" });
 });
 
-import { previewEvaluationPrompts } from "../src/evaluate.ts";
+import { previewEvaluationPrompts } from "../src/context/evaluate.ts";
 
 const PREVIEW_IDENTITY = `${REFERENCE.knowledge}\n${JSON.stringify({ parameters: REFERENCE.criteria.parameters, statuses: REFERENCE.criteria.statuses })}`;
 
@@ -578,7 +593,7 @@ test("a prompt preview runs the evaluator dry with the task's reference and exam
   await assert.rejects(previewEvaluationPrompts({ taskName: "  " }, d), (error) => error instanceof EvaluationError && error.status === 400);
 });
 
-import { draftKnowledge } from "../src/evaluate.ts";
+import { draftKnowledge } from "../src/context/evaluate.ts";
 
 const DRAFT = {
   name: "CheckRabi",

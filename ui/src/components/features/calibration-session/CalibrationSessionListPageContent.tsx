@@ -29,12 +29,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { sessionListParsers } from "@/hooks/url-state";
 import {
   SESSION_ORIGIN_FILTERS as ORIGIN_FILTERS,
   SESSION_STATUS_FILTERS as STATUS_FILTERS,
   type SessionReturnContext,
   calibrationSessionDetailHref,
-  sessionListParsers,
 } from "@/lib/executionArea";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";

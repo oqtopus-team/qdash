@@ -4,7 +4,6 @@ import type { BaseClientOptions, BaseRequestOptions } from "../../../../BaseClie
 import { type NormalizedClientOptionsWithAuth, normalizeClientOptionsWithAuth } from "../../../../BaseClient.js";
 import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../../core/headers.js";
 import * as core from "../../../../core/index.js";
-import { toJson } from "../../../../core/json.js";
 import { mergeAdditionalBodyParameters } from "../../../../core/requestBody.js";
 import { handleNonStatusCodeError } from "../../../../errors/handleNonStatusCodeError.js";
 import * as errors from "../../../../errors/index.js";
@@ -1098,7 +1097,7 @@ export class ChipClient {
         const _queryParams: Record<string, unknown> = {
             limit,
             offset,
-            qids: qids !== undefined ? toJson(qids) : undefined,
+            qids,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -1235,10 +1234,15 @@ export class ChipClient {
     }
 
     /**
-     * Re-run the resonator-spectroscopy analysis on a previously stored figure.
+     * Re-run the resonator-spectroscopy analysis on a stored or inline figure.
      *
-     * Returns the marked figure and the re-estimated `readout_frequency` for
-     * the requested qubit. The DB is **not** mutated; this is a preview only.
+     * The figure is the stored raw figure of `source_task_id` (or the qubit's
+     * latest result), or the Plotly JSON given in `figure`.
+     *
+     * Returns the marked figure and the re-estimated `readout_frequency`,
+     * `optimal_power`, and `readout_amplitude` for the requested qubit, plus a PNG
+     * of the marked figure when `include_image` is true. The DB is **not**
+     * mutated; this is a preview only.
      *
      * @param {QDashApi.ReanalyzeResonatorSpectroscopyRequest} request
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -1316,11 +1320,16 @@ export class ChipClient {
     }
 
     /**
-     * Re-run the qubit-spectroscopy analysis on a previously stored figure.
+     * Re-run the qubit-spectroscopy analysis on a stored or inline figure.
      *
-     * Returns the marked figure and the re-estimated `qubit_frequency`,
-     * `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the requested
-     * qubit. The DB is **not** mutated; this is a preview only.
+     * The figure is the stored raw figure of `source_task_id` (or the qubit's
+     * latest result), or the Plotly JSON given in `figure`.
+     *
+     * Returns the marked figure and the re-estimated `qubit_frequency`
+     * (also as `coarse_qubit_frequency`), `coarse_control_amplitude`,
+     * `f01_repr_db`, `f01_quality_level`, and `qubit_anharmonicity` for the
+     * requested qubit, plus a PNG of the marked figure when `include_image` is
+     * true. The DB is **not** mutated; this is a preview only.
      *
      * @param {QDashApi.ReanalyzeQubitSpectroscopyRequest} request
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -1688,7 +1697,7 @@ export class ChipClient {
      * - Coupling: zx90_gate_fidelity, bell_state_fidelity, static_zz_interaction,
      *             qubit_qubit_coupling_strength
      *
-     * Coupling strength is stored, returned, and displayed in MHz.
+     * Coupling strength is stored and returned in GHz, and scaled to MHz for display.
      *
      * Parameters
      * ----------

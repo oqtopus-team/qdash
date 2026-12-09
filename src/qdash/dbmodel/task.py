@@ -1,12 +1,12 @@
 import logging
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.task import TaskModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +24,12 @@ class TaskDocument(Document):
     """
 
     project_id: str | None = Field(None, description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    name: str = Field(..., description="The name of the task")
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    name: Annotated[str, Field(description="The name of the task")]
     backend: str | None = Field(None, description="The backend of the task")
-    description: str = Field(..., description="Detailed description of the task")
-    task_type: str = Field(..., description="The type of the task")
+    description: Annotated[str, Field(description="Detailed description of the task")]
+    task_type: Annotated[str, Field(description="The type of the task")]
     input_parameters: dict[str, Any] | None = Field(None, description="The input parameters")
     output_parameters: dict[str, Any] | None = Field(None, description="The output parameters")
 
@@ -50,11 +50,6 @@ class TaskDocument(Document):
             IndexModel([("project_id", ASCENDING), ("username", ASCENDING)]),
         ]
 
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
-
     @classmethod
     def from_task_model(cls, model: TaskModel) -> "TaskDocument":
         """Create a ParameterDocument from a ParameterModel.
@@ -72,7 +67,7 @@ class TaskDocument(Document):
         """
         return cls(
             project_id=model.project_id,
-            user_id=cls._user_id_for_username(model.username),
+            user_id=user_id_for_username(model.username),
             username=model.username,
             name=model.name,
             backend=model.backend,
@@ -86,19 +81,19 @@ class TaskDocument(Document):
     def insert_tasks(cls, tasks: list[TaskModel]) -> list["TaskDocument"]:
         inserted_documents = []
         for task in tasks:
-            logger.debug(f"Inserting task: {task}")
+            logger.debug("Inserting task: %s", task)
             doc = cls.find_one(
                 {"project_id": task.project_id, "name": task.name, "username": task.username}
             ).run()
             if doc is None:
-                logger.debug(f"Task {task.name} not found. Inserting new task.")
+                logger.debug("Task %s not found. Inserting new task.", task.name)
                 doc = cls.from_task_model(task)
                 doc.save()
-                logger.debug(f"Task {task.name} inserted.")
+                logger.debug("Task %s inserted.", task.name)
             else:
-                logger.debug(f"Task {task.name} found. Updating task.")
+                logger.debug("Task %s found. Updating task.", task.name)
                 doc.project_id = task.project_id
-                doc.user_id = cls._user_id_for_username(task.username)
+                doc.user_id = user_id_for_username(task.username)
                 doc.username = task.username
                 doc.backend = task.backend
                 doc.task_type = task.task_type
@@ -106,6 +101,6 @@ class TaskDocument(Document):
                 doc.input_parameters = task.input_parameters
                 doc.output_parameters = task.output_parameters
                 doc.save()
-                logger.debug(f"Task {task.name} updated with new values.")
+                logger.debug("Task %s updated with new values.", task.name)
             inserted_documents.append(doc)
         return inserted_documents

@@ -10,20 +10,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.session import ExecutionRuntime
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
-    CustomOneQubit,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
+    OneQubit,
     StepContext,
 )
 from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
@@ -39,11 +39,14 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     pipeline_execution_env,
 )
 
+if TYPE_CHECKING:
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+
 
 def _check_result(statuses: dict[str, str], metrics: dict[str, dict[str, float]] | None = None):
-    """A CustomOneQubit execute that records the given per-qubit outcome as its result."""
+    """A OneQubit execute that records the given per-qubit outcome as its result."""
 
-    def execute(self: CustomOneQubit, session: Any, targets: Any, ctx: StepContext) -> Any:
+    def execute(self: OneQubit, session: Any, targets: Any, ctx: StepContext) -> Any:
         result = OneQubitResult(step_id=self.resolved_step_id)
         for qid in ctx.candidate_qids:
             status = statuses.get(qid)
@@ -77,9 +80,11 @@ class ClearCandidates(TransformStep):
     """Empties the candidate list in place, as a careless custom step might."""
 
     @property
+    @override
     def name(self) -> str:
         return "clear_candidates"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         ctx.candidate_qids.clear()
         return ctx
@@ -90,9 +95,11 @@ class RaiseInTransform(TransformStep):
     exc: BaseException
 
     @property
+    @override
     def name(self) -> str:
         return "raise_in_transform"
 
+    @override
     def execute(self, session: Any, targets: Any, ctx: StepContext) -> StepContext:
         raise self.exc
 
@@ -127,22 +134,22 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
 ) -> None:
     env = pipeline_execution_env
     monkeypatch.setattr(
-        CustomOneQubit,
+        OneQubit,
         "execute",
         _check_result(
             {"0": "success", "1": "failed", "2": "success", "3": "success", "4": "success"},
             {"0": {"t1": 50.0}, "2": {"t1": 12.5}, "3": {}, "4": {"t1": 40.0}},
         ),
     )
-    # The step derives t1 as a step-level metric, as OneQubitCheck derives its metrics.
-    monkeypatch.setattr(CustomOneQubit, "step_metrics", ("t1",))
+    # Stand in for a step that derives t1 as a step-level metric, as BringUp derives its metrics.
+    monkeypatch.setattr(OneQubit, "step_metrics", ("t1",))
     cr_scheduler.generate.return_value = SimpleNamespace(parallel_groups=[[("0", "4")]])
     session = _owner(env)
 
     results = session.run_pipeline(
         QubitTargets(["0", "1", "2", "3", "4"]),
         steps=[
-            CustomOneQubit(step_name="check", tasks=[TaskCall(name="CheckRabi", call_id="rabi")]),
+            OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi", call_id="rabi")]),
             FilterByStatus(step="check"),
             FilterByMetric(step="check", metric="t1", threshold=30.0),
             FilterByStatus(step="check", call_id="rabi"),
@@ -167,7 +174,7 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
         "generate_cr_schedule",
     ]
     assert [r.config.note["step_type"] for r in records] == [
-        "CustomOneQubit",
+        "OneQubit",
         "FilterByStatus",
         "FilterByMetric",
         "FilterByStatus",
@@ -231,8 +238,8 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     assert results["transforms"]["filter_by_t1"] == by_metric
     assert results["candidate_couplings"] == ["0-4"]
     # The transforms ran no hardware: only the calibration step closed with publication.
-    assert ExecutionRuntime._update_chip_history.call_count == 1  # type: ignore[attr-defined]
-    assert ExecutionRuntime._push_to_github_if_configured.call_count == 1  # type: ignore[attr-defined]
+    assert env.runtime["publish_chip_history"].call_count == 1
+    assert env.runtime["push_to_github_if_configured"].call_count == 1
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -253,7 +260,7 @@ def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
     """An unnamed run names each step's execution after the step; a named one, even
     'pipeline', prefixes the run's name."""
     env = pipeline_execution_env
-    monkeypatch.setattr(CustomOneQubit, "execute", _check_result({"0": "success"}))
+    monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success"}))
     session = _session(
         username="alice",
         chip_id="chip-1",
@@ -266,7 +273,7 @@ def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
     session.run_pipeline(
         QubitTargets(["0"]),
         steps=[
-            CustomOneQubit(step_name="check", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
             FilterByStatus(step="check"),
         ],
     )
@@ -281,13 +288,13 @@ def test_recorded_outcomes_are_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env = pipeline_execution_env
-    monkeypatch.setattr(CustomOneQubit, "execute", _check_result({"0": "success", "1": "failed"}))
+    monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success", "1": "failed"}))
     session = _owner(env)
 
     results = session.run_pipeline(
         QubitTargets(["0", "1"]),
         steps=[
-            CustomOneQubit(step_name="check", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
             FilterByStatus(step="check"),
             ClearCandidates(),
         ],
@@ -319,15 +326,15 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
     assert record.config.execution_id == "exec-reserved"
     assert record.config.connect_backend is False
     assert record.status == "completed"
-    assert session.backend is None and session._orchestrator is None
+    assert session.backend is None and session._runner is None
     cr_scheduler.generate.assert_not_called()
     outcome = _transform_result(record)
     assert outcome["groups"] == [] and outcome["output_couplings"] == []
     assert outcome["message"] == "Fewer than 2 candidate qubits (1)"
     assert results["candidate_couplings"] == []
-    ExecutionRuntime._update_chip_history.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime._push_to_github_if_configured.assert_not_called()  # type: ignore[attr-defined]
-    ExecutionRuntime.record_stage_result.assert_not_called()  # type: ignore[attr-defined]
+    env.runtime["publish_chip_history"].assert_not_called()
+    env.runtime["push_to_github_if_configured"].assert_not_called()
+    env.runtime["record_stage_result"].assert_not_called()
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert env.lock.locked is False
 
@@ -338,13 +345,13 @@ def test_a_filter_without_a_source_records_that_it_kept_every_candidate(
 ) -> None:
     """Zero candidates in, nothing excluded, and no made-up reason."""
     env = pipeline_execution_env
-    monkeypatch.setattr(CustomOneQubit, "execute", _check_result({}))
+    monkeypatch.setattr(OneQubit, "execute", _check_result({}))
     session = _owner(env)
 
     session.run_pipeline(
         QubitTargets(["0", "1"]),
         steps=[
-            CustomOneQubit(step_name="check", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
             FilterByStatus(step="check"),
             FilterByStatus(step="check"),
         ],
@@ -367,16 +374,16 @@ def test_a_transform_first_hands_the_next_step_a_new_execution(
     env = pipeline_execution_env
     seen: list[str | None] = []
 
-    def execute(self: CustomOneQubit, session: Any, targets: Any, ctx: StepContext) -> Any:
+    def execute(self: OneQubit, session: Any, targets: Any, ctx: StepContext) -> Any:
         seen.append(session.execution_id)
         assert session.backend is not None  # The calibration step has its backend.
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", execute)
+    monkeypatch.setattr(OneQubit, "execute", execute)
     session = _owner(env)
     session.run_pipeline(
         QubitTargets(["0", "1"]),
-        steps=[ClearCandidates(), CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])],
+        steps=[ClearCandidates(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
     )
 
     transform, calibration = env.records
@@ -402,16 +409,16 @@ def test_a_failing_transform_closes_its_execution_and_stops_the_run(
     status: str,
 ) -> None:
     env = pipeline_execution_env
-    monkeypatch.setattr(CustomOneQubit, "execute", _check_result({"0": "success"}))
+    monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success"}))
     session = _owner(env)
 
     with pytest.raises(type(exc)):
         session.run_pipeline(
             QubitTargets(["0"]),
             steps=[
-                CustomOneQubit(step_name="check", tasks=[TaskCall(name="CheckRabi")]),
+                OneQubit(step_id="check", tasks=[TaskCall(name="CheckRabi")]),
                 RaiseInTransform(exc=exc),
-                CustomOneQubit(step_name="later", tasks=[TaskCall(name="CheckRabi")]),
+                OneQubit(step_id="later", tasks=[TaskCall(name="CheckRabi")]),
             ],
         )
 
@@ -422,7 +429,7 @@ def test_a_failing_transform_closes_its_execution_and_stops_the_run(
     # No outcome is recorded for a step that did not finish; no later step was opened.
     assert "transform_result" not in getattr(env.records[1], "persisted_note", {})
     assert env.lock.locked is False
-    assert session._transform_service is None
+    assert session._transform_record is None
 
 
 def test_step_keys_keep_repeated_transforms_apart() -> None:

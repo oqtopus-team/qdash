@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { expectNoA11yViolations } from "@/test/a11y";
 
 import {
   buildEvaluationRunRequest,
@@ -14,20 +16,13 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
 
+const ISING = { provider: "openai-compatible-evaluation", name: "nvidia/Ising-Calibration" };
+const QWEN = { provider: "openai-compatible-chat", name: "qwen" };
+const agentConfig = vi.hoisted(() => ({ evaluationModels: [] as object[] }));
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentConfig: () => ({
-    data: {
-      data: {
-        evaluation_models: [
-          {
-            provider: "openai-compatible-evaluation",
-            name: "nvidia/Ising-Calibration",
-          },
-          { provider: "openai-compatible-chat", name: "qwen" },
-        ],
-      },
-    },
-    isLoading: false,
+    data: { data: { evaluation_models: agentConfig.evaluationModels } },
+    isError: false,
   }),
 }));
 
@@ -46,6 +41,11 @@ const scope = {
   entityType: "qubit" as const,
   trigger: "bulk" as const,
 };
+
+beforeEach(() => {
+  localStorage.clear();
+  agentConfig.evaluationModels = [ISING, QWEN];
+});
 
 afterEach(() => {
   cleanup();
@@ -153,7 +153,7 @@ describe("EvaluationRequestModal", () => {
     expect(screen.getByTestId("request-summary").textContent).toContain("Via Agent · In-context");
     fireEvent.click(screen.getByLabelText(/Zero-shot/));
     fireEvent.change(modelSelect, {
-      target: { value: "evaluation-openai-compatible-chat:qwen" },
+      target: { value: "model:openai-compatible-chat:qwen" },
     });
     expect(screen.getByTestId("request-summary").textContent).toContain(
       "all qubits on 64Qv3 with Via Agent · Zero-shot",
@@ -421,5 +421,145 @@ describe("EvaluationRequestModal", () => {
     fireEvent.change(screen.getByTestId("knowledge-draft-input"), { target: { files: [file] } });
 
     expect(await screen.findByText(/run\.py: only/)).toBeTruthy();
+  });
+
+  it("starts from the Settings default and overrides it for one request only", async () => {
+    localStorage.setItem("qdash_evaluation_model_key", "model:openai-compatible-chat:qwen");
+    mutateAsync.mockResolvedValue({
+      data: { run: { run_id: "evr_m" }, task_ids: ["t1"], skipped: {} },
+    });
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={onClose}
+          scope={scope}
+          scopeLabel="all qubits on 64Qv3"
+        />
+      </QueryClientProvider>,
+    );
+    const modelSelect = screen.getByLabelText("Evaluation model") as HTMLSelectElement;
+    expect(modelSelect.value).toBe("model:openai-compatible-chat:qwen");
+    expect(screen.getByRole("option", { name: "nvidia/Ising-Calibration (default)" })).toBeTruthy();
+    expect(screen.getByTestId("request-summary").textContent).toContain("using qwen");
+    // Scoped to the model picker: happy-dom applies no CSS, so axe would flag the draft
+    // picker's display:none file input.
+    await expectNoA11yViolations(modelSelect.closest("fieldset") ?? document);
+
+    // Picking the configured default here leaves the Settings choice alone.
+    fireEvent.change(modelSelect, { target: { value: "default" } });
+    expect(screen.getByTestId("request-summary").textContent).toContain(
+      "using nvidia/Ising-Calibration",
+    );
+    expect(localStorage.getItem("qdash_evaluation_model_key")).toBe(
+      "model:openai-compatible-chat:qwen",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel$/ }));
+    expect(onClose).toHaveBeenCalled();
+
+    // Reopened, the request starts from the Settings default again and sends it explicitly.
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={onClose}
+          scope={scope}
+          scopeLabel="all qubits on 64Qv3"
+        />
+      </QueryClientProvider>,
+    );
+    expect((screen.getByLabelText("Evaluation model") as HTMLSelectElement).value).toBe(
+      "model:openai-compatible-chat:qwen",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Evaluate$/ }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      data: expect.objectContaining({ evaluation_model: QWEN }),
+    });
+  });
+
+  it("clears a per-request model when the request leaves for a chat", () => {
+    const onChat = vi.fn();
+    const onClose = vi.fn();
+    const modal = (
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={onClose}
+          scope={{ ...scope, trigger: "single", taskIds: ["t1"] }}
+          scopeLabel="CheckRabi · Q05"
+          onChat={onChat}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(modal);
+    fireEvent.change(screen.getByLabelText("Evaluation model"), {
+      target: { value: "model:openai-compatible-chat:qwen" },
+    });
+    fireEvent.click(screen.getByLabelText(/Chat with Agent/));
+    fireEvent.click(screen.getByRole("button", { name: /Open chat/ }));
+    expect(onChat).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+
+    // The same mounted modal, opened again from the result.
+    rerender(modal);
+    fireEvent.click(screen.getByLabelText(/Evaluate the figure/));
+    expect((screen.getByLabelText("Evaluation model") as HTMLSelectElement).value).toBe("default");
+    expect(screen.getByTestId("request-summary").textContent).toContain(
+      "using nvidia/Ising-Calibration",
+    );
+  });
+
+  it("sends the configured default explicitly and falls back from a removed choice", async () => {
+    localStorage.setItem("qdash_evaluation_model_key", "model:google:gemini-4-neon");
+    // The runtime lists only Qwen as available, so it is now the configured default.
+    agentConfig.evaluationModels = [QWEN];
+    mutateAsync.mockResolvedValue({
+      data: { run: { run_id: "evr_q" }, task_ids: ["t1"], skipped: {} },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={vi.fn()}
+          scope={scope}
+          scopeLabel="all qubits on 64Qv3"
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("option", { name: "qwen (default)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Evaluate$/ }));
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync).toHaveBeenCalledWith({
+      data: expect.objectContaining({ evaluation_model: QWEN }),
+    });
+  });
+
+  it("refuses to evaluate when no evaluation model has its API key set", async () => {
+    agentConfig.evaluationModels = [];
+    const onChat = vi.fn();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={vi.fn()}
+          scope={{ ...scope, trigger: "single", taskIds: ["t1"] }}
+          scopeLabel="CheckRabi · Q05"
+          onChat={onChat}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.queryByLabelText("Evaluation model")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("No evaluation model is available");
+    expect((screen.getByRole("button", { name: /^Evaluate$/ }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await expectNoA11yViolations(screen.getByRole("status"));
+    // A chat does not need an evaluation model.
+    fireEvent.click(screen.getByLabelText(/Chat with Agent/));
+    expect((screen.getByRole("button", { name: /Open chat/ }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
   });
 });

@@ -3,7 +3,7 @@
 import asyncio
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -11,23 +11,28 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
+from typing_extensions import override
 
 from qdash.api.schemas.execution import ExecutionAvailabilityRequest
 from qdash.api.schemas.flow import ExecuteFlowRequest, SaveFlowRequest
-from qdash.api.services.flow_service import service as flow_service_module
-from qdash.api.services.flow_service.deployment_client import DeploymentRegistrationError
-from qdash.api.services.flow_service.execution import DispatchResult, FlowDispatchError
-from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
-from qdash.api.services.flow_service.service import FlowService
-from qdash.api.services.flow_service.source_store import FlowSourceStore
+from qdash.api.services.flow import library as flow_library_module
+from qdash.api.services.flow.deployment_client import DeploymentRegistrationError
+from qdash.api.services.flow.execution import DispatchResult, FlowDispatchError
+from qdash.api.services.flow.prefect_gateway import (
+    SchedulePauseError,
+    SystemDeployment,
+    SystemDeploymentUnavailable,
+)
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service.deployment_client import DeploymentServiceClient
-    from qdash.api.services.flow_service.execution import ExecutionCoordinator
+    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.repository import MongoFlowRepository
 
 FLOW_CODE = "from prefect import flow\n\n\n@flow\ndef my_flow():\n    pass\n"
-TIMESTAMP = datetime(2024, 1, 1, tzinfo=timezone.utc)
+TIMESTAMP = datetime(2024, 1, 1, tzinfo=UTC)
 
 
 class _FakeFlowRepository:
@@ -43,16 +48,28 @@ class _FakeFlowRepository:
         self.delete_failure: Exception | None = None
         self.update_failure: Exception | None = None
         self.list_failure: Exception | None = None
+        self.list_include_archived: list[bool] = []
+        self.archived_calls: list[bool] = []
 
     def find_by_project_and_name(self, project_id: str, name: str) -> SimpleNamespace | None:
         """Return the configured flow."""
         return self.flow
 
-    def list_by_project(self, project_id: str) -> list[SimpleNamespace]:
+    def list_by_project(
+        self, project_id: str, *, include_archived: bool = False
+    ) -> list[SimpleNamespace]:
         """Return the configured flow list, raising when a failure is configured."""
+        self.list_include_archived.append(include_archived)
         if self.list_failure is not None:
             raise self.list_failure
         return self.listed
+
+    def set_archived(self, flow: SimpleNamespace, *, is_archived: bool) -> SimpleNamespace:
+        """Record the archive change and apply it to the flow."""
+        self.archived_calls.append(is_archived)
+        flow.is_archived = is_archived
+        flow.archived_at = TIMESTAMP if is_archived else None
+        return flow
 
     def create_flow(self, **kwargs: Any) -> None:
         """Record the created flow, raising when a failure is configured."""
@@ -73,6 +90,9 @@ class _FakeFlowRepository:
         self.deleted.append((project_id, name))
 
 
+FENCED_APPLY_SCHEMA: dict[str, Any] = {"properties": {"commit_id": {}, "dispatch_token": {}}}
+
+
 class _StubCoordinator:
     """Execution coordinator stub with configurable results."""
 
@@ -85,7 +105,9 @@ class _StubCoordinator:
         background_failure: Exception | None = None,
         unavailable: bool = False,
         available: tuple[bool, str | None] = (True, None),
+        parameter_schema: dict[str, Any] | None = None,
     ) -> None:
+        self.parameter_schema = parameter_schema
         self.execution_id = execution_id
         self.flow_run_id = flow_run_id
         self.dispatch_failure = dispatch_failure
@@ -96,6 +118,9 @@ class _StubCoordinator:
         self.background_calls: list[dict[str, Any]] = []
         self.availability_calls: list[dict[str, Any]] = []
         self.deleted_deployments: list[str] = []
+        self.paused_deployments: list[str] = []
+        self.paused_count = 0
+        self.pause_failure: Exception | None = None
 
     async def dispatch_run(self, **kwargs: Any) -> DispatchResult:
         """Record the dispatch and return a result built from the request."""
@@ -123,9 +148,24 @@ class _StubCoordinator:
             raise SystemDeploymentUnavailable(deployment_name)
         return "deployment-1"
 
+    async def read_deployment(self, deployment_name: str) -> SystemDeployment:
+        """Return a stub deployment with the configured schema, or report it unavailable."""
+        if self.unavailable:
+            raise SystemDeploymentUnavailable(deployment_name)
+        return SystemDeployment(
+            id=cast("Any", "deployment-1"), parameter_schema=self.parameter_schema
+        )
+
     async def delete_deployment(self, deployment_id: str) -> None:
         """Record the deleted deployment."""
         self.deleted_deployments.append(deployment_id)
+
+    async def pause_deployment_schedules(self, deployment_id: str) -> int:
+        """Record the deployment whose schedules are paused and return the configured count."""
+        self.paused_deployments.append(deployment_id)
+        if self.pause_failure is not None:
+            raise self.pause_failure
+        return self.paused_count
 
     def availability(self, **kwargs: Any) -> tuple[bool, str | None]:
         """Record the availability question and return the configured answer."""
@@ -157,9 +197,9 @@ class _StubDeploymentClient:
 def _ui_url(chip_id: str | None, execution_id: str | None) -> str:
     """Mirror the QDash UI URL the coordinator builds."""
     base = "http://localhost:3000/execution"
-    if not chip_id:
+    if chip_id is None or chip_id == "":
         return base
-    if not execution_id:
+    if execution_id is None or execution_id == "":
         return f"{base}/{chip_id}"
     return f"{base}/{chip_id}/{execution_id}"
 
@@ -180,6 +220,8 @@ def _make_flow(file_path: Path, **overrides: Any) -> SimpleNamespace:
         "updated_at": TIMESTAMP,
         "tags": [],
         "folder": "",
+        "is_archived": False,
+        "archived_at": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -213,7 +255,7 @@ async def test_save_flow_writes_the_source_and_registers_the_deployment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Saving writes the file, registers the deployment and records metadata."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -245,7 +287,7 @@ async def test_save_flow_keeps_the_stored_folder_when_the_request_omits_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An omitted folder leaves the existing folder and replaces the deployment."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     repo = _FakeFlowRepository(flow=_make_flow(file_path, folder="daily"))
     service = _service(tmp_path, repo=repo)
@@ -268,7 +310,7 @@ async def test_save_flow_removes_the_file_when_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed registration does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     service = _service(
         tmp_path,
         deployment=_StubDeploymentClient(
@@ -294,7 +336,7 @@ async def test_save_flow_removes_the_file_when_metadata_cannot_be_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A failed metadata write does not leave the new source behind."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = RuntimeError("mongo is down")
     service = _service(tmp_path, repo=repo)
@@ -331,8 +373,7 @@ async def test_save_flow_rejects_an_invalid_name_before_touching_storage(
     assert not (tmp_path / "user_flows" / "project-1").exists()
 
 
-@pytest.mark.asyncio
-async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
+def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
     """Reading a flow returns its metadata and code."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
@@ -342,59 +383,54 @@ async def test_get_flow_returns_the_stored_source(tmp_path: Path) -> None:
         repo=_FakeFlowRepository(flow=_make_flow(file_path, description="daily run")),
     )
 
-    response = await service.get_flow("my_flow", "operator", "project-1")
+    response = service.get_flow("my_flow", "operator", "project-1")
 
     assert response.code == FLOW_CODE
     assert response.description == "daily run"
     assert response.file_path == str(file_path)
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_get_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """A flow without metadata is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).get_flow("missing", "operator", "project-1")
+        _service(tmp_path).get_flow("missing", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
+def test_get_flow_rejects_a_missing_source_file(tmp_path: Path) -> None:
     """Metadata whose file disappeared is reported as not found."""
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(file_path)))
 
     with pytest.raises(HTTPException) as exc_info:
-        await service.get_flow("my_flow", "operator", "project-1")
+        service.get_flow("my_flow", "operator", "project-1")
 
     assert exc_info.value.status_code == 404
     assert "Flow file not found" in str(exc_info.value.detail)
 
 
-@pytest.mark.asyncio
-async def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
+def test_move_flow_records_the_normalized_folder(tmp_path: Path) -> None:
     """Moving a flow rewrites its folder and nothing else."""
     repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
     service = _service(tmp_path, repo=repo)
 
-    response = await service.move_flow("my_flow", "project-1", "/daily/t1/")
+    response = service.move_flow("my_flow", "project-1", "/daily/t1/")
 
     assert repo.updated == [{"flow": repo.flow, "folder": "daily/t1"}]
     assert response.folder == "daily/t1"
     assert response.message == "Flow 'my_flow' moved to 'daily/t1'"
 
 
-@pytest.mark.asyncio
-async def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+def test_move_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
     """Moving a flow that does not exist is reported as not found."""
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path).move_flow("missing", "project-1", "daily")
+        _service(tmp_path).move_flow("missing", "project-1", "daily")
 
     assert exc_info.value.status_code == 404
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
+def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> None:
     """A summary flags flows whose source is gone."""
     present = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     present.parent.mkdir(parents=True)
@@ -406,19 +442,18 @@ async def test_list_flows_reports_whether_each_file_exists(tmp_path: Path) -> No
     ]
     service = _service(tmp_path, repo=repo)
 
-    response = await service.list_flows("operator", "project-1")
+    response = service.list_flows("operator", "project-1")
 
     assert [summary.file_exists for summary in response.flows] == [True, False]
 
 
-@pytest.mark.asyncio
-async def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
+def test_list_flows_reports_a_repository_failure(tmp_path: Path) -> None:
     """A failing flow list is reported as a server error."""
     repo = _FakeFlowRepository()
     repo.list_failure = RuntimeError("mongo is down")
 
     with pytest.raises(HTTPException) as exc_info:
-        await _service(tmp_path, repo=repo).list_flows("operator", "project-1")
+        _service(tmp_path, repo=repo).list_flows("operator", "project-1")
 
     assert exc_info.value.status_code == 500
     assert exc_info.value.detail == "Failed to list flows: mongo is down"
@@ -728,11 +763,11 @@ async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path:
 
 def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
     return {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": {"qids": ["0"]},
         "steps": [
-            {"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]},
-            {"type": "CustomOneQubit", "step_name": "t2", "tasks": [{"name": "CheckT2Echo"}]},
+            {"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]},
+            {"type": "OneQubit", "step_id": "t2", "tasks": [{"name": "CheckT2Echo"}]},
         ],
         **extra,
     }
@@ -833,6 +868,66 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
 
 
 @pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_fences_the_run_with_its_dispatch_token(
+    tmp_path: Path,
+) -> None:
+    coordinator = _StubCoordinator(parameter_schema=FENCED_APPLY_SCHEMA)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=False,
+        dispatch_token="token-1",
+    )
+
+    call = coordinator.background_calls[0]
+    assert call["parameters"].get("dispatch_token") == "token-1"
+    assert call["idempotency_key"] == "agent-candidate-apply:commit-1:token-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schema", [{"properties": {"commit_id": {}}}, None])
+async def test_execute_agent_candidate_apply_refuses_a_deployment_that_cannot_fence_it(
+    tmp_path: Path, schema: dict[str, Any] | None
+) -> None:
+    """A deployment registered before the token existed would run the apply unfenced."""
+    coordinator = _StubCoordinator(parameter_schema=schema)
+    service = _service(tmp_path, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+            dispatch_token="token-1",
+        )
+
+    assert exc_info.value.status_code == 503
+    assert "restarted" in str(exc_info.value.detail)
+    assert coordinator.background_calls == []
+
+
+@pytest.mark.asyncio
+async def test_execute_agent_candidate_apply_reports_an_unregistered_deployment(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path, coordinator=_StubCoordinator(unavailable=True))
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.execute_agent_candidate_apply(
+            project_id="project-1",
+            session_id="session-1",
+            commit_id="commit-1",
+            push_to_github=False,
+        )
+
+    assert exc_info.value.status_code == 503
+
+
+@pytest.mark.asyncio
 async def test_execute_agent_candidate_apply_reports_a_dispatch_failure(
     tmp_path: Path,
 ) -> None:
@@ -908,20 +1003,19 @@ def test_check_execution_availability_asks_for_a_chip_when_none_resolves(
     assert coordinator.availability_calls == []
 
 
-@pytest.mark.asyncio
-async def test_template_accessors_delegate_to_the_catalog() -> None:
+def test_template_accessors_delegate_to_the_catalog() -> None:
     """Templates and helper files are served from the shipped workflow tree."""
     service = FlowService(
         flow_repository=cast("MongoFlowRepository", _FakeFlowRepository()),
     )
 
-    templates = await service.list_templates()
-    helpers = await service.list_helper_files()
+    templates = service.list_templates()
+    helpers = service.list_helper_files()
 
     assert any(template.id == "full_calibration" for template in templates)
     assert "__init__.py" in helpers
-    assert await service.get_helper_file("__init__.py") is not None
-    assert (await service.get_template("full_calibration")).code
+    assert service.get_helper_file("__init__.py") is not None
+    assert service.get_template("full_calibration").code
 
 
 @pytest.mark.asyncio
@@ -930,7 +1024,7 @@ async def test_save_flow_restores_old_source_when_update_metadata_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed metadata write restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -958,7 +1052,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """On update, a failed registration restores the previous source."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -989,6 +1083,7 @@ async def test_save_flow_restores_old_source_when_update_registration_fails(
 class _StatefulFlowRepository(_FakeFlowRepository):
     """Flow repository stub whose lookups see the flows it created."""
 
+    @override
     def find_by_project_and_name(self, project_id: str, name: str) -> SimpleNamespace | None:
         """Return the flow created under this name, if any."""
         for created in self.created:
@@ -1000,6 +1095,7 @@ class _StatefulFlowRepository(_FakeFlowRepository):
 class _SlowDeploymentClient(_StubDeploymentClient):
     """Deployment client stub that yields to the event loop while registering."""
 
+    @override
     async def register(self, **kwargs: Any) -> str:
         """Pause, so a concurrent save can run while this one is in flight."""
         await asyncio.sleep(0.05)
@@ -1012,7 +1108,7 @@ async def test_create_only_save_creates_a_new_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a free name stores and registers the flow."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     service = _service(tmp_path, repo=repo)
 
@@ -1034,7 +1130,7 @@ async def test_create_only_save_rejects_an_existing_flow_without_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A create-only save of a taken name returns 409 and leaves the flow as it was."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1065,7 +1161,7 @@ async def test_create_only_save_never_replaces_a_source_without_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A flow file left without metadata still blocks a create-only save of its name."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text("# someone else's work\n", encoding="utf-8")
@@ -1092,7 +1188,7 @@ async def test_create_only_save_reports_a_concurrent_metadata_insert_as_conflict
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A unique-index violation on insert is a 409 and removes the file this save wrote."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _FakeFlowRepository()
     repo.create_failure = DuplicateKeyError("E11000 duplicate key")
     service = _service(tmp_path, repo=repo)
@@ -1114,7 +1210,7 @@ async def test_concurrent_create_only_saves_create_the_flow_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Of two concurrent create-only saves of one name, one wins and the other gets 409."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     repo = _StatefulFlowRepository()
     deployment = _SlowDeploymentClient()
     service = _service(tmp_path, repo=repo, deployment=deployment)
@@ -1152,12 +1248,13 @@ async def test_create_only_save_waits_for_a_save_in_another_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A save holding the lock in another process finishes first; the create-only save then 409s."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     project_dir = tmp_path / "user_flows" / "project-1"
     project_dir.mkdir(parents=True)
     file_path = project_dir / "my_flow.py"
     ready = tmp_path / "ready"
-    holder = subprocess.Popen(  # noqa: S603
+    # Popen only spawns; the test needs a real second process holding the lock.
+    holder = subprocess.Popen(  # noqa: S603, ASYNC220
         [
             sys.executable,
             "-c",
@@ -1205,7 +1302,7 @@ async def test_save_without_create_only_still_overwrites_an_existing_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The default save keeps its overwrite behavior for the flow editor."""
-    monkeypatch.setattr(flow_service_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
     file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
     file_path.parent.mkdir(parents=True)
     file_path.write_text(FLOW_CODE, encoding="utf-8")
@@ -1258,7 +1355,7 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
 PAIR_FLOW = """
 def my_flow(username, chip_id, schedule, project_id=None):
     targets = CouplingTargets(pairs=[pair for group in schedule for pair in group])
-    steps = [GenerateCRSchedule(), TwoQubitCalibration()]
+    steps = [GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]
     return CalibService(username, chip_id, project_id=project_id).run(targets, steps=steps)
 """
 
@@ -1274,16 +1371,15 @@ def _pair_service(tmp_path: Path, coordinator: _StubCoordinator, **flow: Any) ->
     )
 
 
-@pytest.mark.asyncio
-async def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
+def test_get_flow_offers_pairs_only_for_automatic_coupling_flows(tmp_path: Path) -> None:
     coordinator = _StubCoordinator()
-    response = await _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
+    response = _pair_service(tmp_path, coordinator).get_flow("my_flow", "op", "project-1")
     assert response.target_modes == ["coupling_pairs"]
     assert response.target_defaults is None
 
     (tmp_path / "my_flow.py").write_text(FLOW_CODE)
     service = _service(tmp_path, repo=_FakeFlowRepository(flow=_make_flow(tmp_path / "my_flow.py")))
-    assert (await service.get_flow("my_flow", "op", "project-1")).target_modes == [
+    assert service.get_flow("my_flow", "op", "project-1").target_modes == [
         "mux_ids",
         "qids",
     ]
@@ -1359,3 +1455,283 @@ async def test_pair_override_is_rejected_for_qubit_flows(tmp_path: Path) -> None
     with pytest.raises(HTTPException, match="does not accept coupling_pairs"):
         await service.execute_flow("my_flow", request, "user", "project-1")
     assert coordinator.run_calls == []
+
+
+def test_list_flows_hides_archived_flows_unless_asked(tmp_path: Path) -> None:
+    """The archive filter is passed to the repository and reported on each summary."""
+    repo = _FakeFlowRepository()
+    repo.listed = [_make_flow(Path("/tmp/a.py"), is_archived=True, archived_at=TIMESTAMP)]
+    service = _service(tmp_path, repo=repo)
+
+    service.list_flows("operator", "project-1")
+    response = service.list_flows("operator", "project-1", include_archived=True)
+
+    assert repo.list_include_archived == [False, True]
+    assert response.flows[0].is_archived is True
+    assert response.flows[0].archived_at == TIMESTAMP
+
+
+def test_get_flow_reports_the_archive_state(tmp_path: Path) -> None:
+    """An archived flow stays readable and says it is archived."""
+    file_path = tmp_path / "user_flows" / "project-1" / "my_flow.py"
+    file_path.parent.mkdir(parents=True)
+    file_path.write_text(FLOW_CODE, encoding="utf-8")
+    flow = _make_flow(file_path, is_archived=True, archived_at=TIMESTAMP)
+    service = _service(tmp_path, repo=_FakeFlowRepository(flow=flow))
+
+    response = service.get_flow("my_flow", "operator", "project-1")
+
+    assert response.is_archived is True
+    assert response.archived_at == TIMESTAMP
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_pauses_schedules_and_marks_the_flow(tmp_path: Path) -> None:
+    """Archiving pauses the deployment's cron schedules before recording the archive."""
+    repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
+    coordinator = _StubCoordinator()
+    coordinator.paused_count = 2
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert coordinator.paused_deployments == ["deployment-1"]
+    assert repo.archived_calls == [True]
+    assert response.is_archived is True
+    assert response.archived_at == TIMESTAMP
+    assert response.paused_schedules == 2
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_without_deployment_pauses_nothing(tmp_path: Path) -> None:
+    """A flow with no deployment is archived without touching Prefect."""
+    repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py"), deployment_id=None))
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert coordinator.paused_deployments == []
+    assert response.paused_schedules == 0
+
+
+@pytest.mark.asyncio
+async def test_restore_flow_clears_the_archive(tmp_path: Path) -> None:
+    """Restoring clears the archive without touching schedules."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True, archived_at=TIMESTAMP)
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=False)
+
+    assert coordinator.paused_deployments == []
+    assert repo.archived_calls == [False]
+    assert response.is_archived is False
+    assert response.archived_at is None
+    assert response.message == "Flow 'my_flow' restored successfully"
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_retry_pauses_again_and_keeps_the_archive_time(tmp_path: Path) -> None:
+    """Archiving an archived flow pauses its schedules again without re-recording the archive."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True, archived_at=TIMESTAMP)
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    coordinator.paused_count = 1
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert coordinator.paused_deployments == ["deployment-1"]
+    assert repo.archived_calls == []
+    assert response.is_archived is True
+    assert response.archived_at == TIMESTAMP
+    assert response.paused_schedules == 1
+
+
+@pytest.mark.asyncio
+async def test_restore_of_an_active_flow_changes_nothing(tmp_path: Path) -> None:
+    """Restoring a flow that is not archived is returned unchanged."""
+    repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=False)
+
+    assert repo.archived_calls == []
+    assert coordinator.paused_deployments == []
+    assert response.is_archived is False
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_is_refused_when_schedules_cannot_be_paused(tmp_path: Path) -> None:
+    """A Prefect failure while pausing rolls the recorded archive back and answers 503."""
+    repo = _FakeFlowRepository(flow=_make_flow(Path("/tmp/my_flow.py")))
+    coordinator = _StubCoordinator()
+    coordinator.pause_failure = SchedulePauseError("deployment-1")
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 503
+    assert "archive state was not changed" in str(exc_info.value.detail)
+    assert repo.archived_calls == [True, False]
+    assert repo.flow is not None
+    assert repo.flow.is_archived is False
+    assert repo.flow.archived_at is None
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_rejects_an_unknown_flow(tmp_path: Path) -> None:
+    """Archiving an unknown flow is reported as not found."""
+    with pytest.raises(HTTPException) as exc_info:
+        await _service(tmp_path).archive_flow("missing", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_archived_flow_cannot_be_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Saving over an archived flow is refused before its source or deployment change."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True)
+    repo = _FakeFlowRepository(flow=flow)
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.save_flow(
+            SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
+            "operator",
+            "project-1",
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+    assert deployment.calls == []
+    assert repo.updated == []
+    assert not (tmp_path / "user_flows" / "project-1" / "my_flow.py").exists()
+
+
+def test_archived_flow_cannot_be_moved(tmp_path: Path) -> None:
+    """Moving an archived flow is refused."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True)
+    repo = _FakeFlowRepository(flow=flow)
+
+    with pytest.raises(HTTPException) as exc_info:
+        _service(tmp_path, repo=repo).move_flow("my_flow", "project-1", "daily")
+
+    assert exc_info.value.status_code == 400
+    assert repo.updated == []
+
+
+def test_archived_flow_cannot_be_executed(tmp_path: Path) -> None:
+    """Preparing a run of an archived flow is refused before anything is dispatched."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True)
+    service = _service(tmp_path, repo=_FakeFlowRepository(flow=flow))
+
+    with pytest.raises(HTTPException) as exc_info:
+        service.prepare_flow_run(
+            "my_flow", ExecuteFlowRequest(parameters={}), "operator", "project-1"
+        )
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_flow_archived_after_preparation_is_not_dispatched(tmp_path: Path) -> None:
+    """An archive that lands between preparing and launching the run stops the launch."""
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+    prepared = service.prepare_flow_run(
+        "my_flow", ExecuteFlowRequest(parameters={}), "operator", "project-1"
+    )
+    flow.is_archived = True
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.dispatch_flow_run(prepared)
+
+    assert exc_info.value.status_code == 400
+    assert "archived" in str(exc_info.value.detail)
+    assert coordinator.run_calls == []
+
+
+@pytest.mark.asyncio
+async def test_archive_retry_failure_keeps_an_archived_flow_archived(tmp_path: Path) -> None:
+    """A Prefect failure on a retried archive answers 503 and leaves the archive as it was."""
+    flow = _make_flow(Path("/tmp/my_flow.py"), is_archived=True, archived_at=TIMESTAMP)
+    repo = _FakeFlowRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    coordinator.pause_failure = SchedulePauseError("deployment-1")
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 503
+    assert "archive state was not changed" in str(exc_info.value.detail)
+    assert repo.archived_calls == []
+    assert flow.is_archived is True
+    assert flow.archived_at == TIMESTAMP
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_records_the_archive_before_stopping_schedules(tmp_path: Path) -> None:
+    """Schedules are stopped only once the archive is stored.
+
+    A schedule written just before the archive is stored is still stopped by the pause that
+    follows, and one written after it sees the archive on its own re-check.
+    """
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    repo = _FakeFlowRepository(flow=flow)
+    archived_when_paused: list[bool] = []
+
+    class _OrderCoordinator(_StubCoordinator):
+        @override
+        async def pause_deployment_schedules(self, deployment_id: str) -> int:
+            archived_when_paused.append(flow.is_archived)
+            return 1
+
+    service = _service(tmp_path, repo=repo, coordinator=_OrderCoordinator())
+
+    response = await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert archived_when_paused == [True]
+    assert repo.archived_calls == [True]
+    assert response.is_archived is True
+    assert response.paused_schedules == 1
+
+
+@pytest.mark.asyncio
+async def test_archive_flow_stays_archived_when_the_rollback_fails(tmp_path: Path) -> None:
+    """A rollback that cannot be stored leaves the flow archived and says so in the 503."""
+    flow = _make_flow(Path("/tmp/my_flow.py"))
+    calls: list[bool] = []
+
+    class _NoRollbackRepository(_FakeFlowRepository):
+        @override
+        def set_archived(self, flow: SimpleNamespace, *, is_archived: bool) -> SimpleNamespace:
+            calls.append(is_archived)
+            if not is_archived:
+                raise RuntimeError("mongo down")
+            return super().set_archived(flow, is_archived=is_archived)
+
+    repo = _NoRollbackRepository(flow=flow)
+    coordinator = _StubCoordinator()
+    coordinator.pause_failure = SchedulePauseError("deployment-1")
+    service = _service(tmp_path, repo=repo, coordinator=coordinator)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.archive_flow("my_flow", "operator", "project-1", archived=True)
+
+    assert exc_info.value.status_code == 503
+    assert "stays archived" in str(exc_info.value.detail)
+    assert calls == [True, False]
+    assert flow.is_archived is True

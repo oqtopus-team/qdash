@@ -85,15 +85,13 @@ def _check_pair_pipeline(steps: Sequence[Step]) -> None:
     """Reject pipelines that could run pairs other than the selected ones."""
     from qdash.workflow.service import steps as builtin
 
-    pair_steps = {builtin.CustomTwoQubit, builtin.TwoQubitCalibration}
+    pair_steps = {builtin.TwoQubit}
     known = {
         *pair_steps,
         builtin.GenerateCRSchedule,
         builtin.BringUp,
         builtin.ConfigureAll,
-        builtin.CustomOneQubit,
-        builtin.OneQubitCheck,
-        builtin.OneQubitFineTune,
+        builtin.OneQubit,
         builtin.FilterByMetric,
         builtin.FilterByStatus,
     }
@@ -103,6 +101,4 @@ def _check_pair_pipeline(steps: Sequence[Step]) -> None:
             f"Coupling pair overrides require built-in steps only; got {', '.join(custom)}"
         )
     if not any(type(step) in pair_steps for step in steps):
-        raise ValueError(
-            "Coupling pair overrides require a CustomTwoQubit or TwoQubitCalibration step"
-        )
+        raise ValueError("Coupling pair overrides require a TwoQubit step")

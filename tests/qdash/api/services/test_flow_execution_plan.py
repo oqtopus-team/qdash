@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -10,15 +10,15 @@ from typing import Any, cast
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.services.flow_service.execution_plan import (
+from qdash.api.services.flow.execution_plan import (
     manual_step_literals,
     resolve_execution_plan,
     uses_manual_rounds,
 )
-from qdash.api.services.flow_service.plan_preview import build_execution_plan
-from qdash.api.services.flow_service.service import FlowService
-from qdash.api.services.flow_service.source_store import FlowSourceStore
-from qdash.api.services.flow_service.target_defaults import supported_target_modes
+from qdash.api.services.flow.plan_preview import build_execution_plan
+from qdash.api.services.flow.service import FlowService
+from qdash.api.services.flow.source_store import FlowSourceStore
+from qdash.api.services.flow.target_defaults import supported_target_modes
 from qdash.api.services.manual_round_checks import ChipRoundModel
 from qdash.common.mux_mapping import MuxMapping
 from tests.qdash.api.services.test_flow_service import (
@@ -28,7 +28,7 @@ from tests.qdash.api.services.test_flow_service import (
     _StubDeploymentClient,
 )
 
-UPDATED = datetime(2026, 11, 1, tzinfo=timezone.utc)
+UPDATED = datetime(2026, 11, 1, tzinfo=UTC)
 WIRING = [
     {"mux": mux, "ctrl": [f"Q{mux}A-2"], "read_out": f"Q{mux}A-1", "read_in": f"Q{mux}A-0"}
     for mux in range(4)
@@ -41,6 +41,7 @@ from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService
 from qdash.workflow.service.steps import *
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
 """
 
 MANUAL = (
@@ -52,8 +53,8 @@ ROUNDS = [["0", "8"], ["1", "9"]]
 @flow
 def my_flow(username, chip_id, project_id=None, flow_name=None, use_pairs=True):
     cal = CalibService(username, chip_id, project_id=project_id, flow_name=flow_name)
-    one = CustomOneQubit(
-        step_name="rabi",
+    one = OneQubit(
+        step_id="rabi",
         execution_mode="manual",
         rounds=ROUNDS,
         tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1", call_id="t1")],
@@ -62,8 +63,8 @@ def my_flow(username, chip_id, project_id=None, flow_name=None, use_pairs=True):
     if use_pairs:
         steps = [
             one,
-            CustomTwoQubit(
-                step_name="cr",
+            TwoQubit(
+                step_id="cr",
                 execution_mode="manual",
                 rounds=[[("0", "1"), ("8", "9")]],
                 tasks=[TaskCall(name="CheckCrossResonance")],
@@ -158,18 +159,18 @@ def test_automatic_steps_are_described_not_computed() -> None:
         """
 cal = CalibService(username, chip_id)
 cal.run(MuxTargets([0, 1]), steps=[
-    OneQubitCheck(),
+    OneQubit(step_id="one_qubit_check", tasks=CHECK_1Q_TASKS),
     FilterByStatus(),
-    CustomOneQubit(step_name="ramsey", tasks=[TaskCall(name="CheckRamsey")], execution_mode="parallel_by_mux"),
+    OneQubit(step_id="ramsey", tasks=[TaskCall(name="CheckRamsey")], execution_mode="parallel_by_mux"),
     GenerateCRSchedule(max_parallel_ops=3),
-    TwoQubitCalibration(max_parallel_ops=4),
+    TwoQubit(tasks=FULL_2Q_TASKS, max_parallel_ops=4),
 ])
 """
     )
     plan = _plan(code)
     assert plan.status == "resolved"
     check, status, ramsey, schedule, full = plan.runs[0].steps
-    assert (check.schedule, check.rounds, check.tasks[:1]) == ("automatic", [], ["CheckRabi"])
+    assert (check.schedule, check.rounds, check.name) == ("automatic", [], "one_qubit_check")
     assert "at run time" in check.summary
     assert status.schedule == "none"
     assert ramsey.execution_mode == "parallel_by_mux" and ramsey.rounds == []
@@ -185,17 +186,17 @@ cal.run(MuxTargets([0, 1]), steps=[
     ("body", "signature", "reason"),
     [
         (
-            "cal = CalibService(username, chip_id)\nif flag:\n    cal.run(QubitTargets(['0']), [OneQubitCheck()])",
+            "cal = CalibService(username, chip_id)\nif flag:\n    cal.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id, flag",
             "if statement whose condition is only known at run time",
         ),
         (
-            "cal = CalibService(username, chip_id)\nfor qid in ['0', '1']:\n    cal.run(QubitTargets([qid]), [OneQubitCheck()])",
+            "cal = CalibService(username, chip_id)\nfor qid in ['0', '1']:\n    cal.run(QubitTargets([qid]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id",
             "inside a for block",
         ),
         (
-            "cal = CalibService(username, chip_id)\nsteps = [OneQubitCheck()]\nsteps.append(OneQubitFineTune())\ncal.run(QubitTargets(['0']), steps)",
+            "cal = CalibService(username, chip_id)\nsteps = [OneQubit(tasks=[TaskCall(name='CheckRabi')])]\nsteps.append(OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')]))\ncal.run(QubitTargets(['0']), steps)",
             "username, chip_id",
             "step list 'steps' is built or changed at run time",
         ),
@@ -205,12 +206,12 @@ cal.run(MuxTargets([0, 1]), steps=[
             "calls make_steps(), which is not followed",
         ),
         (
-            "cal = CalibService(username, chip_id)\ncal.run(QubitTargets(['0']), [CustomOneQubit(tasks=[], execution_mode=mode)])",
+            "cal = CalibService(username, chip_id)\ncal.run(QubitTargets(['0']), [OneQubit(tasks=[], execution_mode=mode)])",
             "username, chip_id, mode",
-            "execution_mode of CustomOneQubit(...) is not a literal value",
+            "execution_mode of OneQubit(...) is not a literal value",
         ),
         (
-            "cal = CalibService(username, chip_id)\n[cal.run(QubitTargets([q]), [OneQubitCheck()]) for q in '01']",
+            "cal = CalibService(username, chip_id)\n[cal.run(QubitTargets([q]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])]) for q in '01']",
             "username, chip_id",
             "comprehension",
         ),
@@ -226,8 +227,8 @@ def test_dynamic_sources_are_unresolved_without_a_partial_plan(
     assert plan.runs == []
 
 
-RUN = "cal.run(QubitTargets(['0']), [OneQubitCheck()])"
-RUN_TWO = "cal.run(QubitTargets(['1']), [OneQubitFineTune()])"
+RUN = "cal.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])"
+RUN_TWO = "cal.run(QubitTargets(['1']), [OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')])])"
 
 
 @pytest.mark.parametrize(
@@ -331,7 +332,7 @@ RUN_TWO = "cal.run(QubitTargets(['1']), [OneQubitFineTune()])"
             "sys.exit(), which is not followed",
         ),
         (
-            "cal = CalibService(username, chip_id)\nother = cal\nother.run(QubitTargets(['0']), [OneQubitCheck()])",
+            "cal = CalibService(username, chip_id)\nother = cal\nother.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id",
             {},
             "other.run(), which is not a CalibrationSession",
@@ -377,7 +378,7 @@ if not qids:
     raise ValueError("qids is required")
 assert len(qids) < 64
 cal = CalibService(username, chip_id)
-cal.run(QubitTargets(qids), [OneQubitCheck()])
+cal.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
 """,
         "username, chip_id, qids",
     )
@@ -395,7 +396,7 @@ def test_targets_the_dialog_may_override_are_not_read_from_saved_parameters() ->
 if qids is None:
     raise ValueError("qids is required")
 cal = CalibService(username, chip_id)
-cal.run(QubitTargets(qids), [OneQubitCheck()])
+cal.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
 """,
         "username, chip_id, qids=None",
     )
@@ -403,8 +404,8 @@ cal.run(QubitTargets(qids), [OneQubitCheck()])
     assert plan.status == "resolved" and plan.runs[0].targets is None
     # With manual rounds no override is accepted, so the saved value decides.
     manual = code.replace(
-        "[OneQubitCheck()]",
-        "[CustomOneQubit(tasks=[TaskCall(name='CheckRabi')], execution_mode='manual', rounds=[['0']])]",
+        "[OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])]",
+        "[OneQubit(tasks=[TaskCall(name='CheckRabi')], execution_mode='manual', rounds=[['0']])]",
     )
     plan = _plan(manual, {"qids": None})
     assert plan.status == "unresolved" and "raises an exception at line" in (plan.reason or "")
@@ -454,9 +455,9 @@ def test_candidates_are_checked_only_while_the_targets_are_still_the_candidates(
         """
 cal = CalibService(username, chip_id)
 cal.run(QubitTargets(["0", "8", "4"]), steps=[
-    CustomOneQubit(step_name="a", tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"]]),
+    OneQubit(step_id="a", tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"]]),
     FilterByStatus(),
-    CustomOneQubit(step_name="b", tasks=[TaskCall(name="CheckT1")], execution_mode="manual", rounds=[["0"]]),
+    OneQubit(step_id="b", tasks=[TaskCall(name="CheckT1")], execution_mode="manual", rounds=[["0"]]),
 ])
 """
     )
@@ -473,7 +474,7 @@ def test_mux_targets_use_the_wiring_and_missing_wiring_is_reported() -> None:
         """
 cal = CalibService(username, chip_id)
 cal.run(MuxTargets([0, 2], exclude_qids=["2", "3", "10", "11"]), steps=[
-    CustomOneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]),
+    OneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]),
 ])
 """
     )
@@ -487,8 +488,8 @@ def test_known_invalid_manual_literals_block_an_unresolved_plan() -> None:
     code = _source(
         """
 cal = CalibService(username, chip_id)
-steps = [CustomTwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], execution_mode="manual", rounds=[[("0", "0")]], max_parallel_ops=4)]
-steps.append(OneQubitCheck())
+steps = [TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], execution_mode="manual", rounds=[[("0", "0")]], max_parallel_ops=4)]
+steps.append(OneQubit(tasks=[TaskCall(name='CheckRabi')]))
 cal.run(QubitTargets(["0"]), steps)
 """
     )
@@ -546,8 +547,7 @@ def _service(tmp_path: Path, code: str, chips: set[str]) -> tuple[FlowService, A
     return service, repo, chip_repo
 
 
-@pytest.mark.asyncio
-async def test_service_previews_the_saved_source_read_only(
+def test_service_previews_the_saved_source_read_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
@@ -556,7 +556,7 @@ async def test_service_previews_the_saved_source_read_only(
     service, repo, chips = _service(tmp_path, MANUAL, {"chip-1"})
     before = (tmp_path / "my_flow.py").read_text()
 
-    plan = await service.get_execution_plan("my_flow", "alice", "project-1", None)
+    plan = service.get_execution_plan("my_flow", "alice", "project-1", None)
 
     assert plan.status == "resolved" and plan.chip_id == "chip-1"
     assert plan.source_updated_at == UPDATED
@@ -566,17 +566,16 @@ async def test_service_previews_the_saved_source_read_only(
     assert (tmp_path / "my_flow.py").read_text() == before
 
 
-@pytest.mark.asyncio
-async def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
+def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
     with pytest.raises(HTTPException) as error:
-        await service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
+        service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
     assert error.value.status_code == 404 and "other-chip" in str(error.value.detail)
 
     empty, _, _ = _service(tmp_path, MANUAL, set())
     cast("Any", empty)._flow_repo.flow = None
     with pytest.raises(HTTPException) as error:
-        await empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
+        empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
     assert error.value.status_code == 404
 
 
@@ -617,7 +616,7 @@ def _sparse_source(rounds: str) -> str:
         f"""
 cal = CalibService(username, chip_id)
 cal.run(MuxTargets([9, 2], exclude_qids=["38"]), steps=[
-    CustomOneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds={rounds}),
+    OneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds={rounds}),
 ])
 """
     )
@@ -680,11 +679,10 @@ def test_round_model_keeps_an_unusable_topology_as_an_error(
     assert model.mapping_error is not None and "Topology 'gone' not found" in model.mapping_error
 
 
-@pytest.mark.asyncio
-async def test_service_preview_uses_the_topology_of_the_chip_it_read(
+def test_service_preview_uses_the_topology_of_the_chip_it_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.api.services.flow_service import service as service_module
+    from qdash.api.services.flow import service as service_module
 
     wiring = SPARSE_MODEL.wiring
     monkeypatch.setattr(
@@ -701,7 +699,7 @@ async def test_service_preview_uses_the_topology_of_the_chip_it_read(
     service, _, chips = _service(tmp_path, _sparse_source('[["36", "41"], ["5"]]'), {"chip-1"})
     chips.topology_id = "synthetic-sparse"
 
-    plan = await service.get_execution_plan("my_flow", "alice", "project-1", None)
+    plan = service.get_execution_plan("my_flow", "alice", "project-1", None)
 
     assert requested == ["synthetic-sparse"]
     assert plan.status == "invalid"
@@ -715,7 +713,7 @@ async def test_service_preview_uses_the_topology_of_the_chip_it_read(
 def test_automatic_preview_distinguishes_pair_selection(target):
     plan = _plan(
         _source(
-            f"cal = CalibService(username, chip_id)\ncal.run({target}, [TwoQubitCalibration(max_parallel_ops=2)])"
+            f"cal = CalibService(username, chip_id)\ncal.run({target}, [TwoQubit(tasks=[TaskCall(name='CheckCrossResonance')], max_parallel_ops=2)])"
         )
     )
     assert plan.status == "resolved"

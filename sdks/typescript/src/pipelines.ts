@@ -5,6 +5,7 @@ import type {
   ExecutePipelineResponse,
   ExecutionResponseDetail,
   PipelineCatalogResponse,
+  PipelinePlanResponse,
   PipelineTargets,
   ReportedLaunchOrigin,
   ValidatePipelineResponse,
@@ -14,8 +15,8 @@ import { Run, type Executions, type WaitOptions } from "./runs.js";
 import { QDashPreflightError } from "./errors.js";
 
 /**
- * A spec the pipeline routes accept: a typed version 2 spec, or any JSON object
- * (for example a stored version 1 spec), sent unchanged.
+ * A spec the pipeline routes accept: a typed version 3 spec, or any JSON object sent
+ * unchanged. The server rejects an older spec version with the changes it needs.
  */
 export type PipelineSpecInput = CalibrationPipelineSpec | Record<string, unknown>;
 
@@ -92,6 +93,61 @@ function recording(options: PipelineRecording | undefined): RecordingFields {
   };
 }
 
+/** Where `Pipelines.executePlan` runs a stored plan, and the review it was approved as. */
+export interface PipelinePlanTarget {
+  /** Must be the plan's chip. */
+  chipId: string;
+  /** Must be the plan's backend when given. */
+  backendName?: string;
+  /**
+   * The `review_digest` of the plan the person approved, taken from what they were shown
+   * (never from model or user input). The server refuses a plan that no longer has it.
+   */
+  expectedReviewDigest: string;
+}
+
+/**
+ * Check that a recorded dispatch is the one asked for: a response that does not echo the
+ * session, the recorded run, the decision, or (for a plan) the plan and its review digest
+ * may have started without them, so it is unknown rather than an error to retry.
+ */
+function checkRecorded(
+  kind: string,
+  answer: Parameters<typeof resultUnknown>[1] & { data: ExecutePipelineResponse },
+  recorded: RecordingFields,
+  sessionId: string | undefined,
+  plan?: { planId: string; reviewDigest: string },
+  requireRecording = true,
+): void {
+  const response = answer.data;
+  const runId = response?.pipeline_run_id;
+  const isRecorded = typeof runId === "string" && !!runId.trim() && typeof response.calibration_session_id === "string";
+  if (requireRecording && (!isRecorded || (sessionId && response.calibration_session_id !== sessionId))) {
+    throw resultUnknown(
+      `${kind} result unknown: the execution may have started without its association. ` +
+        "Do not retry automatically or use a new key; reconcile the execution first.",
+      answer,
+    );
+  }
+  // A server that drops the decision would record the run without its intent.
+  const decisionId = recorded.decision_id;
+  if (decisionId && response.decision_id !== decisionId) {
+    throw resultUnknown(
+      `${kind} result unknown: the run may have been recorded without its decision ${decisionId}. ` +
+        "Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.",
+      answer,
+    );
+  }
+  // A server that does not run plans by reference, or ran another review, answers without them.
+  if (plan && (response.plan_id !== plan.planId || response.review_digest !== plan.reviewDigest)) {
+    throw resultUnknown(
+      `${kind} result unknown: the response does not confirm plan ${plan.planId} with review digest ` +
+        `${plan.reviewDigest}. Do not retry automatically or use a new key; reconcile the execution first.`,
+      answer,
+    );
+  }
+}
+
 /** A dispatched pipeline execution, returned by `Pipelines.execute`. */
 export class PipelineRun {
   constructor(
@@ -148,7 +204,7 @@ export class Pipelines {
   }
 
   /**
-   * Dispatch a spec as one execution, which measures on the hardware. The server
+   * Dispatch a hardware pipeline run. Each reached step creates an execution. The server
    * validates it again and answers 422 (`QDashValidationError`) with the same
    * problems. The run belongs to the session's project, or to the server's
    * default project for the user when none is configured. Returns once
@@ -173,17 +229,7 @@ export class Pipelines {
   ): Promise<PipelineRun> {
     const recorded = recording(recordIn);
     const sessionId = recordIn?.calibrationSessionId;
-    if (sessionId) {
-      try {
-        await this.preflightSession(sessionId, target.chipId);
-      } catch (cause) {
-        if (cause instanceof QDashPreflightError) throw cause;
-        throw new QDashPreflightError(
-          "Calibration session preflight failed; nothing dispatched. Check API connectivity, credentials and server compatibility.",
-          { cause },
-        );
-      }
-    }
+    if (sessionId) await preflightCalibrationSession(this.context, sessionId, target.chipId);
     const answer = await dispatch("Pipeline", () =>
       this.context.api.calibrationPipeline
         .executeCalibrationPipeline(
@@ -196,46 +242,132 @@ export class Pipelines {
         )
         .withRawResponse(),
     );
-    const response = answer.data;
-    if (recordIn) {
-      // A server that predates run recording ignores the fields and launches anyway.
-      const runId = response?.pipeline_run_id;
-      const isRecorded = typeof runId === "string" && !!runId.trim() && typeof response.calibration_session_id === "string";
-      if (!isRecorded || (sessionId && response.calibration_session_id !== sessionId)) {
-        throw resultUnknown(
-          "Pipeline result unknown: the execution may have started without its association. " +
-            "Do not retry automatically or use a new key; reconcile the execution first.",
-          answer,
-        );
-      }
-      // A server that drops the decision would record the run without its intent.
-      // Compare with the decision that was sent: the caller may change `recordIn` meanwhile.
-      const decisionId = recorded.decision_id;
-      if (decisionId && response.decision_id !== decisionId) {
-        throw resultUnknown(
-          `Pipeline result unknown: the run may have been recorded without its decision ${decisionId}. ` +
-            "Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.",
-          answer,
-        );
-      }
-    }
-    return new PipelineRun(this.executions, response);
+    // A server that predates run recording ignores the fields and launches anyway. The
+    // decision compared is the one sent: the caller may change `recordIn` meanwhile.
+    if (recordIn) checkRecorded("Pipeline", answer, recorded, sessionId);
+    return new PipelineRun(this.executions, answer.data);
   }
 
   /**
-   * Prove the server records sessions before an associated write; nothing is sent otherwise.
+   * Validate `spec` and store it as a plan to approve and run by reference. Nothing is run,
+   * reserved or recorded in a session; an invalid spec is a `QDashValidationError` (422) with
+   * its problems and stores nothing. The spec is checked as `validate` checks it, after every
+   * default task list is written out, so a spec that omits `tasks` can be refused here
+   * although `validate` accepts it (for example when the backend lacks a default task). The
+   * plan holds the normalized spec with those task lists, the qubits its targets resolve to,
+   * the resolved calls and its `review_digest`; it expires after 24 hours and is never renewed.
    *
-   * Reads the session list, never the session detail: reading the detail of an open automatic
-   * session closes it when its work has ended, which would make the launch that follows fail.
-   * The list has no side effects and arrived with the same server release as the recording
-   * fields. Only the signed-in user's sessions on the chip are listed: the server starts work
-   * only in those, and an idempotent replay is always in one. Closed sessions are included, so
-   * a replay into one still reaches the server, which decides whether a run may start.
+   * `idempotencyKey` names this creation (one per tool call, for example) while the plan is
+   * stored (until seven days after it expires): repeating it with the same request returns the
+   * same plan (`replayed`), with another request is a `QDashConflictError`, and once the plan
+   * expired is an error (410). After the plan is deleted, the same key creates a new plan with
+   * a new ID that needs its own approval. Sent once; a transport error is thrown, and repeating
+   * the call with the same key is then safe.
    */
-  private async preflightSession(sessionId: string, chipId: string): Promise<void> {
+  createPlan(
+    spec: PipelineSpecInput,
+    target: PipelineTarget,
+    options: { idempotencyKey: string },
+  ): Promise<PipelinePlanResponse> {
+    if (typeof options?.idempotencyKey !== "string" || !options.idempotencyKey.trim()) {
+      throw new TypeError("idempotencyKey must be a non-empty string");
+    }
+    return call(() =>
+      this.context.api.calibrationPipeline.createCalibrationPipelinePlan(
+        { ...request(spec, target), idempotency_key: options.idempotencyKey },
+        writeOptions(),
+      ),
+    );
+  }
+
+  /**
+   * A stored plan of the signed-in user, with its review content; `expired` says whether it
+   * can still run. Another user's plan is `QDashNotFoundError`.
+   */
+  getPlan(planId: string): Promise<PipelinePlanResponse> {
+    if (typeof planId !== "string" || !planId.trim()) throw new TypeError("planId must be a non-empty string");
+    return read(this.context.reads, (requestOptions) =>
+      this.context.api.calibrationPipeline.getCalibrationPipelinePlan({ plan_id: planId }, requestOptions),
+    );
+  }
+
+  /**
+   * Run a stored plan exactly as it was approved: the server refuses it when it expired, is
+   * for another chip or backend, no longer has `expectedReviewDigest`, or resolves to other
+   * content now. Recording, retries and errors are those of `execute`; a retry with the same
+   * key returns the recorded run even after the plan expired. A response that does not echo
+   * the plan and its review digest (and the session, run and decision of `recordIn`) throws
+   * `QDashResultUnknownError`: reconcile instead of retrying.
+   */
+  async executePlan(
+    planId: string,
+    target: PipelinePlanTarget,
+    recordIn?: PipelineRecording,
+    options: PipelineLaunchOptions = {},
+  ): Promise<PipelineRun> {
+    if (typeof planId !== "string" || !planId.trim()) throw new TypeError("planId must be a non-empty string");
+    const digest = target.expectedReviewDigest;
+    if (typeof digest !== "string" || !digest.trim()) throw new TypeError("expectedReviewDigest must be a non-empty string");
+    const recorded = recording(recordIn);
+    const sessionId = recordIn?.calibrationSessionId;
+    if (sessionId) await preflightCalibrationSession(this.context, sessionId, target.chipId);
+    const answer = await dispatch("Pipeline plan", () =>
+      this.context.api.calibrationPipeline
+        .executeCalibrationPipelinePlan(
+          {
+            plan_id: planId,
+            chip_id: target.chipId,
+            expected_review_digest: digest,
+            ...(target.backendName ? { backend_name: target.backendName } : {}),
+            ...recorded,
+            ...(options.reportedOrigin ? { reported_origin: options.reportedOrigin } : {}),
+          },
+          writeOptions(),
+        )
+        .withRawResponse(),
+    );
+    // The plan is always echoed: a server that ignored it may have run something else.
+    checkRecorded(
+      "Pipeline plan",
+      answer,
+      recorded,
+      sessionId,
+      { planId, reviewDigest: digest },
+      recordIn !== undefined,
+    );
+    return new PipelineRun(this.executions, answer.data);
+  }
+}
+
+// Sessions read per page by the preflight, and the last offset the list accepts.
+const SESSION_PAGE = 100;
+const MAX_SESSION_SKIP = 10_000;
+
+/**
+ * Prove the server records sessions before an associated write; nothing is sent otherwise.
+ *
+ * Reads the session list, never the session detail: reading the detail of an open automatic
+ * session closes it when its work has ended, which would make the write that follows fail.
+ * The list has no side effects and arrived with the same server release as the recording
+ * fields. Only the signed-in user's sessions on the chip are listed: the server starts work
+ * only in those, and an idempotent replay is always in one. Closed sessions are included, so
+ * a replay into one still reaches the server, which decides whether work may start.
+ * Any failure, including a failed read, is a `QDashPreflightError` whose `cause` is the
+ * failure; a caller's abort rejects with the signal's reason.
+ */
+export async function preflightCalibrationSession(
+  context: Context,
+  sessionId: string,
+  chipId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (typeof sessionId !== "string" || !sessionId.trim()) {
+    throw new QDashPreflightError("Calibration session preflight failed: the session ID is empty; nothing dispatched.");
+  }
+  try {
     for (let skip = 0; skip <= MAX_SESSION_SKIP; skip += SESSION_PAGE) {
-      const page = await read(this.context.reads, (requestOptions) =>
-        this.context.api.calibrationSession.listCalibrationSessions(
+      const page = await read({ ...context.reads, ...(signal ? { signal } : {}) }, (requestOptions) =>
+        context.api.calibrationSession.listCalibrationSessions(
           { chip_id: chipId, mine: true, limit: SESSION_PAGE, skip },
           requestOptions,
         ),
@@ -249,16 +381,18 @@ export class Pipelines {
       }
       if (page.has_more !== true || items.length === 0) break;
     }
+  } catch (cause) {
+    if (signal?.aborted) throw signal.reason ?? cause;
     throw new QDashPreflightError(
-      `Calibration session preflight failed: ${sessionId} is not a session of yours on chip ${chipId}, ` +
-        "or the server cannot record sessions; nothing dispatched. Check the session and server compatibility.",
+      "Calibration session preflight failed; nothing dispatched. Check API connectivity, credentials and server compatibility.",
+      { cause },
     );
   }
+  throw new QDashPreflightError(
+    `Calibration session preflight failed: ${sessionId} is not a session of yours on chip ${chipId}, ` +
+      "or the server cannot record sessions; nothing dispatched. Check the session and server compatibility.",
+  );
 }
-
-// Sessions read per page by the preflight, and the last offset the list accepts.
-const SESSION_PAGE = 100;
-const MAX_SESSION_SKIP = 10_000;
 
 /** A dispatched calibration, returned by `Chip.calibrate`. */
 export class CalibrationRun extends Run {
@@ -301,9 +435,8 @@ export class Chip {
   }
 
   /**
-   * Start a calibration of `targets` on this chip: `steps` run in order as one
-   * pipeline execution. Does not call `validateCalibration` first; the server
-   * validates before dispatch.
+   * Start a calibration of `targets` on this chip. Each step reached creates an execution.
+   * The server validates before dispatch.
    */
   async calibrate(
     targets: PipelineTargets,

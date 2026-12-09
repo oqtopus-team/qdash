@@ -1,12 +1,13 @@
-from typing import ClassVar
+from datetime import datetime
+from typing import Annotated, ClassVar
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionLockClaim(BaseModel):
@@ -14,24 +15,28 @@ class ExecutionLockClaim(BaseModel):
 
     execution_id: str | None = None
     chip_id: str = ""
-    resources: list[str] = Field(default_factory=list)
+    resources: Annotated[list[str], Field(default_factory=list)]
     exclusive: bool = False
+    # When the claim was first taken; claims recorded before this field existed have none.
+    claimed_at: datetime | None = None
 
 
 class ExecutionLockDocument(Document):
     """Document for the execution lock."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    locked: bool = Field(default=False, description="Whether the execution is locked")
-    execution_id: str | None = Field(
-        default=None, description="Execution that currently owns the lock"
-    )
-    claims: list[ExecutionLockClaim] = Field(
-        default_factory=list, description="Concurrent hardware-resource claims"
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="The system information"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    locked: Annotated[bool, Field(default=False, description="Whether the execution is locked")]
+    execution_id: Annotated[
+        str | None, Field(default=None, description="Execution that currently owns the lock")
+    ]
+    claims: Annotated[
+        list[ExecutionLockClaim],
+        Field(default_factory=list, description="Concurrent hardware-resource claims"),
+    ]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="The system information"),
+    ]
 
     class Settings:
         """Settings for the document."""
@@ -64,7 +69,7 @@ class ExecutionLockDocument(Document):
         passed in.
         """
         timestamp = now()
-        cls.get_motor_collection().update_one(
+        cls.get_collection().update_one(
             {"project_id": project_id},
             {
                 "$set": {
@@ -95,7 +100,7 @@ class ExecutionLockDocument(Document):
         without claims remain project-wide until their owner releases them.
         A conflicting upsert is rejected by the unique project index.
         """
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         timestamp = now()
         if execution_id is not None:
             # Preserve a legacy owner's project-wide reservation without trusting
@@ -125,14 +130,24 @@ class ExecutionLockDocument(Document):
                 {"exclusive": True},
                 {"resources": {"$in": list(resources)}},
             ]
+        no_conflict: list[dict[str, object]] = [
+            {"$or": [{"claims.0": {"$exists": True}}, {"locked": False}]},
+            {"claims": {"$not": {"$elemMatch": conflict}}},
+        ]
+        claim = {
+            "execution_id": execution_id,
+            "chip_id": chip_id,
+            "resources": list(resources),
+            "exclusive": exclusive,
+        }
+        # The claim is added only where it is not held yet, in the same atomic update as the
+        # conflict check: ``$addToSet`` alone would add a duplicate, since claimed_at differs.
+        # Where it is held, the filter matches nothing and the upsert hits the unique index.
         query: dict[str, object] = {
             "project_id": project_id,
-            "$and": [
-                {"$or": [{"claims.0": {"$exists": True}}, {"locked": False}]},
-                {"claims": {"$not": {"$elemMatch": conflict}}},
-            ],
+            "$and": [*no_conflict, {"claims": {"$not": {"$elemMatch": claim}}}],
         }
-        # Raw pymongo bypasses Bunnet encoding, so system_info is written explicitly.
+        # Raw pymongo bypasses the ODM encoding, so system_info is written explicitly.
         try:
             collection.update_one(
                 query,
@@ -142,14 +157,7 @@ class ExecutionLockDocument(Document):
                         "execution_id": execution_id,
                         "system_info.updated_at": timestamp,
                     },
-                    "$addToSet": {
-                        "claims": {
-                            "execution_id": execution_id,
-                            "chip_id": chip_id,
-                            "resources": list(resources),
-                            "exclusive": exclusive,
-                        }
-                    },
+                    "$addToSet": {"claims": {**claim, "claimed_at": timestamp}},
                     "$setOnInsert": {
                         "project_id": project_id,
                         "system_info.created_at": timestamp,
@@ -158,7 +166,15 @@ class ExecutionLockDocument(Document):
                 upsert=True,
             )
         except DuplicateKeyError:
-            return False
+            # Reacquiring a claim already held keeps its entry and original claimed_at.
+            held = collection.update_one(
+                {
+                    "project_id": project_id,
+                    "$and": [*no_conflict, {"claims": {"$elemMatch": claim}}],
+                },
+                {"$set": {"system_info.updated_at": timestamp}},
+            )
+            return bool(held.matched_count)
         return True
 
     @classmethod
@@ -169,7 +185,7 @@ class ExecutionLockDocument(Document):
     @classmethod
     def unlock(cls, project_id: str, execution_id: str | None = None) -> None:
         """Release one execution claim, or every claim for legacy callers."""
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         if execution_id is None:
             collection.update_one(
                 {"project_id": project_id},

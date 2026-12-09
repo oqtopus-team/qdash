@@ -1,8 +1,8 @@
-"""Entry points that build typed session settings and run them.
+"""Entry points that build typed runtime settings and run them.
 
 Every route into a calibration goes through here: ``CalibrationSession.run`` (and
 the legacy ``CalibService.run``), the declarative pipeline flow and the single-task
-executor. Each builds one :class:`SessionSettings` and hands it to an
+executor. Each builds one :class:`RuntimeSettings` and hands it to an
 :class:`ExecutionRuntime` that owns the
 whole lifecycle, so no caller finishes, fails or cancels an Execution itself.
 """
@@ -16,18 +16,20 @@ from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
-from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
+from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
-    SessionSettings,
+    RuntimeSettings,
     SnapshotSource,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.context import CalibContext
+    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
@@ -103,13 +105,13 @@ def resolve_launch_names(name: str | None) -> tuple[str | None, str | None]:
 
 def load_flow_default_run_parameters(project_id: str, flow_name: str | None) -> dict[str, Any]:
     """Return the saved flow's ``default_run_parameters``, or nothing."""
-    if not flow_name:
+    if flow_name is None or flow_name == "":
         return {}
     try:
         from qdash.repository.flow import MongoFlowRepository
 
         flow = MongoFlowRepository().find_by_project_and_name(project_id, flow_name)
-        if flow and flow.default_run_parameters:
+        if flow is not None and flow.default_run_parameters:
             logger.debug(
                 "Loaded default_run_parameters from flow '%s': %s",
                 flow_name,
@@ -130,9 +132,9 @@ def workflow_settings(
     tags: list[str] | None,
     note: dict[str, Any] | None,
     default_run_parameters: dict[str, Any] | None,
-    task_defaults: dict[str, dict[str, Any]] | None = None,
+    task_defaults: Mapping[str, Mapping[str, Any]] | None = None,
     saved_flow_name: str | None | EllipsisType = ...,
-) -> SessionSettings:
+) -> RuntimeSettings:
     """Settings of a workflow run.
 
     ``default_run_parameters`` falls back to the saved flow's defaults when
@@ -149,7 +151,7 @@ def workflow_settings(
         context.project_id, defaults_from
     )
     source_execution_id = read_source_execution_id_from_context()
-    return SessionSettings(
+    return RuntimeSettings(
         username=context.username,
         chip_id=context.chip_id,
         project_id=context.project_id,
@@ -158,36 +160,47 @@ def workflow_settings(
         tags=tags,
         note=note,
         default_run_parameters=defaults,
-        task_defaults=task_defaults or {},
+        task_defaults={name: dict(entry) for name, entry in (task_defaults or {}).items()},
         snapshot=SnapshotSource(execution_id=source_execution_id),
         github=GitHubPolicy.from_deployment(context.backend_name),
     )
 
 
 def run_calibration(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     targets: Target,
     steps: Sequence[Step],
     *,
-    repositories: SessionRepositories | None = None,
-) -> dict[str, Any]:
+    repositories: RuntimeRepositories | None = None,
+    approved_plan: ApprovedPlanCheck | None = None,
+) -> PipelineResultsDict:
     """Run a pipeline under one owner session, applying the run's target override.
 
     Selected pairs replace the initial ``CouplingTargets``; the automatic
     two-qubit steps group them with the session's pinned MUX mapping, the one
-    its reservation and workers use.
+    its reservation and workers use. ``approved_plan`` holds a run started from a stored
+    plan to that plan (see :mod:`qdash.workflow.service.plan_approval`); an override that
+    changes its targets then stops the run before anything is reserved.
     """
-    results, _ = run_calibration_with_runtime(settings, targets, steps, repositories=repositories)
+    if approved_plan is None:
+        results, _ = run_calibration_with_runtime(
+            settings, targets, steps, repositories=repositories
+        )
+    else:
+        results, _ = run_calibration_with_runtime(
+            settings, targets, steps, repositories=repositories, approved_plan=approved_plan
+        )
     return results
 
 
 def run_calibration_with_runtime(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     targets: Target,
     steps: Sequence[Step],
     *,
-    repositories: SessionRepositories | None = None,
-) -> tuple[dict[str, Any], ExecutionRuntime]:
+    repositories: RuntimeRepositories | None = None,
+    approved_plan: ApprovedPlanCheck | None = None,
+) -> tuple[PipelineResultsDict, ExecutionRuntime]:
     """:func:`run_calibration`, also returning the runtime that ran it.
 
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
@@ -197,31 +210,39 @@ def run_calibration_with_runtime(
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = ExecutionRuntime(settings, repositories=repositories)
-    return runtime.run_pipeline(targets, pipeline_steps), runtime
+    if approved_plan is None:
+        return runtime.run_pipeline(targets, pipeline_steps), runtime
+    return runtime.run_pipeline(targets, pipeline_steps, approved_plan=approved_plan), runtime
 
 
 def run_single_task(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     *,
     qid: str,
     task_name: str,
     reconfigure: bool,
     update_calibration_parameters: bool,
-    repositories: SessionRepositories | None = None,
+    repositories: RuntimeRepositories | None = None,
 ) -> dict[str, Any]:
     """Run one task (after an optional Configure) in one owned Execution.
 
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
+    chevron_layout = {"CheckEFChevron": "ge-ef-cr", "CheckFHChevron": "ge-ef-fh"}
+    mode = chevron_layout.get(task_name) if settings.backend_name == "qubex" else None
+    if mode is not None:
+        settings = settings.with_configuration_mode(mode)
+
     session = ExecutionRuntime(settings, repositories=repositories)
     with session.owned_execution([qid]):
         if reconfigure:
             # Pass the control on the call so a backend without Configure still
             # fails here, rather than while validating the per-task defaults.
-            session.execute_task(
-                "Configure",
-                qid,
-                parameters={UPDATE_CALIBRATION_PARAMETERS: update_calibration_parameters},
-            )
+            configure: dict[str, Any] = {
+                UPDATE_CALIBRATION_PARAMETERS: update_calibration_parameters
+            }
+            if mode is not None:
+                configure["run"] = {"configuration_mode": mode}
+            session.execute_task("Configure", qid, parameters=configure)
         return session.execute_task(task_name, qid)

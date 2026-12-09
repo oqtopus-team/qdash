@@ -15,6 +15,7 @@ import {
 } from "./MetricNotePanel";
 import type { GetChipNotesSummaryParams } from "@/schemas";
 import type { MentionCandidate } from "@/components/ui/MarkdownEditor";
+import { formatNoteTarget } from "@/components/features/overview/targetForumLinks";
 
 interface OverviewMetricModalProps {
   chipId: string;
@@ -23,6 +24,8 @@ interface OverviewMetricModalProps {
   metricKey: string;
   metricTitle: string;
   metricUnit: string;
+  /** Factor from the raw API value to `metricUnit`, the metrics config `scale`. */
+  metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
   /** Cooldown scope identifiers for metric notes. */
@@ -39,14 +42,6 @@ interface OverviewMetricModalProps {
   onClose: () => void;
 }
 
-function formatTarget(targetId: string): string {
-  if (targetId.includes("-")) {
-    const [a, b] = targetId.split("-");
-    return `Q${a} → Q${b}`;
-  }
-  return `Q${targetId}`;
-}
-
 /**
  * Full-screen modal that opens from an Overview cell click. The body is split
  * between the metric-history view and an inline target-note panel so that
@@ -58,6 +53,7 @@ export function OverviewMetricModal({
   metricKey,
   metricTitle,
   metricUnit,
+  metricScale,
   startAt,
   endAt,
   cooldownId,
@@ -81,7 +77,7 @@ export function OverviewMetricModal({
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-base-300 flex items-center justify-between">
           <div className="min-w-0 flex-1">
             <DialogTitle className="text-sm font-medium truncate">
-              {formatTarget(targetId)} · {metricTitle}
+              {formatNoteTarget(targetId)} · {metricTitle}
             </DialogTitle>
             <DialogDescription className="text-sm text-base-content/70 mt-0.5">
               Metric history, per-task notes, and shared target context.
@@ -106,6 +102,7 @@ export function OverviewMetricModal({
                 couplingId={targetId}
                 metricName={metricKey}
                 metricUnit={metricUnit}
+                metricScale={metricScale}
                 startAt={startAt}
                 endAt={endAt}
               />
@@ -115,6 +112,7 @@ export function OverviewMetricModal({
                 qid={targetId}
                 metricName={metricKey}
                 metricUnit={metricUnit}
+                metricScale={metricScale}
                 startAt={startAt}
                 endAt={endAt}
               />

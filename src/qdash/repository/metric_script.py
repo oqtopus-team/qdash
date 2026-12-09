@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from bunnet.exceptions import DocumentNotFound
-
 from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.dbmodel.odm import DocumentNotFound
 
 
 def _pin_path(dashboard_id: str) -> str:
@@ -35,8 +34,7 @@ class MongoMetricScriptRepository:
 
     def get(self, *, project_id: str, script_id: str) -> MetricScriptDocument | None:
         return MetricScriptDocument.find_one(
-            MetricScriptDocument.project_id == project_id,
-            MetricScriptDocument.script_id == script_id,
+            {"project_id": project_id, "script_id": script_id}
         ).run()
 
     def find_by_template(self, *, project_id: str, template_id: str) -> list[MetricScriptDocument]:
@@ -106,7 +104,7 @@ class MongoMetricScriptRepository:
             "$addToSet": {f"{path}.revisions": {"$each": sorted(set(revisions))}},
             "$inc": {"version": 1},
         }
-        result = MetricScriptDocument.get_motor_collection().update_one(query, update)
+        result = MetricScriptDocument.get_collection().update_one(query, update)
         return bool(result.matched_count)
 
     def narrow_pin(
@@ -132,7 +130,7 @@ class MongoMetricScriptRepository:
             update["$set"] = {path: pin}
         else:
             update["$unset"] = {path: ""}
-        result = MetricScriptDocument.get_motor_collection().update_one(query, update)
+        result = MetricScriptDocument.get_collection().update_one(query, update)
         return bool(result.matched_count)
 
     def clear_dashboard_pins(self, *, project_id: str, dashboard_id: str) -> None:
@@ -141,14 +139,14 @@ class MongoMetricScriptRepository:
         Only for a dashboard that no longer exists and never will (IDs are not reused).
         """
         path = _pin_path(dashboard_id)
-        MetricScriptDocument.get_motor_collection().update_many(
+        MetricScriptDocument.get_collection().update_many(
             {"project_id": project_id, path: {"$exists": True}},
             {"$unset": {path: ""}, "$inc": {"version": 1}},
         )
 
     def delete_if_unchanged(self, doc: MetricScriptDocument, *, version: int) -> bool:
         """Delete the script only if it still has ``version``; False when it changed."""
-        result = MetricScriptDocument.get_motor_collection().delete_one(
+        result = MetricScriptDocument.get_collection().delete_one(
             {"_id": doc.id, "version": version}
         )
         return bool(result.deleted_count)

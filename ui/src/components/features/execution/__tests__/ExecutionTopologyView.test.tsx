@@ -60,6 +60,9 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
+  DiagnoseTaskWithAi: () => null,
+}));
 
 afterEach(() => {
   cleanup();

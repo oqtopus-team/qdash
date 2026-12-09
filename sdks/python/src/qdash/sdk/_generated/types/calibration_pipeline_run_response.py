@@ -12,6 +12,7 @@ from .execution_response_summary import ExecutionResponseSummary
 from .pipeline_progress import PipelineProgress
 from .reported_launch_origin import ReportedLaunchOrigin
 from .run_flow_end_state import RunFlowEndState
+from .run_triage_state import RunTriageState
 
 
 class CalibrationPipelineRunResponse(UniversalBaseModel):
@@ -74,6 +75,16 @@ class CalibrationPipelineRunResponse(UniversalBaseModel):
     """
 
     error: typing.Optional[str] = None
+    plan_id: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec
+    """
+
+    review_digest: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec
+    """
+
     requested_at: dt.datetime
     updated_at: dt.datetime
     pipeline: typing.Optional[PipelineProgress] = pydantic.Field(default=None)
@@ -84,6 +95,11 @@ class CalibrationPipelineRunResponse(UniversalBaseModel):
     executions: typing.Optional[typing.List[ExecutionResponseSummary]] = pydantic.Field(default=None)
     """
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
+    """
+
+    triage: typing.Optional[RunTriageState] = pydantic.Field(default=None)
+    """
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

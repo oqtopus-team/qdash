@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from bunnet import SortDirection
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from qdash.dbmodel.calibration_note import CalibrationNoteDocument
@@ -52,14 +52,13 @@ class AgentDataAccess:
     ) -> list[TaskResultHistoryDocument]:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-        return cast(
-            "list[TaskResultHistoryDocument]",
+        return (
             TaskResultHistoryDocument.find(
                 {"chip_id": chip_id, "name": task_name, "qid": qid, "status": "completed"}
             )
             .sort([("start_at", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_parameter_versions(
@@ -67,14 +66,13 @@ class AgentDataAccess:
     ) -> list[ParameterVersionDocument]:
         from qdash.dbmodel.provenance import ParameterVersionDocument
 
-        return cast(
-            "list[ParameterVersionDocument]",
+        return (
             ParameterVersionDocument.find(
                 {"parameter_name": parameter_name, "qid": qid, "chip_id": chip_id}
             )
             .sort([("version", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_parameter_timeseries_docs(
@@ -82,8 +80,7 @@ class AgentDataAccess:
     ) -> list[TaskResultHistoryDocument]:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-        return cast(
-            "list[TaskResultHistoryDocument]",
+        return (
             TaskResultHistoryDocument.find(
                 {
                     "chip_id": chip_id,
@@ -94,7 +91,7 @@ class AgentDataAccess:
             )
             .sort([("start_at", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_chip_parameter_timeseries_docs(
@@ -107,21 +104,20 @@ class AgentDataAccess:
             "status": "completed",
             "output_parameter_names": parameter_name,
         }
-        if qids:
+        if qids is not None and len(qids) > 0:
             query["qid"] = {"$in": qids}
 
-        return cast(
-            "list[TaskResultHistoryDocument]",
+        return (
             TaskResultHistoryDocument.find(query)
             .sort([("start_at", SortDirection.DESCENDING)])
-            .limit(last_n * (len(qids) if qids else 200))
-            .run(),
+            .limit(last_n * (len(qids) if qids is not None and len(qids) > 0 else 200))
+            .run()
         )
 
     def load_qubits_for_chip(self, chip_id: str) -> list[QubitDocument]:
         from qdash.dbmodel.qubit import QubitDocument
 
-        return cast("list[QubitDocument]", QubitDocument.find({"chip_id": chip_id}).run())
+        return QubitDocument.find({"chip_id": chip_id}).run()
 
     def load_execution_history_docs(
         self, chip_id: str, status: str | None, tags: list[str] | None, last_n: int
@@ -129,17 +125,16 @@ class AgentDataAccess:
         from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
         query: dict[str, Any] = {"chip_id": chip_id}
-        if status:
+        if status is not None and status != "":
             query["status"] = status
-        if tags:
+        if tags is not None and len(tags) > 0:
             query["tags"] = {"$all": tags}
 
-        return cast(
-            "list[ExecutionHistoryDocument]",
+        return (
             ExecutionHistoryDocument.find(query)
             .sort([("start_at", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_task_results(
@@ -154,21 +149,20 @@ class AgentDataAccess:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         query: dict[str, Any] = {"chip_id": chip_id}
-        if task_name:
+        if task_name is not None and task_name != "":
             query["name"] = task_name
-        if qid:
+        if qid is not None and qid != "":
             query["qid"] = qid
-        if status:
+        if status is not None and status != "":
             query["status"] = status
-        if execution_id:
+        if execution_id is not None and execution_id != "":
             query["execution_id"] = execution_id
 
-        return cast(
-            "list[TaskResultHistoryDocument]",
+        return (
             TaskResultHistoryDocument.find(query)
             .sort([("start_at", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_calibration_notes(
@@ -177,17 +171,16 @@ class AgentDataAccess:
         from qdash.dbmodel.calibration_note import CalibrationNoteDocument
 
         query: dict[str, Any] = {"chip_id": chip_id}
-        if execution_id:
+        if execution_id is not None and execution_id != "":
             query["execution_id"] = execution_id
-        if task_id:
+        if task_id is not None and task_id != "":
             query["task_id"] = task_id
 
-        return cast(
-            "list[CalibrationNoteDocument]",
+        return (
             CalibrationNoteDocument.find(query)
             .sort([("timestamp", SortDirection.DESCENDING)])
             .limit(last_n)
-            .run(),
+            .run()
         )
 
     def load_distinct_output_parameter_names(
@@ -196,9 +189,9 @@ class AgentDataAccess:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         query: dict[str, Any] = {"chip_id": chip_id, "status": "completed"}
-        if qid:
+        if qid is not None and qid != "":
             query["qid"] = qid
-        collection = TaskResultHistoryDocument.get_motor_collection()
+        collection = TaskResultHistoryDocument.get_collection()
         return cast("list[str] | None", collection.distinct("output_parameter_names", query))
 
     def load_output_parameter_name_fallback_docs(
@@ -207,9 +200,6 @@ class AgentDataAccess:
         from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
         query: dict[str, Any] = {"chip_id": chip_id, "status": "completed"}
-        if qid:
+        if qid is not None and qid != "":
             query["qid"] = qid
-        return cast(
-            "list[TaskResultHistoryDocument]",
-            TaskResultHistoryDocument.find(query).limit(self._fallback_query_limit).run(),
-        )
+        return TaskResultHistoryDocument.find(query).limit(self._fallback_query_limit).run()

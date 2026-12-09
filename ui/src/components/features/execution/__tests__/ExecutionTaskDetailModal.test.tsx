@@ -13,9 +13,26 @@ vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ investigate }),
 }));
 vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () => ({
-  ExecutionHistoryModalContent: ({ details }: { details: ReactNode }) => <div>{details}</div>,
+  ExecutionHistoryModalContent: ({ tasks, details }: { tasks: ReactNode; details: ReactNode }) => (
+    <div>
+      {tasks}
+      {details}
+    </div>
+  ),
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
+  DiagnoseTaskWithAi: (props: {
+    qid: string;
+    taskId: string;
+    flagged: boolean;
+    executionStatus?: string;
+  }) => (
+    <div data-testid="task-diagnosis">
+      {`${props.qid}/${props.taskId}/${props.flagged}/${props.executionStatus}`}
+    </div>
+  ),
+}));
 vi.mock("@/components/features/evaluations/AskAiButton", () => ({ AskAiButton: () => null }));
 vi.mock("@/components/features/evaluations/TaskResultEvaluations", () => ({
   TaskResultEvaluations: () => null,
@@ -28,12 +45,13 @@ afterEach(() => {
   investigate.mockClear();
 });
 
-function renderModal(tasks: Task[]) {
+function renderModal(tasks: Task[], executionStatus = "completed") {
   render(
     <ExecutionTaskDetailModal
       isOpen
       chipId="64Q"
       executionId="exec-1"
+      executionStatus={executionStatus}
       qid="3"
       tasks={tasks}
       onClose={() => {}}
@@ -61,6 +79,39 @@ describe("ExecutionTaskDetailModal investigation", () => {
   });
 });
 
+describe("ExecutionTaskDetailModal AI diagnosis", () => {
+  it("offers a diagnosis of a task result that reported warnings", () => {
+    renderModal([
+      {
+        name: "CheckQubitSpectroscopy",
+        status: "completed",
+        task_id: "t1",
+        warnings: [{ code: "low_quality_level", message: "f01_quality_level=1 (<= 2)" }],
+      },
+    ]);
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/true/completed");
+  });
+
+  it("marks a clean result as having nothing to diagnose", () => {
+    renderModal([{ name: "CheckRabi", status: "completed", task_id: "t1" }]);
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/false/completed");
+  });
+
+  it("passes the execution's status so a running execution is not diagnosed", () => {
+    renderModal([{ name: "CheckRabi", status: "failed", task_id: "t1" }], "running");
+
+    expect(screen.getByTestId("task-diagnosis").textContent).toBe("3/t1/true/running");
+  });
+
+  it("offers no diagnosis for a task without a task result", () => {
+    renderModal([{ name: "CheckRabi", status: "failed", message: "boom" }]);
+
+    expect(screen.queryByTestId("task-diagnosis")).toBeNull();
+  });
+});
+
 describe("ExecutionTaskDetailModal task calls", () => {
   it("tells repeated calls of one task apart by their call id", () => {
     renderModal([
@@ -81,5 +132,30 @@ describe("ExecutionTaskDetailModal task calls", () => {
     // The selected run names its planned call as step.call.
     expect(screen.getByText("ramsey.ramsey_coarse")).not.toBeNull();
     expect(screen.queryByText("ramsey.ramsey_fine")).toBeNull();
+  });
+});
+
+describe("ExecutionTaskDetailModal quality warnings", () => {
+  it("flags a warned task in the list and explains its warnings", () => {
+    renderModal([
+      {
+        name: "CheckQubitSpectroscopy",
+        status: "completed",
+        task_id: "t1",
+        warnings: [{ code: "amplitude_saturated", message: "Amplitude hit the upper bound" }],
+      },
+    ]);
+
+    expect(screen.getByRole("img", { name: "1 quality warning" })).not.toBeNull();
+    const panel = screen.getByRole("region", { name: "Quality warnings" });
+    expect(panel.textContent).toContain("amplitude_saturated");
+    expect(panel.textContent).toContain("Amplitude hit the upper bound");
+  });
+
+  it("adds nothing for a clean task", () => {
+    renderModal([{ name: "CheckRabi", status: "completed", task_id: "t1", warnings: [] }]);
+
+    expect(screen.queryByRole("img", { name: /quality warning/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Quality warnings" })).toBeNull();
   });
 });

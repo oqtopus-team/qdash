@@ -11,16 +11,16 @@ import { normalizeContext, toToolDeclaration } from "@earendil-works/pi-ai/utils
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
 import { UI_COMPONENT_TYPES } from "../../ui/src/lib/agentUiSpec.ts";
-import { toNdjsonEvents } from "../src/events.ts";
-import { buildModelsConfig } from "../src/models-config.ts";
-import { UI_INPUT_GROUPS } from "../src/ui-tool-input.ts";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
+import { UI_INPUT_GROUPS } from "../src/tools/ui-tool-input.ts";
 import {
   UI_SPEC_LIMITS,
   prepareUiArguments,
   uiBlockFromDetails,
   uiTool,
   validateUiSpec,
-} from "../src/ui-tool.ts";
+} from "../src/tools/ui-tool.ts";
 
 const metric = (props = {}) => ({
   type: "Metric",
@@ -258,7 +258,7 @@ test("every catalog component has an argument list, with the catalog's enums", (
   assert.deepEqual(properties.alerts.items.properties.tone.enum, ["info", "success", "warning", "error"]);
 });
 
-/** Keywords Anthropic's strict tool mode rejects (pi-ai 1.6.0 anthropic-messages.js). */
+/** Keywords Anthropic's strict tool mode rejects (pi-ai 1.7.0 anthropic-messages.js). */
 const ANTHROPIC_STRICT_UNSUPPORTED = [
   "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "maxItems",
   "uniqueItems", "minContains", "maxContains", "minProperties", "maxProperties", "minItems", "format",

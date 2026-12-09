@@ -8,6 +8,7 @@ so runs can be compared and judged by people afterwards.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Annotated
 
@@ -17,13 +18,18 @@ from fastapi.security import (
     HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
 )
 
-from qdash.api.dependencies import get_evaluation_service, get_knowledge_draft_store
+from qdash.api.dependencies import (
+    get_evaluation_service,
+    get_execution_triage_service,
+    get_knowledge_draft_store,
+)
 from qdash.api.lib.auth import bearer_scheme
 from qdash.api.lib.project import (
     ProjectContext,
     get_project_context,
     get_project_context_editor,
 )
+from qdash.api.schemas.error import Detail
 from qdash.api.schemas.evaluation import (
     CreateEvaluationRunRequest,
     CreateEvaluationRunResponse,
@@ -36,17 +42,25 @@ from qdash.api.schemas.evaluation import (
     RetryEvaluationRunResponse,
     SetEvaluationVerdictRequest,
 )
-from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
-from qdash.api.services.evaluation_service import (
-    EvaluationService,
+from qdash.api.schemas.execution_triage import (
+    ExecutionTriageResponse,
+    ListExecutionTriagesResponse,
 )
+from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
+from qdash.api.services.evaluation import (
+    EvaluationService,
+    RunSelection,
+    runtime_evaluation_availability,
+)
+from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.knowledge_draft_service import (
     MAX_ZIP_BYTES,
     KnowledgeDraft,
     KnowledgeDraftStore,
 )
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.task_service import knowledge_response
+from qdash.datamodel.run_triage import RunTriageStatus
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -72,25 +86,40 @@ async def create_evaluation_run(
     for progress. Entities without an evaluable result are reported as skipped.
     With `knowledge_draft_id` the run reads that uploaded draft instead of the
     task's shared knowledge.
+
+    The handler stays async because ``launch`` schedules the run on the event loop;
+    the database and draft reads before it run in a worker thread.
     """
-    draft = drafts.get(ctx.project_id, body.knowledge_draft_id) if body.knowledge_draft_id else None
-    selection = service.request_run(
-        project_id=ctx.project_id,
-        chip_id=body.chip_id,
-        task=body.task,
-        entity_type=body.entity_type,
-        date=body.date,
-        task_ids=body.task_ids,
-        qids=body.qids,
-        knowledge_draft=draft,
-        trigger=body.trigger,
-        mode=body.mode,
-        evaluation_model=(
-            body.evaluation_model.model_dump() if body.evaluation_model is not None else None
-        ),
-        with_examples=body.with_examples,
-        requested_by=ctx.user.username,
-    )
+
+    # Only a request without a model needs availability: an explicit choice is never switched.
+    available = await runtime_evaluation_availability() if body.evaluation_model is None else None
+
+    def request() -> RunSelection:
+        draft = (
+            drafts.get(ctx.project_id, body.knowledge_draft_id)
+            if body.knowledge_draft_id is not None and body.knowledge_draft_id != ""
+            else None
+        )
+        return service.request_run(
+            project_id=ctx.project_id,
+            chip_id=body.chip_id,
+            task=body.task,
+            entity_type=body.entity_type,
+            date=body.date,
+            task_ids=body.task_ids,
+            qids=body.qids,
+            knowledge_draft=draft,
+            trigger=body.trigger,
+            mode=body.mode,
+            evaluation_model=(
+                body.evaluation_model.model_dump() if body.evaluation_model is not None else None
+            ),
+            with_examples=body.with_examples,
+            requested_by=ctx.user.username,
+            available_evaluation_models=available,
+        )
+
+    selection = await asyncio.to_thread(request)
     service.launch(
         selection.run.run_id,
         QDashAuth(access_token=credentials.credentials, project_id=ctx.project_id),
@@ -103,8 +132,9 @@ async def create_evaluation_run(
         len(selection.evaluations),
         ctx.user.username,
     )
+    summary = await asyncio.to_thread(service.summarize, selection.run)
     return CreateEvaluationRunResponse(
-        run=service.summarize(selection.run),
+        run=summary,
         task_ids=[doc.task_id for doc in selection.evaluations],
         skipped=selection.skipped,
     )
@@ -168,10 +198,15 @@ async def retry_evaluation_run(
     service: Annotated[EvaluationService, Depends(get_evaluation_service)],
 ) -> RetryEvaluationRunResponse:
     """Reset failed, interrupted or cancelled items and execute them again."""
-    run, retried = service.retry_run(project_id=ctx.project_id, run_id=run_id)
-    service.launch(
-        run_id, QDashAuth(access_token=credentials.credentials, project_id=ctx.project_id)
-    )
+    # Reserved on the event loop, so a concurrent retry cannot pass the active-run check
+    # while this one waits for its worker thread.
+    with service.reserve_relaunch(run_id):
+        run, retried = await asyncio.to_thread(
+            service.retry_run, project_id=ctx.project_id, run_id=run_id
+        )
+        service.launch(
+            run_id, QDashAuth(access_token=credentials.credentials, project_id=ctx.project_id)
+        )
     return RetryEvaluationRunResponse(run=run, retried=retried)
 
 
@@ -187,7 +222,60 @@ async def cancel_evaluation_run(
     service: Annotated[EvaluationService, Depends(get_evaluation_service)],
 ) -> EvaluationRunSummary:
     """Cancel evaluations in this run that have not completed."""
-    return service.cancel_run(project_id=ctx.project_id, run_id=run_id)
+    return await asyncio.to_thread(service.cancel_run, project_id=ctx.project_id, run_id=run_id)
+
+
+@router.get(
+    "/evaluations/executions",
+    summary="List AI diagnoses of executions",
+    operation_id="listExecutionTriages",
+    response_model=ListExecutionTriagesResponse,
+)
+def list_execution_triages(
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    chip_id: Annotated[str | None, Query(description="Only diagnoses on this chip")] = None,
+    execution_id: Annotated[
+        str | None, Query(description="Only diagnoses of this execution")
+    ] = None,
+    triage_status: Annotated[
+        RunTriageStatus | None, Query(alias="status", description="Only diagnoses in this state")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200, description="Diagnoses to return")] = 20,
+    skip: Annotated[int, Query(ge=0, description="Newer diagnoses to skip first")] = 0,
+) -> ListExecutionTriagesResponse:
+    """List the project's read-only AI diagnoses of executions, newest first.
+
+    Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+    `limit` neither repeats nor drops one.
+    """
+    return service.list_page(
+        ctx.project_id,
+        chip_id=chip_id,
+        execution_id=execution_id,
+        triage_status=triage_status,
+        skip=skip,
+        limit=limit,
+    )
+
+
+@router.get(
+    "/evaluations/executions/{evaluation_id}",
+    summary="Get one AI diagnosis of an execution",
+    operation_id="getExecutionDiagnosis",
+    response_model=ExecutionTriageResponse,
+    responses={404: {"model": Detail, "description": "No such diagnosis in this project"}},
+)
+def get_execution_diagnosis(
+    evaluation_id: str,
+    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+) -> ExecutionTriageResponse:
+    """One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+    A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+    """
+    return service.get(ctx.project_id, evaluation_id)
 
 
 @router.get(

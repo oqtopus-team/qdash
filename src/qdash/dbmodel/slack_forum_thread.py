@@ -2,26 +2,30 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import Annotated, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel, ReturnDocument
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class SlackForumThreadDocument(Document):
     """Tracks the Slack message sent for a root forum thread."""
 
-    post_id: str = Field(description="Forum root post ID (string representation of ObjectId)")
-    project_id: str = Field(description="Project ID the forum post belongs to")
-    channel_id: str = Field(description="Slack channel ID where the message was posted")
-    message_ts: str = Field(description="Slack message timestamp (used as thread_ts for replies)")
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="System timestamps"
-    )
+    post_id: Annotated[
+        str, Field(description="Forum root post ID (string representation of ObjectId)")
+    ]
+    project_id: Annotated[str, Field(description="Project ID the forum post belongs to")]
+    channel_id: Annotated[str, Field(description="Slack channel ID where the message was posted")]
+    message_ts: Annotated[
+        str, Field(description="Slack message timestamp (used as thread_ts for replies)")
+    ]
+    system_info: Annotated[
+        SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
+    ]
 
     class Settings:
         """Mongo collection metadata."""
@@ -45,10 +49,10 @@ class SlackForumThreadDocument(Document):
         message_ts: str,
     ) -> SlackForumThreadDocument:
         """Upsert a Slack thread record for a forum post."""
-        # Raw pymongo bypasses Bunnet encoding, so system_info must be written
+        # Raw pymongo bypasses the ODM encoding, so system_info must be written
         # explicitly; datetimes are stored as BSON dates, matching a normal insert.
         timestamp = now()
-        raw = cls.get_motor_collection().find_one_and_update(
+        raw = cls.get_collection().find_one_and_update(
             {"post_id": post_id},
             {
                 "$set": {
@@ -65,8 +69,7 @@ class SlackForumThreadDocument(Document):
             upsert=True,
             return_document=ReturnDocument.AFTER,
         )
-        validated: SlackForumThreadDocument = cls.model_validate(raw)
-        return validated
+        return cast("SlackForumThreadDocument", cls.model_validate(raw))
 
     @classmethod
     def find_by_post_id(cls, post_id: str) -> SlackForumThreadDocument | None:

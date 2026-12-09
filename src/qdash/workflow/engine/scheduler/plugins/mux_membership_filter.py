@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.plugins.base import CRPairFilter, FilterContext
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ class MuxMembershipFilter(CRPairFilter):
         self._input = 0
         self._output = 0
 
+    @override
     def filter(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter pairs to those with both qubits in MUX configuration."""
         self._input = len(pairs)
@@ -51,11 +54,14 @@ class MuxMembershipFilter(CRPairFilter):
         self._output = len(filtered)
         if self._input != self._output:
             logger.warning(
-                f"MuxMembershipFilter: filtered {self._input - self._output} pairs "
-                f"with qubits missing from MUX config ({self._input} → {self._output})"
+                "MuxMembershipFilter: filtered %s pairs with qubits missing from MUX config (%s → %s)",
+                self._input - self._output,
+                self._input,
+                self._output,
             )
         return filtered
 
+    @override
     def get_stats(self) -> dict[str, Any]:
         """Return filtering statistics."""
         return {
@@ -65,6 +71,7 @@ class MuxMembershipFilter(CRPairFilter):
             "filtered_count": self._input - self._output,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return "MuxMembershipFilter()"

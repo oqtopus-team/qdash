@@ -171,7 +171,7 @@ def test_backend_resolves_the_chip_mapping_before_building_the_experiment(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.resolve_chip_mux_mapping",
+            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS, topology_id="custom"),
         ) as resolve,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -188,10 +188,12 @@ def test_backend_resolves_an_explicit_topology_id(experiment: MagicMock) -> None
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.resolve_topology_mux_mapping",
+            "qdash.workflow.engine.backend.qubex.backend.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as resolve,
-        patch("qdash.workflow.engine.backend.qubex.resolve_chip_mux_mapping") as chip_lookup,
+        patch(
+            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping"
+        ) as chip_lookup,
         pytest.raises(MuxMappingError),
     ):
         backend.get_instance()
@@ -210,7 +212,7 @@ def test_backend_treats_an_empty_topology_id_as_absent(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.resolve_chip_mux_mapping",
+            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as chip_lookup,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -283,7 +285,7 @@ def test_configure_all_checks_the_layout_before_building_its_experiment(
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.resolve_topology_mux_mapping",
+            "qdash.workflow.engine.backend.qubex.backend.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         pytest.raises(MuxMappingError),
@@ -327,7 +329,7 @@ def test_configure_all_passes_defined_mux_ids_to_qubex(
     assert experiment.call_args.kwargs["muxes"] == [1, 0]
 
 
-# ------------------------------------------------------------ orchestrator
+# ------------------------------------------------------------ runner
 
 
 def _calib_config(backend_name: str, mapping: MuxMapping | None) -> Any:
@@ -344,45 +346,45 @@ def _calib_config(backend_name: str, mapping: MuxMapping | None) -> Any:
     )
 
 
-def test_orchestrator_passes_the_session_mapping_to_the_backend(experiment: MagicMock) -> None:
+def test_runner_passes_the_session_mapping_to_the_backend(
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.orchestrator import CalibOrchestrator
+    from qdash.workflow.engine.runner import ExecutionRunner
 
-    orchestrator = CalibOrchestrator(
-        _calib_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP))
-    )
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    runner = ExecutionRunner(_calib_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)))
+    monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch.object(QubexBackend, "save_note") as save_note,
         pytest.raises(MuxMappingError),
     ):
-        orchestrator._create_backend()
+        runner._create_backend()
 
     save_note.assert_not_called()
     experiment.assert_not_called()
 
 
-def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
-    experiment: MagicMock,
+def test_runner_checks_a_resolved_mapping_before_saving_notes(
+    experiment: MagicMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.orchestrator import CalibOrchestrator
+    from qdash.workflow.engine.runner import ExecutionRunner
 
-    orchestrator = CalibOrchestrator(_calib_config("qubex", None))
-    orchestrator._task_context = SimpleNamespace(id="manager-1")  # type: ignore[assignment]
+    runner = ExecutionRunner(_calib_config("qubex", None))
+    monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
         patch(
-            "qdash.workflow.engine.backend.qubex.resolve_chip_mux_mapping",
+            "qdash.workflow.engine.backend.qubex.backend.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         patch.object(QubexBackend, "save_note") as save_note,
         pytest.raises(MuxMappingError),
     ):
-        orchestrator._create_backend()
+        runner._create_backend()
 
     save_note.assert_not_called()
     experiment.assert_not_called()
@@ -390,7 +392,9 @@ def test_orchestrator_checks_a_resolved_mapping_before_saving_notes(
 
 # ------------------------------------------------------------- ExecutionRuntime
 
-SESSION = "qdash.workflow.service._internal.session"
+SESSION = "qdash.workflow.service._internal.runtime.runtime"
+PIPELINE = "qdash.workflow.service._internal.runtime.pipeline"
+TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
 def _calib_session(
@@ -400,35 +404,35 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, SessionSettings
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    orchestrator = MagicMock()
+    runner = MagicMock()
     if lock_repo is None:
         lock_repo = MagicMock()
         lock_repo.try_lock.return_value = True
-    monkeypatch.setattr(f"{SESSION}.CalibOrchestrator", orchestrator)
+    monkeypatch.setattr(f"{SESSION}.ExecutionRunner", runner)
     monkeypatch.setattr(f"{SESSION}.GitHubIntegration", MagicMock())
-    monkeypatch.setattr(f"{SESSION}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
+    monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
     session = ExecutionRuntime(
-        SessionSettings(
+        RuntimeSettings(
             username="alice",
             chip_id="chip-1",
             project_id="project-1",
             backend_name=backend_name,
             github=GitHubPolicy.disabled(),
         ),
-        repositories=SessionRepositories(lock_repo=lock_repo),
+        repositories=RuntimeRepositories(lock_repo=lock_repo),
     )
     session.execution_id = "20240101-001"
-    return session, orchestrator
+    return session, runner
 
 
 def test_calib_session_rejects_qubex_before_locking_or_connecting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     lock_repo = MagicMock()
-    session, orchestrator = _calib_session(
+    session, runner = _calib_session(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_SLOTS), lock_repo
     )
 
@@ -436,7 +440,7 @@ def test_calib_session_rejects_qubex_before_locking_or_connecting(
         session._initialize(["0"])
 
     lock_repo.try_lock.assert_not_called()
-    orchestrator.assert_not_called()
+    runner.assert_not_called()
 
 
 def test_calib_session_pipeline_rejects_qubex_before_reserving(
@@ -445,31 +449,32 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     from qdash.workflow.service.targets import QubitTargets
 
     lock_repo = MagicMock()
-    session, orchestrator = _calib_session(
+    session, runner = _calib_session(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP), lock_repo
     )
     monkeypatch.setattr(f"{SESSION}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
         session.run_pipeline(QubitTargets(["0"]), [])
 
     lock_repo.try_lock.assert_not_called()
-    orchestrator.assert_not_called()
+    runner.assert_not_called()
 
 
 def test_calib_session_keeps_arbitrary_groups_on_the_fake_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session, orchestrator = _calib_session(
+    session, runner = _calib_session(
         monkeypatch, "fake", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
     )
 
     session._initialize(["0"])
 
-    orchestrator.assert_called_once()
+    runner.assert_called_once()
     # The Execution carries the session's mapping for MUX result fan-out; only the
     # Qubex backend checks it against its own layout.
-    assert orchestrator.call_args.kwargs["config"].mux_mapping is session.mux_mapping
+    assert runner.call_args.kwargs["config"].mux_mapping is session.mux_mapping
     assert session.mux_mapping.groups[0] == ("4", "5", "6", "7")
 
 
@@ -477,8 +482,8 @@ def test_calib_session_hands_a_compatible_mapping_to_the_qubex_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     mapping = MuxMapping.from_groups(COMPATIBLE)
-    session, orchestrator = _calib_session(monkeypatch, "qubex", mapping)
+    session, runner = _calib_session(monkeypatch, "qubex", mapping)
 
     session._initialize(["0"])
 
-    assert orchestrator.call_args.kwargs["config"].mux_mapping is mapping
+    assert runner.call_args.kwargs["config"].mux_mapping is mapping

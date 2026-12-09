@@ -91,7 +91,7 @@ def calibration_session_refs(
             objective=str(doc.get("objective") or ""),
             status=CalibrationSessionStatus(str(doc["status"])),
         )
-        for doc in CalibrationSessionDocument.get_motor_collection().find(
+        for doc in CalibrationSessionDocument.get_collection().find(
             {"project_id": project_id, "calibration_session_id": {"$in": wanted}},
             {"_id": 0, "calibration_session_id": 1, "chip_id": 1, "objective": 1, "status": 1},
         )
@@ -118,11 +118,13 @@ def agent_session_parents(
     """Each admitted agent session's calibration session, on the same chip, in one query."""
     listed = list(sessions)
     parents = {s.session_id: admitted_parent(s) for s in listed}
-    refs = calibration_session_refs(project_id, (p for p in parents.values() if p))
+    refs = calibration_session_refs(
+        project_id, (p for p in parents.values() if p is not None and p != "")
+    )
     found: dict[str, CalibrationSessionRef] = {}
     for session in listed:
         parent = parents.get(session.session_id)
-        ref = refs.get(parent) if parent else None
+        ref = refs.get(parent) if parent is not None and parent != "" else None
         if ref is not None and ref.chip_id == session.chip_id:
             found[session.session_id] = ref
     return found
@@ -155,19 +157,19 @@ def resolve_execution_relations(
     runs: dict[tuple[str, str], list[dict[str, Any]]] = {}
     stamped: dict[str, dict[str, Any]] = {}
     if stamped_ids:
-        for doc in CalibrationPipelineRunDocument.get_motor_collection().find(
+        for doc in CalibrationPipelineRunDocument.get_collection().find(
             {"project_id": project_id, "run_id": {"$in": stamped_ids}, **_NOT_AGENT_ACTION},
             run_fields,
         ):
             stamped[str(doc["run_id"])] = doc
     origins: dict[tuple[str, str], list[ReportedLaunchOrigin]] = {}
     if flow_run_ids:
-        for doc in CalibrationPipelineRunDocument.get_motor_collection().find(
+        for doc in CalibrationPipelineRunDocument.get_collection().find(
             {"project_id": project_id, "flow_run_id": {"$in": flow_run_ids}, **_NOT_AGENT_ACTION},
             run_fields,
         ):
             runs.setdefault((str(doc["chip_id"]), str(doc["flow_run_id"])), []).append(doc)
-        for doc in PipelineLaunchDocument.get_motor_collection().find(
+        for doc in PipelineLaunchDocument.get_collection().find(
             {"project_id": project_id, "flow_run_id": {"$in": flow_run_ids}},
             {"_id": 0, "chip_id": 1, "flow_run_id": 1, "reported_origin": 1},
         ):
@@ -188,7 +190,7 @@ def resolve_execution_relations(
     if agent_ids:
         agents = {
             str(doc["session_id"]): doc
-            for doc in AgentSessionDocument.get_motor_collection().find(
+            for doc in AgentSessionDocument.get_collection().find(
                 {"project_id": project_id, "session_id": {"$in": agent_ids}},
                 {
                     "_id": 0,
@@ -257,7 +259,9 @@ def resolve_execution_relations(
                     agent_session_id=agent_id,
                 )
         flow_run_id = _flow_run_id(execution)
-        reported = origins.get((execution.chip_id, flow_run_id), []) if flow_run_id else []
+        reported = (
+            origins.get((execution.chip_id, flow_run_id), []) if flow_run_id is not None else []
+        )
         single = reported[0] if len(reported) == 1 else None
         if membership is not None or single is not None:
             relations[execution.execution_id] = ExecutionRelations(

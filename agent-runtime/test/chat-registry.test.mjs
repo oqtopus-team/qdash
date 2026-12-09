@@ -8,23 +8,23 @@ import { createRegistry, defineExtension, defineTool, Harness, MemoryStorage, To
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { Type } from "typebox";
 
-import { askUserTool } from "../src/ask-tool.ts";
-import { chartTool } from "../src/chart-tool.ts";
-import { buildChatRegistry, buildAgentExtension } from "../src/chat-registry.ts";
+import { askUserTool } from "../src/tools/ask-tool.ts";
+import { chartTool } from "../src/tools/chart-tool.ts";
+import { buildChatRegistry, buildAgentExtension } from "../src/chat/chat-registry.ts";
 import {
   CODEMODE_TOOL_NAME,
   createCodemodeSandbox,
   MAX_CONCURRENT_SCRIPTS,
   runningScriptCount,
   toolPolicyExtension,
-} from "../src/codemode.ts";
+} from "../src/tools/codemode.ts";
 import {
   buildPresentationTools,
   CLASSIFY_TOOL,
   PRESENT_TOOL,
   PRESENTATION_INTERNAL_CALLS,
-} from "../src/presentation-tool.ts";
-import { uiTool } from "../src/ui-tool.ts";
+} from "../src/tools/presentation-tool.ts";
+import { uiTool } from "../src/tools/ui-tool.ts";
 
 const context = BACKGROUND_CONTEXT;
 const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };
@@ -391,4 +391,48 @@ test("a script beyond the concurrency limit is refused with a message, and the s
     await sandbox.close();
   }
   await scriptsIdle();
+});
+
+test("a read-only chat registry offers no reviewed or session-granted write tool", () => {
+  const names = [
+    "qdash_list_chips",
+    "qdash_reanalyze_qubit_spectroscopy",
+    "qdash_run_pipeline",
+    "qdash_execute_flow",
+    "qdash_submit_agent_action",
+    "qdash_run_agent_session_step",
+    "qdash_commit_agent_session_update",
+    "qdash_request_agent_human",
+  ];
+  const parts = {
+    extensions: [piExtension(names.map((name) => piTool(name)))],
+    modelRuntime,
+    workDir: "/tmp/work",
+    extensionPaths: [LOCAL],
+    agent: buildAgentExtension("QDash test prompt", []),
+    internalCalls: PRESENTATION_INTERNAL_CALLS,
+  };
+  const offered = (options) => {
+    const chat = buildChatRegistry(parts, connection, undefined, undefined, options);
+    const tools = new Set(chat.registry.snapshot().tools().map(({ tool }) => tool.name));
+    void chat.close();
+    return tools;
+  };
+
+  const full = offered(undefined);
+  for (const name of names) assert.ok(full.has(name), `${name} is offered to a normal chat`);
+
+  const readOnly = offered({ readOnly: true });
+  assert.ok(readOnly.has("qdash_list_chips"));
+  assert.ok(readOnly.has("qdash_reanalyze_qubit_spectroscopy"));
+  for (const write of [
+    "qdash_run_pipeline",
+    "qdash_execute_flow",
+    "qdash_submit_agent_action",
+    "qdash_run_agent_session_step",
+    "qdash_commit_agent_session_update",
+    "qdash_request_agent_human",
+  ]) {
+    assert.ok(!readOnly.has(write), `${write} is left out of a read-only chat`);
+  }
 });

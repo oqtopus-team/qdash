@@ -40,14 +40,14 @@ figures, and failure modes with `qdash_get_task_knowledge`.
 
 Available procedures and their ordering conditions:
 
-1. `box_setup` runs `CorrectCaptureDelay` once per MUX. It uses a fixed readout tone, so it
-   needs no readout calibration, and it writes the capture delay files that later sessions
-   reload. QuEL-1 and QuEL-3 are supported. Run it first when the capture delay is unknown or
-   the readout boxes changed.
-2. `bringup` runs `CheckResonatorSpectroscopy` once per MUX on the representative qubit,
-   then `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` for each
-   qubit. It does not reconfigure hardware between tasks; the next flow's `Configure` applies the
-   new values.
+1. `box_setup` runs `ConfigureAll` once for the selected MUXes, then `CorrectCaptureDelay` once
+   per MUX. It uses a fixed readout tone, so it needs no readout calibration, and it writes the
+   capture delay files that later sessions reload. QuEL-1 and QuEL-3 are supported. Run it first
+   when the capture delay is unknown or the readout boxes changed.
+2. `bringup` runs `ConfigureAll` once for the selected MUXes, then `CheckResonatorSpectroscopy`
+   once per MUX on the representative qubit, then `CheckQubitSpectroscopy`,
+   `CheckControlAmplitude`, and `CheckAdaptiveChevron` for each qubit. It does not reconfigure
+   hardware between measurement tasks; the next flow's `Configure` applies the new values.
 3. `check_waveform` runs `CheckWaveform` to inspect the captured readout waveform. Use it to
    confirm the capture window after `box_setup`, or when readout looks wrong.
 
@@ -58,8 +58,11 @@ explains when to override it, so read it before a chip type runs for the first t
 
 ## Move on or stop
 
-After each run, use `qdash_wait_execution`, then inspect failed tasks with
-`qdash_get_task_result` and `qdash_get_task_figures`.
+After each run, use `qdash_wait_execution`, then call
+`qdash_build_execution_triage_context` with the execution ID. It returns the failed and warned
+tasks per qubit with their upstream tasks, MUX siblings, unclaimed resonator candidates,
+downstream skips, chip-scoped provenance history, wiring, and figure handles in one call. Read
+single results further with `qdash_get_task_result` and `qdash_get_task_figures`.
 
 - Move on to the next template, and finally to the coarse stage, only for qubits whose tasks
   completed with values that the task knowledge accepts.
@@ -72,6 +75,78 @@ After each run, use `qdash_wait_execution`, then inspect failed tasks with
   and request guidance when the evidence does not support a next step.
 
 Report each MUX and qubit as ready, failed at a named task, or not run, with execution links.
+
+## Qubit without a response
+
+When `CheckResonatorQubitMapping` or a qubit spectroscopy finds no response for one qubit while
+its MUX siblings map, separate the causes in this order before calling the qubit `DEAD`. Take
+each piece from `qdash_build_execution_triage_context`.
+
+1. Resonator punch-out: evaluate the upstream `CheckResonatorSpectroscopy` figure of the MUX.
+   A resonator of this qubit that shifts with power (punches out) shows that its readout couples
+   to a qubit. When no resonator punches out for this slot, the readout basis is missing, not the
+   qubit.
+2. Mapping crosstalk or control line: look at `mux.unclaimed_candidates` and the siblings'
+   claimed frequencies. An unclaimed candidate that punched out, next to a qubit with no
+   response, points to drive crosstalk, a swapped or broken control line, or a wiring anomaly
+   (see the `cooldown.wiring` entries), rather than a dead qubit. A response seen only when a
+   sibling is driven is crosstalk.
+3. Chip-scoped history: read the qubit's `provenance.parameter_history`, which holds only this
+   chip's versions. A qubit that responded on this chip before, near the unclaimed candidate,
+   is unlikely to be dead. Never compare against another chip's history of the same qid.
+4. Multiplexed or single pair: when the mapping ran with `multiplex_readout`, propose (or, in an
+   approved recovery, run) the same qubit with the unclaimed candidate as a single pair. A
+   response in the single pair only is a multiplexing effect, not the qubit.
+5. Classify: `RECOVERED` when a retry maps it, `REANALYZED` when offline reanalysis finds the
+   feature, `CODE_BUG` for an analysis error, `NEEDS_HUMAN` when the evidence points to wiring
+   or conflicts, and `DEAD` only when no resonator punches out for it, no candidate is left, the
+   chip's history shows no earlier response, and the single-pair check shows nothing.
+
+## Triage, offline reanalysis, and recovery
+
+Triage spectroscopy results from their outputs before spending evaluations or hardware time.
+
+1. Fast path: a qubit whose tasks completed with `f01_quality_level` of 3 or more, an
+   `optimal_power` below -10 dB, a `coarse_control_amplitude` below 0.8, and no downstream
+   failure is clean. Move it on without calling `qcal_evaluate`.
+2. Inspect the rest: a failed spectroscopy, `f01_quality_level <= 2`, `optimal_power >= -10 dB`,
+   `coarse_control_amplitude >= 0.8`, or a failure in `CheckControlAmplitude` or
+   `CheckAdaptiveChevron`. Fetch the spectroscopy figure (`qdash_get_task_figures` or
+   `qdash_build_qcal_evidence`) and evaluate it with `qcal_evaluate`; for these 2D heatmaps
+   prefer `use_examples: false`.
+3. Reanalyze offline when the evaluation reports `UNSUPPORTED_F01_MARKER` or
+   `FALSE_OR_MISASSIGNED_PEAK` and the figure shows a real feature: call
+   `qdash_reanalyze_qubit_spectroscopy` or `qdash_reanalyze_resonator_spectroscopy` with the
+   result's `sourceTaskId` and adjusted `parameters` (for example `f01_height_min`, `top_power`,
+   or the binarization thresholds for f01; the power region, `bare_shift_estimator_type`, or
+   `resonator_assignment_order` for resonators). When a spur or edge noise is picked instead of
+   the real feature, pass `frequencyMin` and `frequencyMax` (GHz) around the feature to exclude
+   it without measuring again; the returned figure shows only that window. Call `qcal_evaluate` again only when the
+   reanalysis returns an image. When PNG rendering fails (the result reports `image_error`),
+   do not call `qcal_evaluate`, because it would evaluate an older stored figure of the task:
+   keep the outputs as unverified candidates and report the rendering failure. Change one or two
+   parameters per attempt. Stop after a few attempts and measure again, or request guidance,
+   when no setting marks the feature.
+4. Confirm a verified candidate on hardware with a targeted Stored Plan before relying on it.
+   Build a short spec, store it with `qdash_create_pipeline_plan`, and run it with a direct
+   `qdash_run_pipeline` call and its `planId`:
+   - A reanalyzed qubit: `CheckControlAmplitude` with
+     `input: {"control_frequency": <coarse_qubit_frequency>, "coarse_control_amplitude": <coarse_control_amplitude>}`,
+     then `CheckAdaptiveChevron`. When both complete, they store the refined outputs:
+     `coarse_qubit_frequency` and `coarse_control_amplitude` from `CheckControlAmplitude`, then
+     `qubit_frequency` and `control_amplitude` from `CheckAdaptiveChevron`.
+   - A reanalyzed resonator: `CheckQubitSpectroscopy` with
+     `input: {"readout_frequency": <readout_frequency>, "readout_amplitude": <readout_amplitude>}`.
+     The task uses the overrides for the acquisition only and stores only its own outputs
+     (`coarse_qubit_frequency`, `f01_repr_db`, `f01_quality_level`, `coarse_control_amplitude`),
+     not the overridden `readout_frequency` and `readout_amplitude`. After this confirmation the
+     readout pair stays
+     unstored in QDash until it is stored separately, for example by a resonator spectroscopy
+     rerun or a manual update; say so in the report.
+
+   Reanalysis writes nothing; only the confirming run's completed tasks store their outputs.
+   Report which values came from reanalysis, which run confirmed them, and which confirmed
+   values QDash still does not store.
 
 ## Running
 

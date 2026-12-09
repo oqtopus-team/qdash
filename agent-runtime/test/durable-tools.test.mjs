@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Type } from "typebox";
-import { HOST_WRITE_APPROVAL_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/write-approval.ts";
-import { HOST_MODEL_KEY, HOST_NAME_KEY, hostModelIdentity } from "@oqtopus-team/pi-qdash/extensions/lib/host-model.ts";
-import { REVIEWED_WRITE_TOOL_NAMES } from "../src/allowed-tools.ts";
+import { HOST_WRITE_APPROVAL_KEY } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
+import { HOST_MODEL_KEY, HOST_NAME_KEY, hostModelIdentity } from "@oqtopus-team/pi-qdash/extensions/lib/connection/host-model.ts";
+import { REVIEWED_WRITE_TOOL_NAMES } from "../src/tools/allowed-tools.ts";
 
-import { boundToolText, buildQDashExtension, decisionMessage, MAX_TOOL_TEXT_CHARS, ToolCancelled, untilAborted } from "../src/durable-tools.ts";
+import { boundToolText, buildQDashExtension, decisionMessage, MAX_TOOL_TEXT_CHARS, ToolCancelled, untilAborted } from "../src/durable/durable-tools.ts";
 
 const connection = {
   toolArgs: {
@@ -56,6 +56,79 @@ test("only explicitly reviewed pi-qdash tools enter the durable registry", () =>
     extension.tools.map((tool) => tool.name),
     ["qdash_get_default_chip", "qdash_create_forum_post"],
   );
+});
+
+test("a read-only extension drops reviewed and session-granted writes, even from a trusted root", async () => {
+  const roots = ["/app/packages/pi-qcaleval"];
+  const pinned = {
+    tools: new Map([
+      ["qdash_get_default_chip", registered("qdash_get_default_chip")],
+      ["qdash_run_pipeline", registered("qdash_run_pipeline")],
+      ["qdash_run_agent_session_step", registered("qdash_run_agent_session_step")],
+      ["qdash_commit_agent_session_update", registered("qdash_commit_agent_session_update")],
+    ]),
+  };
+  const local = {
+    path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+    tools: new Map([
+      ["qcal_evaluate", registered("qcal_evaluate")],
+      ["qdash_execute_agent_action", registered("qdash_execute_agent_action")],
+    ]),
+  };
+
+  const { extension, writeTools } = buildQDashExtension([pinned, local], {}, "/tmp/work", connection, roots, {
+    readOnly: true,
+  });
+
+  assert.deepEqual(extension.tools.map((tool) => tool.name).sort(), ["qcal_evaluate", "qdash_get_default_chip"]);
+  // Not even an approved call can run one of them.
+  for (const tool of ["qdash_run_pipeline", "qdash_execute_agent_action"]) {
+    await assert.rejects(writeTools.runApproved({ id: "call-1", tool, args: {} }), /is not enabled/);
+  }
+});
+
+test("a read-only extension drops trusted tools whose annotations declare writes, keeping declared reads", () => {
+  const roots = ["/app/packages/pi-qcaleval"];
+  const annotated = (name, annotations) => {
+    const tool = registered(name);
+    if (annotations) tool.definition.annotations = annotations;
+    return tool;
+  };
+  const pinned = {
+    tools: new Map([
+      ["qdash_get_default_chip", registered("qdash_get_default_chip")],
+      // The proposal tool stores a plan: never a read.
+      ["qdash_create_pipeline_plan", annotated("qdash_create_pipeline_plan", { readOnlyHint: false, idempotentHint: true })],
+    ]),
+  };
+  const local = {
+    path: "/app/packages/pi-qcaleval/extensions/qcaleval.ts",
+    tools: new Map([
+      ["qcal_evaluate", registered("qcal_evaluate")],
+      ["qcal_lookup", annotated("qcal_lookup", { readOnlyHint: true })],
+      ["qcal_store_result", annotated("qcal_store_result", { readOnlyHint: false })],
+      ["qcal_reset", annotated("qcal_reset", { destructiveHint: true })],
+      // A trusted replacement of an allowlisted read that declares it writes.
+      ["qdash_list_chips", annotated("qdash_list_chips", { readOnlyHint: false })],
+    ]),
+  };
+
+  const offered = (options) =>
+    buildQDashExtension([pinned, local], {}, "/tmp/work", connection, roots, options)
+      .extension.tools.map((tool) => tool.name)
+      .sort();
+
+  assert.deepEqual(offered({ readOnly: true }), ["qcal_evaluate", "qcal_lookup", "qdash_get_default_chip"]);
+  // Without readOnly the annotations change nothing about what is offered.
+  assert.deepEqual(offered(undefined), [
+    "qcal_evaluate",
+    "qcal_lookup",
+    "qcal_reset",
+    "qcal_store_result",
+    "qdash_create_pipeline_plan",
+    "qdash_get_default_chip",
+    "qdash_list_chips",
+  ]);
 });
 
 test("bundled roots outside the allowlist are trusted by path, not by tool name", async () => {
@@ -271,9 +344,11 @@ for (const name of REVIEWED_WRITE_TOOL_NAMES) {
     const writeTool = extension.tools.find((tool) => tool.name === name);
     const context = { abortSignal: new AbortController().signal };
 
-    // Even a model that sets confirmWrite only gets an approval request.
+    // Even a model that sets confirmWrite only gets an approval request. A pipeline run
+    // names exactly one source, so it is given a spec.
+    const base = name === "qdash_run_pipeline" ? { spec: {} } : {};
     const requested = await writeTool.execute(
-      { title: "T1 drop", confirmWrite: true, profile: "default" },
+      { ...base, title: "T1 drop", confirmWrite: true, profile: "default" },
       { callId: "call-1" },
       context,
     );
@@ -284,7 +359,7 @@ for (const name of REVIEWED_WRITE_TOOL_NAMES) {
       id: "call-1",
       tool: name,
       label: name,
-      args: { title: "T1 drop" },
+      args: { ...base, title: "T1 drop" },
     });
 
     await writeTools.runApproved(requested.details.approval);
@@ -479,4 +554,46 @@ test("a cancelled turn does not wait for a tool that ignores the signal", async 
   await assert.rejects(call, (error) => error instanceof ToolCancelled && /keeps running in QDash/.test(error.message));
   await assert.rejects(untilAborted(new Promise(() => {}), controller.signal, "x"), ToolCancelled);
   assert.equal(await untilAborted(Promise.resolve(3), new AbortController().signal, "x"), 3);
+});
+
+test("a pipeline run by plan shows the fetched plan on its card and runs with it, or gets no card", async () => {
+  const name = "qdash_run_pipeline";
+  const write = registered(name);
+  const preview = {
+    kind: "calibration_pipeline_plan",
+    planId: "cpp-1",
+    reviewDigest: `sha256:v1:${"d".repeat(64)}`,
+    chipId: "64Qv3",
+    backendName: "qubex",
+    expiresAt: "2999-01-01T00:00:00Z",
+    targetQids: ["0", "1"],
+    plan: { plan_id: "cpp-1", steps: [] },
+  };
+  const fetched = [];
+  let answer = async () => preview;
+  const { extension, writeTools } = buildQDashExtension([{ tools: new Map([[name, write]]) }], {}, "/tmp/work", connection, [], {
+    resolvePreview: (toolName, args, conn) => {
+      fetched.push([toolName, args, conn]);
+      return answer();
+    },
+  });
+  const writeTool = extension.tools.find((tool) => tool.name === name);
+  const context = { abortSignal: new AbortController().signal };
+  const requested = await writeTool.execute({ chipId: "64Qv3", planId: "cpp-1", profile: "x" }, { callId: "call-p" }, context);
+  // Fetched as the runtime's connection, with the arguments the card shows.
+  assert.deepEqual(fetched, [[name, { chipId: "64Qv3", planId: "cpp-1" }, connection]]);
+  assert.deepEqual(requested.details.approval.preview, preview);
+  await writeTools.runApproved(requested.details.approval);
+  const [run] = write.seen;
+  assert.deepEqual(run.ctx[HOST_WRITE_APPROVAL_KEY], { toolCallId: "call-p", toolName: name, preview });
+  assert.ok(Object.isFrozen(run.ctx[HOST_WRITE_APPROVAL_KEY].preview));
+  // A spec run fetches nothing and its card has no preview.
+  const spec = await writeTool.execute({ chipId: "64Qv3", spec: {} }, { callId: "call-s" }, context);
+  assert.equal(spec.details.approval.preview, undefined);
+  assert.equal(fetched.length, 1);
+  // A plan that cannot be shown gets no card at all, and neither does a call naming both.
+  answer = async () => { throw new Error("Plan cpp-1 expired"); };
+  await assert.rejects(writeTool.execute({ chipId: "64Qv3", planId: "cpp-1" }, { callId: "call-e" }, context), /expired/);
+  await assert.rejects(writeTool.execute({ chipId: "64Qv3", planId: "cpp-1", spec: {} }, { callId: "call-b" }, context), /exactly one/);
+  assert.equal(write.calls(), 1);
 });

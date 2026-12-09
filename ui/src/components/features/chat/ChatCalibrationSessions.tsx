@@ -8,7 +8,7 @@ import {
 } from "@/client/calibration-session/calibration-session";
 import { projectRequest } from "@/components/features/agent-session/useLinkedProject";
 import { useProject } from "@/contexts/ProjectContext";
-import { calibrationSessionHref } from "@/lib/chatCalibrationSession";
+import { calibrationSessionHref } from "@/lib/agentChat/chatCalibrationSession";
 
 /** How often an open calibration session is read again while the chat shows it. */
 const REFRESH_MS = 30_000;

@@ -1,6 +1,6 @@
 """Tests for ProvenanceRecorder."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -55,8 +55,8 @@ class TestProvenanceRecorder:
                 "rabi_frequency": ParameterModel(value=50.0, unit="MHz", error=0.5),
             },
         )
-        task.start_at = datetime(2025, 1, 1, 10, 0, 0)
-        task.end_at = datetime(2025, 1, 1, 10, 5, 0)
+        task.start_at = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
+        task.end_at = datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC)
         return task
 
     @pytest.fixture

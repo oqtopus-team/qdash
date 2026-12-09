@@ -37,12 +37,18 @@ export interface CalibrationRunStateResponse {
     /** The first step's execution, as returned at dispatch */
     execution_id?: (string | null) | undefined;
     error?: string | undefined;
+    /** For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec */
+    plan_id?: (string | null) | undefined;
+    /** For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec */
+    review_digest?: (string | null) | undefined;
     requested_at: string;
     updated_at: string;
     /** The run as a whole, from its step executions; null until its first execution exists */
     pipeline?: (QDashApi.PipelineProgress | null) | undefined;
     /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
     executions?: QDashApi.ExecutionResponseSummary[] | undefined;
+    /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one */
+    triage?: (QDashApi.RunTriageState | null) | undefined;
     /** The whole flow run's state in this read: dispatching, not_launched, running (Prefect reports a state it may still leave), completed, failed, cancelled, crashed, unknown (no flow run recorded, an unknown launch outcome, or Prefect does not report it), or unavailable (Prefect could not be read). Never derived from step executions */
     flow_status: QDashApi.RunFlowStatus;
     /** Prefect's state type for the flow run in this read, such as RUNNING or SCHEDULED; null when Prefect was not read or did not report it */

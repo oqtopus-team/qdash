@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
+from typing_extensions import override
 
-from qdash.workflow.service._internal.session import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 
@@ -26,7 +27,7 @@ class TerminationSignal(ExternalSignal):
 class RecordingSession(ExecutionRuntime):
     """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
 
-    instances: list[RecordingSession] = []
+    instances: ClassVar[list[RecordingSession]] = []
     error: BaseException | None = None
     failing_handler: str | None = None
 
@@ -42,10 +43,12 @@ class RecordingSession(ExecutionRuntime):
             setattr(self, name, handler)
         RecordingSession.instances.append(self)
 
+    @override
     def _initialize(self, qids: list[str], *, connect_backend: bool = True) -> None:
         self.initialized_qids = qids
         self._initialized = True
 
+    @override
     def execute_task(
         self, task_name: str, qid: str, upstream_id: Any = None, *, parameters: Any = None, **_: Any
     ) -> dict[str, Any]:
@@ -54,6 +57,7 @@ class RecordingSession(ExecutionRuntime):
             raise RecordingSession.error
         return {"task_name": task_name, "qid": qid}
 
+    @override
     def finish_calibration(self, *args: Any, **kwargs: Any) -> None:
         self.finished = True
 
@@ -256,7 +260,11 @@ def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
 
 
 def _run_single_task(
-    monkeypatch: pytest.MonkeyPatch, sessions: type[RecordingSession], **request: Any
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: type[RecordingSession],
+    *,
+    task_name: str = "CheckRabi",
+    **request: Any,
 ) -> RecordingSession:
     """Run the flow with GitHub enabled and return its session."""
     from qdash.workflow.service.single_task_flow import single_task_executor
@@ -269,7 +277,7 @@ def _run_single_task(
         username="alice",
         chip_id="chip-1",
         qid="0",
-        task_name="CheckRabi",
+        task_name=task_name,
         project_id="project-1",
         backend_name="qubex",
         **request,
@@ -286,6 +294,32 @@ def _writeback(session: RecordingSession) -> dict[str, Any]:
             applied["Configure"] = parameters["update_calibration_parameters"]
     applied["github"] = settings.github.push.enabled
     return applied
+
+
+@pytest.mark.parametrize(
+    ("name", "mode"), [("CheckEFChevron", "ge-ef-cr"), ("CheckFHChevron", "ge-ef-fh")]
+)
+@pytest.mark.parametrize("reconfigure", [False, True])
+def test_fixed_chevron_uses_transition_layout(
+    monkeypatch, sessions, name: str, mode: str, reconfigure: bool
+) -> None:
+    session = _run_single_task(
+        monkeypatch,
+        sessions,
+        task_name=name,
+        reconfigure=reconfigure,
+        update_calibration_parameters=False,
+    )
+
+    assert session.configuration_mode == mode
+    assert session.settings.task_defaults[name]["update_calibration_parameters"] is False
+    if reconfigure:
+        assert session.calls[0] == (
+            "Configure",
+            "0",
+            {"update_calibration_parameters": False, "run": {"configuration_mode": mode}},
+        )
+    assert session.calls[-1] == (name, "0", None)
 
 
 @pytest.mark.parametrize(
@@ -345,10 +379,6 @@ def test_single_task_executor_resolves_one_writeback_control(
             "reconfigure": True,
             "task_run_parameters": {"Configure": {"update_calibration_parameters": True}},
         },
-        {
-            "persist_output_parameters": True,
-            "parameter_overrides": {"update_calibration_parameters": False},
-        },
         # Without a top-level control, nested values must agree across executed calls.
         {
             "reconfigure": True,
@@ -380,6 +410,31 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
         )
 
     # No calibration session, hence no hardware connection or lock, was created.
+    assert sessions.instances == []
+
+
+def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value(sessions):
+    from qdash.workflow.service.single_task_flow import single_task_executor
+
+    request_fields: dict[str, Any] = {
+        "persist_output_parameters": True,
+        "parameter_overrides": {"update_calibration_parameters": False},
+    }
+    # The legacy alias resolves on its own, so it warns before the nested conflict raises.
+    with (
+        pytest.warns(DeprecationWarning, match="persist_output_parameters"),
+        pytest.raises(ValueError, match="update_calibration_parameters"),
+    ):
+        single_task_executor(
+            username="alice",
+            chip_id="chip-1",
+            qid="0",
+            task_name="CheckRabi",
+            project_id="project-1",
+            backend_name="fake",
+            **request_fields,
+        )
+
     assert sessions.instances == []
 
 

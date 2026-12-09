@@ -237,7 +237,7 @@ class TestAdoptRecordedRun:
         with pytest.raises(CalibrationRunMismatch, match="without its dispatch token"):
             _adopt(identity)
         assert _bound() is None
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": "cpr-1"}, {"$set": {"flow_run_id": "fr-1", "status": "dispatched"}}
         )
         assert _adopt(identity) == identity

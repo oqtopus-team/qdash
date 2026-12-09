@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 
-import { continueBlocker } from "../src/chat-control.ts";
+import { continueBlocker } from "../src/chat/chat-control.ts";
 import {
   buildCompactionExtension,
   COMPACTION_FAILED_MESSAGE,
@@ -26,7 +26,7 @@ import {
   summaryBudget,
   summaryRequest,
   summarySource,
-} from "../src/compaction.ts";
+} from "../src/chat/compaction.ts";
 
 // Every model below is an injected faux provider: no request leaves the process.
 // The window is small so a large tool result reaches the blocking compaction
@@ -217,7 +217,7 @@ test("a stored summary is placed again without asking the model", async () => {
     models: { completeSimple: async () => assert.fail("no request") },
   };
   const result = await beforeCompact({ entries: [{ id: 3 }], firstKept: 9, messages: [] }, api, context);
-  assert.deepEqual(result, { summary: "## Goal\n- stored" });
+  assert.deepEqual(result, { kind: "summary", summary: "## Goal\n- stored" });
 });
 
 test("a transcript too large to send whole sends no QDash request and falls back, logged", async () => {

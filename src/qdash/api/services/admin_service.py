@@ -6,11 +6,16 @@ import csv
 import logging
 import secrets
 from io import StringIO
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
 from qdash.api.lib.auth import get_password_hash
+from qdash.api.lib.auth_cache import (
+    invalidate_membership_cache,
+    invalidate_project_cache,
+    invalidate_user_auth_cache,
+)
 from qdash.api.schemas.admin import (
     BulkUserImportResponse,
     BulkUserImportResult,
@@ -31,9 +36,11 @@ from qdash.datamodel.user import (
     generate_user_id,
     is_valid_username,
 )
+from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.repository.project_membership import MongoProjectMembershipRepository
 
 logger = logging.getLogger(__name__)
 
@@ -55,40 +62,6 @@ SUPPORTED_BULK_IMPORT_COLUMNS = {
 
 class AdminService:
     """Service for admin user and project management operations."""
-
-    @staticmethod
-    def _user_id_for_username(username: str | None) -> str | None:
-        """Resolve a username to a user_id for new relationship writes."""
-        if not username:
-            return None
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
-
-    @staticmethod
-    def _find_membership_for_user(
-        project_id: str,
-        username: str,
-        user_id: str,
-        *,
-        status: str | None = None,
-    ) -> ProjectMembershipDocument | None:
-        """Find membership by current user_id, then repair stale rows by username."""
-        query: dict[str, str] = {"project_id": project_id, "user_id": user_id}
-        if status is not None:
-            query["status"] = status
-        membership = ProjectMembershipDocument.find_one(query).run()
-        if membership:
-            return membership
-
-        fallback_query: dict[str, str] = {"project_id": project_id, "username": username}
-        if status is not None:
-            fallback_query["status"] = status
-        membership = ProjectMembershipDocument.find_one(fallback_query).run()
-        if membership and membership.user_id != user_id:
-            membership.user_id = user_id
-            membership.system_info.update_time()
-            membership.save()
-        return membership
 
     @staticmethod
     def _user_to_detail(user: UserDocument) -> UserDetailResponse:
@@ -298,22 +271,28 @@ class AdminService:
             )
 
         # Prevent demoting the last admin
-        if system_role is not None and system_role != user.system_role:
-            if user.system_role == SystemRole.ADMIN:
-                admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
-                if admin_count <= 1:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail="Cannot demote the last admin user",
-                    )
-
-        # Prevent admin from changing their own role
-        if system_role is not None and username == admin_username:
-            if system_role != user.system_role:
+        if (
+            system_role is not None
+            and system_role != user.system_role
+            and user.system_role == SystemRole.ADMIN
+        ):
+            admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
+            if admin_count <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Cannot change your own system role",
+                    detail="Cannot demote the last admin user",
                 )
+
+        # Prevent admin from changing their own role
+        if (
+            system_role is not None
+            and username == admin_username
+            and system_role != user.system_role
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot change your own system role",
+            )
 
         if display_name is not None:
             user.display_name = display_name
@@ -330,6 +309,7 @@ class AdminService:
             user.system_info.updated_at = now()
 
         user.save()
+        invalidate_user_auth_cache(user.user_id)
         return self._user_to_detail(user)
 
     def delete_user(self, username: str, admin_username: str) -> dict[str, str]:
@@ -371,6 +351,7 @@ class AdminService:
                 {"$set": {"default_project_id": None}}
             ).run()
             project.delete()
+            invalidate_project_cache(project.project_id)
 
         ProjectMembershipDocument.find(
             {
@@ -381,6 +362,8 @@ class AdminService:
             }
         ).delete().run()
         user.delete()
+        invalidate_user_auth_cache()
+        invalidate_membership_cache(user_id=user.user_id)
         return {"message": f"User '{username}' deleted successfully"}
 
     # --- Project Management ---
@@ -390,11 +373,10 @@ class AdminService:
         total = ProjectDocument.find_all().count()
         projects = list(ProjectDocument.find_all().skip(skip).limit(limit).run())
 
+        member_counts = self._active_member_counts([p.project_id for p in projects])
         project_list = []
         for p in projects:
-            member_count = ProjectMembershipDocument.find(
-                {"project_id": p.project_id, "status": "active"}
-            ).count()
+            member_count = member_counts.get(p.project_id, 0)
             project_list.append(
                 ProjectListItem(
                     project_id=p.project_id,
@@ -409,6 +391,30 @@ class AdminService:
 
         return ProjectListResponse(projects=project_list, total=total)
 
+    @staticmethod
+    def _active_member_counts(project_ids: list[str]) -> dict[str, int]:
+        """Active members per project, counted in one aggregation."""
+        if not project_ids:
+            return {}
+        rows = ProjectMembershipDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": {"$in": project_ids}, "status": "active"}},
+                {"$group": {"_id": "$project_id", "count": {"$sum": 1}}},
+            ]
+        )
+        return {row["_id"]: row["count"] for row in rows}
+
+    @staticmethod
+    def _member_profiles(usernames: list[str]) -> dict[str, dict[str, Any]]:
+        """The profile fields of each named user, read in one query."""
+        if not usernames:
+            return {}
+        rows = UserDocument.get_collection().find(
+            {"username": {"$in": usernames}},
+            {"_id": 0, "username": 1, "display_name": 1, "organization": 1, "avatar_key": 1},
+        )
+        return {row["username"]: row for row in rows}
+
     def delete_project(self, project_id: str, admin_username: str) -> dict[str, str]:
         """Delete a project with cascade cleanup."""
         project = ProjectDocument.find_one({"project_id": project_id}).run()
@@ -418,8 +424,12 @@ class AdminService:
                 detail=f"Project '{project_id}' not found",
             )
 
-        admin_user_id = self._user_id_for_username(admin_username)
-        if admin_user_id and project.owner_user_id == admin_user_id:
+        admin_user_id = user_id_for_username(admin_username)
+        if (
+            admin_user_id is not None
+            and admin_user_id != ""
+            and project.owner_user_id == admin_user_id
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot delete your own project",
@@ -430,8 +440,10 @@ class AdminService:
             {"$set": {"default_project_id": None}}
         ).run()
         project.delete()
+        invalidate_project_cache(project_id)
+        invalidate_user_auth_cache()
 
-        logger.info(f"Deleted project {project_id} ({project.name})")
+        logger.info("Deleted project %s (%s)", project_id, project.name)
         return {"message": f"Project '{project.name}' deleted successfully"}
 
     # --- Member Management ---
@@ -449,16 +461,17 @@ class AdminService:
             ProjectMembershipDocument.find({"project_id": project_id, "status": "active"}).run()
         )
 
+        profiles = self._member_profiles([m.username for m in memberships])
         members = []
         for m in memberships:
-            user = UserDocument.find_one({"username": m.username}).run()
+            user = profiles.get(m.username, {})
             members.append(
                 MemberItem(
                     user_id=m.user_id,
                     username=m.username,
-                    display_name=user.display_name if user else None,
-                    organization=user.organization if user else None,
-                    avatar_key=user.avatar_key if user else None,
+                    display_name=user.get("display_name"),
+                    organization=user.get("organization"),
+                    avatar_key=user.get("avatar_key"),
                     role=m.role,
                     status=m.status,
                 )
@@ -484,13 +497,13 @@ class AdminService:
                 detail=f"User '{username}' not found",
             )
 
-        existing = self._find_membership_for_user(
+        existing = MongoProjectMembershipRepository().find_for_user(
             project_id=project_id,
             username=username,
             user_id=user.user_id,
         )
 
-        if existing:
+        if existing is not None:
             if existing.status == "active":
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -500,9 +513,10 @@ class AdminService:
             existing.status = "active"
             existing.user_id = user.user_id
             existing.invited_by = admin_username
-            existing.invited_by_user_id = self._user_id_for_username(admin_username)
+            existing.invited_by_user_id = user_id_for_username(admin_username)
             existing.system_info.update_time()
             existing.save()
+            invalidate_membership_cache(project_id)
             logger.info("Reactivated %s in project %s as %s", username, project_id, role.value)
             return MemberItem(
                 user_id=existing.user_id,
@@ -520,7 +534,7 @@ class AdminService:
             username=username,
             role=role,
             status="active",
-            invited_by_user_id=self._user_id_for_username(admin_username),
+            invited_by_user_id=user_id_for_username(admin_username),
             invited_by=admin_username,
             system_info=SystemInfoModel(),
         )
@@ -559,14 +573,14 @@ class AdminService:
                 detail="Cannot remove the project owner",
             )
 
-        membership = self._find_membership_for_user(
+        membership = MongoProjectMembershipRepository().find_for_user(
             project_id=project_id,
             username=username,
             user_id=user.user_id,
             status="active",
         )
 
-        if not membership:
+        if membership is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Member '{username}' not found in project",
@@ -575,12 +589,13 @@ class AdminService:
         membership.status = "revoked"
         membership.system_info.update_time()
         membership.save()
+        invalidate_membership_cache(project_id)
 
         return {"message": f"Member '{username}' removed from project"}
 
     def create_project_for_user(self, username: str) -> UserDetailResponse:
         """Create a default project for a user."""
-        from qdash.api.lib.project_service import ProjectService
+        from qdash.api.services.project_service import ProjectService
 
         user = UserDocument.find_one({"username": username}).run()
         if not user:
@@ -595,10 +610,11 @@ class AdminService:
             if user.system_info:
                 user.system_info.updated_at = now()
             user.save()
-            logger.info(f"Linked existing project to user {username}")
+            invalidate_user_auth_cache(user.user_id)
+            logger.info("Linked existing project to user %s", username)
             return self._user_to_detail(user)
 
-        if user.default_project_id:
+        if user.default_project_id is not None and user.default_project_id != "":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"User '{username}' already has a project",
@@ -614,5 +630,6 @@ class AdminService:
         if user.system_info:
             user.system_info.updated_at = now()
         user.save()
+        invalidate_user_auth_cache(user.user_id)
 
         return self._user_to_detail(user)

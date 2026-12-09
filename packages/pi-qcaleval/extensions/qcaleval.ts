@@ -604,9 +604,15 @@ export function addUsage(a: Usage | undefined, b: Usage | undefined): Usage | un
     output: sum(a.output, b.output),
     cacheRead: sum(a.cacheRead, b.cacheRead),
     cacheWrite: sum(a.cacheWrite, b.cacheWrite),
+    ...(a.cacheWrite1h === undefined && b.cacheWrite1h === undefined
+      ? {}
+      : { cacheWrite1h: sum(a.cacheWrite1h, b.cacheWrite1h) }),
     ...(a.reasoning === undefined && b.reasoning === undefined
       ? {}
       : { reasoning: sum(a.reasoning, b.reasoning) }),
+    ...(a.imageOutput === undefined && b.imageOutput === undefined
+      ? {}
+      : { imageOutput: sum(a.imageOutput, b.imageOutput) }),
     totalTokens: sum(a.totalTokens, b.totalTokens),
     cost: {
       input: sum(a.cost?.input, b.cost?.input),
@@ -919,9 +925,12 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
             { signal, maxTokens: outputBudget(model) },
           ),
       );
+      // Usage rides on the tool result, failed or not: Pi counts toolResult usage in the footer and
+      // session stats, and agent-runtime reads it from the result. pi.appendUsage() would count it twice.
+      const usage = answers.usage ? { usage: answers.usage } : {};
       if (answers.missing.length === questions.length) {
         const error = Object.values(answers.errors)[0];
-        return failure(spec, error ?? "the model answered none of the questions");
+        return { ...failure(spec, error ?? "the model answered none of the questions"), ...usage };
       }
       return {
         content: [{ type: "text", text: JSON.stringify(answers.diagnosis, null, 2) }],
@@ -939,7 +948,7 @@ export default function qcalevalExtension(pi: ExtensionAPI) {
           prompts,
           ...(examplesUsed ? { examples_used: examplesUsed } : {}),
         },
-        ...(answers.usage ? { usage: answers.usage } : {}),
+        ...usage,
       };
     },
   });

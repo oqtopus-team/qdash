@@ -20,6 +20,7 @@ from qdash.api.schemas.calibration_session import (
     CalibrationMeasuredTask,
     CalibrationMeasuredValue,
     CalibrationParameterCheck,
+    EvidenceStatus,
     RequestedParameterChangeModel,
 )
 from qdash.api.services.agent_execution_links import OPEN_EXECUTION_STATUSES
@@ -38,6 +39,10 @@ from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from qdash.api.services.calibration_audit_records import (
+        AuditExecutionProjection,
+        AuditTaskProjection,
+    )
     from qdash.dbmodel.calibration_session import (
         CalibrationDecisionDocument,
         CalibrationExperimentPlan,
@@ -69,7 +74,7 @@ class SearchView:
     latest_requested_run: CalibrationLatestRequestedRun | None
 
 
-def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasuredValue | None:
+def _measured_value(task: AuditTaskProjection, parameter: str) -> CalibrationMeasuredValue | None:
     output = (task.get("output_parameters") or {}).get(parameter)
     if not isinstance(output, dict):
         return None
@@ -79,7 +84,7 @@ def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasured
     error = number(output.get("error"))
     return CalibrationMeasuredValue(
         value=value,
-        error=error if error else None,
+        error=error if error is not None and error != 0 else None,
         unit=str(output.get("unit") or ""),
         task_id=str(task["task_id"]),
         task_name=str(task.get("name") or ""),
@@ -87,7 +92,9 @@ def _measured_value(task: dict[str, Any], parameter: str) -> CalibrationMeasured
     )
 
 
-def _evidence_status(tasks: list[dict[str, Any]], executions: list[dict[str, Any]]) -> str:
+def _evidence_status(
+    tasks: list[AuditTaskProjection], executions: list[AuditExecutionProjection]
+) -> EvidenceStatus:
     statuses = [str(task.get("status") or "") for task in tasks]
     if any(str(e.get("status")) in OPEN_EXECUTION_STATUSES for e in executions) or any(
         value in OPEN_TASK_STATUSES for value in statuses
@@ -104,8 +111,8 @@ def _evidence_status(tasks: list[dict[str, Any]], executions: list[dict[str, Any
 
 def measure(
     run: CalibrationPipelineRunDocument | None,
-    executions: list[dict[str, Any]],
-    tasks: list[dict[str, Any]],
+    executions: list[AuditExecutionProjection],
+    tasks: list[AuditTaskProjection],
 ) -> CalibrationExperimentMeasurement:
     """What the evidence measured, from task results only."""
     ordered = sorted(tasks, key=lambda task: (utc(task.get("start_at")) or EPOCH, task["task_id"]))
@@ -123,16 +130,18 @@ def measure(
     ended = [value for value in durations if value is not None]
     starts = [utc(e.get("start_at")) for e in executions]
     ends = [utc(e.get("end_at")) for e in executions]
+    start_times = [start for start in starts if start is not None]
+    end_times = [end for end in ends if end is not None]
     execution_seconds = None
-    if executions and all(starts) and all(ends):
-        first = min(cast("list[datetime]", starts))
-        last = max(cast("list[datetime]", ends))
+    if executions and len(start_times) == len(starts) and len(end_times) == len(ends):
+        first = min(start_times)
+        last = max(end_times)
         execution_seconds = (last - first).total_seconds()
-    evidence = _evidence_status(ordered, executions)
+    evidence: EvidenceStatus = _evidence_status(ordered, executions)
     if run is not None and run_dispatch_status(run) == CalibrationPipelineRunStatus.REJECTED:
         evidence = "not_run"
     return CalibrationExperimentMeasurement(
-        evidence_status=evidence,  # type: ignore[arg-type]
+        evidence_status=evidence,
         pipeline_dispatch_status=run_dispatch_status(run) if run is not None else None,
         execution_ids=[str(e["execution_id"]) for e in executions],
         tasks=[
@@ -156,7 +165,7 @@ def measure(
 def _parameter_checks(
     plan: CalibrationExperimentPlan,
     run: CalibrationPipelineRunDocument | None,
-    tasks: list[dict[str, Any]],
+    tasks: list[AuditTaskProjection],
 ) -> list[CalibrationParameterCheck]:
     """Each requested change against the run's exact request and the task's executed value."""
     calls = requested_task_calls(run.spec) if run is not None else []
@@ -187,7 +196,7 @@ def _parameter_checks(
             and change.parameter in (task.get("run_parameters") or {})
         ]
         if found:
-            executed = param_value(found[-1]["run_parameters"][change.parameter])
+            executed = param_value((found[-1].get("run_parameters") or {})[change.parameter])
         elif run is not None:
             missing.append("executed_value")
         consistent = None
@@ -243,9 +252,14 @@ def _latest_requested_run(
         outcome = "partial"
     else:
         outcome = "failed"
-    intent = decisions.get(run.decision_id) if run.decision_id else None
-    candidate = intent.experiment.candidate_id if intent and intent.experiment else None
+    intent = (
+        decisions.get(run.decision_id)
+        if run.decision_id is not None and run.decision_id != ""
+        else None
+    )
+    candidate = intent.experiment.candidate_id if intent is not None and intent.experiment else None
     ends = [utc(e.get("end_at")) for e in executions]
+    end_times = [end for end in ends if end is not None]
     recommended = (
         recommendation.conclusion.recommended_candidate_id
         if recommendation is not None and recommendation.conclusion is not None
@@ -255,13 +269,13 @@ def _latest_requested_run(
         pipeline_run_id=run.run_id,
         requested_at=cast("datetime", utc(run.requested_at)),
         dispatch_status=dispatch,
-        execution_outcome=outcome,  # type: ignore[arg-type]
+        execution_outcome=outcome,
         decision_id=run.decision_id,
         candidate_id=candidate,
         execution_ids=[str(e["execution_id"]) for e in executions],
         finished_at=(
-            max(cast("list[datetime]", ends))
-            if ends and all(ends) and outcome != "running"
+            max(end_times)
+            if ends and len(end_times) == len(ends) and outcome != "running"
             else None
         ),
         candidate_is_recommended=(
@@ -277,7 +291,7 @@ def search_view(session: CalibrationSessionDocument) -> SearchView:
     recent = decisions[-MAX_DETAIL_DECISIONS:]
     runs_of: dict[str, list[CalibrationPipelineRunDocument]] = defaultdict(list)
     for recorded in records.runs:
-        if recorded.decision_id:
+        if recorded.decision_id is not None and recorded.decision_id != "":
             runs_of[recorded.decision_id].append(recorded)
     docs = {d.decision_id: d for d in records.decisions}
     rows: list[CalibrationExperimentRow] = []

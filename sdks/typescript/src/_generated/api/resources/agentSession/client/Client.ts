@@ -4,7 +4,6 @@ import type { BaseClientOptions, BaseRequestOptions } from "../../../../BaseClie
 import { type NormalizedClientOptionsWithAuth, normalizeClientOptionsWithAuth } from "../../../../BaseClient.js";
 import { mergeHeaders, mergeOnlyDefinedHeaders } from "../../../../core/headers.js";
 import * as core from "../../../../core/index.js";
-import { toJson } from "../../../../core/json.js";
 import { mergeAdditionalBodyParameters } from "../../../../core/requestBody.js";
 import { handleNonStatusCodeError } from "../../../../errors/handleNonStatusCodeError.js";
 import * as errors from "../../../../errors/index.js";
@@ -50,7 +49,7 @@ export class AgentSessionClient {
         const { chip_id: chipId, status, mine, limit } = request;
         const _queryParams: Record<string, unknown> = {
             chip_id: chipId,
-            status: status !== undefined ? toJson(status) : undefined,
+            status: Array.isArray(status) ? status.map((item) => item) : status != null ? status : undefined,
             mine,
             limit,
         };
@@ -404,7 +403,7 @@ export class AgentSessionClient {
      * Authorize and audit an action proposal without executing it.
      *
      * An authorized ``request_human`` also records an intervention, pauses the session on it,
-     * and queues its Slack message.
+     * and queues its Slack message and its Forum thread.
      *
      * @param {QDashApi.SubmitAgentActionRequest} request
      * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -1287,8 +1286,8 @@ export class AgentSessionClient {
     /**
      * Record that the agent needs a person and pause the session if it is active.
      *
-     * The record is saved before any Slack message is attempted, and it is saved even when the
-     * session has no actions left or has expired.
+     * The record is saved before any Slack message or Forum thread is attempted, and it is
+     * saved even when the session has no actions left or has expired.
      *
      * @param {QDashApi.CreateAgentInterventionRequest} request
      * @param {AgentSessionClient.RequestOptions} requestOptions - Request-specific configuration.

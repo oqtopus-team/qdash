@@ -4,6 +4,8 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .resolved_task_call_on_failure import ResolvedTaskCallOnFailure
+from .resolved_task_call_settings import ResolvedTaskCallSettings
 
 
 class ResolvedTaskCall(UniversalBaseModel):
@@ -21,12 +23,12 @@ class ResolvedTaskCall(UniversalBaseModel):
     Task name.
     """
 
-    on_failure: str = pydantic.Field()
+    on_failure: ResolvedTaskCallOnFailure = pydantic.Field()
     """
     "stop" or "continue": what the target's later calls do if this one fails.
     """
 
-    settings: typing.Dict[str, typing.Any] = pydantic.Field()
+    settings: ResolvedTaskCallSettings = pydantic.Field()
     """
     Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs.
     """

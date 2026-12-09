@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from prefect import get_run_logger
+from typing_extensions import override
 
 from qdash.datamodel.calibration_pipeline import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
@@ -35,7 +36,7 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -92,9 +93,11 @@ class BringUp(CalibrationStep):
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
 
     @property
+    @override
     def name(self) -> str:
         return self.step_id or "bringup"
 
+    @override
     def calls(self) -> tuple[TaskCall, ...]:
         """The calls, with ``resonator_assignment_order`` on resonator spectroscopy.
 
@@ -117,9 +120,11 @@ class BringUp(CalibrationStep):
         )
 
     @property
+    @override
     def provides(self) -> set[str]:
         return {"bringup"}
 
+    @override
     def execute(
         self,
         session: ExecutionRuntime,
@@ -135,8 +140,10 @@ class BringUp(CalibrationStep):
         plan = self.step_calls(session)
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls"
+            "[%s] Starting with execution_mode=%s, %s calls",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
         )
 
         from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
@@ -178,9 +185,10 @@ class BringUp(CalibrationStep):
         total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{executed_count} MUX(es) processed"
-            + (f" (out of {total_muxes} MUXes)" if total_muxes else "")
+            "[%s] Completed. %s MUX(es) processed%s",
+            self.name,
+            executed_count,
+            f" (out of {total_muxes} MUXes)" if total_muxes else "",
         )
         return ctx
 

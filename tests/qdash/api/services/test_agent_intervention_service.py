@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     AgentActionResponse,
@@ -17,9 +18,11 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -48,7 +51,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         self.calls.append(kwargs)
         if self.failures > 0:
@@ -233,7 +236,7 @@ def _request(action_id: str | None = None, key: str = "int-1", **overrides: Any)
                     "task_id": "task-a-1",
                 }
             ]
-            if action_id
+            if action_id is not None and action_id != ""
             else []
         ),
         "checkpoint": _checkpoint(),
@@ -242,7 +245,11 @@ def _request(action_id: str | None = None, key: str = "int-1", **overrides: Any)
     return CreateAgentInterventionRequest.model_validate(body)
 
 
-def _create(interventions: AgentInterventionService, session_id: str, body=None):
+def _create(
+    interventions: AgentInterventionService,
+    session_id: str,
+    body: CreateAgentInterventionRequest,
+):
     response = interventions.create_intervention(
         project_id=PROJECT, session_id=session_id, username="tester", body=body
     )
@@ -546,6 +553,52 @@ def test_running_measurement_and_visit_limit_block_resume(
     assert chosen.response.resume_node_id == "chevron"
 
 
+def test_resume_blockers_keep_policy_order_before_in_flight_operations(
+    sessions: AgentSessionService, interventions: AgentInterventionService
+) -> None:
+    """Policy blockers come in a fixed order, then operations still in flight.
+
+    Resume options stay a per-node view: a node under its visit limit is offered even
+    while the session as a whole cannot resume.
+    """
+    session = _session(sessions, max_actions=2)
+    action = _run_task(sessions, session.session_id)
+    doc = AgentActionDocument.find_one({"action_id": action.action_id}).run()
+    assert doc is not None
+    doc.execution_status = "running"
+    doc.save()
+
+    opened = _create(
+        interventions,
+        session.session_id,
+        _request(checkpoint=_checkpoint(visit_counts={"rabi": 2}, node_path=["rabi", "rabi"])),
+    )
+
+    assert opened.can_resume is False
+    assert opened.resume_blockers == [
+        "The plan may still run 2 nodes but the session has 1 actions left",
+        (
+            "Node rabi already ran 2 times, the plan's limit; "
+            "choose another node or start a newly authorized session"
+        ),
+        f"A measurement is still running (action {action.action_id}); wait for it to finish",
+    ]
+    assert [
+        (option.node_id, option.visits, option.max_visits, option.available, option.reason)
+        for option in opened.resume_options
+    ] == [
+        (
+            "rabi",
+            2,
+            2,
+            False,
+            "Node rabi already ran 2 times, the plan's limit; "
+            "choose another node or start a newly authorized session",
+        ),
+        ("chevron", 0, 2, True, ""),
+    ]
+
+
 def test_references_outside_the_session_are_rejected(
     sessions: AgentSessionService, interventions: AgentInterventionService
 ) -> None:
@@ -626,7 +679,7 @@ def test_due_deliveries_are_retried_until_marked_failed(
     slack.failures = 100
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    collection = AgentInterventionDocument.get_motor_collection()
+    collection = AgentInterventionDocument.get_collection()
     for _ in range(10):
         collection.update_one(
             {"intervention_id": opened.intervention_id},
@@ -741,7 +794,7 @@ def test_a_half_applied_response_is_rolled_back_on_read(
 ) -> None:
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -1073,6 +1126,7 @@ class LeakySlack(FakeSlack):
         super().__init__()
         self.exc = exc
 
+    @override
     def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
         self.calls.append({"channel": channel, **kwargs})
         raise self.exc
@@ -1208,7 +1262,7 @@ def _second_session_on_chip(sessions: AgentSessionService, chip_id: str):
 
 def _move_to_chip(ref: str, chip_id: str) -> None:
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": f"exec-{ref}"}, {"$set": {"chip_id": chip_id}}
         )
 
@@ -1460,7 +1514,7 @@ def test_references_of_another_project_are_refused(
     session = _session(sessions)
     _completed_run(sessions, session.session_id)
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": "exec-a-1"}, {"$set": {"project_id": "project-2"}}
         )
 

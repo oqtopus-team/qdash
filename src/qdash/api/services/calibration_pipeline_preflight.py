@@ -85,15 +85,12 @@ def _problem(path: str, message: str) -> PipelineProblem:
 def _call_path(step_index: int, step: PipelineStep, call_index: int) -> str:
     """The spec path of a call from ``step_calls``.
 
-    The calls may start with the implicit Configure call, and a ConfigureAll
-    step's only call is its ``call`` field, or the step itself when that is unset.
+    A ConfigureAll step's only call is its ``call`` field, or the step itself when
+    that is unset.
     """
     if isinstance(step, ConfigureAllStep):
         return f"steps[{step_index}].call" if step.call is not None else f"steps[{step_index}]"
-    offset = 1 if getattr(step, "configure", False) else 0
-    if call_index < offset:
-        return f"steps[{step_index}].configure"
-    return f"steps[{step_index}].tasks[{call_index - offset}]"
+    return f"steps[{step_index}].tasks[{call_index}]"
 
 
 def _explicit_calls(spec: CalibrationPipelineSpec) -> list[tuple[str, TaskCall]]:
@@ -116,7 +113,7 @@ def _explicit_calls(spec: CalibrationPipelineSpec) -> list[tuple[str, TaskCall]]
 def _persists_outputs(effective: Mapping[str, Any]) -> bool:
     """Whether a call publishes its outputs to the calibration data.
 
-    Mirrors ``CalibOrchestrator._should_update_calibration_parameters`` for a
+    Mirrors ``task_parameters.should_update_calibration_parameters`` for a
     pipeline, whose workflow policy persists outputs: the call's own setting,
     then ``task_parameters``, then True.
     """
@@ -185,7 +182,7 @@ def _run_value_problems(
             ]
         return [_problem(path, f"task {task_name!r} does not declare run parameter {name!r}")]
     message, value = _value_type_problem(declared, override)
-    if message:
+    if message is not None:
         return [_problem(path, f"task {task_name!r} {message}")]
     if name != "readout_duration" or value is None or session_duration is None:
         return []
@@ -240,7 +237,7 @@ def run_parameter_problems(
             continue
         for task in declaring:
             message, _ = _value_type_problem(tasks[task].run_parameters[name], override)
-            if message:
+            if message is not None:
                 problems.append(_problem(path, f"task {task!r} {message}"))
 
     for task_name, settings in spec.task_parameters.items():
@@ -300,7 +297,7 @@ def input_parameter_problems(
     problems: list[PipelineProblem] = []
     for task_name, settings in spec.task_parameters.items():
         declared_task = tasks.get(task_name)
-        if declared_task is not None and settings.input:
+        if declared_task is not None and settings.input is not None and len(settings.input) > 0:
             problems.extend(
                 _input_name_problems(
                     f"task_parameters.{task_name}.input", task_name, settings.input, declared_task
@@ -308,7 +305,7 @@ def input_parameter_problems(
             )
     for call_path, call in _explicit_calls(spec):
         declared_task = tasks.get(call.name)
-        if declared_task is not None and call.input:
+        if declared_task is not None and call.input is not None and len(call.input) > 0:
             problems.extend(
                 _input_name_problems(f"{call_path}.input", call.name, call.input, declared_task)
             )
@@ -366,7 +363,7 @@ def _has_value(data: Mapping[str, Any], key: str) -> bool:
 
 
 def _recorded_value(parameters: Mapping[str, Any] | None, name: str) -> object:
-    if not parameters:
+    if parameters is None:
         return None
     entry = parameters.get(name)
     if isinstance(entry, Mapping):

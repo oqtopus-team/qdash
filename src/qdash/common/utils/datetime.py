@@ -17,7 +17,7 @@ def get_timezone() -> str:
     try:
         from qdash.config import get_settings
 
-        return getattr(get_settings(), "timezone", DEFAULT_TIMEZONE)
+        return get_settings().timezone
     except Exception:
         return DEFAULT_TIMEZONE
 
@@ -66,9 +66,7 @@ def ensure_timezone(value: datetime | None) -> datetime | None:
             )
         return value
 
-    from datetime import timezone as dt_timezone
-
-    return value.replace(tzinfo=dt_timezone.utc)
+    return value.replace(tzinfo=UTC)
 
 
 def to_datetime(value: str | datetime | PendulumDateTime | None) -> datetime | None:

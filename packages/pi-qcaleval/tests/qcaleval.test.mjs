@@ -497,8 +497,14 @@ test("usage of several calls is added, and one side alone is kept", () => {
   assert.equal(sum.input, 30);
   assert.equal(sum.output, 12);
   assert.equal(sum.totalTokens, 42);
+  assert.equal(sum.cacheWrite1h, undefined);
   assert.equal(sum.reasoning, undefined);
+  assert.equal(sum.imageOutput, undefined);
   assert.equal(addUsage({ ...usage(1, 1), reasoning: 3 }, usage(1, 1)).reasoning, 3);
+  assert.equal(addUsage(usage(1, 1), { ...usage(1, 1), cacheWrite1h: 4 }).cacheWrite1h, 4);
+  assert.equal(addUsage({ ...usage(1, 1), cacheWrite1h: 4 }, { ...usage(1, 1), cacheWrite1h: 6 }).cacheWrite1h, 10);
+  assert.equal(addUsage(usage(1, 1), { ...usage(1, 1), imageOutput: 120 }).imageOutput, 120);
+  assert.equal(addUsage({ ...usage(1, 1), imageOutput: 120 }, { ...usage(1, 1), imageOutput: 80 }).imageOutput, 200);
 });
 
 // ---------------------------------------------------------------------------
@@ -603,4 +609,36 @@ test("a model named in the call is used when configured; an unknown one is an er
   // A dry run reports the named model too.
   const dry = await tool.execute("c8", { context: "x", dry_run: true, model: "vllm/other-vlm" }, undefined, undefined, registryCtx);
   assert.deepEqual(dry.details.model, { provider: "vllm", modelId: "other-vlm" });
+});
+
+test("tokens spent on a failed or partial evaluation stay on the result, so the session counts them", async () => {
+  const tool = registerTool();
+  const failed = await tool.execute(
+    "c9",
+    { context: "x", images: [png("Q")], questions: ["fit_reliability"] },
+    undefined,
+    undefined,
+    ctx([ISING], () => reply("", { stopReason: "error", errorMessage: "502 upstream" })),
+  );
+  assert.equal(failed.isError, true);
+  assert.match(failed.content[0].text, /502 upstream/);
+  // One call and its retry.
+  assert.equal(failed.usage.input, 20);
+  assert.equal(failed.usage.output, 10);
+
+  const partial = await tool.execute(
+    "c10",
+    { context: "x", images: [png("Q")], questions: ["fit_reliability", "calibration_diagnosis"] },
+    undefined,
+    undefined,
+    ctx([ISING], (context) => {
+      const text = context.messages[0].content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      return text.includes("Assess whether the fit")
+        ? reply(REPLIES.fit_reliability)
+        : reply("", { stopReason: "error", errorMessage: "timeout" });
+    }),
+  );
+  assert.equal(partial.isError, undefined);
+  assert.deepEqual(partial.details.missing_keys, ["calibration_diagnosis"]);
+  assert.equal(partial.usage.input, 30);
 });

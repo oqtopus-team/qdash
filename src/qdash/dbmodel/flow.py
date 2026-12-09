@@ -1,13 +1,13 @@
 """Database model for project-defined flows."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document, SortDirection
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document, SortDirection
 
 
 class FlowDocument(Document):
@@ -26,32 +26,44 @@ class FlowDocument(Document):
         updated_at (datetime): Timestamp when flow was last updated.
         tags (list[str]): Tags for categorization and search.
         folder (str): Slash-separated folder path inside the creator's space; "" is the root.
+        is_archived (bool): Whether the flow is archived (read-only, hidden by default).
+        archived_at (datetime | None): Timestamp when the flow was archived.
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    name: str = Field(..., description="Flow name (filename without .py)")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    chip_id: str = Field(..., description="Target chip ID")
-    description: str = Field(default="", description="Flow description")
-    flow_function_name: str = Field(..., description="Entry point function name")
-    default_parameters: dict[str, Any] = Field(
-        default_factory=dict, description="Default parameters for execution"
-    )
-    default_run_parameters: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Default run parameters applied to all tasks (e.g., interval, shots)",
-    )
-    file_path: str = Field(..., description="Relative path to .py file")
-    deployment_id: str | None = Field(default=None, description="Prefect deployment ID")
-    created_at: datetime = Field(default_factory=now, description="Creation timestamp")
-    updated_at: datetime = Field(default_factory=now, description="Last update timestamp")
-    tags: list[str] = Field(default_factory=list, description="Tags for categorization")
-    folder: str = Field(
-        default="",
-        description="Slash-separated folder path inside the creator's space (empty = root)",
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    name: Annotated[str, Field(description="Flow name (filename without .py)")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    chip_id: Annotated[str, Field(description="Target chip ID")]
+    description: Annotated[str, Field(default="", description="Flow description")]
+    flow_function_name: Annotated[str, Field(description="Entry point function name")]
+    default_parameters: Annotated[
+        dict[str, Any], Field(default_factory=dict, description="Default parameters for execution")
+    ]
+    default_run_parameters: Annotated[
+        dict[str, Any],
+        Field(
+            default_factory=dict,
+            description="Default run parameters applied to all tasks (e.g., interval, shots)",
+        ),
+    ]
+    file_path: Annotated[str, Field(description="Relative path to .py file")]
+    deployment_id: Annotated[str | None, Field(default=None, description="Prefect deployment ID")]
+    created_at: Annotated[datetime, Field(default_factory=now, description="Creation timestamp")]
+    updated_at: Annotated[datetime, Field(default_factory=now, description="Last update timestamp")]
+    tags: Annotated[list[str], Field(default_factory=list, description="Tags for categorization")]
+    folder: Annotated[
+        str,
+        Field(
+            default="",
+            description="Slash-separated folder path inside the creator's space (empty = root)",
+        ),
+    ]
+    is_archived: Annotated[bool, Field(default=False, description="Whether this flow is archived")]
+    archived_at: Annotated[
+        datetime | None, Field(default=None, description="Timestamp when flow was archived")
+    ]
 
     model_config = ConfigDict(
         from_attributes=True,
@@ -61,7 +73,7 @@ class FlowDocument(Document):
         """Settings for the document."""
 
         name = "flows"
-        indexes = [
+        indexes: ClassVar = [
             [
                 ("project_id", ASCENDING),
                 ("username", ASCENDING),
@@ -108,12 +120,15 @@ class FlowDocument(Document):
         return cls.find_one({"project_id": project_id, "name": name}).run()
 
     @classmethod
-    def list_by_project(cls, project_id: str) -> list["FlowDocument"]:
-        """List all flows for a project, sorted by update time (newest first).
+    def list_by_project(
+        cls, project_id: str, *, include_archived: bool = False
+    ) -> list["FlowDocument"]:
+        """List the flows of a project, sorted by update time (newest first).
 
         Args:
         ----
             project_id: Project identifier
+            include_archived: Also return archived flows
 
         Returns:
         -------
@@ -122,7 +137,7 @@ class FlowDocument(Document):
         """
         return list(
             cls.find(
-                {"project_id": project_id},
+                _with_archive_filter({"project_id": project_id}, include_archived=include_archived),
                 sort=[("updated_at", SortDirection.DESCENDING)],
             ).run()
         )
@@ -167,13 +182,16 @@ class FlowDocument(Document):
         return cls.find_one({"project_id": project_id, "username": username, "name": name}).run()
 
     @classmethod
-    def list_by_user(cls, username: str, project_id: str) -> list["FlowDocument"]:
-        """List all flows for a user, sorted by update time (newest first).
+    def list_by_user(
+        cls, username: str, project_id: str, *, include_archived: bool = False
+    ) -> list["FlowDocument"]:
+        """List the flows of a user, sorted by update time (newest first).
 
         Args:
         ----
             username: Username of the flow owner
             project_id: Optional project identifier
+            include_archived: Also return archived flows
 
         Returns:
         -------
@@ -182,7 +200,10 @@ class FlowDocument(Document):
         """
         return list(
             cls.find(
-                {"project_id": project_id, "username": username},
+                _with_archive_filter(
+                    {"project_id": project_id, "username": username},
+                    include_archived=include_archived,
+                ),
                 sort=[("updated_at", SortDirection.DESCENDING)],
             ).run()
         )
@@ -207,3 +228,10 @@ class FlowDocument(Document):
             doc.delete()
             return True
         return False
+
+
+def _with_archive_filter(query: dict[str, Any], *, include_archived: bool) -> dict[str, Any]:
+    """Exclude archived flows unless asked; documents without the field count as active."""
+    if include_archived:
+        return query
+    return {**query, "is_archived": {"$ne": True}}

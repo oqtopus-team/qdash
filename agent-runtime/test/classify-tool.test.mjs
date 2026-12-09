@@ -14,12 +14,12 @@ import {
   classifyWithin,
   configureClassify,
   decideClassification,
-} from "../src/classify-tool.ts";
-import { configureClassifierModels } from "../src/classifier-models.ts";
-import { toNdjsonEvents } from "../src/events.ts";
-import { PRESENT_TOOL, PRESENTATION_GUIDELINE } from "../src/presentation-tool.ts";
-import { buildSystemPrompt } from "../src/prompt.ts";
-import { ViewEventStream } from "../src/view-events.ts";
+} from "../src/tools/classify-tool.ts";
+import { configureClassifierModels } from "../src/config/classifier-models.ts";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { PRESENT_TOOL, PRESENTATION_GUIDELINE } from "../src/tools/presentation-tool.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
+import { ViewEventStream } from "../src/presentation/view-events.ts";
 
 const config = (overrides = {}) => ({
   provider: "test-classifier",

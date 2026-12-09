@@ -7,14 +7,14 @@ it and never closes it.
 
 .. code-block:: python
 
-    from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+    from qdash.calibration import OneQubit, QubitTargets, TaskCall
     from qdash.sdk import CalibrationSession, QDash
 
     client = QDash.from_env()
     session = CalibrationSession.create(client, chip_id="64Qv3", name="Coherence check")
     result = session.run(
         targets=QubitTargets(["0", "1"]),
-        steps=[CustomOneQubit(step_name="t1", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="t1", tasks=[TaskCall(name="CheckT1")])],
     )
     print(result.status, result.execution_ids)
     session.close()
@@ -26,6 +26,8 @@ and return the same :class:`~qdash.calibration.CalibrationResult`.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
+from typing_extensions import override
 
 from qdash.calibration import (
     CalibrationResult,
@@ -90,6 +92,15 @@ def _state_result(state: CalibrationRunStateResponse) -> CalibrationResult:
     )
 
 
+def _echoed(field: str, value: str | None) -> str:
+    """A launch into a session always records a run, so the response must name both ids."""
+    if value is None:
+        raise QDashTransportError(
+            f"the launch response has no {field}; check the base URL and any proxy settings"
+        )
+    return value
+
+
 class CalibrationLaunch:
     """A run dispatched into a calibration session, returned by
     :meth:`CalibrationSession.submit`.
@@ -105,19 +116,18 @@ class CalibrationLaunch:
 
     @property
     def calibration_session_id(self) -> str:
-        session_id: str = self.response.calibration_session_id  # type: ignore[assignment]
-        return session_id
+        return _echoed("calibration_session_id", self.response.calibration_session_id)
 
     @property
     def run_id(self) -> str:
-        run_id: str = self.response.pipeline_run_id  # type: ignore[assignment]
-        return run_id
+        return _echoed("pipeline_run_id", self.response.pipeline_run_id)
 
     @property
     def execution_id(self) -> str:
         """The first execution the server created for the run."""
         return self.response.execution_id
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationLaunch(calibration_session_id={self.calibration_session_id!r}, "
@@ -178,7 +188,11 @@ class CalibrationLaunch:
         )
         result = _state_result(state)
         if not result.succeeded:
-            reason = f" ({state.flow_status_reason})" if state.flow_status_reason else ""
+            reason = (
+                f" ({state.flow_status_reason})"
+                if state.flow_status_reason is not None and state.flow_status_reason != ""
+                else ""
+            )
             raise CalibrationRunError(
                 f"Calibration run {self.run_id!r} ended {result.status}{reason}", result
             )
@@ -192,7 +206,7 @@ class CalibrationLaunch:
         steps = {
             step.execution_id: step
             for step in (state.pipeline.steps if state.pipeline is not None else [])
-            if step.execution_id
+            if step.execution_id is not None and step.execution_id != ""
         }
         return [
             ExecutionResult(
@@ -233,7 +247,7 @@ class CalibrationSession:
 
     @staticmethod
     def _require_project(client: QDash, action: str) -> None:
-        if not client.project_id:
+        if client.project_id is None or client.project_id == "":
             raise QDashConfigError(
                 f"{action} needs a project: set QDASH_PROJECT_ID, project_id in the profile, "
                 "or QDash(..., project_id=...)"
@@ -316,6 +330,7 @@ class CalibrationSession:
         """The session as the API last returned it."""
         return self._record
 
+    @override
     def __repr__(self) -> str:
         return (
             f"CalibrationSession(session_id={self.session_id!r}, chip_id={self.chip_id!r}, "

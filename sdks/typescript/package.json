@@ -30,23 +30,28 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./calibration": {
+      "types": "./dist/calibration.d.ts",
+      "import": "./dist/calibration.js"
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts src/cli.ts --format esm --sourcemap --clean --out-dir dist && tsc -p tsconfig.build.json",
-    "check": "tsc --noEmit && vitest run",
+    "build": "tsup src/index.ts src/cli.ts src/calibration.ts --format esm --sourcemap --clean --out-dir dist && tsc -p tsconfig.build.json",
+    "check": "tsgo --noEmit && vitest run",
     "generate": "node scripts/generate.mjs",
     "generate:check": "node scripts/generate.mjs --check",
     "prepack": "bun run build",
     "test": "vitest run"
   },
   "dependencies": {
-    "ini": "^6.0.0",
-    "smol-toml": "^1.9.1"
+    "ini": "^4.0.0 || ^5.0.0 || ^6.0.0",
+    "smol-toml": "^1.4.0"
   },
   "devDependencies": {
     "@types/ini": "^4.1.1",
     "@types/node": "^20.19.0",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "tsup": "^8.5.0",
     "typescript": "^5.8.0",
     "vitest": "^4.1.11"

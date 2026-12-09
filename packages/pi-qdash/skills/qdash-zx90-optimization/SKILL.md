@@ -22,12 +22,17 @@ Load the `qdash` skill first for execution paths and approval scope, and use
 
 | Available | Not available |
 | --- | --- |
-| `qdash_plan_pipeline` and `qdash_run_pipeline` with a `CustomTwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
+| `qdash_plan_pipeline` and `qdash_run_pipeline` with a `TwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
 | `CheckCrossResonance` run keys `adiabatic_safe_factor`, `max_amplitude`, `max_time_range` as the search keys | qubex arguments QDash does not pass: CheckCR `cr_amplitude`, `time_range`, `n_iterations`, `tolerance`; CreateZX90 `initial_state`, `degree`, `n_repetitions`, `duration_unit` |
 | Other CR controls this search leaves unset: CheckCR `ramptime`; CreateZX90 `duration`, `ramptime`, `amplitude_range`, `adiabatic_safe_factor`, `max_amplitude`, `rotary_multiple`, `duration_buffer` | A search over those controls; it needs its own approved scope and design |
 | `qdash_wait_execution`, `qdash_get_execution`, `qdash_list_executions`, task results, figures, task knowledge | A tool that cancels an execution; restoring an earlier pair state; saving a candidate without making it the current calibration |
 | `ZX90InterleavedRandomizedBenchmarking` per arm | Paired multi-arm IRB and its paired statistics; agent sessions on couplings (agent sessions target qubits) |
 | A calibration session for the search: `qdash_create_calibration_session`, `qdash_list_calibration_sessions`, `qdash_get_calibration_session`, `qdash_record_calibration_decision`, `qdash_get_calibration_session_audit` | Any authority from it: it groups coupling pipelines and records history, and grants no run, bound, or budget |
+
+The built-in calibration templates use `ZX90InterleavedRandomizedBenchmarking` and record
+`zx90_gate_fidelity`. The opt-in `ZX90InterleavedRandomizedBenchmarkingV2` task records
+`zx90_gate_fidelity_v2`. For comparisons in this search, benchmark all arms with the same
+task version and read that version's fidelity key.
 
 Stop and report the gap when the request needs an item in the right column. If a run is
 refused (an HTTP 409, a held execution lock, a paused agent session), report it; do not retry
@@ -276,13 +281,13 @@ CheckCR.
 
 ```json
 {
-  "spec_version": 2,
+  "spec_version": 3,
   "name": "zx90_q0_q1_c03",
   "targets": {"qids": ["0", "1"]},
   "steps": [
     {
-      "type": "CustomTwoQubit",
-      "step_name": "zx90_screen_c03",
+      "type": "TwoQubit",
+      "step_id": "zx90_screen_c03",
       "execution_mode": "manual",
       "rounds": [[["0", "1"]]],
       "tasks": [

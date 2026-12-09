@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .task_call import TaskCall
 
 
@@ -13,11 +14,11 @@ class PipelineStepTypeInfo(UniversalBaseModel):
     """
 
     type: str
-    kind: str
+    kind: PipelineStepTypeInfoKind
     description: str
     requires: typing.List[str] = pydantic.Field()
     """
-    Any one of these must come from an earlier step.
+    Context keys earlier steps must provide.
     """
 
     provides: typing.List[str]
@@ -33,7 +34,7 @@ class PipelineStepTypeInfo(UniversalBaseModel):
 
     default_tasks: typing.List[TaskCall] = pydantic.Field()
     """
-    Calls the step runs without tasks.
+    Calls the step runs without tasks; empty for steps that require tasks.
     """
 
     step_metrics: typing.Optional[typing.List[str]] = pydantic.Field(default=None)

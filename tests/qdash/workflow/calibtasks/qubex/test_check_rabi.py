@@ -1,11 +1,12 @@
 import math
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
 import pytest
+from qubex.analysis.fit_result import FitResult, FitStatus
 
 import qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi as check_rabi_module
 from qdash.datamodel.task import InputParameterModel
@@ -126,16 +127,19 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
-            return {
-                "amplitude_err": 0.0,
-                "frequency_err": 0.0,
-                "phase_err": 0.0,
-                "offset_err": 0.0,
-                "fig": go.Figure(),
-            }
+            return FitResult(
+                FitStatus.SUCCESS,
+                data={
+                    "amplitude_err": 0.0,
+                    "frequency_err": 0.0,
+                    "phase_err": 0.0,
+                    "offset_err": 0.0,
+                },
+                figure=go.Figure(),
+            )
 
     monkeypatch.setattr(check_rabi_module, "IQPlotter", DummyIQPlotter)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q01")
@@ -188,16 +192,19 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
-            return {
-                "amplitude_err": 0.0,
-                "frequency_err": 0.0,
-                "phase_err": 0.0,
-                "offset_err": 0.0,
-                "fig": go.Figure(),
-            }
+            return FitResult(
+                FitStatus.SUCCESS,
+                data={
+                    "amplitude_err": 0.0,
+                    "frequency_err": 0.0,
+                    "phase_err": 0.0,
+                    "offset_err": 0.0,
+                },
+                figure=go.Figure(),
+            )
 
     monkeypatch.setattr(check_rabi_module, "IQPlotter", DummyIQPlotter)
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q01")

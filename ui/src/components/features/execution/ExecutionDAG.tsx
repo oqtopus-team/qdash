@@ -19,11 +19,14 @@ import { Lock, LockOpen } from "lucide-react";
 
 import type { Node, Edge, NodeProps, NodeTypes } from "@xyflow/react";
 
+import type { TaskWarning } from "@/schemas";
+
 import { TaskResultPreviewSidebar } from "@/components/features/task-results/TaskResultPreviewSidebar";
 import {
   GridFullscreenButton,
   gridFullscreenPanelClass,
 } from "@/components/ui/GridFullscreenButton";
+import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
 import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import { formatDateTime } from "@/lib/utils/datetime";
 import "@xyflow/react/dist/style.css";
@@ -42,6 +45,7 @@ interface TaskNode {
   figure_path?: string[];
   input_parameters?: Record<string, unknown>;
   output_parameters?: Record<string, unknown>;
+  warnings?: TaskWarning[];
 }
 
 /** Status classes use the theme's semantic colors so nodes stay readable on every theme. */
@@ -70,6 +74,7 @@ interface NodeData extends Record<string, unknown> {
   status: string;
   startAt?: string;
   elapsedTime?: string;
+  warnings?: TaskWarning[];
   /** True while this node's result is open in the preview sidebar. */
   isSelected: boolean;
 }
@@ -85,7 +90,10 @@ const CustomNode = ({ data }: NodeProps) => {
     >
       <Handle type="target" position={Position.Left} />
       <div className="font-medium truncate">{nodeData.name}</div>
-      <div className="text-sm font-medium truncate">{nodeData.status}</div>
+      <div className="flex items-center gap-1">
+        <span className="text-sm font-medium truncate">{nodeData.status}</span>
+        <TaskWarningsBadge warnings={nodeData.warnings} />
+      </div>
       {nodeData.startAt && (
         <div className="tooltip tooltip-bottom absolute -bottom-12 opacity-0 group-hover:opacity-100 transition-opacity bg-base-300 p-2 rounded text-xs whitespace-nowrap z-10">
           <div>Start: {formatDateTime(nodeData.startAt)}</div>
@@ -283,6 +291,7 @@ export function ExecutionDAG({ tasks }: ExecutionDAGProps) {
         status: task.status,
         startAt: task.start_at,
         elapsedTime: task.elapsed_time,
+        warnings: task.warnings,
         isSelected: false,
       } satisfies NodeData,
       width: 180,

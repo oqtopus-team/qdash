@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from bunnet import SortDirection
-
 from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -23,9 +22,9 @@ class MongoCooldownRepository:
         chip_id: str | None = None,
     ) -> list[CooldownDocument]:
         query: dict[str, object] = {"project_id": project_id}
-        if cryo_id:
+        if cryo_id is not None and cryo_id != "":
             query["cryo_id"] = cryo_id
-        if chip_id:
+        if chip_id is not None and chip_id != "":
             query["chip_ids"] = chip_id
         return list(
             CooldownDocument.find(query).sort([("started_at", SortDirection.DESCENDING)]).run()
@@ -33,8 +32,7 @@ class MongoCooldownRepository:
 
     def get(self, *, project_id: str, cooldown_id: str) -> CooldownDocument | None:
         return CooldownDocument.find_one(
-            CooldownDocument.project_id == project_id,
-            CooldownDocument.cooldown_id == cooldown_id,
+            {"project_id": project_id, "cooldown_id": cooldown_id}
         ).run()
 
     def find_active_for_chip(self, *, project_id: str, chip_id: str) -> CooldownDocument | None:

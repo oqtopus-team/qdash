@@ -4,12 +4,12 @@ This template demonstrates the step-based calibration API.
 
 Execution flow:
     1. ConfigureAll: Push the current full-chip configuration to the selected MUXes
-    2. OneQubitCheck: Basic 1Q characterization (Rabi, HPI, T1, T2, Ramsey)
+    2. OneQubit (one_qubit_check): Basic 1Q characterization (Rabi, HPI, T1, T2, Ramsey)
     3. FilterByStatus: Filter to only successful qubits
-    4. OneQubitFineTune: Advanced 1Q calibration (DRAG, RB, X90 IRB)
-    5. FilterByMetric: Filter by X90 fidelity threshold
+    4. OneQubit (one_qubit_fine_tune): Advanced 1Q calibration (DRAG, RB, X90 IRB)
+    5. FilterByMetric: Filter by the X90 IRB gate fidelity threshold
     6. GenerateCRSchedule: Generate 2Q execution schedule
-    7. TwoQubitCalibration: 2Q coupling calibration
+    7. TwoQubit (two_qubit_calibration): 2Q coupling calibration
 
 Example:
     full_calibration(
@@ -28,10 +28,9 @@ from qdash.calibration import (
     FilterByStatus,
     GenerateCRSchedule,
     MuxTargets,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
     sweep,  # noqa: F401  # used by commented range overrides below
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
@@ -76,6 +75,11 @@ FULL_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
     TaskCall(name="Check1QGateCoherenceLimit"),
     TaskCall(name="RandomizedBenchmarking"),
     TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="X90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    # ),
 ]
 
 FULL_2Q_TASKS: list[TaskCall] = [
@@ -94,6 +98,11 @@ FULL_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
@@ -156,16 +165,29 @@ def full_calibration(
         # Stage 0: Push current configuration to all selected MUXes
         ConfigureAll(),
         # Stage 1: Basic 1Q characterization
-        OneQubitCheck(execution_mode="parallel_by_round", tasks=FULL_1Q_CHECK_TASKS),
-        FilterByStatus(),  # Only proceed with successful qubits
+        OneQubit(
+            step_id="one_qubit_check",
+            execution_mode="parallel_by_round",
+            tasks=FULL_1Q_CHECK_TASKS,
+        ),
+        FilterByStatus(step="one_qubit_check"),  # Only proceed with successful qubits
         # Stage 2: Advanced 1Q calibration (DRAG, RB, IRB)
-        OneQubitFineTune(execution_mode="parallel_by_round", tasks=FULL_1Q_FINE_TUNE_TASKS),
-        # Stage 3: Filter by X90 fidelity
-        FilterByMetric(metric="x90_fidelity", threshold=fidelity_threshold),
+        OneQubit(
+            step_id="one_qubit_fine_tune",
+            execution_mode="parallel_by_round",
+            tasks=FULL_1Q_FINE_TUNE_TASKS,
+        ),
+        # Stage 3: Filter by the X90 IRB gate fidelity
+        FilterByMetric(
+            step="one_qubit_fine_tune",
+            call_id="X90InterleavedRandomizedBenchmarking",
+            metric="x90_gate_fidelity",
+            threshold=fidelity_threshold,
+        ),
         # Stage 4: Generate 2Q schedule with explicit direction
         GenerateCRSchedule(max_parallel_ops=max_parallel_ops, inverse=inverse),
         # Stage 5: 2Q calibration
-        TwoQubitCalibration(tasks=FULL_2Q_TASKS),
+        TwoQubit(step_id="two_qubit_calibration", tasks=FULL_2Q_TASKS),
     ]
 
     # =========================================================================

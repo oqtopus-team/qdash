@@ -32,12 +32,11 @@ Example:
 from typing import Any
 
 from qdash.calibration import (
-    CustomTwoQubit,
     ExecutionStep,
     GenerateCRSchedule,
     QubitTargets,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -57,6 +56,11 @@ TWO_QUBIT_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
@@ -142,7 +146,7 @@ def two_qubit(
     # Validation
     # =========================================================================
 
-    if not qids:
+    if qids is None or len(qids) == 0:
         raise ValueError("qids cannot be empty")
 
     if len(qids) < 2:
@@ -170,16 +174,11 @@ def two_qubit(
     ]
 
     if tasks is not None:
-        # Custom task list - use CustomTwoQubit
-        steps.append(
-            CustomTwoQubit(
-                step_name="two_qubit",
-                tasks=tasks,
-            )
-        )
+        # A custom task list runs under the default "two_qubit" step_id.
+        steps.append(TwoQubit(tasks=tasks))
     else:
         # Full 2Q calibration
-        steps.append(TwoQubitCalibration(tasks=TWO_QUBIT_TASKS))
+        steps.append(TwoQubit(step_id="two_qubit_calibration", tasks=TWO_QUBIT_TASKS))
 
     # =========================================================================
     # Execute Pipeline

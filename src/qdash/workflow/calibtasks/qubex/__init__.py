@@ -10,11 +10,20 @@ from qdash.workflow.calibtasks.qubex.benchmark.randomized_benchmarking import Ra
 from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchmarking import (
     X90InterleavedRandomizedBenchmarking,
 )
+from qdash.workflow.calibtasks.qubex.benchmark.x90_interleaved_randomized_benchmarking_v2 import (
+    X90InterleavedRandomizedBenchmarkingV2,
+)
 from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randoized_benchmarking import (
     X180InterleavedRandomizedBenchmarking,
 )
+from qdash.workflow.calibtasks.qubex.benchmark.x180_interleaved_randomized_benchmarking_v2 import (
+    X180InterleavedRandomizedBenchmarkingV2,
+)
 from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randoized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
+)
+from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking_v2 import (
+    ZX90InterleavedRandomizedBenchmarkingV2,
 )
 from qdash.workflow.calibtasks.qubex.box_setup.check_noise import CheckNoise
 from qdash.workflow.calibtasks.qubex.box_setup.check_status import CheckStatus
@@ -25,7 +34,13 @@ from qdash.workflow.calibtasks.qubex.box_setup.dump_box import DumpBox
 from qdash.workflow.calibtasks.qubex.box_setup.link_up import LinkUp
 from qdash.workflow.calibtasks.qubex.box_setup.readout_configure import ReadoutConfigure
 from qdash.workflow.calibtasks.qubex.cw.check_control_amplitude import CheckControlAmplitude
+from qdash.workflow.calibtasks.qubex.cw.check_qubit_frequency_window import (
+    CheckQubitFrequencyWindow,
+)
 from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
+from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
+    CheckResonatorQubitMapping,
+)
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
 )
@@ -82,7 +97,9 @@ from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_adaptive_fh_chevron im
 )
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_drag_hpi_pulse import CheckDRAGHPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_drag_pi_pulse import CheckDRAGPIPulse
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_ef_chevron import CheckEFChevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_ef_rabi import CheckEFRabi
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.check_fh_chevron import CheckFHChevron
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_drag_hpi_pulse import CreateDRAGHPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_drag_pi_pulse import CreateDRAGPIPulse
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_ef_hpi_pulse import CreateEFHPIPulse
@@ -114,7 +131,9 @@ __all__ = [
     "CheckCrossResonance",
     "CheckDRAGHPIPulse",
     "CheckDRAGPIPulse",
+    "CheckEFChevron",
     "CheckEFRabi",
+    "CheckFHChevron",
     "CheckGEFRelaxation",
     "CheckHPIPulse",
     "CheckJAZZ",
@@ -123,10 +142,12 @@ __all__ = [
     "CheckOptimalReadoutFrequency",
     "CheckPIPulse",
     "CheckQuantumEfficiency",
+    "CheckQubitFrequencyWindow",
     "CheckQubitSpectroscopy",
     "CheckRabi",
     "CheckRamsey",
     "CheckReadoutMIST",
+    "CheckResonatorQubitMapping",
     "CheckResonatorSpectroscopy",
     "CheckSpinLockSpectroscopy",
     "CheckStatus",
@@ -156,7 +177,10 @@ __all__ = [
     "ReadoutClassification",
     "ReadoutConfigure",
     "X90InterleavedRandomizedBenchmarking",
+    "X90InterleavedRandomizedBenchmarkingV2",
     "X180InterleavedRandomizedBenchmarking",
+    "X180InterleavedRandomizedBenchmarkingV2",
     "ZX90InterleavedRandomizedBenchmarking",
+    "ZX90InterleavedRandomizedBenchmarkingV2",
     "generate_task_instances",
 ]

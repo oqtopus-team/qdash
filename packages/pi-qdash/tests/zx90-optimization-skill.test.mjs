@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
-import { QDashClient, QDashTimeoutError } from "@oqtopus-team/qdash-client";
+import { QDashTimeoutError } from "@oqtopus-team/qdash-sdk";
 
-import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
-import { WAIT_EXECUTION } from "../.test-dist/lib/waits.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
+
+import { REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
+import { WAIT_EXECUTION } from "../.test-dist/lib/session/waits.js";
 
 // The ZX90 search skill's model-visible contracts for a long, active-session loop. The first
 // tests pin the skill's statements about the tools to the code; the last ones pin how the skill
@@ -29,7 +31,7 @@ function registeredToolNames() {
 
 /** A client whose getExecution returns `responses` in order (the last repeats) and has no write method. */
 function readOnlyClient(responses) {
-  const client = Object.create(QDashClient.prototype);
+  const client = Object.create(QDashConnection.prototype);
   const queue = [...responses];
   const calls = [];
   client.getExecution = async (id) => {

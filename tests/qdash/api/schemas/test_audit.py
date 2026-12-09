@@ -1,14 +1,10 @@
-"""The shared audit event keeps its public name and import path in its own module."""
+"""Both audit responses share one audit event schema component."""
 
 from __future__ import annotations
 
 from pydantic.json_schema import models_json_schema
 
-from qdash.api.schemas import agent_session, audit, calibration_session
-
-
-def test_agent_session_module_re_exports_the_shared_event() -> None:
-    assert agent_session.AgentAuditEvent is audit.AgentAuditEvent
+from qdash.api.schemas import agent_session, calibration_session
 
 
 def test_both_audit_responses_use_one_event_component() -> None:

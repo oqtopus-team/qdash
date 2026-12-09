@@ -13,13 +13,13 @@ Modelled on ``NoteEventDocument`` but kept in its own collection because:
 """
 
 from datetime import datetime
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document
 
 WiringEventAction = Literal["checkpoint"]
 
@@ -27,22 +27,36 @@ WiringEventAction = Literal["checkpoint"]
 class CooldownWiringEventDocument(Document):
     """One audit-log row per wiring checkpoint."""
 
-    project_id: str = Field(..., description="Owning project identifier")
-    cooldown_id: str = Field(..., description="Cool-down this event belongs to")
-    actor_user_id: str | None = Field(default=None, description="User ID who recorded checkpoint")
-    actor: str = Field(..., description="Username snapshot who recorded the checkpoint")
-    action: str = Field(default="checkpoint", description="checkpoint")
-    comment: str = Field(..., description="Why the wiring changed (required at checkpoint time)")
-    wiring_info_snapshot: str = Field(
-        default="",
-        description="Markdown snapshot of wiring_info at checkpoint time (used for diff/preview)",
-    )
-    block_count: int = Field(default=0, description="Number of BlockNote blocks at checkpoint time")
-    image_count: int = Field(
-        default=0, description="Number of image blocks at checkpoint time (rough size hint)"
-    )
-    extra: dict[str, str] = Field(default_factory=dict, description="Free-form context tags")
-    created_at: datetime = Field(default_factory=now, description="When the checkpoint was taken")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    cooldown_id: Annotated[str, Field(description="Cool-down this event belongs to")]
+    actor_user_id: Annotated[
+        str | None, Field(default=None, description="User ID who recorded checkpoint")
+    ]
+    actor: Annotated[str, Field(description="Username snapshot who recorded the checkpoint")]
+    action: Annotated[str, Field(default="checkpoint", description="checkpoint")]
+    comment: Annotated[
+        str, Field(description="Why the wiring changed (required at checkpoint time)")
+    ]
+    wiring_info_snapshot: Annotated[
+        str,
+        Field(
+            default="",
+            description="Markdown snapshot of wiring_info at checkpoint time (used for diff/preview)",
+        ),
+    ]
+    block_count: Annotated[
+        int, Field(default=0, description="Number of BlockNote blocks at checkpoint time")
+    ]
+    image_count: Annotated[
+        int,
+        Field(default=0, description="Number of image blocks at checkpoint time (rough size hint)"),
+    ]
+    extra: Annotated[
+        dict[str, str], Field(default_factory=dict, description="Free-form context tags")
+    ]
+    created_at: Annotated[
+        datetime, Field(default_factory=now, description="When the checkpoint was taken")
+    ]
 
     model_config = ConfigDict(from_attributes=True)
 

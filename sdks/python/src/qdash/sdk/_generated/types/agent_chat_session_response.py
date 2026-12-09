@@ -6,6 +6,7 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_context import AgentChatContext
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_turn_schema import AgentChatTurnSchema
 
@@ -17,7 +18,7 @@ class AgentChatSessionResponse(UniversalBaseModel):
 
     session_id: str
     title: str
-    context: typing.Optional[typing.Dict[str, typing.Any]] = None
+    context: typing.Optional[AgentChatContext] = None
     messages: typing.Optional[typing.List[AgentChatMessageSchema]] = None
     branch: typing.Optional[AgentChatBranchSchema] = None
     turn: typing.Optional[AgentChatTurnSchema] = pydantic.Field(default=None)

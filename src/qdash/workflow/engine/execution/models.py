@@ -4,10 +4,20 @@ This module defines structured models for execution metadata,
 replacing untyped dict[str, Any] with proper type annotations.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 
 from pydantic import BaseModel, Field
+
+GitHubPushResults = dict[str, Any]
+"""Pushed file type to commit SHA, status message, or ``{"commit"|"error": ...}`` dict.
+
+Kept as a plain dict so the service layer can store its ``GitHubPushResultsDict``
+TypedDict without a conversion contract.
+"""
+
+_KNOWN_NOTE_FIELDS = frozenset({"stage_results", "github_push_results", "config_commit_id"})
 
 
 class StageResult(BaseModel):
@@ -15,6 +25,19 @@ class StageResult(BaseModel):
 
     result: dict[str, Any] = Field(default_factory=dict)
     timestamp: datetime | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
+        """Create from a persisted stage entry.
+
+        Legacy entries may omit ``timestamp`` or store an empty string; both load
+        as ``None`` instead of failing datetime validation.
+        """
+        return cls(result=data.get("result", {}), timestamp=data.get("timestamp") or None)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to the persisted stage entry format."""
+        return {"result": self.result, "timestamp": self.timestamp}
 
 
 class ExecutionNote(BaseModel):
@@ -31,7 +54,7 @@ class ExecutionNote(BaseModel):
     """
 
     stage_results: dict[str, StageResult] = Field(default_factory=dict)
-    github_push_results: dict[str, Any] = Field(default_factory=dict)
+    github_push_results: GitHubPushResults = Field(default_factory=dict)
     config_commit_id: str | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
 
@@ -66,14 +89,13 @@ class ExecutionNote(BaseModel):
 
         if self.stage_results:
             data["stage_results"] = {
-                name: {"result": sr.result, "timestamp": sr.timestamp}
-                for name, sr in self.stage_results.items()
+                name: stage.to_dict() for name, stage in self.stage_results.items()
             }
 
         if self.github_push_results:
             data["github_push_results"] = self.github_push_results
 
-        if self.config_commit_id:
+        if self.config_commit_id is not None and self.config_commit_id != "":
             data["config_commit_id"] = self.config_commit_id
 
         # Merge extra fields
@@ -82,7 +104,7 @@ class ExecutionNote(BaseModel):
         return data
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> "ExecutionNote":
+    def from_dict(cls, data: Mapping[str, Any] | None) -> Self:
         """Create from dictionary (legacy format).
 
         Args:
@@ -91,25 +113,19 @@ class ExecutionNote(BaseModel):
         Returns:
             ExecutionNote instance
         """
-        if not data:
+        if data is None or len(data) == 0:
             return cls()
 
-        stage_results: dict[str, StageResult] = {}
         raw_stages = data.get("stage_results", {})
-        for name, sr_data in raw_stages.items():
-            if isinstance(sr_data, dict):
-                stage_results[name] = StageResult(
-                    result=sr_data.get("result", {}),
-                    timestamp=sr_data.get("timestamp", ""),
-                )
-
-        # Collect extra fields (anything not in known fields)
-        known_fields = {"stage_results", "github_push_results", "config_commit_id"}
-        extra = {k: v for k, v in data.items() if k not in known_fields}
+        stage_results = {
+            name: StageResult.from_dict(stage_data)
+            for name, stage_data in raw_stages.items()
+            if isinstance(stage_data, dict)
+        }
 
         return cls(
             stage_results=stage_results,
             github_push_results=data.get("github_push_results", {}),
             config_commit_id=data.get("config_commit_id"),
-            extra=extra,
+            extra={k: v for k, v in data.items() if k not in _KNOWN_NOTE_FIELDS},
         )

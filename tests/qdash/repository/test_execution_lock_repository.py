@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -222,7 +222,7 @@ def test_expansion_to_another_chip_checks_and_retains_both_scopes(
 
 
 def test_legacy_record_without_claims_preserves_ownership(init_db: object) -> None:
-    collection = ExecutionLockDocument.get_motor_collection()
+    collection = ExecutionLockDocument.get_collection()
     collection.insert_one({"project_id": PROJECT_ID, "locked": True, "execution_id": "A"})
     repo = MongoExecutionLockRepository()
     assert not repo.try_lock(PROJECT_ID, "B", "chip-1", ("mux:0",), False)
@@ -246,7 +246,7 @@ def test_reacquisition_does_not_trust_stale_owner_snapshot(
     stale_read.run.return_value = stale_owner
     monkeypatch.setattr(ExecutionLockDocument, "find_one", lambda *args, **kwargs: stale_read)
     assert not repo.try_lock(PROJECT_ID, "A", "chip-1", ("mux:0",), False)
-    raw = ExecutionLockDocument.get_motor_collection().find_one({"project_id": PROJECT_ID})
+    raw = ExecutionLockDocument.get_collection().find_one({"project_id": PROJECT_ID})
     assert raw is not None
     assert [claim["execution_id"] for claim in raw["claims"]] == ["B"]
 
@@ -321,3 +321,86 @@ def test_list_reservation_owners_is_project_scoped(init_db: object, legacy: bool
     assert repo.list_owner_execution_ids(PROJECT_ID) == expected
     repo.unlock(PROJECT_ID)
     assert repo.list_owner_execution_ids(PROJECT_ID) == []
+
+
+def test_a_claim_records_when_it_was_taken_and_reacquiring_keeps_one_entry(
+    init_db: object,
+) -> None:
+    """Reacquiring the same claim neither duplicates it nor resets its claim time."""
+    repo = MongoExecutionLockRepository()
+    assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:0",), False)
+    first = _reload_lock()
+    assert first is not None
+    assert len(first.claims) == 1
+    claimed_at = first.claims[0].claimed_at
+    assert claimed_at is not None
+
+    assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:0",), False)
+    assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:1",), False)
+
+    doc = _reload_lock()
+    assert doc is not None
+    assert [claim.resources for claim in doc.claims] == [["mux:0"], ["mux:1"]]
+    assert doc.claims[0].claimed_at == claimed_at
+    claims = repo.list_claims(PROJECT_ID)
+    assert [claim.execution_id for claim in claims] == ["exec-1"]
+    assert claims[0].claimed_at.replace(tzinfo=None) == claimed_at.replace(tzinfo=None)
+
+
+def test_list_claims_falls_back_to_the_record_update_for_legacy_reservations(
+    init_db: object,
+) -> None:
+    """A project-wide legacy reservation has no claims; its record's update time ages it."""
+    repo = MongoExecutionLockRepository()
+    assert repo.list_claims(PROJECT_ID) == []
+    repo.lock(PROJECT_ID, "legacy")
+
+    claims = repo.list_claims(PROJECT_ID)
+
+    assert [claim.execution_id for claim in claims] == ["legacy"]
+    assert claims[0].claimed_at is not None
+
+
+def test_list_locked_projects_lists_only_held_locks(init_db: object) -> None:
+    repo = MongoExecutionLockRepository()
+    assert repo.try_lock("proj-b", "exec-1", "chip-1")
+    assert repo.try_lock("proj-a", "exec-2", "chip-1")
+    assert repo.try_lock("proj-c", "exec-3", "chip-1")
+    repo.unlock("proj-c", "exec-3")
+
+    assert repo.list_locked_projects() == ["proj-a", "proj-b"]
+
+
+def test_interleaved_acquisitions_by_one_owner_leave_one_claim(
+    init_db: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two requests of one owner racing to claim the same scope record a single claim."""
+    repo = MongoExecutionLockRepository()
+    collection = ExecutionLockDocument.get_collection()
+    real_update_one = collection.update_one
+    raced: list[bool] = []
+
+    class _Interleaving:
+        """Runs the competing request just before the first request's own write lands."""
+
+        def update_one(self, *args: Any, **kwargs: Any) -> object:
+            if kwargs.get("upsert") and not raced:
+                raced.append(True)
+                assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:0",), False)
+            return real_update_one(*args, **kwargs)
+
+        def __getattr__(self, name: str) -> object:
+            return getattr(collection, name)
+
+    monkeypatch.setattr(
+        ExecutionLockDocument, "get_collection", classmethod(lambda _cls: _Interleaving())
+    )
+    # The project's record must exist for the race to meet the unique index.
+    collection.insert_one({"project_id": PROJECT_ID, "locked": False, "claims": []})
+
+    assert repo.try_lock(PROJECT_ID, "exec-1", "chip-1", ("mux:0",), False)
+
+    assert raced == [True]
+    doc = _reload_lock()
+    assert doc is not None
+    assert len(doc.claims) == 1

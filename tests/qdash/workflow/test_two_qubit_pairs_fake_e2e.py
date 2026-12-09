@@ -4,7 +4,7 @@ The flow is saved and executed through the API exactly as the workflow editor do
 source comes from the template catalog, and the saved default parameters hold only the username
 and chip ID. The test records the parameters and run context the API hands to Prefect, then runs
 the saved entrypoint file with exactly those values. CalibService, the target override, the CR
-scheduler on the wiring of a fake chip created through the API and TwoQubitCalibration all run
+scheduler on the wiring of a fake chip created through the API and the TwoQubit step all run
 for real, with the in-memory MongoDB of ``tests/conftest.py``.
 
 What is stubbed:
@@ -21,11 +21,11 @@ from __future__ import annotations
 import importlib.util
 import sys
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.api.services.flow_service.execution import DispatchResult
+from qdash.api.services.flow.execution import DispatchResult
 from tests.qdash.workflow.test_fake_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
@@ -42,6 +42,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi.testclient import TestClient
+
+    from qdash.api.services.flow.deployment_client import DeploymentServiceClient
+    from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
 TEMPLATES_DIR = REPO_ROOT / "src" / "qdash" / "workflow" / "templates"
@@ -84,16 +87,16 @@ class _RecordingCoordinator:
 def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
     from qdash.api.dependencies import get_chip_repository, get_flow_repository, get_flow_service
     from qdash.api.main import app
-    from qdash.api.services.flow_service.service import FlowService
-    from qdash.api.services.flow_service.source_store import FlowSourceStore
-    from qdash.api.services.flow_service.templates import TemplateCatalog
+    from qdash.api.services.flow.service import FlowService
+    from qdash.api.services.flow.source_store import FlowSourceStore
+    from qdash.api.services.flow.templates import TemplateCatalog
 
     recorder = _RecordingCoordinator()
     service = FlowService(
         flow_repository=get_flow_repository(),
-        coordinator=recorder,  # type: ignore[arg-type]
+        coordinator=cast("ExecutionCoordinator", recorder),
         source_store=FlowSourceStore(tmp_path / "user_flows"),
-        deployment_client=_RecordingDeployment(),  # type: ignore[arg-type]
+        deployment_client=cast("DeploymentServiceClient", _RecordingDeployment()),
         chip_repository=get_chip_repository(),
         templates=TemplateCatalog(TEMPLATES_DIR),
     )
@@ -200,7 +203,7 @@ def _assert_hardware_safe(groups: list[list[str]]) -> None:
     """No group may run pairs that share a qubit, a MUX, or a conflicting MUX module."""
     import yaml
 
-    from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+    from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
     from qdash.workflow.engine.scheduler.cr_utils import (
         build_mux_conflict_map,
         build_qubit_to_mux_map,
@@ -244,7 +247,7 @@ def test_selected_pairs_run_in_their_direction_on_the_fake_backend(
 
     # Exactly the selected directed pairs run, 1-0 as well as 0-1, and no other pair.
     assert _executed(executed_pairs) == ["0-1", "1-0", "4-5"]
-    assert sorted(result["two_qubit"].couplings) == ["0-1", "1-0", "4-5"]
+    assert sorted(result["steps"]["two_qubit_calibration"].couplings) == ["0-1", "1-0", "4-5"]
     # The run grouped the pairs by the fake chip's wiring instead of one pair per
     # group: 0-1 and 4-5 (MUX 0 and 1) run together, 1-0 shares qubits with 0-1.
     assert len(executed_pairs) == 2
@@ -292,7 +295,7 @@ def test_without_an_override_the_saved_pairs_are_grouped_automatically(
     assert len(executed_pairs) == 2
     assert any({"0-1", "4-5"} <= set(group) for group in executed_pairs)
     _assert_hardware_safe(executed_pairs)
-    assert sorted(result["two_qubit"].couplings) == ["0-1", "4-5", "5-4"]
+    assert sorted(result["steps"]["two_qubit_calibration"].couplings) == ["0-1", "4-5", "5-4"]
 
 
 def test_the_preview_describes_automatic_groups_of_the_listed_pairs(
@@ -309,7 +312,7 @@ def test_the_preview_describes_automatic_groups_of_the_listed_pairs(
     assert plan["target_override_allowed"] is True
     [run] = plan["runs"]
     [step] = run["steps"]
-    assert step["type"] == "TwoQubitCalibration"
+    assert step["type"] == "TwoQubit"
     assert step["schedule"] == "automatic"
     assert step["rounds"] == []
     assert "exactly the listed directed pairs" in step["summary"]

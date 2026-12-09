@@ -284,6 +284,7 @@ class ProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -304,6 +305,8 @@ class ProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -320,6 +323,9 @@ class ProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -344,7 +350,7 @@ class ProvenanceClient:
         )
         """
         _response = self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 
@@ -447,7 +453,7 @@ class ProvenanceClient:
         *,
         limit: typing.Optional[int] = None,
         within_hours: typing.Optional[int] = None,
-        parameter_names: typing.Optional[typing.Sequence[str]] = None,
+        parameter_names: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> RecentChangesResponse:
         """
@@ -482,7 +488,7 @@ class ProvenanceClient:
         within_hours : typing.Optional[int]
             Time window in hours
 
-        parameter_names : typing.Optional[typing.Sequence[str]]
+        parameter_names : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Filter by parameter names (from metrics config)
 
         request_options : typing.Optional[RequestOptions]
@@ -514,7 +520,7 @@ class ProvenanceClient:
         *,
         min_streak: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
-        parameter_names: typing.Optional[typing.Sequence[str]] = None,
+        parameter_names: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> DegradationTrendsResponse:
         """
@@ -549,7 +555,7 @@ class ProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of trends to return
 
-        parameter_names : typing.Optional[typing.Sequence[str]]
+        parameter_names : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Filter by parameter names
 
         request_options : typing.Optional[RequestOptions]
@@ -952,6 +958,7 @@ class AsyncProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -972,6 +979,8 @@ class AsyncProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -988,6 +997,9 @@ class AsyncProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1020,7 +1032,7 @@ class AsyncProvenanceClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 
@@ -1139,7 +1151,7 @@ class AsyncProvenanceClient:
         *,
         limit: typing.Optional[int] = None,
         within_hours: typing.Optional[int] = None,
-        parameter_names: typing.Optional[typing.Sequence[str]] = None,
+        parameter_names: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> RecentChangesResponse:
         """
@@ -1174,7 +1186,7 @@ class AsyncProvenanceClient:
         within_hours : typing.Optional[int]
             Time window in hours
 
-        parameter_names : typing.Optional[typing.Sequence[str]]
+        parameter_names : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Filter by parameter names (from metrics config)
 
         request_options : typing.Optional[RequestOptions]
@@ -1214,7 +1226,7 @@ class AsyncProvenanceClient:
         *,
         min_streak: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
-        parameter_names: typing.Optional[typing.Sequence[str]] = None,
+        parameter_names: typing.Optional[typing.Union[str, typing.Sequence[str]]] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> DegradationTrendsResponse:
         """
@@ -1249,7 +1261,7 @@ class AsyncProvenanceClient:
         limit : typing.Optional[int]
             Maximum number of trends to return
 
-        parameter_names : typing.Optional[typing.Sequence[str]]
+        parameter_names : typing.Optional[typing.Union[str, typing.Sequence[str]]]
             Filter by parameter names
 
         request_options : typing.Optional[RequestOptions]

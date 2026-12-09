@@ -20,6 +20,7 @@ import {
   taskTileLabel,
   taskTileStatusFill,
 } from "@/components/ui/TaskTileStatus";
+import { taskWarningsLabel } from "@/components/ui/TaskWarnings";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useGridLayout } from "@/hooks/useGridLayout";
 import { usePanClickGuard } from "@/hooks/usePanClickGuard";
@@ -37,6 +38,8 @@ interface ExecutionTopologyViewProps {
   chipId: string;
   executionId: string;
   executionName?: string;
+  /** The execution's status; a task result is diagnosed only once the execution ended. */
+  executionStatus?: string | null;
   tasks: Task[];
   topologyMode: "1q" | "2q";
   filterTaskName: string;
@@ -50,6 +53,12 @@ function aggregateStatus(tasks: Task[]): string {
   if (tasks.some((t) => t.status === "running")) return "running";
   if (tasks.every((t) => t.status === "completed")) return "completed";
   return "pending";
+}
+
+/** A tile keeps its status fill; quality warnings show up in its tooltip and accessible name. */
+function withWarningCount(label: string, tasks: Task[]): string {
+  const count = tasks.reduce((total, task) => total + (task.warnings?.length ?? 0), 0);
+  return count > 0 ? `${label} · ${taskWarningsLabel(count)}` : label;
 }
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
@@ -96,7 +105,7 @@ const TopologyCell = memo(function TopologyCell({
   }
 
   const status = tasks.length === 1 ? tasks[0].status : aggregateStatus(tasks);
-  const label = taskTileLabel("Qubit", qid, status, tasks.length);
+  const label = withWarningCount(taskTileLabel("Qubit", qid, status, tasks.length), tasks);
 
   // Zoomed-out: status-colored tile
   if (!showFigures) {
@@ -197,7 +206,10 @@ const CouplingMarker = memo(function CouplingMarker({
   onClick,
 }: CouplingMarkerProps) {
   const status = tasks.length === 1 ? tasks[0].status : aggregateStatus(tasks);
-  const label = taskTileLabel("Coupling", couplingId, status, tasks.length);
+  const label = withWarningCount(
+    taskTileLabel("Coupling", couplingId, status, tasks.length),
+    tasks,
+  );
 
   if (!showFigures) {
     return (
@@ -279,6 +291,7 @@ export function ExecutionTopologyView({
   chipId,
   executionId,
   executionName,
+  executionStatus,
   tasks,
   topologyMode,
   filterTaskName,
@@ -624,6 +637,7 @@ export function ExecutionTopologyView({
           chipId={chipId}
           executionId={executionId}
           executionName={executionName}
+          executionStatus={executionStatus}
           onClose={() => setSelectedEntityId(null)}
         />
       )}

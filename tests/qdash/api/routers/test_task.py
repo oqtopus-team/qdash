@@ -54,14 +54,22 @@ def _ledger_is_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _project_context() -> SimpleNamespace:
+def _stub(**attrs: Any) -> Any:
+    return SimpleNamespace(**attrs)
+
+
+def _sessions() -> Any:
+    return _Sessions()
+
+
+def _project_context() -> Any:
     return SimpleNamespace(
         project_id="project-1",
         user=SimpleNamespace(username="alice"),
     )
 
 
-def _task_file_service(*tasks: TaskInfo) -> SimpleNamespace:
+def _task_file_service(*tasks: TaskInfo) -> Any:
     return SimpleNamespace(
         list_task_info=lambda *_args, **_kwargs: ListTaskInfoResponse(tasks=list(tasks))
     )
@@ -107,7 +115,7 @@ async def test_catalog_run_source_is_provenance_only(
     lookup = Mock(return_value=source)
     if source_error == "missing":
         lookup.side_effect = HTTPException(status_code=404, detail="Not found")
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "task_name": "CheckRabi",
         "body": QuickRunTaskRequest(
             chip_id="chip-1", qid="0", backend_name="fake", source_task_id="source-1"
@@ -118,13 +126,13 @@ async def test_catalog_run_source_is_provenance_only(
         "task_file_service": _task_file_service(_task_info()),
         "sessions": _Sessions(),
     }
-    if source_error:
+    if source_error is not None:
         with pytest.raises(HTTPException) as exc:
-            await quick_run_task(**kwargs)  # type: ignore[arg-type]
+            await quick_run_task(**kwargs)
         assert exc.value.status_code == {"owner": 403, "target": 400, "missing": 404}[source_error]
         execute.assert_not_awaited()
     else:
-        await quick_run_task(**kwargs)  # type: ignore[arg-type]
+        await quick_run_task(**kwargs)
         lookup.assert_called_once_with("project-1", "source-1")
         sent = execute.await_args_list[0].kwargs
         assert sent["source_task_id"] == "source-1"
@@ -157,13 +165,11 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
             backend_name="fake",
             run_parameter_overrides={"readout_duration": 2048},
         ),
-        ctx=_project_context(),  # type: ignore[arg-type]
-        flow_service=SimpleNamespace(  # type: ignore[arg-type]
-            execute_single_task_from_snapshot=execute
-        ),
-        task_service=SimpleNamespace(),  # type: ignore[arg-type]
-        task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_service=_stub(),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
     )
 
     sent = execute.await_args_list[0].kwargs
@@ -196,13 +202,11 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
                 "readout_duration": {"value": 1024},
             },
         ),
-        ctx=_project_context(),  # type: ignore[arg-type]
-        flow_service=SimpleNamespace(  # type: ignore[arg-type]
-            execute_single_task_from_snapshot=execute
-        ),
-        task_service=SimpleNamespace(),  # type: ignore[arg-type]
-        task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_service=_stub(),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
     )
 
     sent = execute.await_args_list[0].kwargs
@@ -226,17 +230,17 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: False
     )
-    flow_service = SimpleNamespace(execute_single_task_from_snapshot=AsyncMock())
+    flow_service = _stub(execute_single_task_from_snapshot=AsyncMock())
 
     with pytest.raises(HTTPException, match="not enabled") as exc_info:
         await quick_run_task(
             task_name="DisabledTask",
             body=QuickRunTaskRequest(chip_id="chip-1", qid="0", backend_name="fake"),
-            ctx=_project_context(),  # type: ignore[arg-type]
-            flow_service=flow_service,  # type: ignore[arg-type]
-            task_service=SimpleNamespace(),  # type: ignore[arg-type]
-            task_file_service=_task_file_service(),  # type: ignore[arg-type]
-            sessions=_Sessions(),  # type: ignore[arg-type]
+            ctx=_project_context(),
+            flow_service=flow_service,
+            task_service=_stub(),
+            task_file_service=_task_file_service(),
+            sessions=_sessions(),
         )
 
     assert exc_info.value.status_code == 400
@@ -262,16 +266,16 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
         message="started",
     )
     execute = AsyncMock(return_value=response)
-    flow_service = SimpleNamespace(execute_single_task_from_snapshot=execute)
+    flow_service = _stub(execute_single_task_from_snapshot=execute)
 
     result = await quick_run_task(
         task_name="CheckRabi",
         body=QuickRunTaskRequest(chip_id="chip-1", qid="0"),
-        ctx=_project_context(),  # type: ignore[arg-type]
-        flow_service=flow_service,  # type: ignore[arg-type]
-        task_service=SimpleNamespace(),  # type: ignore[arg-type]
-        task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        flow_service=flow_service,
+        task_service=_stub(),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
     )
 
     assert result == response.model_copy(
@@ -384,17 +388,17 @@ async def test_quick_run_task_rejects_invalid_overrides(
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
     )
-    flow_service = SimpleNamespace(execute_single_task_from_snapshot=AsyncMock())
+    flow_service = _stub(execute_single_task_from_snapshot=AsyncMock())
 
     with pytest.raises(HTTPException, match=message) as exc_info:
         await quick_run_task(
             task_name="CheckRabi",
             body=body,
-            ctx=_project_context(),  # type: ignore[arg-type]
-            flow_service=flow_service,  # type: ignore[arg-type]
-            task_service=SimpleNamespace(),  # type: ignore[arg-type]
-            task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-            sessions=_Sessions(),  # type: ignore[arg-type]
+            ctx=_project_context(),
+            flow_service=flow_service,
+            task_service=_stub(),
+            task_file_service=_task_file_service(_task_info()),
+            sessions=_sessions(),
         )
 
     assert exc_info.value.status_code == 400
@@ -425,13 +429,11 @@ async def test_re_execute_passes_snapshot_or_override_duration_to_session(
 
     await re_execute_task_result(
         task_id="task-1",
-        ctx=_project_context(),  # type: ignore[arg-type]
-        service=SimpleNamespace(),  # type: ignore[arg-type]
-        flow_service=SimpleNamespace(  # type: ignore[arg-type]
-            execute_single_task_from_snapshot=execute
-        ),
-        task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        service=_stub(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
         parameter_overrides=parameter_overrides,
     )
 
@@ -479,13 +481,11 @@ async def test_re_execute_restores_legacy_snapshot_duration(
 
     await re_execute_task_result(
         task_id="task-1",
-        ctx=_project_context(),  # type: ignore[arg-type]
-        service=SimpleNamespace(),  # type: ignore[arg-type]
-        flow_service=SimpleNamespace(  # type: ignore[arg-type]
-            execute_single_task_from_snapshot=execute
-        ),
-        task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        service=_stub(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
     )
 
     assert execute.await_args_list[0].kwargs["default_run_parameters"] == {
@@ -520,13 +520,11 @@ async def test_re_execute_rejects_conflicting_legacy_two_qubit_durations(
     with pytest.raises(HTTPException, match="cannot be reproduced") as exc_info:
         await re_execute_task_result(
             task_id="task-1",
-            ctx=_project_context(),  # type: ignore[arg-type]
-            service=SimpleNamespace(),  # type: ignore[arg-type]
-            flow_service=SimpleNamespace(  # type: ignore[arg-type]
-                execute_single_task_from_snapshot=execute
-            ),
-            task_file_service=_task_file_service(_task_info()),  # type: ignore[arg-type]
-            sessions=_Sessions(),  # type: ignore[arg-type]
+            ctx=_project_context(),
+            service=_stub(),
+            flow_service=_stub(execute_single_task_from_snapshot=execute),
+            task_file_service=_task_file_service(_task_info()),
+            sessions=_sessions(),
         )
 
     assert exc_info.value.status_code == 400
@@ -674,13 +672,11 @@ async def test_re_execute_keeps_session_duration_out_of_undeclared_run_overrides
 
     await re_execute_task_result(
         task_id="task-1",
-        ctx=_project_context(),  # type: ignore[arg-type]
-        service=SimpleNamespace(),  # type: ignore[arg-type]
-        flow_service=SimpleNamespace(  # type: ignore[arg-type]
-            execute_single_task_from_snapshot=execute
-        ),
-        task_file_service=_task_file_service(task),  # type: ignore[arg-type]
-        sessions=_Sessions(),  # type: ignore[arg-type]
+        ctx=_project_context(),
+        service=_stub(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_file_service=_task_file_service(task),
+        sessions=_sessions(),
         parameter_overrides={"run": {"readout_duration": 1024, "shots": 256}},
     )
 
@@ -731,7 +727,7 @@ def _quick_run_client(
 
 
 def _busy() -> Mock:
-    from qdash.api.services.flow_service.execution import EXECUTION_IN_PROGRESS_DETAIL
+    from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
 
     return Mock(side_effect=HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL))
 
@@ -740,7 +736,9 @@ def _recorded() -> tuple[int, int]:
     from qdash.dbmodel.calibration_session import CalibrationSessionDocument
     from qdash.dbmodel.run import RunDocument
 
-    return CalibrationSessionDocument.find_all().count(), RunDocument.find_all().count()
+    sessions = CalibrationSessionDocument.find_all().count()
+    runs = RunDocument.find_all().count()
+    return sessions, runs
 
 
 @pytest.mark.parametrize("key", [None, "quick-1"])

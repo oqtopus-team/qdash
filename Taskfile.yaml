@@ -3,6 +3,13 @@ version: 3
 env:
   UV_LINK_MODE: copy
 
+vars:
+  # Worker counts come from scripts/check_resources.py, which sizes them to the host's CPUs and
+  # RAM (and container cgroup limits) and honours the QDASH_*_WORKERS overrides. Task-level vars
+  # call it so unrelated tasks never run it. loadgroup spreads tests one by one; a module with a
+  # module-scoped fixture marks itself with xdist_group so that fixture is built once.
+  CHECK_RESOURCES: python3 "{{.ROOT_DIR}}/scripts/check_resources.py"
+
 tasks:
   default:
     desc: Display available tasks
@@ -27,11 +34,17 @@ tasks:
       - task: generate-python-schema
       - task: generate-python-sdk
       - task: generate-typescript-sdk
-      - cd clients/typescript && bun run generate:ui
+      - task: generate-ui-client
       - cd clients/typescript && bun run generate
       - cd ui && bun run fmt
       - cd ui && bun run lint:fix
     desc: Generate the OpenAPI document, the Python client and SDK, the TypeScript SDK, and the TypeScript clients
+
+  generate-ui-client:
+    desc: Generate the UI's React Query client and schemas from the OpenAPI document
+    dir: ui
+    cmds:
+      - bun run generate:api
 
   generate-task-catalog:
     desc: Generate task metadata catalog from workflow classes
@@ -50,6 +63,17 @@ tasks:
 
   check-python-sdk-generated:
     desc: Fail when qdash.sdk._generated differs from a fresh generation (needs npx and Docker)
+    # A passing check is recorded under .task/; it reruns only when an input of the generation
+    # or the committed output changes. A fresh checkout, as in CI, always runs Fern.
+    method: checksum
+    sources:
+      - docs/oas/openapi.json
+      - sdks/python/fern/**/*
+      - scripts/generate_python_sdk.py
+      - scripts/generate_python_client_models.py
+      - uv.lock
+      - sdks/python/src/qdash/sdk/_generated/**/*
+      - exclude: sdks/python/src/qdash/sdk/_generated/**/__pycache__/**
     cmds:
       - uv run python scripts/generate_python_sdk.py --check
 
@@ -60,6 +84,13 @@ tasks:
 
   check-typescript-sdk-generated:
     desc: Fail when sdks/typescript/src/_generated differs from a fresh generation (needs npx and Docker)
+    # Cached like check-python-sdk-generated.
+    method: checksum
+    sources:
+      - docs/oas/openapi.json
+      - sdks/typescript/fern/**/*
+      - sdks/typescript/scripts/generate.mjs
+      - sdks/typescript/src/_generated/**/*
     cmds:
       - node sdks/typescript/scripts/generate.mjs --check
 
@@ -268,13 +299,19 @@ tasks:
 
   test:
     desc: Run all Python tests
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -x --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
   test-api:
     desc: Run API router tests
@@ -295,9 +332,45 @@ tasks:
     desc: Build the local TypeScript client and SDK for pi packages and the runtime
     # Dependents running in parallel share one build instead of rewriting dist/ concurrently.
     run: once
+    deps: [build-client-ts-package, build-sdk-ts-package]
+
+  build-client-ts-package:
+    internal: true
+    run: once
+    # Rebuilds when an input changes (sources, hashed before the run) or when any emitted file
+    # under dist/ is missing or changed (status, checked against the manifest the run writes).
+    method: checksum
+    sources:
+      - clients/typescript/src/**/*
+      # The bundled declarations inline the UI's generated schemas.
+      - ui/src/schemas/**/*
+      - clients/typescript/package.json
+      - clients/typescript/tsconfig*.json
+      # build:client is defined in the root package.json.
+      - package.json
+      - bun.lock
+    status:
+      - python3 scripts/dist_manifest.py check clients/typescript/dist .task/dist/qdash-client.json
     cmds:
       - bun run build:client
+      - python3 scripts/dist_manifest.py write clients/typescript/dist .task/dist/qdash-client.json
+
+  build-sdk-ts-package:
+    internal: true
+    run: once
+    # Cached like build-client-ts-package.
+    method: checksum
+    sources:
+      - sdks/typescript/src/**/*
+      - sdks/typescript/package.json
+      - sdks/typescript/tsconfig*.json
+      - package.json
+      - bun.lock
+    status:
+      - python3 scripts/dist_manifest.py check sdks/typescript/dist .task/dist/qdash-sdk.json
+    cmds:
       - bun run build:sdk
+      - python3 scripts/dist_manifest.py write sdks/typescript/dist .task/dist/qdash-sdk.json
 
   pi-local:
     desc: Run the pi CLI with pi-qdash and the Agent chat models from .env (args after --)
@@ -351,9 +424,9 @@ tasks:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=term --cov-report=html
 
   test-parallel:
-    desc: Run tests in parallel (requires pytest-xdist)
+    desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v -n auto --dist loadgroup
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -380,10 +453,19 @@ tasks:
   build-docs:
     dir: docs
     # check-docs-links and check-docs-mermaid run in one invocation share one build
-    # instead of writing .vitepress/dist concurrently.
+    # instead of writing dist concurrently.
     run: once
     cmds:
       - bun run docs:build
+
+  check-docs:
+    desc: Build docs, then run the Nimbus checks, the authoring lint, and the Astro type check
+    deps: [build-docs]
+    dir: docs
+    cmds:
+      - bun run docs:check
+      - bun run docs:lint
+      - bun run docs:typecheck
 
   check-docs-mermaid:
     desc: Build docs and render every Mermaid diagram in headless Chromium
@@ -401,17 +483,19 @@ tasks:
         LYCHEE_ROOT_DIR="$(mktemp -d)"
         trap 'rm -rf "${LYCHEE_ROOT_DIR}"' EXIT
         mkdir "${LYCHEE_ROOT_DIR}/source" "${LYCHEE_ROOT_DIR}/site"
-        ln -s "$(pwd)/docs/index.md" "${LYCHEE_ROOT_DIR}/source/index.md"
-        for asset in docs/public/*; do
-          ln -s "$(pwd)/${asset}" "${LYCHEE_ROOT_DIR}/source/$(basename "${asset}")"
+        # Pages link to site paths without the base (/user-guide/...) and embed assets with it
+        # (/qdash/images/...); resolve both against the built site.
+        for entry in docs/dist/*; do
+          ln -s "$(pwd)/${entry}" "${LYCHEE_ROOT_DIR}/source/$(basename "${entry}")"
         done
-        for section in developer-guide user-guide reference; do
-          ln -s "$(pwd)/docs/${section}" "${LYCHEE_ROOT_DIR}/source/${section}"
-        done
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/source/qdash"
+        # Matches isDocsMarkdown in .github/scripts/docs-link-inputs.mjs.
         git ls-files --cached --others --exclude-standard docs |
           while IFS= read -r file; do
             case "${file}" in
-              *.md)
+              docs/src/content/docs/*.md | docs/src/content/docs/*.mdx | \
+                docs/src/content/docs-*/*.md | docs/src/content/docs-*/*.mdx | docs/demos/*.md | \
+                docs/CONTRIBUTING.md | docs/CODE_OF_CONDUCT.md | docs/SECURITY.md)
                 if [ -f "${file}" ]; then
                   printf '%s\n' "${file}"
                 fi
@@ -420,9 +504,9 @@ tasks:
           done > "${LYCHEE_ROOT_DIR}/inputs"
         lychee --config lychee.toml --root-dir "${LYCHEE_ROOT_DIR}/source" \
           --files-from "${LYCHEE_ROOT_DIR}/inputs"
-        ln -s "$(pwd)/docs/.vitepress/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
         lychee --config lychee.toml --offline --scheme file --include-fragments=full \
-          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/.vitepress/dist/**/*.html'
+          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/dist/**/*.html'
 
   # =============================================================================
   # Linting & Formatting (local development - auto-fix)
@@ -489,6 +573,21 @@ tasks:
       - bash scripts/scan_local_leaks.sh
 
   # =============================================================================
+  # Code Quality (CodeQL)
+  # =============================================================================
+
+  code-quality-local:
+    desc: Run GitHub Code Quality CodeQL suites locally (nix develop .#codeql -c task code-quality-local)
+    # LANGS rather than LANG, which would clobber the locale. Example: LANGS=python
+    # EXTENDED=true switches to the *-code-quality-extended suites.
+    cmds:
+      - >-
+        python3 "{{.ROOT_DIR}}/scripts/code_quality_local.py"
+        --languages "{{.LANGS | default "python,javascript"}}"
+        {{if eq .EXTENDED "true"}}--extended{{end}}
+        {{.CLI_ARGS}}
+
+  # =============================================================================
   # Local Check (run before push)
   # =============================================================================
 
@@ -497,40 +596,99 @@ tasks:
     cmds:
       # Fail fast on the wrong scanner before the slower checks run.
       - task: check-betterleaks-version
+      # On failure, name a stale Bun install as the likely cause after all other output.
+      - defer:
+          task: hint-stale-deps-on-failure
+          vars:
+            CHECK_EXIT_CODE: "{{.EXIT_CODE}}"
       # Auto-fixes write files, so they finish before any read-only check starts.
       - task: lint
-      # Checks run in parallel lanes. Grouped output keeps each task's log
-      # contiguous; the run continues after a failure and exits non-zero if any check fails.
-      - '"{{.TASK_EXE}}" --output group check-lanes'
+      - task: check-lanes
       # Scan the tree last so no check is still writing files while it is copied.
       - task: scan-leaks-local
+
+  hint-stale-deps-on-failure:
+    internal: true
+    silent: true
+    cmds:
+      # Read-only and always exits 0, so the failing check keeps its own exit status.
+      - |
+        if [ -n "{{.CHECK_EXIT_CODE}}" ] && [ "{{.CHECK_EXIT_CODE}}" != "0" ]; then
+          python3 "{{.ROOT_DIR}}/scripts/check_bun_deps.py" --hint-only || true
+        fi
 
   check-all:
     desc: Run the full local check suite
     cmds:
       - task: check
 
+  check-fast:
+    desc: Run fast checks on changed files only (dev loop; run 'task check' before push)
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/check_fast.py" {{.CLI_ARGS}}
+
   check-lanes:
     desc: Run the checks of task check in parallel lanes (no auto-fix or leak scan)
+    cmds:
+      # Lanes are bounded by the host's CPU and RAM budget: low-spec hosts run one task at a
+      # time, standard hosts two, high-spec hosts all at once. Grouped output keeps each task's
+      # log contiguous; the run continues after a failure and exits non-zero if any check fails.
+      - |
+        exports="$({{.CHECK_RESOURCES}} --shell)" || exit 1
+        eval "$exports"
+        {{.CHECK_RESOURCES}} --summary
+        if [ "$QDASH_CHECK_CONCURRENCY" -gt 0 ]; then
+          "{{.TASK_EXE}}" --output group --concurrency "$QDASH_CHECK_CONCURRENCY" check-lanes-run
+        else
+          "{{.TASK_EXE}}" --output group check-lanes-run
+        fi
+
+  # Not internal: check-lanes starts it in a new Task process to apply --concurrency.
+  check-lanes-run:
     deps: [check-lane-python, check-lane-typescript, ci-ui]
 
   check-lane-python:
     internal: true
     cmds:
-      # ci-lint syncs the uv environment with --all-packages and runs the Python Fern check,
-      # so the later uv runs do not race on the sync and the two Fern runs never overlap.
-      - task: ci-lint
-      - task: check-lane-python-after-lint
+      # Sync the uv environment once, as the --all-packages run in check-lint-python would,
+      # so the parallel uv runs below do not race on the sync. It takes well under a second
+      # when the environment is already in sync.
+      - uv run --all-packages python -c ""
+      - task: check-lane-python-after-sync
 
-  check-lane-python-after-lint:
+  check-lane-python-after-sync:
     internal: true
-    deps: [ci-typecheck, check-test-python, check-typescript-sdk-generated]
+    # The lint and generator checks and the slow Fern checks run beside the tests and ty.
+    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
+
+  check-lint-python:
+    internal: true
+    cmds:
+      # ci-lint without the Fern SDK check, which check-sdks-generated runs.
+      - uv run --all-packages scripts/generate_task_catalog.py --check
+      - uv run python scripts/generate_python_client_models.py --check
+      - uv run ruff check .
+      - uv run ruff format --check .
+
+  check-sdks-generated:
+    internal: true
+    cmds:
+      # One after the other, so the two Fern Docker runs never overlap.
+      - task: check-python-sdk-generated
+      - task: check-typescript-sdk-generated
 
   check-test-python:
     internal: true
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      # Same tests and flags as ci-test, without coverage instrumentation or reports.
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v --tb=short
+      # Same tests as ci-test, without coverage instrumentation or reports. -q keeps the
+      # grouped log to the failures instead of a line per test. No test uses the coverage or
+      # typeguard plugins; not loading them saves each xdist worker about 0.6 s.
+      - >-
+        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}}
+        -q --tb=short -p no:cov -p no:typeguard
 
   check-lane-typescript:
     internal: true
@@ -564,14 +722,17 @@ tasks:
       - uv run ruff format --check .
 
   ci-typecheck:
-    desc: Run mypy type checking
+    desc: Run ty type checking
     cmds:
-      - uv run mypy src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
+      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration clients/python/tests sdks/python/tests tests
 
   ci-test:
     desc: Run all tests with coverage
+    vars:
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov-report=xml --cov-report=term
 
   knip:
     desc: Check for unused exports, dependencies, and files in UI
@@ -587,11 +748,28 @@ tasks:
 
   ci-ui:
     desc: Run all UI CI checks
+    # The static checks finish while Vitest runs instead of after it.
+    deps: [ci-ui-test, ci-ui-static]
+
+  ci-ui-test:
+    internal: true
+    dir: ui
+    vars:
+      VITEST_WORKERS:
+        sh: '{{.CHECK_RESOURCES}} --field vitest_workers'
+    cmds:
+      - bun run test:run --maxWorkers={{.VITEST_WORKERS}}
+
+  ci-ui-static:
+    internal: true
     dir: ui
     cmds:
-      - bun run test:run
+      # next typegen writes .next/types for the typecheck; Vitest reads neither .next/ nor its
+      # output.
       - bunx next typegen
-      - bunx tsc --noEmit
+      # tsgo, the native TypeScript compiler preview, checks the same project several times
+      # faster than tsc.
+      - bun run typecheck
       - bun run lint
       - bun run fmt:check
       - bun run knip
@@ -614,20 +792,19 @@ tasks:
     desc: Run all agent-runtime CI checks
     deps: [build-client-ts]
     dir: agent-runtime
+    vars:
+      AGENT_RUNTIME_WORKERS:
+        sh: '{{.CHECK_RESOURCES}} --field agent_runtime_workers'
     cmds:
-      - bun test
-      - bunx tsc --noEmit
+      # Splits the test files over several bun test processes; the suites mostly wait on I/O.
+      - bun scripts/run-tests.mjs --workers={{.AGENT_RUNTIME_WORKERS}}
+      - bun run check
 
   ci-ui-build:
     desc: Build UI for production
     dir: ui
     cmds:
       - bun run build
-
-  tbls-docs:
-    cmds:
-      - tbls doc -c .tbls.yml -f
-    desc: Generate DB Schema Docs
 
   check-lock-api:
     cmds:

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import subprocess
 import threading
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import tomllib
 
 from qdash.api.lib import python_format
 from qdash.api.lib.python_format import (
@@ -56,7 +56,7 @@ def test_syntax_error_returns_the_input_and_its_location() -> None:
     assert result.source == source
     assert result.line == 3
     assert result.column == 12
-    assert result.message
+    assert result.message is not None and result.message != ""
 
 
 def test_the_source_is_parsed_and_never_executed(tmp_path: Path) -> None:

@@ -1,28 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import {
-  ArrowLeft,
-  Bot,
-  CircleAlert,
-  Copy,
-  EllipsisVertical,
-  Link as LinkIcon,
-  Lock,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Save,
-  Settings,
-  Trash2,
-  Users,
-} from "lucide-react";
 import { parseAsString, useQueryState } from "nuqs";
 
 import {
@@ -32,11 +15,8 @@ import {
   useDeleteDashboard,
   useDuplicateDashboard,
   useGetDashboard,
-  useListDashboardTemplates,
-  usePreviewDashboardTemplate,
   useUpdateDashboard,
 } from "@/client/dashboard/dashboard";
-import { useListMetricScripts } from "@/client/metric-script/metric-script";
 import type {
   DashboardResponse,
   DashboardUpdateRequest,
@@ -46,99 +26,51 @@ import type {
 } from "@/schemas";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/DropdownMenu";
-import { EmptyState } from "@/components/ui/EmptyState";
-import { ErrorCard } from "@/components/ui/ErrorCard";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { useToast } from "@/components/ui/Toast";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
-import { copyText } from "@/lib/utils/clipboard";
-import { formatDateTime, formatRelativeTime } from "@/lib/utils/datetime";
 import {
   useChipTopologyId,
   useDefaultChipId,
 } from "@/components/features/metric-scripts/useChipTopology";
 
 import {
-  dashboardSuggestions,
   EMPTY_NEW_DASHBOARD,
-  MAX_PANELS,
-  NEW_DASHBOARD_PATH,
   type NewDashboardMeta,
   parseDashboardDraft,
-  serializeDashboardDraft,
   toPanelModel,
 } from "./dashboardDraft";
+import { DashboardEditToolbar } from "./DashboardEditToolbar";
 import { DashboardFormDialog, type DashboardFormValues } from "./DashboardFormDialog";
 import { DashboardGrid } from "./DashboardGrid";
-import { DashboardPanelCard, type PanelCommand } from "./DashboardPanelCard";
+import { DashboardHeader } from "./DashboardHeader";
 import {
-  applyLayoutAction,
-  clampLayout,
-  nextPanelLayout,
-  resolveCollisions,
-  sameLayout,
-  sortPanels,
-} from "./layout";
+  CannotCreateState,
+  DashboardEmptyState,
+  DashboardSkeleton,
+  LoadFailedState,
+  NotFoundState,
+} from "./DashboardPageStates";
+import { DashboardPanelCard, type PanelCommand } from "./DashboardPanelCard";
+import { DashboardTemplatePreview } from "./DashboardTemplatePreview";
+import { nextPanelLayout, sortPanels } from "./layout";
 import { type PanelDraft, PanelEditorDialog } from "./PanelEditorDialog";
-import { readMetricScriptConfig } from "./panelConfig";
-import { VisibilityLabel } from "./VisibilityLabel";
+import {
+  applyLayoutCommit,
+  applyPanelCommand,
+  newPanelId,
+  panelsEqual,
+} from "./panelDraftCommands";
+import { SharingBlockedDialog } from "./SharingBlockedDialog";
+import { useDashboardAgentBridge } from "./useDashboardAgentBridge";
+import { useDashboardSharing } from "./useDashboardSharing";
+import { useTemplatePreview } from "./useTemplatePreview";
 
 type PendingConfirm = "leave-edit" | "delete" | null;
 
-function newPanelId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `panel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
 function ignorePanelCommand() {}
-
-function panelsEqual(a: readonly DashboardPanelResponse[], b: readonly DashboardPanelResponse[]) {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-function NotFoundState() {
-  return (
-    <PageContainer maxWidth>
-      <ErrorCard
-        title="Dashboard not found"
-        message="It was deleted, or its owner has not shared it with the project."
-      />
-      <div className="mt-4 flex justify-center">
-        <Link href="/dashboards" className="btn btn-sm">
-          <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-          All dashboards
-        </Link>
-      </div>
-    </PageContainer>
-  );
-}
-
-function DashboardSkeleton() {
-  return (
-    <PageContainer maxWidth>
-      <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading dashboard">
-        <div className="skeleton h-8 w-64" />
-        <div className="skeleton h-4 w-96 max-w-full" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="skeleton h-72" />
-          <div className="skeleton h-72" />
-        </div>
-      </div>
-    </PageContainer>
-  );
-}
 
 /**
  * One dashboard: its panels on a 12-column grid, with an owner-only edit mode. With
@@ -164,9 +96,6 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
   const createMutation = useCreateDashboard();
   const duplicateMutation = useDuplicateDashboard();
   const deleteMutation = useDeleteDashboard();
-  const templatesQuery = useListDashboardTemplates({
-    query: { enabled: isNew && canEdit, staleTime: Infinity },
-  });
 
   // A new dashboard's name, description, default chip and starter template.
   const [newMeta, setNewMeta] = useState<NewDashboardMeta>(EMPTY_NEW_DASHBOARD);
@@ -195,13 +124,6 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
-  // Why the dashboard cannot be shared yet: the server's reason, or null when the private
-  // scripts below explain it on their own.
-  const [sharingBlocked, setSharingBlocked] = useState<{ message: string | null } | null>(null);
-
-  // Scripts the caller can see, to explain sharing limits before the server refuses a save.
-  const scriptsQuery = useListMetricScripts({ query: { enabled: canEdit } });
-  const scripts = useMemo(() => scriptsQuery.data?.data.scripts ?? [], [scriptsQuery.data]);
 
   const savedPanels = useMemo(() => dashboard?.panels ?? [], [dashboard?.panels]);
   const panels = editing ? draft : savedPanels;
@@ -210,29 +132,11 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     ? !created &&
       (draft.length > 0 || JSON.stringify(newMeta) !== JSON.stringify(EMPTY_NEW_DASHBOARD))
     : editing && !panelsEqual(draft, savedPanels);
-  const templates = templatesQuery.data?.data?.templates;
-  const pendingTemplate =
-    isNew && draft.length === 0 && newMeta.template_id
-      ? (templates?.find((entry) => entry.template_id === newMeta.template_id) ?? {
-          template_id: newMeta.template_id,
-          name: newMeta.template_id,
-          panel_count: null,
-        })
-      : null;
-  // What Save would copy in from the starter template, read without writing anything, so the
-  // proposed panels can be reviewed before the dashboard exists.
-  const templatePreviewQuery = usePreviewDashboardTemplate(pendingTemplate?.template_id ?? "", {
-    query: { enabled: pendingTemplate !== null, staleTime: 60_000, retry: false },
-  });
-  const templatePreview = pendingTemplate ? templatePreviewQuery.data?.data : undefined;
-  const starterScripts = useMemo(
-    () =>
-      new Map(
-        (templatePreview?.scripts_to_create ?? []).map((script) => [script.template_id, script]),
-      ),
-    [templatePreview],
-  );
-  const previewPanels = useMemo(() => sortPanels(templatePreview?.panels ?? []), [templatePreview]);
+  const { pendingTemplate, templatePreviewQuery, templatePreview, starterScripts, previewPanels } =
+    useTemplatePreview(
+      isNew && canEdit,
+      isNew && draft.length === 0 && newMeta.template_id ? newMeta.template_id : null,
+    );
 
   // Warn before a reload or tab close drops unsaved layout changes.
   useEffect(() => {
@@ -256,6 +160,16 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     void queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey(storedId) });
     void queryClient.invalidateQueries({ queryKey: getListDashboardsQueryKey() });
   };
+
+  const { shared, privateScripts, sharingBlocked, closeSharingBlocked, toggleSharing } =
+    useDashboardSharing({
+      canEdit,
+      dashboard,
+      savedPanels,
+      storedId,
+      updateMutation,
+      storeResponse,
+    });
 
   const update = (
     data: DashboardUpdateRequest,
@@ -332,22 +246,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     return true;
   };
 
-  // After the Agent sheet stepped aside for an applied draft (narrow screens), show the edit
-  // toolbar: its status says the draft is unsaved and its Save is the next step. The toolbar
-  // renders with the draft, so focus waits for that commit.
-  const editToolbarRef = useRef<HTMLDivElement>(null);
-  const [revealRequest, setRevealRequest] = useState(0);
-  useEffect(() => {
-    if (revealRequest === 0) return;
-    const toolbar = editToolbarRef.current;
-    if (!toolbar) return;
-    toolbar.scrollIntoView?.({ block: "nearest" });
-    toolbar.focus({ preventScroll: true });
-  }, [revealRequest]);
-
-  // What the Agent panel reads when a turn is sent: the draft as JSON, for a dashboard the
-  // user may save. Read-only viewers share only the route and title.
-  const pageState = useRef({
+  const editToolbarRef = useDashboardAgentBridge({
     isNew,
     dashboardId,
     dashboard,
@@ -361,60 +260,6 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     dirty,
     applyDraft,
   });
-  useEffect(() => {
-    pageState.current = {
-      isNew,
-      dashboardId,
-      dashboard,
-      mayEdit,
-      editing,
-      draft,
-      savedPanels,
-      newMeta,
-      draftVersion,
-      chipId,
-      dirty,
-      applyDraft,
-    };
-    dock?.refreshPage();
-  });
-  const registerPage = dock?.registerPage;
-  useEffect(() => {
-    if (!registerPage) return;
-    return registerPage({
-      current: () => {
-        const state = pageState.current;
-        const name = state.isNew ? state.newMeta.name : (state.dashboard?.name ?? "");
-        const path = state.isNew ? NEW_DASHBOARD_PATH : `/dashboards/${state.dashboardId}`;
-        const title = state.isNew ? "New dashboard" : `Dashboard: ${name || state.dashboardId}`;
-        const ready = state.mayEdit && (state.isNew || Boolean(state.dashboard));
-        if (!ready) return { path, title };
-        const panels = state.editing ? state.draft : state.savedPanels;
-        return {
-          path,
-          title,
-          dashboard: {
-            ...(state.dashboard ? { dashboardId: state.dashboard.dashboard_id } : {}),
-            name,
-            description: state.isNew ? state.newMeta.description : state.dashboard?.description,
-            visibility: state.dashboard?.visibility ?? "private",
-            chipId: state.chipId ?? null,
-            version: state.editing ? state.draftVersion : (state.dashboard?.version ?? null),
-            code: serializeDashboardDraft(panels, state.isNew ? state.newMeta : null),
-            dirty: state.dirty,
-          },
-        };
-      },
-      applyCode: (code) => pageState.current.applyDraft(code),
-      revealAppliedCode: () => setRevealRequest((count) => count + 1),
-      suggestions: () => {
-        const state = pageState.current;
-        if (!state.mayEdit) return [];
-        const panels = state.editing ? state.draft : state.savedPanels;
-        return dashboardSuggestions(state.isNew, panels.length === 0);
-      },
-    });
-  }, [registerPage]);
 
   // Open the Agent panel on this page. Nothing is sent until the user asks.
   const openAgent = dock ? () => dock.openGeneralChat() : null;
@@ -451,15 +296,6 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
           toast.error(getApiErrorMessage(error, "Failed to create the dashboard")),
       },
     );
-  };
-
-  const handleCopyLink = async () => {
-    try {
-      await copyText(window.location.href);
-      toast.success("Link copied");
-    } catch {
-      toast.error("Failed to copy the link");
-    }
   };
 
   const handleDuplicate = () => {
@@ -522,55 +358,11 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
       setEditorOpen(true);
       return;
     }
-    setDraft((current) => {
-      const panel = current.find((entry) => entry.panel_id === panelId);
-      if (!panel) return current;
-      if (command === "remove") return current.filter((entry) => entry.panel_id !== panelId);
-      if (command === "update-revision") {
-        const latest = panel.latest_revision;
-        if (panel.type !== "metric_script" || !latest) return current;
-        return current.map((entry) =>
-          entry.panel_id === panelId
-            ? { ...entry, config: { ...entry.config, script_revision: latest } }
-            : entry,
-        );
-      }
-      if (command === "duplicate") {
-        if (current.length >= MAX_PANELS) return current;
-        const below = nextPanelLayout(current, panel.type);
-        const copy: DashboardPanelResponse = {
-          ...panel,
-          panel_id: newPanelId(),
-          title: panel.title ? `${panel.title} (copy)` : "",
-          layout: { ...panel.layout, y: below.y },
-          config: structuredClone(panel.config ?? {}),
-        };
-        return [...current, copy];
-      }
-      const moved = current.map((entry) =>
-        entry.panel_id === panelId
-          ? { ...entry, layout: applyLayoutAction(entry.layout, command) }
-          : entry,
-      );
-      return resolveCollisions(moved, panelId);
-    });
+    setDraft((current) => applyPanelCommand(current, panelId, command));
   }, []);
 
-  /**
-   * A drag or resize that ended on a new cell. It takes the same path as a menu or keyboard
-   * step: clamp into the grid, then push the panels it covers down, so every edit leaves the
-   * draft in one canonical shape that Save sends as is.
-   */
   const handleLayoutCommit = useCallback((panelId: string, layout: PanelLayoutModel) => {
-    setDraft((current) => {
-      const panel = current.find((entry) => entry.panel_id === panelId);
-      const next = clampLayout(layout);
-      if (!panel || sameLayout(panel.layout, next)) return current;
-      const moved = current.map((entry) =>
-        entry.panel_id === panelId ? { ...entry, layout: next } : entry,
-      );
-      return resolveCollisions(moved, panelId);
-    });
+    setDraft((current) => applyLayoutCommit(current, panelId, layout));
   }, []);
 
   const renderPanel = useCallback(
@@ -624,14 +416,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
   };
 
   if (isNew && !canEdit) {
-    return (
-      <PageContainer maxWidth>
-        <ErrorCard
-          title="You cannot create dashboards"
-          message="Your role in this project can view dashboards but not create them."
-        />
-      </PageContainer>
-    );
+    return <CannotCreateState />;
   }
   if (!isNew && dashboardQuery.isLoading) return <DashboardSkeleton />;
   if (
@@ -643,214 +428,45 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
   }
   if (!isNew && (dashboardQuery.isError || !dashboard)) {
     return (
-      <PageContainer maxWidth>
-        <ErrorCard
-          title="Failed to load the dashboard"
-          message={getApiErrorMessage(dashboardQuery.error, "The dashboard could not be loaded")}
-          onRetry={() => void dashboardQuery.refetch()}
-          retrying={dashboardQuery.isRefetching}
-        />
-      </PageContainer>
+      <LoadFailedState
+        error={dashboardQuery.error}
+        onRetry={() => void dashboardQuery.refetch()}
+        retrying={dashboardQuery.isRefetching}
+      />
     );
   }
 
-  const shared = dashboard?.visibility === "project";
   const editorPanel = editorPanelId
     ? (draft.find((entry) => entry.panel_id === editorPanelId) ?? null)
     : null;
   const busy = updateMutation.isPending || createMutation.isPending;
 
-  // Private scripts the saved panels use; a shared dashboard may only show shared scripts.
-  // Sharing is never granted here: the owner shares the script from its own settings.
-  const privateScripts = scripts.filter(
-    (script) =>
-      script.visibility === "private" &&
-      savedPanels.some(
-        (panel) =>
-          panel.type === "metric_script" &&
-          readMetricScriptConfig(panel).script_id === script.script_id,
-      ),
-  );
-
-  const toggleSharing = () => {
-    if (!dashboard) return;
-    if (!shared && privateScripts.length > 0) {
-      setSharingBlocked({ message: null });
-      return;
-    }
-    updateMutation.mutate(
-      { dashboardId: storedId, data: { visibility: shared ? "private" : "project" } },
-      {
-        onSuccess: (response) => {
-          storeResponse(response.data);
-          toast.success(shared ? "Dashboard is now private" : "Dashboard shared with the project");
-        },
-        onError: (error) => {
-          if (!shared && isAxiosError(error) && error.response?.status === 422) {
-            setSharingBlocked({ message: getApiErrorMessage(error, "Failed to change sharing") });
-            return;
-          }
-          toast.error(getApiErrorMessage(error, "Failed to change sharing"));
-        },
-      },
-    );
-  };
-
-  // Copy link and Duplicate stay visible for everyone they apply to; the owner-only
-  // sharing, settings and delete actions sit behind one overflow menu next to Edit.
-  const viewActions = (
-    <>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopyLink}>
-        <LinkIcon data-icon="inline-start" aria-hidden="true" />
-        Copy link
-      </button>
-      {canEdit && (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={handleDuplicate}
-          disabled={duplicateMutation.isPending}
-        >
-          {duplicateMutation.isPending ? (
-            <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
-          ) : (
-            <Copy data-icon="inline-start" aria-hidden="true" />
-          )}
-          Duplicate
-        </button>
-      )}
-      {mayEdit && openAgent && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={openAgent}>
-          <Bot data-icon="inline-start" aria-hidden="true" />
-          Edit with Agent
-        </button>
-      )}
-      {mayEdit && !editing && (
-        <button type="button" className="btn btn-primary btn-sm" onClick={startEditing}>
-          <Pencil data-icon="inline-start" aria-hidden="true" />
-          Edit
-        </button>
-      )}
-      {mayEdit && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm btn-square"
-              aria-label="Dashboard actions"
-            >
-              <EllipsisVertical className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={busy} onSelect={toggleSharing}>
-              {shared ? (
-                <Lock className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Users className="h-4 w-4" aria-hidden="true" />
-              )}
-              {shared ? "Make private" : "Share with project"}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => {
-                setSettingsError(null);
-                setSettingsOpen(true);
-              }}
-            >
-              <Settings className="h-4 w-4" aria-hidden="true" />
-              Dashboard settings
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-error data-[highlighted]:text-error"
-              onSelect={() => setPendingConfirm("delete")}
-            >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Delete dashboard
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </>
-  );
-
   return (
     <PageContainer maxWidth>
-      {/* Lay out by the content width, not the viewport: the Agent sidebar narrows it. */}
-      <div className="@container mb-4">
-        <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-start @2xl:justify-between @2xl:gap-4">
-          <div className="flex min-w-0 items-start gap-2">
-            <Link
-              href="/dashboards"
-              className="btn btn-ghost btn-sm btn-square shrink-0"
-              aria-label="All dashboards"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            {dashboard ? (
-              <div className="min-w-0">
-                <h1 className="truncate text-xl font-medium">{dashboard.name}</h1>
-                {dashboard.description && (
-                  <p className="mt-1 text-sm text-base-content/70">{dashboard.description}</p>
-                )}
-                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-base-content/60">
-                  <VisibilityLabel visibility={dashboard.visibility} />
-                  <span>by {dashboard.owner_username}</span>
-                  <span title={formatDateTime(dashboard.updated_at)}>
-                    Updated {formatRelativeTime(dashboard.updated_at)}
-                  </span>
-                  {dashboard.chip_id && (
-                    <span>
-                      Default chip <span className="font-mono">{dashboard.chip_id}</span>
-                    </span>
-                  )}
-                </p>
-              </div>
-            ) : (
-              <div className="min-w-0 flex-1">
-                <h1 className="sr-only">New dashboard</h1>
-                <input
-                  className={`input input-sm w-full text-base font-medium sm:w-80 ${
-                    nameMissing ? "input-error" : ""
-                  }`}
-                  aria-label="Dashboard name"
-                  aria-invalid={nameMissing || undefined}
-                  aria-describedby={nameMissing ? "new-dashboard-name-error" : undefined}
-                  placeholder="Untitled dashboard"
-                  maxLength={200}
-                  value={newMeta.name}
-                  onChange={(event) => {
-                    const name = event.target.value;
-                    setNewMeta((current) => ({ ...current, name }));
-                    if (name.trim()) setNameMissing(false);
-                  }}
-                />
-                {nameMissing && (
-                  <p id="new-dashboard-name-error" className="mt-1 text-xs text-error">
-                    Name the dashboard before saving
-                  </p>
-                )}
-                {newMeta.description && (
-                  <p className="mt-1 text-sm text-base-content/70">{newMeta.description}</p>
-                )}
-                <p className="mt-1 text-xs text-base-content/60">
-                  Draft, not saved yet. It is created private when you save.
-                </p>
-              </div>
-            )}
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 @2xl:justify-end">
-            {dashboard
-              ? viewActions
-              : openAgent && (
-                  <button type="button" className="btn btn-sm" onClick={openAgent}>
-                    <Bot data-icon="inline-start" aria-hidden="true" />
-                    Ask Agent
-                  </button>
-                )}
-          </div>
-        </div>
-      </div>
+      <DashboardHeader
+        dashboard={dashboard}
+        newMeta={newMeta}
+        nameMissing={nameMissing}
+        onNameChange={(name) => {
+          setNewMeta((current) => ({ ...current, name }));
+          if (name.trim()) setNameMissing(false);
+        }}
+        canEdit={canEdit}
+        mayEdit={mayEdit}
+        editing={editing}
+        shared={shared}
+        busy={busy}
+        duplicatePending={duplicateMutation.isPending}
+        openAgent={openAgent}
+        onDuplicate={handleDuplicate}
+        onStartEditing={startEditing}
+        onToggleSharing={toggleSharing}
+        onOpenSettings={() => {
+          setSettingsError(null);
+          setSettingsOpen(true);
+        }}
+        onRequestDelete={() => setPendingConfirm("delete")}
+      />
 
       <div className="mb-4 flex items-center gap-3">
         <label htmlFor="dashboard-chip" className="text-xs text-base-content/60">
@@ -869,154 +485,48 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
       </div>
 
       {editing && (
-        <div
+        <DashboardEditToolbar
           ref={editToolbarRef}
-          role="toolbar"
-          aria-label="Edit dashboard"
-          tabIndex={-1}
-          className="sticky top-0 z-20 mb-4 flex flex-wrap items-center gap-2 rounded-[var(--radius-box)] border border-base-content/10 bg-base-100 p-2"
-        >
-          <span className="px-1 text-sm font-medium">{isNew ? "New dashboard" : "Editing"}</span>
-          {dirty ? (
-            <span className="inline-flex items-center gap-1 text-xs text-warning">
-              <CircleAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              Unsaved changes
-            </span>
-          ) : (
-            <span className="text-xs text-base-content/60">No unsaved changes</span>
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={draft.length >= MAX_PANELS}
-              title={draft.length >= MAX_PANELS ? `At most ${MAX_PANELS} panels` : undefined}
-              onClick={() => {
-                setEditorPanelId(null);
-                setEditorOpen(true);
-              }}
-            >
-              <Plus data-icon="inline-start" aria-hidden="true" />
-              Add panel
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={!dirty || busy}
-              onClick={() => {
-                setDraft(savedPanels);
-                if (isNew) {
-                  setNewMeta(EMPTY_NEW_DASHBOARD);
-                  setNameMissing(false);
-                }
-              }}
-            >
-              <RotateCcw data-icon="inline-start" aria-hidden="true" />
-              Discard
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={!dirty || busy}
-              onClick={isNew ? createDashboard : savePanels}
-            >
-              {busy ? (
-                <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
-              ) : (
-                <Save data-icon="inline-start" aria-hidden="true" />
-              )}
-              Save
-            </button>
-            {!isNew && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={stopEditing}>
-                Done
-              </button>
-            )}
-          </div>
-        </div>
+          isNew={isNew}
+          dirty={dirty}
+          busy={busy}
+          panelCount={draft.length}
+          onAddPanel={() => {
+            setEditorPanelId(null);
+            setEditorOpen(true);
+          }}
+          onDiscard={() => {
+            setDraft(savedPanels);
+            if (isNew) {
+              setNewMeta(EMPTY_NEW_DASHBOARD);
+              setNameMissing(false);
+            }
+          }}
+          onSave={isNew ? createDashboard : savePanels}
+          onDone={stopEditing}
+        />
       )}
 
       {pendingTemplate ? (
-        <div className="flex flex-col gap-4">
-          <div role="status" className="alert alert-soft text-sm">
-            <span>
-              Preview of the <span className="font-medium">{pendingTemplate.name}</span> template
-              {pendingTemplate.panel_count !== null
-                ? ` (${pendingTemplate.panel_count} panels)`
-                : ""}
-              . Nothing is created until you save; Save copies these panels into a private
-              dashboard.
-              {(templatePreview?.scripts_to_create ?? []).map((script) => (
-                <span key={script.template_id}>
-                  {" "}
-                  Save also adds the metric script{" "}
-                  <span className="font-medium">{script.name}</span>, shared with the project, which
-                  the script panels read; until then they run its starter source as an unsaved
-                  preview.
-                </span>
-              ))}
-            </span>
-          </div>
-          {templatePreviewQuery.isLoading ? (
-            <div
-              className="grid grid-cols-1 gap-4 md:grid-cols-2"
-              aria-busy="true"
-              aria-label="Loading the template preview"
-            >
-              <div className="skeleton h-72" />
-              <div className="skeleton h-72" />
-            </div>
-          ) : templatePreviewQuery.isError ? (
-            <div role="alert" className="alert alert-warning alert-soft text-sm">
-              {getApiErrorMessage(
-                templatePreviewQuery.error,
-                "Failed to load the template preview",
-              )}
-            </div>
-          ) : (
-            <DashboardGrid
-              data-testid="template-preview-grid"
-              panels={previewPanels}
-              editable={false}
-              renderPanel={renderPreviewPanel}
-            />
-          )}
-        </div>
+        <DashboardTemplatePreview
+          template={pendingTemplate}
+          preview={templatePreview}
+          panels={previewPanels}
+          isLoading={templatePreviewQuery.isLoading}
+          isError={templatePreviewQuery.isError}
+          error={templatePreviewQuery.error}
+          renderPanel={renderPreviewPanel}
+        />
       ) : orderedPanels.length === 0 ? (
-        <EmptyState
-          emoji="chart"
-          title={isNew ? "Describe the dashboard you need" : "This dashboard has no panels"}
-          description={
-            !mayEdit
-              ? "Its owner has not added any panels yet"
-              : openAgent
-                ? "Ask the Agent for maps, tables or notes. You review its draft here before saving."
-                : "Add metric heatmaps, metric script results or Markdown notes"
-          }
-          action={
-            mayEdit ? (
-              <div className="flex flex-wrap justify-center gap-2">
-                {openAgent && (
-                  <button type="button" className="btn btn-primary btn-sm" onClick={openAgent}>
-                    <Bot data-icon="inline-start" aria-hidden="true" />
-                    Ask Agent
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => {
-                    if (!editing) startEditing();
-                    setEditorPanelId(null);
-                    setEditorOpen(true);
-                  }}
-                >
-                  <Plus data-icon="inline-start" aria-hidden="true" />
-                  Add panel
-                </button>
-              </div>
-            ) : undefined
-          }
+        <DashboardEmptyState
+          isNew={isNew}
+          mayEdit={mayEdit}
+          openAgent={openAgent}
+          onAddPanel={() => {
+            if (!editing) startEditing();
+            setEditorPanelId(null);
+            setEditorOpen(true);
+          }}
         />
       ) : (
         <DashboardGrid
@@ -1029,33 +539,29 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
       )}
 
       {mayEdit && (
-        <>
-          <PanelEditorDialog
-            open={editorOpen}
-            panel={editorPanel}
-            dashboardShared={shared}
-            onOpenChange={setEditorOpen}
-            onSave={handleEditorSave}
-          />
-        </>
+        <PanelEditorDialog
+          open={editorOpen}
+          panel={editorPanel}
+          dashboardShared={shared}
+          onOpenChange={setEditorOpen}
+          onSave={handleEditorSave}
+        />
       )}
       {mayEdit && dashboard && (
-        <>
-          <DashboardFormDialog
-            open={settingsOpen}
-            mode="edit"
-            initial={{
-              name: dashboard.name,
-              description: dashboard.description,
-              visibility: dashboard.visibility,
-              chip_id: dashboard.chip_id,
-            }}
-            pending={busy}
-            error={settingsError}
-            onOpenChange={setSettingsOpen}
-            onSubmit={handleSettings}
-          />
-        </>
+        <DashboardFormDialog
+          open={settingsOpen}
+          mode="edit"
+          initial={{
+            name: dashboard.name,
+            description: dashboard.description,
+            visibility: dashboard.visibility,
+            chip_id: dashboard.chip_id,
+          }}
+          pending={busy}
+          error={settingsError}
+          onOpenChange={setSettingsOpen}
+          onSubmit={handleSettings}
+        />
       )}
 
       <ConfirmDialog
@@ -1071,64 +577,11 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
           setEditing(false);
         }}
       />
-      <Dialog
-        open={sharingBlocked !== null}
-        onOpenChange={(open) => !open && setSharingBlocked(null)}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogTitle>Share with project</DialogTitle>
-          <DialogDescription className="mt-1 text-xs text-base-content/60">
-            A shared dashboard can only show scripts that are shared with the project
-          </DialogDescription>
-          <div className="mt-3 flex flex-col gap-3 text-sm">
-            {sharingBlocked?.message && (
-              <div role="alert" className="alert alert-warning alert-soft text-sm">
-                {sharingBlocked.message}
-              </div>
-            )}
-            {privateScripts.length > 0 && (
-              <>
-                <p>
-                  These scripts are private. Share each one first, or replace its panels, then share
-                  the dashboard. Nothing is shared on your behalf.
-                </p>
-                <ul className="divide-y divide-base-content/10 rounded-[var(--radius-box)] border border-base-content/10">
-                  {privateScripts.map((script) => (
-                    <li
-                      key={script.script_id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{script.name}</span>
-                        <span className="block text-xs text-base-content/60">
-                          by {script.owner_username}
-                        </span>
-                      </span>
-                      {script.can_edit ? (
-                        <Link
-                          href={`/dashboards/scripts/${script.script_id}#metric-script-settings`}
-                          className="btn btn-sm"
-                        >
-                          Open script settings
-                        </Link>
-                      ) : (
-                        <span className="text-xs text-base-content/60">
-                          Ask {script.owner_username} to share it
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-          <div className="modal-action mt-2">
-            <button type="button" className="btn" onClick={() => setSharingBlocked(null)}>
-              Close
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <SharingBlockedDialog
+        blocked={sharingBlocked}
+        privateScripts={privateScripts}
+        onClose={closeSharingBlocked}
+      />
       <ConfirmDialog
         open={pendingConfirm === "delete"}
         title="Delete dashboard"

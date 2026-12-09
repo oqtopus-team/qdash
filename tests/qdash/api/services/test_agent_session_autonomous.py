@@ -24,8 +24,9 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
+from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.agent_session.mappers import request_hash
 from qdash.api.services.agent_session_gate import raw_document
-from qdash.api.services.agent_session_service import AgentSessionService
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentAutonomy,
@@ -39,7 +40,7 @@ from qdash.dbmodel.chip import ChipDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import AgentSessionResponse
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
 
 PROJECT = "project-1"
@@ -123,7 +124,7 @@ def _budget(session_id: str) -> int:
 
 
 def _set_status(action_id: str, status: str) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id}, {"$set": {"execution_status": status}}
     )
 
@@ -190,7 +191,7 @@ def test_history_checks_use_every_action_the_state_version_counted(
     assert stored is not None
     payload = raw_document(stored)
     stored.delete()
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id}, {"$set": {"pending_action": payload}}
     )
 
@@ -257,13 +258,13 @@ def test_older_requests_hash_as_before() -> None:
     expected = hashlib.sha256(
         json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    assert AgentSessionService._request_hash(body) == expected
+    assert request_hash(body) == expected
     # The reported model is provenance: the same proposal from another model hashes the same.
     reported = body.model_copy(
         update={"model": AgentModelIdentity(provider="vllm", model_id="qwen3", host="pi")}
     )
-    assert AgentSessionService._request_hash(reported) == expected
-    assert AgentSessionService._request_hash(_step(0, key="old")) != expected
+    assert request_hash(reported) == expected
+    assert request_hash(_step(0, key="old")) != expected
 
 
 def _catalog(monkeypatch: pytest.MonkeyPatch) -> TaskFileService:

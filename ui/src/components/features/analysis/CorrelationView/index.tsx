@@ -2,8 +2,6 @@
 
 import { useMemo, useEffect, useCallback } from "react";
 
-import Select, { type SingleValue } from "react-select";
-
 import { useListChips } from "@/client/chip/chip";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
 import { PlotCard } from "@/components/charts/PlotCard";
@@ -11,30 +9,28 @@ import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
+import { Select } from "@/components/ui/Select";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
-import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/useUrlState";
+import { useCorrelationUrlState, useRangeModeUrlState } from "@/hooks/url-state";
+import {
+  isPercentageMetric,
+  type MetricType,
+  MetricTypeSwitch,
+  SelectionModeToggle,
+} from "../AnalysisControls";
 
 type MetricOption = {
   value: string;
   label: string;
 };
 
-type MetricType = "qubit" | "coupling";
-
 interface CorrelationDataPoint {
   entityId: string;
   xValue: number;
   yValue: number;
-}
-
-// Helper function to check if a metric uses percentage unit
-function isPercentageMetric(unit: string | undefined): boolean {
-  return unit === "%";
 }
 
 // Calculate Pearson correlation coefficient
@@ -143,8 +139,6 @@ export function CorrelationView() {
     const ySupports = yMetricConfig?.evaluationMode !== "none";
     return xSupports || ySupports;
   }, [xMetricConfig, yMetricConfig]);
-
-  const metricSelectStyles = useSelectStyles<MetricOption>();
 
   // Auto-switch to latest mode when metrics don't support best mode
   useEffect(() => {
@@ -504,57 +498,42 @@ export function CorrelationView() {
           <div className="flex flex-col gap-3 sm:gap-4">
             {/* Row 1a: Type + Chip */}
             <div className="flex flex-col sm:flex-row flex-wrap items-start gap-2 sm:gap-3">
-              <ViewSwitch
-                ariaLabel="Metric target"
-                size="sm"
-                value={metricType}
-                onValueChange={handleMetricTypeChange}
-                items={[
-                  { value: "qubit", label: "1Q", title: "Qubit" },
-                  { value: "coupling", label: "2Q", title: "Coupling" },
-                ]}
-              />
+              <MetricTypeSwitch value={metricType} onValueChange={handleMetricTypeChange} />
 
               <div className="w-full sm:w-64">
                 <ChipSelector selectedChip={selectedChip} onChipSelect={setSelectedChip} />
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-sm font-medium">X:</span>
+                <span className="text-sm font-medium" aria-hidden="true">
+                  X:
+                </span>
                 <div className="flex-1 sm:w-56 sm:flex-none">
-                  <Select<MetricOption, false>
-                    className="text-base-content"
-                    classNamePrefix="react-select"
+                  <Select
                     options={metricOptions}
-                    value={metricOptions.find((option) => option.value === xParameter) ?? null}
-                    onChange={(option: SingleValue<MetricOption>) => {
-                      if (option) {
-                        setXParameter(option.value);
-                      }
+                    value={xParameter || null}
+                    onValueChange={(metric) => {
+                      if (metric) setXParameter(metric);
                     }}
                     placeholder="X parameter"
-                    isSearchable={false}
-                    styles={metricSelectStyles}
+                    aria-label="X parameter"
                   />
                 </div>
               </div>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-sm font-medium">Y:</span>
+                <span className="text-sm font-medium" aria-hidden="true">
+                  Y:
+                </span>
                 <div className="flex-1 sm:w-56 sm:flex-none">
-                  <Select<MetricOption, false>
-                    className="text-base-content"
-                    classNamePrefix="react-select"
+                  <Select
                     options={metricOptions}
-                    value={metricOptions.find((option) => option.value === yParameter) ?? null}
-                    onChange={(option: SingleValue<MetricOption>) => {
-                      if (option) {
-                        setYParameter(option.value);
-                      }
+                    value={yParameter || null}
+                    onValueChange={(metric) => {
+                      if (metric) setYParameter(metric);
                     }}
                     placeholder="Y parameter"
-                    isSearchable={false}
-                    styles={metricSelectStyles}
+                    aria-label="Y parameter"
                   />
                 </div>
               </div>
@@ -571,29 +550,11 @@ export function CorrelationView() {
 
             {/* Mode + Export */}
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <div className="join">
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "latest" ? "btn-primary" : ""}`}
-                  onClick={() => setSelectionMode("latest")}
-                >
-                  Latest
-                </button>
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "best" ? "btn-primary" : ""} ${!isBestModeSupported ? "btn-disabled" : ""}`}
-                  onClick={() => setSelectionMode("best")}
-                  disabled={!isBestModeSupported}
-                  title={!isBestModeSupported ? "Best mode not available" : "Show best values"}
-                >
-                  Best
-                </button>
-                <button
-                  className={`join-item btn btn-sm ${selectionMode === "average" ? "btn-primary" : ""}`}
-                  onClick={() => setSelectionMode("average")}
-                  title="Show average values"
-                >
-                  Average
-                </button>
-              </div>
+              <SelectionModeToggle
+                value={selectionMode}
+                onChange={setSelectionMode}
+                isBestModeSupported={isBestModeSupported}
+              />
 
               <button
                 className="btn btn-outline btn-sm ml-auto sm:ml-0"

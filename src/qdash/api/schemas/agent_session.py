@@ -8,13 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 # Re-exported: the audit services import the shared event from this module.
-from qdash.api.schemas.audit import (
-    AgentAuditActorKind as AgentAuditActorKind,  # noqa: PLC0414
-)
 from qdash.api.schemas.audit import AgentAuditEvent as AgentAuditEvent  # noqa: PLC0414, TC001
-from qdash.api.schemas.audit import (
-    AgentAuditProvenance as AgentAuditProvenance,  # noqa: PLC0414
-)
 from qdash.datamodel.agent_session import (
     AgentActionDecision,
     AgentActionType,
@@ -24,6 +18,7 @@ from qdash.datamodel.agent_session import (
     AgentDecisionAssessment,
     AgentDecisionNextAction,
     AgentEvaluationMode,
+    AgentForumThreadStatus,
     AgentInterventionAttempt,
     AgentInterventionDecision,
     AgentInterventionEvent,
@@ -40,6 +35,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionStopRecord,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission  # noqa: TC001
+from qdash.datamodel.field_types import TimezoneAwareDatetime  # noqa: TC001
 from qdash.datamodel.quality_metrics import RECORDED_QUALITY_METRICS
 
 MODEL_FIELD_DESCRIPTION = (
@@ -217,7 +213,8 @@ class SubmitAgentActionRequest(BaseModel):
             "then also requires that the signed-in user created the session, that its "
             "autonomy is auto, that no measurement of the session is running, that an "
             "undispatched identical action is dispatched instead, that the task and qubit "
-            "stay within max_rounds_per_target, and that a finished identical measurement "
+            "stay within max_rounds_per_target (and every qubit within max_rounds_per_qubit), "
+            "and that a finished identical measurement "
             "is repeated only with repeat_of_action_id. A refused step is not recorded and "
             "uses no action budget. Only valid for run_task."
         ),
@@ -238,7 +235,7 @@ class SubmitAgentActionRequest(BaseModel):
         if self.autonomous and self.action_type != AgentActionType.RUN_TASK:
             raise ValueError("autonomous is only valid for run_task")
         if self.action_type == AgentActionType.RUN_TASK:
-            if not self.task_name:
+            if self.task_name is None or self.task_name == "":
                 raise ValueError("task_name is required for run_task")
             if not self.qids:
                 raise ValueError("qids is required for run_task")
@@ -631,6 +628,20 @@ class AgentNotificationDeliveryResponse(BaseModel):
     last_reply_error: str = ""
 
 
+class AgentInterventionForumThreadResponse(BaseModel):
+    """The Forum thread QDash opens for an intervention, and the attempts to open it."""
+
+    status: AgentForumThreadStatus
+    attempts: int
+    last_error: str = ""
+    # Stored timestamps come back from MongoDB naive; they are UTC, so mark them as such.
+    last_attempt_at: TimezoneAwareDatetime = None
+    next_attempt_at: TimezoneAwareDatetime = None
+    post_id: str | None = Field(default=None, description="The root Forum post, once created")
+    number: int | None = Field(default=None, description="The project's Forum thread number")
+    created_at: TimezoneAwareDatetime = None
+
+
 class AgentResumeOption(BaseModel):
     """A plan node the expert may resume from, with its remaining visit budget."""
 
@@ -670,6 +681,13 @@ class AgentInterventionResponse(BaseModel):
     resumed_at: datetime | None = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
     notification: AgentNotificationDeliveryResponse
+    forum_thread: AgentInterventionForumThreadResponse | None = Field(
+        default=None,
+        description=(
+            "The intervention's Forum thread; None for interventions recorded before Forum "
+            "threads existed"
+        ),
+    )
     events: list[AgentInterventionEvent]
     model: AgentModelIdentity | None = _recorded_model_field()
     created_at: datetime

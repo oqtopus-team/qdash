@@ -14,12 +14,12 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from qdash.sdk._config import RESERVED_PROFILE_NAMES, default_config_path
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 PROG = "qdash"
 DEFAULT_INIT_PROFILE = "local"
@@ -247,7 +247,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
-        status: int = args.handler(args)
+        handler = cast("Callable[[argparse.Namespace], int]", args.handler)
+        status = handler(args)
     except _UsageError as exc:
         _error(str(exc))
         return EXIT_USAGE

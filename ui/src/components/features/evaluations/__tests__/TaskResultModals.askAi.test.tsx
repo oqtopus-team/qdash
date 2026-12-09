@@ -81,6 +81,9 @@ vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () =>
   ExecutionHistoryModalContent: ({ details }: { details: ReactNode }) => <div>{details}</div>,
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
+  DiagnoseTaskWithAi: () => null,
+}));
 vi.mock("@/components/features/chip/TaskArtifactDownloads", () => ({
   TaskArtifactDownloads: () => null,
 }));

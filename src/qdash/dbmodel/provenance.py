@@ -14,17 +14,17 @@ Related modules:
 """
 
 from datetime import datetime
-from enum import Enum
-from typing import ClassVar, Literal
+from enum import StrEnum
+from typing import Annotated, ClassVar, Literal
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.odm import Document
 
 
-class ProvenanceRelationType(str, Enum):
+class ProvenanceRelationType(StrEnum):
     """W3C PROV-DM relation types.
 
     These relation types follow the W3C PROV-DM standard for representing
@@ -73,32 +73,31 @@ class ParameterVersionDocument(Document):
     """
 
     # Unique identifier: "{parameter_name}:{qid}:{execution_id}:{task_id}"
-    entity_id: str = Field(..., description="Unique entity identifier")
+    entity_id: Annotated[str, Field(description="Unique entity identifier")]
 
     # Parameter information
-    parameter_name: str = Field(..., description="Name of the parameter")
+    parameter_name: Annotated[str, Field(description="Name of the parameter")]
     qid: str = Field("", description="Qubit or coupling identifier")
-    value: float | int | str = Field(..., description="Parameter value")
+    value: Annotated[float | int | str, Field(description="Parameter value")]
     value_type: str = Field("float", description="Type of the value")
     unit: str = Field("", description="Physical unit")
     error: float = Field(0.0, description="Measurement error/uncertainty")
 
     # Version tracking
-    version: int = Field(..., description="Version number for this parameter")
-    valid_from: datetime = Field(
-        default_factory=now,
-        description="Timestamp when this version became valid",
-    )
+    version: Annotated[int, Field(description="Version number for this parameter")]
+    valid_from: Annotated[
+        datetime, Field(default_factory=now, description="Timestamp when this version became valid")
+    ]
     valid_until: datetime | None = Field(
         None,
         description="Timestamp when superseded (None if current)",
     )
 
     # Traceability
-    execution_id: str = Field(..., description="Execution ID that produced this value")
-    task_id: str = Field(..., description="Task ID that produced this value")
+    execution_id: Annotated[str, Field(description="Execution ID that produced this value")]
+    task_id: Annotated[str, Field(description="Task ID that produced this value")]
     task_name: str = Field("", description="Name of the task that produced this value")
-    project_id: str = Field(..., description="Owning project identifier")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
     chip_id: str = Field("", description="Chip identifier")
 
     model_config = ConfigDict(
@@ -233,7 +232,7 @@ class ParameterVersionDocument(Document):
             },
             sort=[("version", DESCENDING)],
         ).run()
-        return (latest.version + 1) if latest else 1
+        return (latest.version + 1) if latest is not None else 1
 
     @classmethod
     def get_current_version(
@@ -292,7 +291,7 @@ class ParameterVersionDocument(Document):
 
         """
         current = cls.get_current_version(project_id, parameter_name, qid)
-        if current:
+        if current is not None:
             current.valid_until = invalidated_at or now()
             current.save()
 
@@ -320,27 +319,28 @@ class ProvenanceRelationDocument(Document):
     """
 
     # Unique identifier
-    relation_id: str = Field(..., description="Unique relation identifier")
+    relation_id: Annotated[str, Field(description="Unique relation identifier")]
 
     # Relation type
-    relation_type: ProvenanceRelationType = Field(..., description="Type of provenance relation")
+    relation_type: Annotated[
+        ProvenanceRelationType, Field(description="Type of provenance relation")
+    ]
 
     # Source (subject of relation)
-    source_type: Literal["entity", "activity"] = Field(..., description="Type of source node")
-    source_id: str = Field(..., description="Identifier of source node")
+    source_type: Annotated[Literal["entity", "activity"], Field(description="Type of source node")]
+    source_id: Annotated[str, Field(description="Identifier of source node")]
 
     # Target (object of relation)
-    target_type: Literal["entity", "activity"] = Field(..., description="Type of target node")
-    target_id: str = Field(..., description="Identifier of target node")
+    target_type: Annotated[Literal["entity", "activity"], Field(description="Type of target node")]
+    target_id: Annotated[str, Field(description="Identifier of target node")]
 
     # Metadata
-    created_at: datetime = Field(
-        default_factory=now,
-        description="When this relation was recorded",
-    )
+    created_at: Annotated[
+        datetime, Field(default_factory=now, description="When this relation was recorded")
+    ]
 
     # Context
-    project_id: str = Field(..., description="Owning project identifier")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
     execution_id: str = Field("", description="Related execution ID")
 
     model_config = ConfigDict(
@@ -460,7 +460,7 @@ class ProvenanceRelationDocument(Document):
         existing: ProvenanceRelationDocument | None = cls.find_one(
             {"relation_id": relation_id}
         ).run()
-        if existing:
+        if existing is not None:
             return existing
 
         # Create new relation
@@ -500,16 +500,16 @@ class ActivityDocument(Document):
 
     """
 
-    activity_id: str = Field(..., description="Unique activity identifier")
-    execution_id: str = Field(..., description="Parent execution ID")
-    task_id: str = Field(..., description="Task identifier")
-    task_name: str = Field(..., description="Name of the task")
+    activity_id: Annotated[str, Field(description="Unique activity identifier")]
+    execution_id: Annotated[str, Field(description="Parent execution ID")]
+    task_id: Annotated[str, Field(description="Task identifier")]
+    task_name: Annotated[str, Field(description="Name of the task")]
     task_type: str = Field("", description="Type of task")
     qid: str = Field("", description="Qubit or coupling identifier")
     started_at: datetime | None = Field(None, description="When the activity started")
     ended_at: datetime | None = Field(None, description="When the activity ended")
     status: str = Field("", description="Execution status")
-    project_id: str = Field(..., description="Owning project identifier")
+    project_id: Annotated[str, Field(description="Owning project identifier")]
     chip_id: str = Field("", description="Chip identifier")
 
     model_config = ConfigDict(

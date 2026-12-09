@@ -32,12 +32,15 @@ import type {
   CalibrationSessionResponse,
   CloseCalibrationSessionRequest,
   CreateCalibrationSessionRequest,
+  Detail,
   GetCalibrationSessionAuditParams,
   HTTPValidationError,
   ListCalibrationDecisionsResponse,
   ListCalibrationSessionsParams,
   ListCalibrationSessionsResponse,
-  RecordCalibrationDecisionRequest
+  RecordCalibrationDecisionRequest,
+  RunTriageState,
+  TriageCalibrationSessionRunBody
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -425,6 +428,78 @@ export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof ge
 
 
 /**
+ * Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+ *
+ * The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+ * first, and the Agent chat only for flagged tasks; both run in the background, so the
+ * response is the triage as started (``evaluating_gate``). Without a body the triage is
+ * ``triage_only``. A run triaged before is triaged again.
+ * @summary Start a post-run Agent triage of an ended run
+ */
+export const triageCalibrationSessionRun = (
+    calibrationSessionId: string,
+    runId: string,
+    triageCalibrationSessionRunBody?: TriageCalibrationSessionRunBody,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<RunTriageState>(
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageCalibrationSessionRunBody, signal
+    },
+      options);
+    }
+
+
+
+
+export const getTriageCalibrationSessionRunMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof triageCalibrationSessionRun>>, TError,{calibrationSessionId: string;runId: string;data?: TriageCalibrationSessionRunBody}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof triageCalibrationSessionRun>>, TError,{calibrationSessionId: string;runId: string;data?: TriageCalibrationSessionRunBody}, TContext> => {
+
+const mutationKey = ['triageCalibrationSessionRun'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof triageCalibrationSessionRun>>, {calibrationSessionId: string;runId: string;data?: TriageCalibrationSessionRunBody}> = (props) => {
+          const {calibrationSessionId,runId,data} = props ?? {};
+
+          return  triageCalibrationSessionRun(calibrationSessionId,runId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TriageCalibrationSessionRunMutationResult = NonNullable<Awaited<ReturnType<typeof triageCalibrationSessionRun>>>
+    export type TriageCalibrationSessionRunMutationBody = TriageCalibrationSessionRunBody | undefined
+    export type TriageCalibrationSessionRunMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Start a post-run Agent triage of an ended run
+ */
+export const useTriageCalibrationSessionRun = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof triageCalibrationSessionRun>>, TError,{calibrationSessionId: string;runId: string;data?: TriageCalibrationSessionRunBody}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof triageCalibrationSessionRun>>,
+        TError,
+        {calibrationSessionId: string;runId: string;data?: TriageCalibrationSessionRunBody},
+        TContext
+      > => {
+      return useMutation(getTriageCalibrationSessionRunMutationOptions(options), queryClient);
+    }
+    /**
  * End work on the objective; no new run can start in it.
  *
  * Refused (409) while a pipeline run or agent session in it still runs or waits. Closing

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
 from qdash.common.config.path_resolver import resolve_config_base_path
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_chip_mux_mapping
 from qdash.common.wiring_resources import mux_module_resources
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 @dataclass(frozen=True)
@@ -24,7 +27,7 @@ class ExecutionResourceScope:
 
 def resolve_execution_resource_scope(
     chip_id: str,
-    parameters: dict[str, Any],
+    parameters: Mapping[str, Any],
     *,
     project_id: str | None = None,
     mux_mapping: MuxMapping | None = None,
@@ -46,7 +49,7 @@ def resolve_execution_resource_scope(
         try:
             mux_mapping = (
                 resolve_chip_mux_mapping(project_id, normalized_chip_id)
-                if project_id
+                if project_id is not None and project_id != ""
                 else MuxMapping.legacy()
             )
         except MuxMappingError:
@@ -108,7 +111,7 @@ def resolve_workflow_resource_scope(chip_id: str) -> ExecutionResourceScope:
     return ExecutionResourceScope(chip_id.strip(), exclusive=True)
 
 
-def _target_mux_ids(parameters: dict[str, Any], mapping: MuxMapping) -> set[int] | None:
+def _target_mux_ids(parameters: Mapping[str, Any], mapping: MuxMapping) -> set[int] | None:
     mux_ids = parameters.get("mux_ids")
     if isinstance(mux_ids, list) and mux_ids:
         try:

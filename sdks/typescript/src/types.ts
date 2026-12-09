@@ -29,6 +29,7 @@ export type MetricValue = QDashApi.MetricValue;
 export type PanelLayoutModel = QDashApi.PanelLayoutModel;
 export type ParameterModel = QDashApi.ParameterModel;
 export type PipelineCatalogResponse = QDashApi.PipelineCatalogResponse;
+export type PipelinePlanResponse = QDashApi.PipelinePlanResponse;
 export type PipelineProblem = QDashApi.PipelineProblem;
 export type PipelineTargets = QDashApi.PipelineTargets;
 export type QubitResponse = QDashApi.QubitResponse;
@@ -43,8 +44,8 @@ export type TaskResultResponse = QDashApi.TaskResultResponse;
 export type TimeSeriesData = QDashApi.TimeSeriesData;
 export type ValidatePipelineResponse = QDashApi.ValidatePipelineResponse;
 
-/** A `CustomOneQubit` step as a pipeline spec holds it, with its `type`. */
-export type CustomOneQubitStep = QDashApi.CalibrationPipelineSpecStepsItem.CustomOneQubit;
+/** A `OneQubit` step as a pipeline spec holds it, with its `type`. */
+export type OneQubitStep = QDashApi.CalibrationPipelineSpecStepsItem.OneQubit;
 
 // Request bodies the SDK builds locally; the route's path parameters are added when it is sent.
 export type MetricScriptCreateRequest = QDashApi.MetricScriptCreateRequest;

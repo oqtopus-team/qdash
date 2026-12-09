@@ -16,8 +16,9 @@ from qdash.api.dependencies import (
 )
 from qdash.api.lib import auth
 from qdash.api.routers import agent
+from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
-from qdash.api.services import pi_chat_service
+from qdash.api.services import pi_chat
 from qdash.api.services.agent_investigation_service import (
     InvestigationContext,
     InvestigationNotFoundError,
@@ -28,7 +29,8 @@ HEADERS = {"Authorization": "Bearer alice-token", "X-Project-Id": "proj"}
 
 
 @pytest.fixture
-def user(monkeypatch):
+def user(monkeypatch, init_db):
+    # /chat/stream looks the chat session up, which needs the in-memory database.
     user = UserInDB(
         user_id="alice-id",
         username="alice",
@@ -39,7 +41,7 @@ def user(monkeypatch):
     monkeypatch.setattr(
         auth, "get_user_by_token", lambda token: user if token == user.access_token else None
     )
-    monkeypatch.setattr(agent, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
     return user
 
 
@@ -59,10 +61,15 @@ class _Investigations:
         )
 
 
+def _runtime() -> SimpleNamespace:
+    # A named function: FastAPI cannot read a signature from SimpleNamespace itself.
+    return SimpleNamespace()
+
+
 def _app(investigations, source=None):
     app = FastAPI()
     app.include_router(agent.router)
-    app.dependency_overrides[get_agent_runtime] = lambda: SimpleNamespace()  # noqa: PLW0108
+    app.dependency_overrides[get_agent_runtime] = _runtime
     app.dependency_overrides[get_agent_investigation_service] = lambda: investigations
     if source is not None:
         app.dependency_overrides[get_source_access_service] = lambda: source
@@ -76,7 +83,7 @@ def _capture_stream(monkeypatch):
         captured.append(kwargs)
         yield 'event: result\ndata: {"blocks": []}\n\n'
 
-    monkeypatch.setattr(pi_chat_service, "stream", stream)
+    monkeypatch.setattr(pi_chat, "stream", stream)
     return captured
 
 
@@ -90,7 +97,7 @@ def test_investigation_opens_with_server_built_context(monkeypatch, user):
         checked.append((current_user.username, project_id))
         return SimpleNamespace(project_id=project_id)
 
-    monkeypatch.setattr(agent, "get_project_context", project_context)
+    monkeypatch.setattr(agent_chat_routes, "get_project_context", project_context)
     investigations = _Investigations()
     body = {
         "message": "Investigate why execution e1 failed.",
@@ -126,13 +133,15 @@ def test_investigation_respects_project_access_and_existence(monkeypatch, user):
         raise HTTPException(status_code=403, detail="No access")
 
     body = {"message": "m", "session_id": "s1", "investigation": {"execution_id": "e1"}}
-    monkeypatch.setattr(agent, "get_project_context", forbidden)
+    monkeypatch.setattr(agent_chat_routes, "get_project_context", forbidden)
     investigations = _Investigations()
     with TestClient(_app(investigations)) as client:
         assert client.post("/chat/stream", json=body, headers=HEADERS).status_code == 403
     assert investigations.calls == []
 
-    monkeypatch.setattr(agent, "get_project_context", lambda u, p: SimpleNamespace(project_id=p))
+    monkeypatch.setattr(
+        agent_chat_routes, "get_project_context", lambda u, p: SimpleNamespace(project_id=p)
+    )
     with TestClient(_app(_Investigations(missing=True))) as client:
         assert client.post("/chat/stream", json=body, headers=HEADERS).status_code == 404
         both = {

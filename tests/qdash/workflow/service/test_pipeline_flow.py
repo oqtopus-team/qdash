@@ -10,8 +10,8 @@ import pytest
 from qdash.datamodel.calibration_pipeline import (
     STEP_CATALOG,
     CalibrationPipelineSpec,
-    LegacyExecutionModeError,
     PipelineStep,
+    UnsupportedPipelineSpecError,
     step_calls,
     step_name,
     step_provides,
@@ -26,16 +26,15 @@ from qdash.workflow.service.pipeline_flow import (
     pipeline_note,
 )
 from qdash.workflow.service.steps import (
+    BringUp,
     CalibrationStep,
     ConfigureAll,
-    CustomOneQubit,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     Pipeline,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
@@ -47,13 +46,17 @@ EVERY_STEP: list[dict[str, object]] = [
         "call": {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr"}},
     },
     {"type": "BringUp", "tasks": [{"name": "CheckResonatorSpectroscopy"}]},
-    {"type": "OneQubitCheck", "execution_mode": "parallel_by_mux", "configure": True},
-    {"type": "FilterByStatus"},
-    {"type": "OneQubitFineTune", "tasks": [{"name": "CheckRabi"}]},
-    {"type": "FilterByMetric", "metric": "t1", "threshold": 30.0},
     {
-        "type": "CustomOneQubit",
-        "step_name": "coh",
+        "type": "OneQubit",
+        "step_id": "check",
+        "execution_mode": "parallel_by_mux",
+        "tasks": [{"name": "Configure"}, {"name": "CheckT1"}],
+    },
+    {"type": "FilterByStatus"},
+    {"type": "FilterByMetric", "call_id": "CheckT1", "metric": "t1", "threshold": 30.0},
+    {
+        "type": "OneQubit",
+        "step_id": "coh",
         "tasks": [
             {"name": "CheckRamsey", "call_id": "ramsey_coarse", "run": {"detuning": 0.001}},
             {"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}},
@@ -62,14 +65,10 @@ EVERY_STEP: list[dict[str, object]] = [
         "continue_on_failure": True,
     },
     {"type": "GenerateCRSchedule", "max_parallel_ops": 4, "inverse": True},
+    {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}], "max_parallel_ops": 2},
     {
-        "type": "TwoQubitCalibration",
-        "tasks": [{"name": "CheckCrossResonance"}],
-        "max_parallel_ops": 2,
-    },
-    {
-        "type": "CustomTwoQubit",
-        "step_name": "zx",
+        "type": "TwoQubit",
+        "step_id": "zx",
         "tasks": [{"name": "CreateZX90"}],
         "max_parallel_ops": 3,
     },
@@ -78,7 +77,7 @@ EVERY_STEP: list[dict[str, object]] = [
 
 def spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationPipelineSpec:
     return CalibrationPipelineSpec.model_validate(
-        {"spec_version": 2, "targets": {"qids": ["0"]}, "steps": steps, **fields}
+        {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": steps, **fields}
     )
 
 
@@ -108,16 +107,25 @@ def test_catalog_matches_the_step_classes() -> None:
 def test_fields_reach_the_step_objects() -> None:
     parsed = spec(EVERY_STEP)
     built = build_steps(parsed)
+    assert isinstance(built[1], BringUp)
     check = built[2]
-    assert isinstance(check, OneQubitCheck)
-    assert (check.execution_mode, check.configure, check.tasks) == ("parallel_by_mux", True, None)
-    assert next(call.name for call in check.calls()) == "Configure"
-    metric = built[5]
+    assert isinstance(check, OneQubit)
+    assert (check.resolved_step_id, check.execution_mode) == ("check", "parallel_by_mux")
+    assert [call.call_id for call in check.calls()] == ["Configure", "CheckT1"]
+    status = built[3]
+    assert isinstance(status, FilterByStatus)
+    assert (status.step, status.call_id) == (None, None)
+    metric = built[4]
     assert isinstance(metric, FilterByMetric)
-    assert (metric.metric, metric.threshold, metric.step) == ("t1", 30.0, None)
-    custom = built[6]
-    assert isinstance(custom, CustomOneQubit)
-    assert (custom.step_name, custom.execution_mode, custom.continue_on_failure) == (
+    assert (metric.step, metric.call_id, metric.metric, metric.threshold) == (
+        None,
+        "CheckT1",
+        "t1",
+        30.0,
+    )
+    custom = built[5]
+    assert isinstance(custom, OneQubit)
+    assert (custom.step_id, custom.execution_mode, custom.continue_on_failure) == (
         "coh",
         "sequential",
         True,
@@ -126,24 +134,28 @@ def test_fields_reach_the_step_objects() -> None:
         ("ramsey_coarse", {"detuning": {"value": 0.001}}),
         ("ramsey_fine", {"detuning": {"value": 0.0002}}),
     ]
-    schedule = built[7]
+    schedule = built[6]
     assert isinstance(schedule, GenerateCRSchedule)
     assert (schedule.max_parallel_ops, schedule.inverse) == (4, True)
-    two = built[8]
-    assert isinstance(two, TwoQubitCalibration)
-    assert (two.tasks, two.max_parallel_ops) == (
+    two = built[7]
+    assert isinstance(two, TwoQubit)
+    assert (two.resolved_step_id, two.tasks, two.max_parallel_ops) == (
+        "two_qubit",
         [TaskCall(name="CheckCrossResonance", call_id="CheckCrossResonance")],
         2,
     )
+    named = built[8]
+    assert isinstance(named, TwoQubit)
+    assert (named.resolved_step_id, named.max_parallel_ops) == ("zx", 3)
 
 
 def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
     parsed = spec(
         [
-            {"type": "OneQubitCheck", "step_id": "coarse"},
+            {"type": "OneQubit", "step_id": "coarse", "tasks": [{"name": "CheckRabi"}]},
             {
-                "type": "CustomOneQubit",
-                "step_name": "ramsey",
+                "type": "OneQubit",
+                "step_id": "ramsey",
                 "tasks": [
                     {"name": "CheckRamsey", "call_id": "coarse"},
                     {"name": "CheckRamsey", "call_id": "fine"},
@@ -161,7 +173,7 @@ def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
     )
     built = build_steps(parsed)
     Pipeline(built)
-    assert isinstance(built[0], OneQubitCheck)
+    assert isinstance(built[0], OneQubit)
     assert built[0].resolved_step_id == "coarse"
     status = built[2]
     assert isinstance(status, FilterByStatus)
@@ -171,78 +183,71 @@ def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
     assert (metric.step, metric.call_id, metric.metric) == ("ramsey", "fine", "t2_star")
 
 
-def test_queued_version_1_spec_is_converted_at_the_flow_boundary() -> None:
-    logger = MagicMock()
-    parsed = parse_dispatched_spec(
+def test_filter_without_step_needs_an_earlier_one_qubit_or_bringup_step() -> None:
+    with pytest.raises(ValueError, match="none runs before it"):
+        Pipeline([FilterByStatus(), OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+    with pytest.raises(ValueError, match="set call_id"):
+        Pipeline(
+            [
+                OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+                FilterByMetric(metric="x90_fidelity", threshold=0.9),
+            ]
+        )
+    # BringUp derives step-level metrics, so a filter after it may read one without call_id.
+    Pipeline([BringUp(), FilterByMetric(metric="qubit_frequency", threshold=0.0)])
+
+
+def test_one_qubit_and_two_qubit_steps_need_tasks() -> None:
+    with pytest.raises(ValueError, match="at least one TaskCall"):
+        OneQubit(tasks=[])
+    with pytest.raises(ValueError, match="at least one TaskCall"):
+        TwoQubit(tasks=[])
+
+
+@pytest.mark.parametrize(
+    "raw_spec",
+    [
         {
             "targets": {"qids": ["0"]},
             "steps": [{"type": "CustomOneQubit", "tasks": ["CheckRabi", "CheckRabi"]}],
-            "task_run_parameters": {"CheckRabi": {"shots": 512}},
         },
-        logger,
-    )
-    assert parsed.spec_version == 2
-    assert [call.call_id for call in step_calls(parsed.steps[0])] == ["CheckRabi", "CheckRabi_2"]
-    assert parsed.canonical_task_parameters() == {
-        "CheckRabi": {"run": {"shots": {"value": 512}}, "input": {}}
-    }
+        {"spec_version": 2, "targets": {"qids": ["0"]}, "steps": [{"type": "OneQubitCheck"}]},
+        {
+            "spec_version": 3,
+            "targets": {"qids": ["0"]},
+            "steps": [{"type": "TwoQubitCalibration"}],
+        },
+    ],
+)
+def test_queued_older_spec_is_refused_at_the_flow_boundary(raw_spec: dict[str, Any]) -> None:
+    logger = MagicMock()
+    with pytest.raises(UnsupportedPipelineSpecError, match="QDash does not convert older specs"):
+        parse_dispatched_spec(raw_spec, logger)
     logger.warning.assert_called_once()
 
 
-def test_queued_version_1_spec_with_legacy_mode_fails_with_the_replacement() -> None:
+def test_version_3_spec_is_parsed_as_given() -> None:
     logger = MagicMock()
-    with pytest.raises(LegacyExecutionModeError, match=r"steps\[0\]\.execution_mode='sequential'"):
-        parse_dispatched_spec(
-            {"targets": {"qids": ["0"]}, "steps": [{"type": "OneQubitCheck", "mode": "serial"}]},
-            logger,
-        )
+    raw = {
+        "spec_version": 3,
+        "targets": {"qids": ["0"]},
+        "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+    }
+    parsed = parse_dispatched_spec(raw, logger)
+    assert parsed.spec_version == 3
+    assert [call.call_id for call in step_calls(parsed.steps[0])] == ["CheckRabi"]
     logger.warning.assert_not_called()
-
-
-def test_queued_version_1_spec_with_repeated_builtin_steps_builds() -> None:
-    logger = MagicMock()
-    parsed = parse_dispatched_spec(
-        {
-            "targets": {"qids": ["0"]},
-            "steps": [
-                {"type": "OneQubitCheck"},
-                {"type": "FilterByStatus"},
-                {"type": "OneQubitCheck", "tasks": ["CheckRabi"]},
-                {"type": "FilterByStatus"},
-            ],
-        },
-        logger,
-    )
-    built = build_steps(parsed)
-    assert [step.name for step in built] == [
-        "one_qubit_check",
-        "filter_by_status",
-        "one_qubit_check_2",
-        "filter_by_status",
-    ]
-    # Reference-free filters still read the latest built-in one-qubit result.
-    assert all(step.step is None for step in built if isinstance(step, FilterByStatus))
-    Pipeline(built)  # the worker's own step-chain validation accepts the plan
-    assert "one_qubit_check_2" in logger.warning.call_args.args[0]
-
-
-@pytest.mark.parametrize("step_class", [OneQubitCheck, OneQubitFineTune])
-def test_python_steps_share_the_configure_call_policy(step_class: Any) -> None:
-    with pytest.raises(ValueError, match="configure=True already runs Configure"):
-        step_class(configure=True, tasks=[TaskCall(name="Configure", call_id="explicit")])
-    step = step_class(configure=True, tasks=[TaskCall(name="CheckRabi")])
-    assert [call.call_id for call in step.calls()] == ["Configure", "CheckRabi"]
 
 
 def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> None:
     """A spec ConfigureAll call runs with its settings; the targets' MUXes replace run.mux_ids."""
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps import StepContext
 
     call = {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr", "mux_ids": [9]}}
     parsed = CalibrationPipelineSpec.model_validate(
         {
-            "spec_version": 2,
+            "spec_version": 3,
             "targets": {"mux_ids": [2, 3]},
             "steps": [{"type": "ConfigureAll", "call": call}],
         }
@@ -288,26 +293,17 @@ def test_configure_all_without_call_builds_the_default_call() -> None:
     assert built.calls() == (TaskCall(name="ConfigureAll", call_id="ConfigureAll"),)
 
 
-def test_version_2_spec_is_not_converted() -> None:
-    logger = MagicMock()
-    parsed = parse_dispatched_spec(
-        {"spec_version": 2, "targets": {"qids": ["0"]}, "steps": [{"type": "OneQubitCheck"}]},
-        logger,
-    )
-    assert parsed.spec_version == 2
-    logger.warning.assert_not_called()
-
-
 def test_targets_map_to_target_classes() -> None:
+    one_qubit = {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}
     qubits = CalibrationPipelineSpec.model_validate(
-        {"spec_version": 2, "targets": {"qids": ["0", "1"]}, "steps": [{"type": "OneQubitCheck"}]}
+        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": [one_qubit]}
     )
     assert build_targets(qubits) == QubitTargets(qids=["0", "1"])
     muxes = CalibrationPipelineSpec.model_validate(
         {
-            "spec_version": 2,
+            "spec_version": 3,
             "targets": {"mux_ids": [0, 1], "exclude_qids": ["5"]},
-            "steps": [{"type": "OneQubitCheck"}],
+            "steps": [one_qubit],
         }
     )
     assert build_targets(muxes) == MuxTargets(mux_ids=[0, 1], exclude_qids=["5"])
@@ -318,7 +314,7 @@ def test_unknown_step_object_is_refused() -> None:
         type = "Rogue"
 
     with pytest.raises(ValueError, match="unsupported pipeline step"):
-        build_step(Rogue())  # type: ignore[arg-type]
+        build_step(Rogue())  # ty: ignore[invalid-argument-type]
 
 
 def test_spec_step_type_alias_is_the_union() -> None:
@@ -329,9 +325,9 @@ def test_spec_step_type_alias_is_the_union() -> None:
 def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
     parsed = spec(
         [
-            {"type": "OneQubitCheck"},
+            {"type": "OneQubit", "step_id": "one_qubit_check", "tasks": [{"name": "CheckRabi"}]},
             {"type": "FilterByStatus"},
-            {"type": "CustomOneQubit", "step_name": "coherence", "tasks": [{"name": "CheckT1"}]},
+            {"type": "OneQubit", "step_id": "coherence", "tasks": [{"name": "CheckT1"}]},
         ],
         name="coarse-then-coherence",
     )
@@ -339,7 +335,7 @@ def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
     assert note == {
         "pipeline": {
             "name": "coarse-then-coherence",
-            "spec_version": 2,
+            "spec_version": 3,
             "spec_digest": parsed.plan_digest(),
             "records_transform_steps": True,
             "steps": [
@@ -347,7 +343,7 @@ def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
                     "index": 1,
                     "name": "one_qubit_check",
                     "step_id": "one_qubit_check",
-                    "type": "OneQubitCheck",
+                    "type": "OneQubit",
                     "kind": "calibration",
                 },
                 {
@@ -361,7 +357,7 @@ def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
                     "index": 3,
                     "name": "coherence",
                     "step_id": "coherence",
-                    "type": "CustomOneQubit",
+                    "type": "OneQubit",
                     "kind": "calibration",
                 },
             ],
@@ -400,9 +396,9 @@ def _run_flow(
 
 def _raw_spec(**fields: Any) -> dict[str, Any]:
     return {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": {"qids": ["0"]},
-        "steps": [{"type": "CustomOneQubit", "step_name": "t1", "tasks": [{"name": "CheckT1"}]}],
+        "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
         **fields,
     }
 

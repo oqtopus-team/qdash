@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
+from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -17,6 +16,7 @@ from qdash.datamodel.agent_session import (
     AgentDecisionNextAction,
     AgentInterventionAttempt,
     AgentInterventionEvent,
+    AgentInterventionForumThread,
     AgentInterventionReason,
     AgentInterventionResponseRecord,
     AgentInterventionStatus,
@@ -30,6 +30,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionStopRecord,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission  # noqa: TC001
+from qdash.dbmodel.odm import Document
 
 
 class AgentSessionDocument(Document):
@@ -353,6 +354,9 @@ class AgentInterventionDocument(Document):
     resumed_at: datetime | None = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
     notification: AgentNotificationDelivery = Field(default_factory=AgentNotificationDelivery)
+    # The Forum thread QDash opens for the expert discussion; None on records from before
+    # Forum threads existed. The intervention, not the thread, stays authoritative.
+    forum_thread: AgentInterventionForumThread | None = None
     events: list[AgentInterventionEvent] = Field(default_factory=list)
     # The model the requesting host reported; None when it reported none.
     model: AgentModelIdentity | None = None
@@ -386,6 +390,12 @@ class AgentInterventionDocument(Document):
                 [
                     ("notification.status", ASCENDING),
                     ("notification.next_attempt_at", ASCENDING),
+                ]
+            ),
+            IndexModel(
+                [
+                    ("forum_thread.status", ASCENDING),
+                    ("forum_thread.next_attempt_at", ASCENDING),
                 ]
             ),
         ]

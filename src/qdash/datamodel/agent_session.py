@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import math
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
 
-class AgentSessionStatus(str, Enum):
+class AgentSessionStatus(StrEnum):
     """Lifecycle state of an agent session."""
 
     ACTIVE = "active"
@@ -20,7 +20,7 @@ class AgentSessionStatus(str, Enum):
     EXPIRED = "expired"
 
 
-class AgentActionType(str, Enum):
+class AgentActionType(StrEnum):
     """Actions that a local agent may propose to QDash."""
 
     RUN_TASK = "run_task"
@@ -28,7 +28,7 @@ class AgentActionType(str, Enum):
     COMPLETE_SESSION = "complete_session"
 
 
-class AgentInterventionReason(str, Enum):
+class AgentInterventionReason(StrEnum):
     """Why an agent stopped and asked a person for help."""
 
     UNKNOWN_OUTCOME = "unknown_outcome"  # a status or result no known recovery covers
@@ -39,7 +39,7 @@ class AgentInterventionReason(str, Enum):
     AGENT_REQUEST = "agent_request"  # the agent or the task knowledge asked for a person
 
 
-class AgentInterventionStatus(str, Enum):
+class AgentInterventionStatus(StrEnum):
     """Lifecycle of one human intervention.
 
     ``open`` waits for an expert. ``responding`` is the short window while a response is
@@ -57,14 +57,14 @@ class AgentInterventionStatus(str, Enum):
     DISCARDED = "discarded"
 
 
-class AgentInterventionDecision(str, Enum):
+class AgentInterventionDecision(StrEnum):
     """What the expert decided for the paused session."""
 
     RESUME = "resume"
     STOP = "stop"
 
 
-class AgentNotificationStatus(str, Enum):
+class AgentNotificationStatus(StrEnum):
     """Delivery state of the Slack root message for one intervention."""
 
     DISABLED = "disabled"  # Slack agent notifications are not configured
@@ -74,14 +74,14 @@ class AgentNotificationStatus(str, Enum):
     FAILED = "failed"  # automatic attempts are used up; an explicit retry is needed
 
 
-class AgentAutonomy(str, Enum):
+class AgentAutonomy(StrEnum):
     """How much of a plan the agent may run without a person confirming each step."""
 
     CONFIRM_EACH = "confirm_each"  # every measurement is confirmed by a person (default)
     AUTO = "auto"  # the plan, bounds, and budget are confirmed once; steps follow the evaluation
 
 
-class AgentEvaluationMode(str, Enum):
+class AgentEvaluationMode(StrEnum):
     """Whether the session's results are evaluated with the calibration evaluator.
 
     The evaluator (qcal_evaluate from pi-qcaleval) is optional and separate from the task's
@@ -93,7 +93,7 @@ class AgentEvaluationMode(str, Enum):
     REQUIRED = "required"  # an autonomous update needs a completed, supporting evaluation
 
 
-class AgentActionDecision(str, Enum):
+class AgentActionDecision(StrEnum):
     """Platform authorization decision for an action proposal."""
 
     AUTHORIZED = "authorized"
@@ -142,7 +142,7 @@ def model_label(identity: AgentModelIdentity | dict[str, Any] | None) -> str:
     return f"{identity.provider}/{identity.model_id}"
 
 
-class AgentDecisionAssessment(str, Enum):
+class AgentDecisionAssessment(StrEnum):
     """How the agent judged the evidence a decision cites; reported by the agent."""
 
     PASS = "pass"  # noqa: S105 - an assessment, not a credential; meets the criteria
@@ -150,7 +150,7 @@ class AgentDecisionAssessment(str, Enum):
     INCONCLUSIVE = "inconclusive"  # the evidence does not settle it
 
 
-class AgentDecisionNextAction(str, Enum):
+class AgentDecisionNextAction(StrEnum):
     """What the agent decided to do next; a stated intent, not an execution."""
 
     NEXT_TASK = "next_task"  # move on to the next task of the goal
@@ -188,14 +188,14 @@ class NumericBounds(BaseModel):
         return not (self.maximum is not None and value > self.maximum)
 
 
-class AgentCandidateAcceptanceBasis(str, Enum):
+class AgentCandidateAcceptanceBasis(StrEnum):
     """What accepted a candidate."""
 
     SESSION_BOUNDS = "session_bounds"  # inside numeric bounds approved with the session
     TASK_CHECKS = "task_checks"  # a granted parameter without bounds: the task's own checks
 
 
-class AgentCandidateRejection(str, Enum):
+class AgentCandidateRejection(StrEnum):
     """Why a candidate was not accepted.
 
     ``not_in_scope`` is not a verdict on the measurement: the output is neither granted from
@@ -209,7 +209,7 @@ class AgentCandidateRejection(str, Enum):
     QUALITY_GATE = "quality_gate"  # a quality gate of its task (or session-wide) failed
 
 
-class AgentQualityGateScope(str, Enum):
+class AgentQualityGateScope(StrEnum):
     """Which results a quality gate checks."""
 
     TASK = "task"  # only results of the gate's own task
@@ -322,6 +322,25 @@ class AgentSessionPolicy(BaseModel):
         le=20,
         description="How many times an autonomous plan may run the same node on one target",
     )
+    allowed_tasks_by_qubit: dict[str, list[str]] | None = Field(
+        default=None,
+        description=(
+            "Qubit -> the tasks a run_task may run on it. Null (the default) allows every "
+            "allowed task on every qubit; when set, a run_task is allowed only for a task "
+            "listed for each of its qubits. Each qubit must be in qids and each task in "
+            "allowed_tasks"
+        ),
+    )
+    max_rounds_per_qubit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description=(
+            "How many authorized run_task actions may target one qubit, across all tasks; "
+            "null (the default) sets no per-qubit cap beyond max_actions and "
+            "max_rounds_per_target"
+        ),
+    )
     parameter_updates: AgentParameterUpdatePolicy | None = Field(
         default=None,
         description=(
@@ -353,6 +372,24 @@ class AgentSessionPolicy(BaseModel):
         if empty:
             raise ValueError(
                 f"task_quality_gates needs at least one metric for: {', '.join(empty)}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_allowed_tasks_by_qubit(self) -> AgentSessionPolicy:
+        """Keep per-qubit tasks inside the session's qubits and allowed tasks."""
+        if self.allowed_tasks_by_qubit is None:
+            return self
+        outside_qids = sorted(set(self.allowed_tasks_by_qubit) - set(self.qids))
+        if outside_qids:
+            raise ValueError(
+                f"allowed_tasks_by_qubit qubits must be session qids: {', '.join(outside_qids)}"
+            )
+        listed = {task for tasks in self.allowed_tasks_by_qubit.values() for task in tasks}
+        outside_tasks = sorted(listed - set(self.allowed_tasks))
+        if outside_tasks:
+            raise ValueError(
+                f"allowed_tasks_by_qubit tasks must be allowed tasks: {', '.join(outside_tasks)}"
             )
         return self
 
@@ -568,7 +605,35 @@ class AgentNotificationDelivery(BaseModel):
     last_reply_error: str = ""
 
 
-class AgentSessionLifecycleEvent(str, Enum):
+class AgentForumThreadStatus(StrEnum):
+    """Progress of the Forum thread QDash opens for one intervention."""
+
+    PENDING = "pending"  # waiting for the first or next attempt
+    CREATING = "creating"  # an attempt holds the lease
+    CREATED = "created"  # the thread exists; ``post_id`` names it
+
+
+class AgentInterventionForumThread(BaseModel):
+    """The Forum thread opened for an intervention, and the attempts to open it.
+
+    Stored with the intervention when it is recorded, so a crash before the thread exists
+    leaves a pending attempt that the API's sweeper finishes. Once ``created``, the link is
+    never replaced: archiving or deleting the thread does not open another one. ``None`` on
+    the intervention marks a record from before Forum threads existed; none is opened for it.
+    """
+
+    status: AgentForumThreadStatus = AgentForumThreadStatus.PENDING
+    attempts: int = 0
+    last_error: str = ""
+    last_attempt_at: datetime | None = None
+    next_attempt_at: datetime | None = None
+    lease_until: datetime | None = None
+    post_id: str | None = None
+    number: int | None = None
+    created_at: datetime | None = None
+
+
+class AgentSessionLifecycleEvent(StrEnum):
     """A session lifecycle event announced in the agent Slack channel."""
 
     STARTED = "started"  # the approved session was created

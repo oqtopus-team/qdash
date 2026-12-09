@@ -1,29 +1,18 @@
 """Task documentation in the generated task catalog."""
 
 import ast
-import importlib.util
 import json
 import re
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
 
+from qdash.api.lib.task_catalog import build_task_catalog
 from qdash.datamodel.task import TaskDocumentation
 from qdash.workflow.calibtasks.base import BaseTask
 
 ROOT = Path(__file__).resolve().parents[2]
-
-
-def _load_generator() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "generate_task_catalog", ROOT / "scripts/generate_task_catalog.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
@@ -38,14 +27,14 @@ def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
     )
 
     with pytest.raises(RuntimeError, match=r"task\.py:Task: TaskDocumentation\.description"):
-        _load_generator().build_catalog(tmp_path)
+        build_task_catalog(tmp_path)
 
 
 def test_static_documentation_matches_the_runtime_declaration() -> None:
     import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
 
-    catalog = _load_generator().build_catalog(ROOT / "src/qdash/workflow/calibtasks")
-    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}  # type: ignore[index]
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     documented = {
         name: cls
@@ -57,6 +46,31 @@ def test_static_documentation_matches_the_runtime_declaration() -> None:
         assert cls.documentation is not None
         assert entries[name]["documentation"] == cls.documentation.model_dump(mode="json")
         assert entries[name]["description"] == cls.documentation.description
+
+
+def test_static_parameters_match_the_runtime_declaration() -> None:
+    import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
+
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
+
+    mismatches: list[str] = []
+    for name, cls in BaseTask.registry["qubex"].items():
+        if not cls.__module__.startswith("qdash.workflow.calibtasks.qubex."):
+            continue  # registered by another test module
+        entry = entries[name]
+        static_inputs = entry["input_parameters"]
+        assert isinstance(static_inputs, dict)
+        assert entry["output_parameters"] == list(cls.output_spec), name
+        assert static_inputs.keys() == cls.input_spec.keys(), name
+        for key, metadata in static_inputs.items():
+            runtime = cls.input_spec[key].model_dump(mode="json")
+            runtime["default_value"] = runtime.pop("default")
+            for field, value in metadata.items():
+                expected = list(value) if isinstance(value, tuple) else value
+                if runtime[field] != expected:
+                    mismatches.append(f"{name}.{key}.{field}: {expected!r} != {runtime[field]!r}")
+    assert mismatches == []
 
 
 # Task names used by templates, step defaults, and the pi-qdash calibration skills must carry
@@ -101,13 +115,13 @@ def _used_task_names() -> set[str]:
         BRINGUP_TASKS,
         CHECK_1Q_TASKS,
         CONFIGURE_ALL_CALL,
-        CONFIGURE_CALL,
         FULL_1Q_TASKS,
         FULL_2Q_TASKS,
     )
 
     defaults = [*BRINGUP_TASKS, *CHECK_1Q_TASKS, *FULL_1Q_TASKS, *FULL_2Q_TASKS]
-    names = {call.name for call in defaults} | {CONFIGURE_CALL.name, CONFIGURE_ALL_CALL.name}
+    # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
+    names = {call.name for call in defaults} | {"Configure", CONFIGURE_ALL_CALL.name}
     for path in TEMPLATE_DIR.glob("*.py"):
         names |= _template_task_names(path.read_text(encoding="utf-8"))
     words: set[str] = set()

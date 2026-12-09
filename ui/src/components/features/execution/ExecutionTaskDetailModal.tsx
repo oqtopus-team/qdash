@@ -7,13 +7,13 @@ import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-rea
 import type { Task } from "@/schemas";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { DiagnoseTaskWithAi } from "@/components/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
 import { distinctCallId } from "@/components/features/execution/executionTopologyTasks";
 import {
   ExecutionHistoryModalContent,
   type ExecutionHistoryMobileTab,
 } from "@/components/features/task-history/ExecutionHistoryModalContent";
-import { ParametersTable } from "@/components/features/metrics/ParametersTable";
 import { LineageButton } from "@/components/features/provenance/ParameterLineageDialog";
 import { TaskResultEvaluations } from "@/components/features/evaluations/TaskResultEvaluations";
 import { TaskResultThreads } from "@/components/features/forum/TaskResultThreads";
@@ -21,16 +21,23 @@ import { TaskResultMemo } from "@/components/features/metrics/TaskResultMemo";
 import { InvestigateWithAiButton } from "@/components/features/chat/InvestigateWithAiButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
+import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
 import { firstPublishedParameter, inExecution } from "@/lib/provenanceTarget";
 import { formatDateTime, formatDateTimeCompact } from "@/lib/utils/datetime";
+import {
+  TaskDetailsHeader,
+  TaskParametersTables,
+} from "@/components/features/task-history/TaskResultDetailParts";
 
 interface ExecutionTaskDetailModalProps {
   isOpen: boolean;
   chipId: string;
   executionId: string;
   executionName?: string;
+  /** The execution's status; a task result is diagnosed only once the execution ended. */
+  executionStatus?: string | null;
   qid: string;
   tasks: Task[];
   initialTaskIndex?: number;
@@ -50,6 +57,7 @@ export function ExecutionTaskDetailModal({
   chipId,
   executionId,
   executionName,
+  executionStatus,
   qid,
   tasks,
   initialTaskIndex = 0,
@@ -152,7 +160,7 @@ export function ExecutionTaskDetailModal({
               const isSelected = idx === selectedTaskIndex;
               return (
                 <button
-                  key={task.task_id || `${task.name}-${idx}`}
+                  key={`${task.task_id ?? task.name}-${idx}`}
                   onClick={() => handleSelectTask(idx)}
                   className={`w-full text-left p-3 rounded-lg transition-all border-2 ${
                     isSelected
@@ -171,9 +179,12 @@ export function ExecutionTaskDetailModal({
                       <div className="text-xs opacity-70 mt-1">
                         {task.start_at ? formatDateTimeCompact(String(task.start_at)) : ""}
                       </div>
-                      <span className={`badge badge-xs mt-1 ${statusBadgeClass(task.status)}`}>
-                        {task.status}
-                      </span>
+                      <div className="mt-1 flex items-center gap-1">
+                        <span className={`badge badge-xs ${statusBadgeClass(task.status)}`}>
+                          {task.status}
+                        </span>
+                        <TaskWarningsBadge warnings={task.warnings} />
+                      </div>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-xs opacity-60">#{idx + 1}</span>
@@ -193,36 +204,12 @@ export function ExecutionTaskDetailModal({
 
   const renderTaskDetails = () => (
     <div className="flex flex-col">
-      <div className="flex items-center justify-between mb-3 shrink-0">
-        <div className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-base-content/60" />
-          <h3 className="text-sm font-medium text-base-content">Task Details</h3>
-        </div>
-        {tasks.length > 0 && (
-          <div className="text-xs text-base-content/60">
-            {selectedTaskIndex + 1} / {tasks.length}
-          </div>
-        )}
-      </div>
-
-      {tasks.length > 1 && (
-        <div className="flex gap-2 mb-2 shrink-0">
-          <button
-            className="btn btn-xs btn-ghost"
-            disabled={selectedTaskIndex === 0}
-            onClick={() => handleSelectTask(Math.max(0, selectedTaskIndex - 1))}
-          >
-            ← Prev
-          </button>
-          <button
-            className="btn btn-xs btn-ghost"
-            disabled={selectedTaskIndex === tasks.length - 1}
-            onClick={() => handleSelectTask(Math.min(tasks.length - 1, selectedTaskIndex + 1))}
-          >
-            Next →
-          </button>
-        </div>
-      )}
+      <TaskDetailsHeader
+        position={tasks.length > 0 ? `${selectedTaskIndex + 1} / ${tasks.length}` : null}
+        index={selectedTaskIndex}
+        total={tasks.length}
+        onSelect={handleSelectTask}
+      />
 
       {selectedTask && (
         <ExecutionTaskProgress status={selectedTask.status} note={selectedTask.note} />
@@ -322,6 +309,8 @@ export function ExecutionTaskDetailModal({
         </div>
       )}
 
+      <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
+
       {investigation && (
         <TaskMessagePanel
           status={selectedTask?.status}
@@ -332,33 +321,24 @@ export function ExecutionTaskDetailModal({
         />
       )}
 
+      {selectedTask?.task_id && executionId && (
+        <DiagnoseTaskWithAi
+          key={selectedTask.task_id}
+          executionId={executionId}
+          qid={selectedTask.qid ?? qid}
+          taskId={selectedTask.task_id}
+          taskName={selectedTask.name ?? undefined}
+          executionStatus={executionStatus}
+          flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
+        />
+      )}
+
       {selectedTask?.task_id && (
         <TaskResultMemo taskId={selectedTask.task_id} chipId={chipId} hideWhenEmpty />
       )}
 
       {selectedTask && (
-        <div className="flex flex-col gap-2 mt-2 mb-6">
-          {selectedTask.input_parameters &&
-            Object.keys(selectedTask.input_parameters).length > 0 && (
-              <ParametersTable
-                title="Input Parameters"
-                parameters={selectedTask.input_parameters as Record<string, unknown>}
-              />
-            )}
-          {selectedTask.output_parameters &&
-            Object.keys(selectedTask.output_parameters).length > 0 && (
-              <ParametersTable
-                title="Output Parameters"
-                parameters={selectedTask.output_parameters as Record<string, unknown>}
-              />
-            )}
-          {selectedTask.run_parameters && Object.keys(selectedTask.run_parameters).length > 0 && (
-            <ParametersTable
-              title="Run Parameters"
-              parameters={selectedTask.run_parameters as Record<string, unknown>}
-            />
-          )}
-        </div>
+        <TaskParametersTables task={selectedTask} className="flex flex-col gap-2 mt-2 mb-6" />
       )}
 
       {/* AI evaluations of this result, requested the same way as from the chip page */}

@@ -10,13 +10,14 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashClient } from "@oqtopus-team/qdash-client";
-import type { TaskResultContext, TaskResultEvidence } from "@oqtopus-team/qdash-sdk";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
+import type { QDashApi, TaskResultContext, TaskResultEvidence } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
-import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/links.js";
-import { redact, toTextToolResult } from "../lib/results.js";
-import { sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
+import { qdashObjectLinks, qdashWebBaseUrl } from "../lib/render/links.js";
+import { redact, toTextToolResult } from "../lib/query/results.js";
+import { sdkSession, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 export const TASK_RESULT_EVIDENCE_TOOL = "qdash_get_task_result_evidence";
 
@@ -29,7 +30,7 @@ type EvidenceParams = {
 };
 
 export type TaskResultEvidenceDependencies = {
-  makeClient(params: EvidenceParams): Promise<QDashClient>;
+  makeClient(params: EvidenceParams): Promise<QDashConnection>;
   /** The SDK session for a resolved client; defaults to one with the client's settings. */
   sdk?: SdkSessionFactory;
 };
@@ -102,8 +103,8 @@ function presentPart<T>(part: TaskResultContext<T>, present: (value: T) => Json)
   return part.status === "ok" ? { ...present(part.value), status: "ok" } : { ...part };
 }
 
-function presentResult(result: Json): Json {
-  const count = (key: string) => (Array.isArray(result[key]) ? (result[key] as unknown[]).length : 0);
+function presentResult(result: QDashApi.TaskResultResponse): Json {
+  const count = (items: unknown[] | undefined) => items?.length ?? 0;
   const stack = str(result.stack_trace);
   return {
     ...pick(result, [
@@ -114,17 +115,17 @@ function presentResult(result: Json): Json {
     // Identifiers must stay whole. The final budget pass can omit them, but
     // string truncation would manufacture a different identifier.
     ...Object.fromEntries(
-      ["task_id", "qid", "chip_id", "execution_id", "source_task_id"]
+      (["task_id", "qid", "chip_id", "execution_id", "source_task_id"] as const)
         .filter((key) => result[key] !== undefined)
         .map((key) => [key, result[key]]),
     ),
-    re_execution_count: count("re_executions"),
+    re_execution_count: count(result.re_executions),
     re_executions: boundValue(result.re_executions ?? []),
     stack_trace: stack ? { present: true, tail: stack.length > 1500 ? `…${stack.slice(-1500)}` : stack } : { present: false },
     figures: {
-      figure_count: count("figure_path"),
-      json_figure_count: count("json_figure_path"),
-      raw_data_count: count("raw_data_path"),
+      figure_count: count(result.figure_path),
+      json_figure_count: count(result.json_figure_path),
+      raw_data_count: count(result.raw_data_path),
       read_with: "qdash_get_task_figures or qdash_get_figure with this taskId",
     },
   };
@@ -132,7 +133,7 @@ function presentResult(result: Json): Json {
 
 /** The SDK evidence bounded for a model, with links and identifiers. */
 export function presentEvidence(evidence: TaskResultEvidence, links: Record<string, string>): Json {
-  const result = evidence.result as unknown as Json;
+  const result = evidence.result;
   const presented: Json = {
     task_id: evidence.taskId,
     result: presentResult(result),
@@ -155,7 +156,7 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
     target: presentPart(evidence.target, (target) => {
       const names = Object.keys(target.outputs);
       const shown = names.slice(0, EVIDENCE_BOUNDS.maxOutputs);
-      const state = target.state as unknown as Json;
+      const state = target.state;
       return {
         kind: target.kind,
         id: target.id,
@@ -183,7 +184,7 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
       execution_id: str(result.execution_id) ?? null,
       chip_id: str(result.chip_id) ?? null,
       qid: str(result.qid) ?? null,
-      cooldown_id: evidence.cooldown.status === "ok" ? str((evidence.cooldown.value.cooldown as unknown as Json).cooldown_id) ?? null : null,
+      cooldown_id: evidence.cooldown.status === "ok" ? str(evidence.cooldown.value.cooldown.cooldown_id) ?? null : null,
     },
   };
   return fitToBound(redact(presented) as Json);
@@ -305,8 +306,8 @@ export function registerTaskResultEvidenceTool(pi: Pick<ExtensionAPI, "registerT
       "The cooldown is reported only for a cooldownId you pass; QDash's task result does not say which cooldown it ran in.",
     ],
     parameters: Type.Object({
-      profile: Type.Optional(Type.String({ description: "QDash profile name. Defaults to env when QDASH_BASE_URL is set, otherwise 'default'." })),
-      configPath: Type.Optional(Type.String({ description: "Optional path to qdash config.ini." })),
+      profile: Type.Optional(Type.String({ description: PROFILE_DESCRIPTION })),
+      configPath: Type.Optional(Type.String({ description: CONFIG_PATH_DESCRIPTION })),
       useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
       taskId: Type.String({ description: "Task result ID, as in qdash_list_task_results." }),
       cooldownId: Type.Optional(Type.String({ description: "A cooldown to check against the result, from qdash_list_cooldowns. Never inferred when omitted." })),
@@ -314,7 +315,7 @@ export function registerTaskResultEvidenceTool(pi: Pick<ExtensionAPI, "registerT
     async execute(_toolCallId, params: EvidenceParams) {
       const client = await deps.makeClient(params);
       const evidence = await (deps.sdk ?? sdkSession)(client).taskResults.evidence(params.taskId, params.cooldownId ? { cooldownId: params.cooldownId } : {});
-      const result = evidence.result as unknown as Json;
+      const result = evidence.result;
       const executionId = str(result.execution_id);
       const chipId = str(result.chip_id);
       const links = qdashObjectLinks(client, {

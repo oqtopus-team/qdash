@@ -12,7 +12,7 @@ import importlib.util
 import sys
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 FLOW_NAME = "bringup_then_filter"
 FLOW_SOURCE = f"""
 from qdash.calibration import (
-    CustomOneQubit,
+    OneQubit,
     ExecutionStep,
     FilterByStatus,
     QubitTargets,
@@ -66,8 +66,8 @@ def {FLOW_NAME}(
     session = CalibrationSession.from_context(context)
     targets = QubitTargets(qids or ["0"])
     steps: list[ExecutionStep] = [
-        CustomOneQubit(
-            step_name="bringup",
+        OneQubit(
+            step_id="bringup",
             tasks=[TaskCall(name="FakeBringUp")],
             execution_mode="sequential",
         ),
@@ -78,8 +78,8 @@ def {FLOW_NAME}(
     second = session.run(
         targets=QubitTargets(list(first.candidate_qids)),
         steps=[
-            CustomOneQubit(
-                step_name="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
+            OneQubit(
+                step_id="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
             )
         ],
         name=flow_name,
@@ -93,7 +93,7 @@ def _run_as_worker(
     run: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, flow_run_id: str
 ) -> tuple[CalibrationResult, CalibrationResult]:
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
@@ -119,10 +119,10 @@ def _run_as_worker(
     )
     monkeypatch.setattr(session_module, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
-    result: tuple[CalibrationResult, CalibrationResult] = getattr(entrypoint, "fn", entrypoint)(
-        **run["parameters"]
+    return cast(
+        "tuple[CalibrationResult, CalibrationResult]",
+        getattr(entrypoint, "fn", entrypoint)(**run["parameters"]),
     )
-    return result
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -10,6 +10,7 @@ import { PassThrough } from "node:stream";
 import {
   defaultChatModel,
   exitStatus,
+  expandTilde,
   forwardSignals,
   modelOptions,
   overlayEnv,
@@ -20,7 +21,7 @@ import {
   selectModel,
   stdinMode,
 } from "../src/local-cli.ts";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 const CHAT_YAML = `
 chat_models:
@@ -284,11 +285,15 @@ test("prepareLocalCli selects a profile named in .env", () => {
   assert.equal(plan.model, "openai-compatible-chat/lab-model");
 });
 
-test("prepareLocalCli accepts the legacy QDASH_COPILOT_PROFILE and refuses a conflicting pair", () => {
+test("prepareLocalCli accepts the legacy QDASH_COPILOT_PROFILE and refuses a conflicting pair", (t) => {
   const root = checkout();
   const base = readFileSync(join(root, ".env"), "utf8");
   writeFileSync(join(root, ".env"), `${base}\nQDASH_COPILOT_PROFILE=lab\n`);
+  const warn = t.mock.method(console, "warn", () => undefined);
   assert.equal(prepareLocalCli([], {}, root).profile, "lab");
+  assert.deepEqual(warn.mock.calls[0].arguments, [
+    "QDASH_COPILOT_PROFILE is deprecated; rename it to QDASH_AGENT_PROFILE",
+  ]);
   // The shell's new name and the file's legacy name are compared, not layered.
   assert.throws(
     () => prepareLocalCli([], { QDASH_AGENT_PROFILE: "other" }, root),
@@ -296,12 +301,24 @@ test("prepareLocalCli accepts the legacy QDASH_COPILOT_PROFILE and refuses a con
   );
 });
 
+test("expandTilde resolves ~ and ~/ against the home directory", () => {
+  const home = homedir();
+  assert.equal(expandTilde("~"), home);
+  assert.equal(expandTilde("~/custom/agent"), join(home, "custom/agent"));
+  assert.equal(expandTilde("/abs/path"), "/abs/path");
+  assert.equal(expandTilde("rel/path"), "rel/path");
+});
+
 test("prepareLocalCli refuses the global pi agent dir", () => {
   const root = checkout();
-  assert.throws(
-    () => prepareLocalCli(["--agent-dir", join(process.env.HOME ?? "", ".pi/agent")], {}, root),
-    /global pi agent dir/,
-  );
+  for (const dir of [join(homedir(), ".pi/agent"), "~/.pi/agent"]) {
+    assert.throws(
+      () => prepareLocalCli(["--agent-dir", dir], {}, root),
+      /global pi agent dir/,
+    );
+  }
+  const expandedRelative = prepareLocalCli(["--agent-dir", resolve(root, "custom")], {}, root);
+  assert.equal(expandedRelative.agentDir, resolve(root, "custom"));
 });
 
 
@@ -392,6 +409,50 @@ test("relayStdin forwards input that starts within the grace period to EOF", asy
   }, 100);
   assert.equal(out, "started:6");
   assert.equal(idle, false);
+});
+
+function countedRelay(graceMs) {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const state = { ends: 0, idle: 0 };
+  const end = output.end.bind(output);
+  output.end = (...args) => {
+    state.ends += 1;
+    return end(...args);
+  };
+  relayStdin(input, output, graceMs, () => {
+    state.idle += 1;
+  });
+  return { input, output, state };
+}
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test("relayStdin ends pi's stdin once when the input fails before the grace period", async () => {
+  const { input, state } = countedRelay(50);
+  input.emit("error", new Error("stdin broke"));
+  input.emit("error", new Error("again"));
+  assert.equal(state.ends, 1);
+  await delay(100);
+  assert.deepEqual(state, { ends: 1, idle: 0 });
+});
+
+test("relayStdin ignores an input error after the idle timeout ended pi's stdin", async () => {
+  const { input, state } = countedRelay(20);
+  await delay(60);
+  assert.deepEqual(state, { ends: 1, idle: 1 });
+  input.emit("error", new Error("stdin broke"));
+  assert.deepEqual(state, { ends: 1, idle: 1 });
+});
+
+test("relayStdin ignores an input error after the input ended", async () => {
+  const { input, output, state } = countedRelay(1_000);
+  output.resume();
+  input.end("abc");
+  await delay(20);
+  assert.equal(state.ends, 1);
+  input.emit("error", new Error("late"));
+  assert.deepEqual(state, { ends: 1, idle: 0 });
 });
 
 test("forwardSignals passes stop signals to pi and exitStatus reports them", () => {

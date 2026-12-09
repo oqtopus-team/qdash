@@ -10,7 +10,10 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -18,6 +21,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     required_rabi_normalization_inputs,
@@ -86,87 +90,60 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
+        ),
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
+        ),
+        params.hpi_amplitude.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse amplitude"
+        ),
+        params.hpi_duration.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse duration"
+        ),
+        params.pi_amplitude.required(greater_than=0).with_description(
+            "Fallback non-DRAG pi pulse amplitude"
+        ),
+        params.pi_duration.required(
+            parameter_aliases=("pi_length",), greater_than=0
+        ).with_description("Fallback non-DRAG pi pulse duration"),
+        params.drag_pi_amplitude.or_default(0, greater_than_or_equal=0).with_description(
+            "Optional calibrated DRAG pi pulse amplitude"
+        ),
+        params.drag_pi_duration.or_default(
+            0, parameter_aliases=("drag_pi_length",), greater_than_or_equal=0
+        ).with_description("Optional calibrated DRAG pi pulse duration"),
+        params.drag_pi_beta.or_default(0).with_description(
+            "Optional calibrated DRAG pi correction coefficient"
+        ),
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated GE control frequency",
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated readout frequency",
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            description="Calibrated half-pi pulse amplitude",
-        ),
-        "hpi_duration": InputParameterSpec.required_database(
-            unit="ns",
-            greater_than=0,
-            description="Calibrated half-pi pulse duration",
-        ),
-        "pi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            description="Fallback non-DRAG pi pulse amplitude",
-        ),
-        "pi_duration": InputParameterSpec.required_database(
-            parameter_aliases=("pi_length",),
-            unit="ns",
-            greater_than=0,
-            description="Fallback non-DRAG pi pulse duration",
-        ),
-        "drag_pi_amplitude": InputParameterSpec.database_or_default(
-            default=0,
-            unit="a.u.",
-            greater_than_or_equal=0,
-            description="Optional calibrated DRAG pi pulse amplitude",
-        ),
-        "drag_pi_duration": InputParameterSpec.database_or_default(
-            default=0,
-            parameter_aliases=("drag_pi_length",),
-            unit="ns",
-            greater_than_or_equal=0,
-            description="Optional calibrated DRAG pi pulse duration",
-        ),
-        "drag_pi_beta": InputParameterSpec.database_or_default(
-            default=0,
-            unit="a.u.",
-            description="Optional calibrated DRAG pi correction coefficient",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
-            unit="GHz",
+            unit=Unit.GHz,
             value_type="np.linspace",
             default=(0.0005, 0.004, 20),
             description="Requested effective CPMG frequency sweep",
         ),
         "time_range": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="np.logspace",
             default=(np.log10(200.0), np.log10(200_000.0), 31),
             description="Requested CPMG decay-time sweep",
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Shots per CPMG decay point",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
@@ -228,6 +205,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         pulse = exp.drag_pi_pulse[label] if self._has_drag_pi_calibration() else exp.pi_pulse[label]
         return pulse.shifted(np.pi / 2)
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run one-target CPMG noise spectroscopy without Qubex file output."""
         from qubex.contrib import cpmg_noise_spectroscopy
@@ -268,6 +246,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             raise ValueError("CPMG result must contain exactly one target")
         return str(targets[0]), data
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a NetCDF artifact retaining CPMG curves and fit diagnostics."""
         target, data = self._target_payload(run_result.raw_result)
@@ -303,6 +282,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

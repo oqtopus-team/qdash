@@ -10,7 +10,6 @@ dependencies = [
     "gunicorn==26.0.0",
     "python-dotenv>=1.2.2",
     "pymongo==4.18.3",
-    "bunnet==1.3.0",
     "passlib[bcrypt]==1.7.4",
     "pyyaml==6.0.3",
     "filelock>=3.17.0",
@@ -35,8 +34,9 @@ dependencies = [
     "croniter>=6.0.0",
     "python-json-logger>=3.3.0",
     "boto3>=1.40.0",
-    "prefect-client",
+    "prefect-client==3.9.6",
     "slack-sdk==3.41.0",
+    "typing-extensions>=4.12.0",
 ]
 
 [tool.uv]

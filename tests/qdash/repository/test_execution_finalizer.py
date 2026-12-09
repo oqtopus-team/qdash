@@ -188,7 +188,7 @@ def test_does_not_overwrite_execution_that_becomes_terminal_before_update(init_d
         nonlocal find_calls
         find_calls += 1
         if find_calls == 2:
-            ExecutionHistoryDocument.get_motor_collection().update_one(
+            ExecutionHistoryDocument.get_collection().update_one(
                 {"project_id": PROJECT_ID, "execution_id": "exec-1"},
                 {"$set": {"status": "completed"}},
             )
@@ -327,7 +327,7 @@ def test_release_lock_does_not_clear_concurrently_reassigned_owner(init_db) -> N
     original_find = ExecutionLockDocument.find
 
     def racing_find(query):
-        ExecutionLockDocument.get_motor_collection().update_one(
+        ExecutionLockDocument.get_collection().update_one(
             {"project_id": PROJECT_ID},
             {"$set": {"locked": True, "execution_id": "exec-new"}},
         )
@@ -531,7 +531,7 @@ def test_mark_cancelling_skips_execution_that_becomes_terminal_before_update(ini
         nonlocal find_calls
         find_calls += 1
         if find_calls == 2:
-            ExecutionHistoryDocument.get_motor_collection().update_one(
+            ExecutionHistoryDocument.get_collection().update_one(
                 {"project_id": PROJECT_ID, "execution_id": "exec-1"},
                 {"$set": {"status": "completed"}},
             )

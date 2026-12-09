@@ -22,7 +22,6 @@ router = APIRouter(prefix="/notifications")
     "",
     summary="List current user's notifications",
     operation_id="listNotifications",
-    response_model=ListNotificationsResponse,
 )
 def list_notifications(
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -46,7 +45,6 @@ def list_notifications(
     "/unread-count",
     summary="Get unread notification count",
     operation_id="getUnreadNotificationCount",
-    response_model=UnreadNotificationCountResponse,
 )
 def get_unread_count(
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -61,7 +59,6 @@ def get_unread_count(
     "/{notification_id}/read",
     summary="Mark a notification as read",
     operation_id="markNotificationRead",
-    response_model=NotificationResponse,
 )
 def mark_notification_read(
     notification_id: str,
@@ -76,7 +73,6 @@ def mark_notification_read(
     "/read-all",
     summary="Mark all notifications as read",
     operation_id="markAllNotificationsRead",
-    response_model=dict[str, int],
 )
 def mark_all_notifications_read(
     current_user: Annotated[User, Depends(get_current_active_user)],

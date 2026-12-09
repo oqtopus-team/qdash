@@ -19,12 +19,11 @@ Example
 
 import logging
 import re
-from typing import Any, Protocol, runtime_checkable
-
-from bunnet import SortDirection
+from typing import Any, Protocol, cast, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel, ParameterModel
+from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.repository.provenance import (
     MongoActivityRepository,
@@ -75,10 +74,10 @@ def resolve_qid(task_qid: str, qid_role: str) -> str:
     # Try to parse as 2-qubit format: "0-1"
     match = re.match(r"^(\d+)-(\d+)$", task_qid)
     if match:
-        control, target = match.groups()
+        control, target = cast("tuple[str, str]", match.groups())
         if qid_role == "control":
             return control
-        elif qid_role == "target":
+        if qid_role == "target":
             return target
 
     # Fallback: return as-is
@@ -276,13 +275,15 @@ class ProvenanceRecorder:
             )
 
             logger.debug(
-                f"Recorded provenance for task {task.name} "
-                f"(inputs: {len(input_entity_ids)}, outputs: {len(task.output_parameters)})"
+                "Recorded provenance for task %s (inputs: %s, outputs: %s)",
+                task.name,
+                len(input_entity_ids),
+                len(task.output_parameters),
             )
 
-        except Exception as e:
+        except Exception:
             # Log error but don't fail the task
-            logger.error(f"Failed to record provenance for task {task.name}: {e}")
+            logger.exception("Failed to record provenance for task %s", task.name)
 
     def _record_input_usage(
         self,
@@ -504,7 +505,7 @@ class ProvenanceRecorder:
         )
 
         if not tasks:
-            logger.warning(f"No tasks found for execution {execution_id}")
+            logger.warning("No tasks found for execution %s", execution_id)
             return 0
 
         chip_id = tasks[0].chip_id if tasks else ""
@@ -565,6 +566,6 @@ class ProvenanceRecorder:
                 relations_created += 1
 
         logger.info(
-            f"Inferred {relations_created} provenance relations for execution {execution_id}"
+            "Inferred %s provenance relations for execution %s", relations_created, execution_id
         )
         return relations_created

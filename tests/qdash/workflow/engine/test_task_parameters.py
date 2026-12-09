@@ -12,7 +12,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron imp
     CheckAdaptiveChevron,
 )
 from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.orchestrator import CalibOrchestrator
+from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task_parameters import (
     merge_task_parameters,
@@ -22,13 +22,13 @@ from qdash.workflow.engine.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings
+from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.settings import RuntimeSettings
 from qdash.workflow.service.calib_service import CalibService
 
 
-def _orchestrator(backend_name: str = "fake", **config: Any) -> CalibOrchestrator:
-    return CalibOrchestrator(
+def _runner(backend_name: str = "fake", **config: Any) -> ExecutionRunner:
+    return ExecutionRunner(
         CalibConfig(
             username="alice",
             chip_id="chip-1",
@@ -145,7 +145,7 @@ class TestNormalizeDefaultRunParameters:
 
     def test_rejects_non_mapping(self) -> None:
         with pytest.raises(ValueError, match="must be a mapping"):
-            normalize_default_run_parameters([("shots", 1024)])  # type: ignore[arg-type]
+            normalize_default_run_parameters([("shots", 1024)])  # ty: ignore[invalid-argument-type]
 
     def test_wrapped_values_keep_extra_keys(self) -> None:
         """Flow documents saved from the UI carry ``unit`` beside the value."""
@@ -163,25 +163,28 @@ class TestNormalizeDefaultRunParameters:
 
 class TestSweepDeclarations:
     @pytest.mark.parametrize(
-        "make",
+        ("make", "error"),
         [
-            lambda: sweep.linspace(0, 1, 0),
-            lambda: sweep.logspace(2, 6, -1),
-            lambda: sweep.linspace(0, 1, 2.5),  # type: ignore[arg-type]
-            lambda: sweep.arange(0, 10, 0),
-            lambda: sweep.range(0, 10, 0),
+            (lambda: sweep.linspace(0, 1, 0), "num must be a positive integer"),
+            (lambda: sweep.logspace(2, 6, -1), "num must be a positive integer"),
+            (
+                lambda: sweep.linspace(0, 1, 2.5),  # ty: ignore[invalid-argument-type]
+                "num must be a positive integer",
+            ),
+            (lambda: sweep.arange(0, 10, 0), "step must not be zero"),
+            (lambda: sweep.range(0, 10, 0), "step must not be zero"),
         ],
     )
-    def test_rejects_empty_or_endless_sweeps(self, make: Any) -> None:
-        with pytest.raises(ValueError):
+    def test_rejects_empty_or_endless_sweeps(self, make: Any, error: str) -> None:
+        with pytest.raises(ValueError, match=error):
             make()
 
     @pytest.mark.parametrize(
         "make",
         [
-            lambda: sweep.linspace("0", 1, 5),  # type: ignore[arg-type]
+            lambda: sweep.linspace("0", 1, 5),  # ty: ignore[invalid-argument-type]
             lambda: sweep.arange(0, 10, True),
-            lambda: sweep.range(0, 10.0, 2),  # type: ignore[arg-type]
+            lambda: sweep.range(0, 10.0, 2),  # ty: ignore[invalid-argument-type]
         ],
     )
     def test_rejects_non_numeric_arguments(self, make: Any) -> None:
@@ -195,10 +198,8 @@ class TestSweepDeclarations:
         )
         round_tripped = json.loads(json.dumps(task_parameters))
 
-        direct = _orchestrator(task_parameters=task_parameters)._create_task_instance(
-            "CheckT1", None
-        )
-        isolated = _orchestrator(
+        direct = _runner(task_parameters=task_parameters)._create_task_instance("CheckT1", None)
+        isolated = _runner(
             task_parameters=normalize_task_parameters(round_tripped)
         )._create_task_instance("CheckT1", None)
 
@@ -243,7 +244,7 @@ class TestSweepValueTypes:
 
     def test_rejects_non_numeric_values(self) -> None:
         with pytest.raises(TypeError, match=r"points\[1\] must be a number"):
-            sweep.values(0, "4")  # type: ignore[arg-type]
+            sweep.values(0, "4")  # ty: ignore[invalid-argument-type]
 
     @pytest.mark.parametrize(
         ("declared", "expected_type", "expected_points"),
@@ -257,13 +258,13 @@ class TestSweepValueTypes:
         self, declared: sweep.Sweep, expected_type: str, expected_points: list[int]
     ) -> None:
         """CheckRabi declares ``range``; the task runs and records the form it was given."""
-        orchestrator = _orchestrator(
+        runner = _runner(
             task_parameters=normalize_task_parameters(
                 {"CheckRabi": {"run": {"time_range": declared}}}
             )
         )
 
-        task = orchestrator._create_task_instance("CheckRabi", None)
+        task = runner._create_task_instance("CheckRabi", None)
 
         parameter = task.run_parameters["time_range"]
         assert parameter.value_type == expected_type
@@ -271,17 +272,15 @@ class TestSweepValueTypes:
         assert parameter.model_dump()["value_type"] == expected_type
 
     def test_shared_sweep_with_other_constructor_is_applied(self) -> None:
-        orchestrator = _orchestrator(
-            default_run_parameters={"time_range": sweep.linspace(0, 100, 11)}
-        )
+        runner = _runner(default_run_parameters={"time_range": sweep.linspace(0, 100, 11)})
 
-        task = orchestrator._create_task_instance("CheckRabi", None)
+        task = runner._create_task_instance("CheckRabi", None)
 
         assert task.run_parameters["time_range"].value_type == "np.linspace"
         assert list(task.run_parameters["time_range"].get_value()) == list(range(0, 101, 10))
 
     def test_sweep_for_scalar_parameter_is_rejected(self) -> None:
-        orchestrator = _orchestrator(
+        runner = _runner(
             task_parameters=normalize_task_parameters(
                 {"CheckRabi": {"run": {"shots": sweep.linspace(0, 100, 11)}}}
             )
@@ -291,10 +290,10 @@ class TestSweepValueTypes:
             ValueError,
             match=r"CheckRabi.shots declares 'int' and cannot take a 'np.linspace' value",
         ):
-            orchestrator._create_task_instance("CheckRabi", None)
+            runner._create_task_instance("CheckRabi", None)
 
     def test_shared_scalar_for_sweep_parameter_is_rejected(self) -> None:
-        orchestrator = _orchestrator(
+        runner = _runner(
             default_run_parameters={"time_range": {"value": 100, "value_type": "float"}}
         )
 
@@ -303,36 +302,36 @@ class TestSweepValueTypes:
             match=r"default_run_parameters: CheckRabi.time_range declares 'range' "
             r"and cannot take a 'float' value",
         ):
-            orchestrator._create_task_instance("CheckRabi", None)
+            runner._create_task_instance("CheckRabi", None)
 
     def test_scalar_type_hint_does_not_change_the_declared_type(self) -> None:
-        orchestrator = _orchestrator(
+        runner = _runner(
             task_parameters=normalize_task_parameters(
                 {"CheckRabi": {"run": {"shots": {"value": 512.0, "value_type": "float"}}}}
             )
         )
 
-        task = orchestrator._create_task_instance("CheckRabi", None)
+        task = runner._create_task_instance("CheckRabi", None)
 
         assert task.run_parameters["shots"].value_type == "int"
         assert task.run_parameters["shots"].get_value() == 512
 
     def test_matching_shared_sweep_is_applied(self) -> None:
-        orchestrator = _orchestrator(default_run_parameters={"time_range": sweep.range(0, 101, 4)})
+        runner = _runner(default_run_parameters={"time_range": sweep.range(0, 101, 4)})
 
-        task = orchestrator._create_task_instance("CheckRabi", None)
+        task = runner._create_task_instance("CheckRabi", None)
 
         assert task.run_parameters["time_range"].get_value() == range(0, 101, 4)
 
     def test_task_scoped_value_replaces_shared_sweep(self) -> None:
-        orchestrator = _orchestrator(
+        runner = _runner(
             default_run_parameters={"time_range": sweep.logspace(2, 5, 11)},
             task_parameters=normalize_task_parameters(
                 {"CheckRabi": {"run": {"time_range": sweep.range(0, 51, 2)}}}
             ),
         )
 
-        task = orchestrator._create_task_instance("CheckRabi", None)
+        task = runner._create_task_instance("CheckRabi", None)
 
         assert task.run_parameters["time_range"].get_value() == range(0, 51, 2)
 
@@ -380,8 +379,8 @@ class TestPerTaskDefaultsAreInternal:
     def test_calib_service_rejects_per_task_defaults_with_task_call_guidance(
         self, name: str
     ) -> None:
+        options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
         with pytest.raises(TypeError, match=rf"{name}: set run, input and .* on each TaskCall"):
-            options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
             CalibService("alice", "chip-1", **options)
 
     def test_bundled_templates_do_not_pass_deprecated_task_settings(self) -> None:
@@ -399,7 +398,7 @@ class TestPerTaskDefaultsAreInternal:
         assert offenders == []
 
     def test_internal_task_defaults_are_normalized_without_warnings(self, recwarn: Any) -> None:
-        settings = SessionSettings(
+        settings = RuntimeSettings(
             username="alice",
             chip_id="chip-1",
             project_id="project-1",
@@ -447,7 +446,7 @@ class TestLegacyTaskDetails:
                 }
             },
         )
-        orchestrator = CalibOrchestrator(
+        runner = ExecutionRunner(
             CalibConfig(
                 username="alice",
                 chip_id="chip-1",
@@ -464,7 +463,7 @@ class TestLegacyTaskDetails:
                 "calibration input of CheckAdaptiveChevron; set it under 'input' instead of 'run'"
             ),
         ):
-            orchestrator._create_task_instance("CheckAdaptiveChevron", settings)
+            runner._create_task_instance("CheckAdaptiveChevron", settings)
 
 
 class TestValidateTaskNames:
@@ -482,7 +481,7 @@ class TestValidateTaskNames:
     def test_session_rejects_misspelled_task_before_starting(self) -> None:
         with pytest.raises(ValueError, match="did you mean 'CheckRabi'"):
             ExecutionRuntime(
-                SessionSettings(
+                RuntimeSettings(
                     username="alice",
                     chip_id="chip-1",
                     project_id="project-1",
@@ -516,7 +515,7 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
             {"CheckAdaptiveChevron": {"input": {"coarse_control_amplitude": 0.05}}}
         ),
     )
-    task = CalibOrchestrator(config)._create_task_instance("CheckAdaptiveChevron", None)
+    task = ExecutionRunner(config)._create_task_instance("CheckAdaptiveChevron", None)
     assert isinstance(task, CheckAdaptiveChevron)
 
     # What QubexTask.preprocess does for a fresh execution.

@@ -1,16 +1,16 @@
 import logging
 import time
 from datetime import datetime
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 logger = logging.getLogger(__name__)
 
@@ -31,26 +31,25 @@ class CalibrationNoteDocument(Document):
 
     """
 
-    project_id: str = Field(..., description="Owning project identifier")
-    user_id: str | None = Field(default=None, description="Creator user ID")
-    username: str = Field(..., description="Creator username snapshot")
-    chip_id: str = Field(..., description="The chip ID associated with this note")
-    execution_id: str = Field(..., description="The execution ID associated with this note")
-    task_id: str = Field(..., description="The task ID associated with this note")
-    note: dict[str, Any] = Field(..., description="The calibration note data")
-    version: int = Field(default=0, description="Version number, incremented on each update")
-    timestamp: datetime = Field(
-        default_factory=now,
-        description="The time when the note was last updated",
-    )
-    system_info: SystemInfoModel = Field(
-        default_factory=SystemInfoModel, description="The system information"
-    )
+    project_id: Annotated[str, Field(description="Owning project identifier")]
+    user_id: Annotated[str | None, Field(default=None, description="Creator user ID")]
+    username: Annotated[str, Field(description="Creator username snapshot")]
+    chip_id: Annotated[str, Field(description="The chip ID associated with this note")]
+    execution_id: Annotated[str, Field(description="The execution ID associated with this note")]
+    task_id: Annotated[str, Field(description="The task ID associated with this note")]
+    note: Annotated[dict[str, Any], Field(description="The calibration note data")]
+    version: Annotated[
+        int, Field(default=0, description="Version number, incremented on each update")
+    ]
+    timestamp: Annotated[
+        datetime, Field(default_factory=now, description="The time when the note was last updated")
+    ]
+    system_info: Annotated[
+        SystemInfoModel,
+        Field(default_factory=SystemInfoModel, description="The system information"),
+    ]
 
-    @staticmethod
-    def _user_id_for_username(username: str) -> str | None:
-        user = UserDocument.find_one({"username": username}).run()
-        return user.user_id if user else None
+    _user_id_for_username = staticmethod(user_id_for_username)
 
     class Settings:
         """Settings for the document."""
@@ -134,7 +133,7 @@ class CalibrationNoteDocument(Document):
             },
         }
 
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
 
         last_error: DuplicateKeyError | None = None
         for attempt in range(max_retries):
@@ -146,7 +145,7 @@ class CalibrationNoteDocument(Document):
                     return_document=ReturnDocument.AFTER,
                 )
                 return cast("CalibrationNoteDocument", cls.model_validate(result))
-            except DuplicateKeyError as e:  # noqa: PERF203
+            except DuplicateKeyError as e:
                 last_error = e
                 logger.warning(
                     "DuplicateKeyError on upsert attempt %d/%d for %s, retrying...",
@@ -163,6 +162,9 @@ class CalibrationNoteDocument(Document):
             max_retries,
             query,
         )
+        if last_error is None:
+            msg = "max_retries must be at least 1"
+            raise ValueError(msg)
         raise last_error
 
     model_config = ConfigDict(

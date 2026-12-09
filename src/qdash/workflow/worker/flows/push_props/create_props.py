@@ -16,7 +16,7 @@ from qdash.workflow.worker.flows.push_props.processor import _process_data
 qubit_field_map = {
     "qubit_frequency": "qubit_frequency",
     "qubit_anharmonicity": "qubit_anharmonicity",
-    # "resonator_frequency": "resonator_frequency",
+    # resonator_frequency is deliberately left out of the exported qubit properties.
     "t1": "t1",
     "t1_average": "t1_average",
     "t2_echo": "t2_echo",
@@ -72,8 +72,6 @@ def merge_properties(
                 field == "x180_gate_fidelity" and value > 1.0
             ):
                 update_if_different(field, qid, None)
-            # elif field == "qubit_frequency":
-            #     continue
             else:
                 update_if_different(field, qid, value)
     for cid, coupling in chip_props.couplings.items():

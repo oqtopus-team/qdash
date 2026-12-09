@@ -5,9 +5,9 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { ResolvedPipelineStepReferenceAnyOf } from './resolvedPipelineStepReferenceAnyOf';
+import type { ResolvedStepReference } from './resolvedStepReference';
 
 /**
  * For filters: the step and call they read, or null for the default.
  */
-export type ResolvedPipelineStepReference = ResolvedPipelineStepReferenceAnyOf | null;
+export type ResolvedPipelineStepReference = ResolvedStepReference | null;

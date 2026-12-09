@@ -219,7 +219,6 @@ docker_node_modules/
 log/
 .pnpm-store/
 qpu_data/
-docs/.vitepress/cache/
 ui/.vite/
 ui/tsconfig.tsbuildinfo
 src/qdash/workflow/images/*
@@ -255,3 +254,6 @@ tmp
 # Compiled pi package tests and release tarballs.
 packages/*/.test-dist/
 *.tgz
+
+# Task checksums of up-to-date builds and generation checks (method: checksum).
+.task/

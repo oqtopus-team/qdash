@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.api.services.pi_chat_service import (
-    approval_payload,
+from qdash.api.services.pi_chat import approval_payload
+from qdash.api.services.pi_runtime_legacy import (
     build_blocks_result,
     tool_label,
     translate,
     ui_block,
 )
+
+if TYPE_CHECKING:
+    from qdash.api.services.chat_types import RuntimeChatPayload
 
 
 async def _lines(*events: dict[str, Any]):
@@ -463,9 +466,9 @@ class TestBuildBlocksResult:
 def test_user_attachments_are_forwarded_as_turn_images(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     request = ChatRequest.model_validate(
         {
@@ -474,21 +477,20 @@ def test_user_attachments_are_forwarded_as_turn_images(monkeypatch: pytest.Monke
             "images": [{"data": "iVBORw0KGgo=", "mimeType": "image/png"}],
         }
     )
-    payload = pi_chat_service._request_payload(request, config, "alice")
+    payload = pi_chat.request_payload(request, config, "alice")
 
     assert payload["images"] == [{"data": "iVBORw0KGgo=", "mimeType": "image/png"}]
     # A turn without attachments carries no images key, so the runtime attaches nothing.
     bare = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
-    assert "images" not in pi_chat_service._request_payload(bare, config, "alice")
+    assert "images" not in pi_chat.request_payload(bare, config, "alice")
 
 
 def test_attachments_are_limited_to_supported_image_types() -> None:
-    import pytest as _pytest
     from pydantic import ValidationError
 
     from qdash.agent.contracts.models import ChatRequest
 
-    with _pytest.raises(ValidationError):
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate(
             {
                 "message": "x",
@@ -496,7 +498,7 @@ def test_attachments_are_limited_to_supported_image_types() -> None:
                 "images": [{"data": "YQ==", "mimeType": "image/gif"}],
             }
         )
-    with _pytest.raises(ValidationError):
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate(
             {
                 "message": "x",
@@ -631,7 +633,7 @@ def _sse(name: str, data: dict[str, Any]) -> str:
 
 
 def test_parse_sse_reads_this_modules_events() -> None:
-    from qdash.api.services.pi_chat_service import parse_sse
+    from qdash.api.services.pi_chat import parse_sse
 
     assert parse_sse(_sse("result", {"blocks": []})) == ("result", {"blocks": []})
     assert parse_sse(":\n\n") is None
@@ -644,7 +646,7 @@ class TestThreadReply:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from qdash.agent.config import AgentConfig, ModelConfig
-        from qdash.api.services import pi_chat_service
+        from qdash.api.services import pi_chat
 
         captured: dict[str, Any] = {}
         deleted: list[tuple[str, str]] = []
@@ -659,17 +661,17 @@ class TestThreadReply:
         async def fake_delete(username: str, session_id: str) -> None:
             deleted.append((username, session_id))
 
-        monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
-        monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", fake_delete)
+        monkeypatch.setattr(pi_chat.planner, "stream_payload", fake_stream_payload)
+        monkeypatch.setattr(pi_chat.planner, "delete_runtime_session_state", fake_delete)
         config = AgentConfig(
             enabled=True, chat_models=[ModelConfig(provider="openai-compatible", name="qwen")]
         )
 
         events = [
             event
-            async for event in pi_chat_service.thread_reply(
+            async for event in pi_chat.thread_reply(
                 username="alice",
-                auth=pi_chat_service.QDashAuth("alice-token", "p1"),
+                auth=pi_chat.QDashAuth("alice-token", "p1"),
                 config=config,
                 scope="issue",
                 instruction="Reply in the thread.",
@@ -689,7 +691,7 @@ class TestThreadReply:
         assert "[User] T1 dropped" in payload["initial_message"]
         assert "[AI] Check the fit" in payload["initial_message"]
         assert payload["initial_message"].endswith("## Latest post to answer\n\nWhy?")
-        assert captured["auth"] == pi_chat_service.QDashAuth("alice-token", "p1")
+        assert captured["auth"] == pi_chat.QDashAuth("alice-token", "p1")
         # Progress is forwarded, the completion status is not, the result comes last as a dict.
         assert [e for e in events if isinstance(e, str)] == [
             _sse("status", {"step": "tool_call", "tool": "qdash_get_task_result"})
@@ -702,7 +704,7 @@ class TestThreadReply:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat_service
+        from qdash.api.services import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             yield _sse("error", {"step": step, "detail": "runtime down"})
@@ -710,14 +712,14 @@ class TestThreadReply:
         async def fake_delete(username: str, session_id: str) -> None:
             return None
 
-        monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
-        monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", fake_delete)
+        monkeypatch.setattr(pi_chat.planner, "stream_payload", fake_stream_payload)
+        monkeypatch.setattr(pi_chat.planner, "delete_runtime_session_state", fake_delete)
 
         events = [
             event
-            async for event in pi_chat_service.thread_reply(
+            async for event in pi_chat.thread_reply(
                 username="alice",
-                auth=pi_chat_service.QDashAuth("t", "p"),
+                auth=pi_chat.QDashAuth("t", "p"),
                 config=AgentConfig(enabled=True),
                 scope="forum",
                 instruction="x",
@@ -732,7 +734,7 @@ class TestCompleteOnce:
     @pytest.mark.asyncio
     async def test_returns_the_answer_text(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat_service
+        from qdash.api.services import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             assert payload["message"] == "Extract"
@@ -744,12 +746,12 @@ class TestCompleteOnce:
         async def fake_delete(username: str, session_id: str) -> None:
             return None
 
-        monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
-        monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", fake_delete)
+        monkeypatch.setattr(pi_chat.planner, "stream_payload", fake_stream_payload)
+        monkeypatch.setattr(pi_chat.planner, "delete_runtime_session_state", fake_delete)
 
-        text = await pi_chat_service.complete_once(
+        text = await pi_chat.complete_once(
             username="alice",
-            auth=pi_chat_service.QDashAuth("t", "p"),
+            auth=pi_chat.QDashAuth("t", "p"),
             config=AgentConfig(enabled=True),
             scope="knowledge",
             prompt="Extract",
@@ -759,7 +761,7 @@ class TestCompleteOnce:
     @pytest.mark.asyncio
     async def test_raises_with_the_runtime_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from qdash.agent.config import AgentConfig
-        from qdash.api.services import pi_chat_service
+        from qdash.api.services import pi_chat
 
         async def fake_stream_payload(payload, *, step, auth, extra_result=None, recorder=None):
             yield _sse("error", {"step": step, "detail": "model error"})
@@ -767,13 +769,13 @@ class TestCompleteOnce:
         async def fake_delete(username: str, session_id: str) -> None:
             return None
 
-        monkeypatch.setattr(pi_chat_service, "stream_payload", fake_stream_payload)
-        monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", fake_delete)
+        monkeypatch.setattr(pi_chat.planner, "stream_payload", fake_stream_payload)
+        monkeypatch.setattr(pi_chat.planner, "delete_runtime_session_state", fake_delete)
 
         with pytest.raises(RuntimeError, match="model error"):
-            await pi_chat_service.complete_once(
+            await pi_chat.complete_once(
                 username="alice",
-                auth=pi_chat_service.QDashAuth("t", "p"),
+                auth=pi_chat.QDashAuth("t", "p"),
                 config=AgentConfig(enabled=True),
                 scope="knowledge",
                 prompt="Extract",
@@ -783,37 +785,36 @@ class TestCompleteOnce:
 def test_a_turns_thinking_level_overrides_the_models_configured_effort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import pytest as _pytest
     from pydantic import ValidationError
 
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m", reasoning_effort="high"))
     chosen = ChatRequest.model_validate(
         {"message": "hi", "session_id": "s1", "thinking_level": "off"}
     )
     auto = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
 
-    assert pi_chat_service._request_payload(chosen, config, "alice")["thinking_level"] == "off"
+    assert pi_chat.request_payload(chosen, config, "alice")["thinking_level"] == "off"
     # Unset ("Auto" in the UI) keeps the model's configured reasoning effort.
-    assert pi_chat_service._request_payload(auto, config, "alice")["thinking_level"] == "high"
-    with _pytest.raises(ValidationError):
+    assert pi_chat.request_payload(auto, config, "alice")["thinking_level"] == "high"
+    with pytest.raises(ValidationError):
         ChatRequest.model_validate({"message": "hi", "session_id": "s1", "thinking_level": "max"})
 
 
 def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     # The user's stored preferences come from Mongo, which this test does not run.
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     plain = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
-    assert "page_context" not in pi_chat_service._request_payload(plain, config, "alice")
+    assert "page_context" not in pi_chat.request_payload(plain, config, "alice")
     on_editor = ChatRequest.model_validate(
         {
             "message": "add T2",
@@ -825,7 +826,7 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
             },
         }
     )
-    assert pi_chat_service._request_payload(on_editor, config, "alice")["page_context"] == {
+    assert pi_chat.request_payload(on_editor, config, "alice")["page_context"] == {
         "path": "/workflow/t1",
         "title": "Workflow t1",
         "flow": {"name": "t1", "chip_id": "64Qv3", "code": "x = 1\n", "dirty": True},
@@ -847,9 +848,12 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
             },
         }
     )
-    assert pi_chat_service._request_payload(on_script, config, "alice")["page_context"][
-        "metric_script"
-    ] == {"script_id": "ms_0123456789ab", "name": "ZX90", "code": "x = 1\n", "dirty": True}
+    assert pi_chat.request_payload(on_script, config, "alice")["page_context"]["metric_script"] == {
+        "script_id": "ms_0123456789ab",
+        "name": "ZX90",
+        "code": "x = 1\n",
+        "dirty": True,
+    }
     on_dashboard = ChatRequest.model_validate(
         {
             "message": "add a ZX90 map",
@@ -860,9 +864,7 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
             },
         }
     )
-    assert pi_chat_service._request_payload(on_dashboard, config, "alice")["page_context"][
-        "dashboard"
-    ] == {
+    assert pi_chat.request_payload(on_dashboard, config, "alice")["page_context"]["dashboard"] == {
         "dashboard_id": None,
         "name": "",
         "description": None,
@@ -872,7 +874,7 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
         "code": '{"panels": []}',
         "dirty": False,
     }
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"page\.dashboard\.visibility"):
         ChatRequest.model_validate(
             {
                 "message": "share it",
@@ -884,37 +886,37 @@ def test_the_open_page_travels_with_the_turn(monkeypatch: pytest.MonkeyPatch) ->
 
 @pytest.mark.parametrize("contents", ["runtime-secret\n", ""])
 def test_runtime_headers_from_file(monkeypatch, tmp_path, contents):
-    from qdash.api.services.pi_chat_service import _runtime_headers
+    from qdash.api.services.pi_chat import runtime_headers
 
     token_file = tmp_path / "token"
     token_file.write_text(contents)
     monkeypatch.delenv("AGENT_RUNTIME_TOKEN", raising=False)
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", str(token_file))
     if contents:
-        assert _runtime_headers() == {"Authorization": "Bearer runtime-secret"}
+        assert runtime_headers() == {"Authorization": "Bearer runtime-secret"}
     else:
         with pytest.raises(RuntimeError, match="credential is unavailable"):
-            _runtime_headers()
+            runtime_headers()
 
 
 def test_runtime_headers_explicit_token_takes_precedence(monkeypatch):
-    from qdash.api.services.pi_chat_service import _runtime_headers
+    from qdash.api.services.pi_chat import runtime_headers
 
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "explicit-secret")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", "/missing/credential")
-    assert _runtime_headers() == {"Authorization": "Bearer explicit-secret"}
+    assert runtime_headers() == {"Authorization": "Bearer explicit-secret"}
 
 
 def test_runtime_headers_missing_credentials_fail_closed(monkeypatch, tmp_path):
-    from qdash.api.services.pi_chat_service import _runtime_headers
+    from qdash.api.services.pi_chat import runtime_headers
 
     monkeypatch.delenv("AGENT_RUNTIME_TOKEN", raising=False)
     monkeypatch.delenv("AGENT_RUNTIME_TOKEN_FILE", raising=False)
     with pytest.raises(RuntimeError, match="credential is unavailable"):
-        _runtime_headers()
+        runtime_headers()
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", str(tmp_path / "missing"))
     with pytest.raises(FileNotFoundError):
-        _runtime_headers()
+        runtime_headers()
 
 
 class TestSteerAndContinue:
@@ -1048,19 +1050,19 @@ class TestSteerAndContinue:
 def test_a_continue_is_forwarded_without_its_message(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     request = ChatRequest.model_validate(
         {"message": "", "session_id": "s1", "request_id": "r1", "continue_run": True}
     )
-    payload = pi_chat_service._request_payload(request, config, "alice")
+    payload = pi_chat.request_payload(request, config, "alice")
 
     assert payload["continue"] is True
     assert payload["request_id"] == "r1"
     plain = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
-    assert "continue" not in pi_chat_service._request_payload(plain, config, "alice")
+    assert "continue" not in pi_chat.request_payload(plain, config, "alice")
 
 
 class _RuntimeResponse:
@@ -1118,17 +1120,17 @@ def _fake_runtime(
 async def test_a_steer_reaches_the_runtime_with_the_users_credentials(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
-    result = await pi_chat_service.steer_runtime_turn(
+    result = await pi_chat.steer_runtime_turn(
         "alice",
         "s1",
         request_id="r1",
         turn_request_id="t1",
         message="Use Q5",
-        auth=pi_chat_service.QDashAuth("alice-token", "p1"),
+        auth=pi_chat.QDashAuth("alice-token", "p1"),
     )
 
     assert result == {"reason": None, "entry_id": None, **expected}
@@ -1155,17 +1157,17 @@ async def test_a_steer_reaches_the_runtime_with_the_users_credentials(
 async def test_a_refused_steer_raises(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected_status: int
 ) -> None:
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), [])
-    with pytest.raises(pi_chat_service.SteerRefusedError) as raised:
-        await pi_chat_service.steer_runtime_turn(
+    with pytest.raises(pi_chat.SteerRefusedError) as raised:
+        await pi_chat.steer_runtime_turn(
             "alice",
             "s1",
             request_id="r1",
             turn_request_id="t1",
             message="x",
-            auth=pi_chat_service.QDashAuth("t"),
+            auth=pi_chat.QDashAuth("t"),
         )
     assert raised.value.status_code == expected_status
 
@@ -1186,12 +1188,12 @@ async def test_a_refused_steer_raises(
 async def test_a_steer_status_only_reads_and_never_sends_the_message(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
-    result = await pi_chat_service.steer_runtime_status(
-        "alice", "s1", request_id="r1", auth=pi_chat_service.QDashAuth("alice-token", "p1")
+    result = await pi_chat.steer_runtime_status(
+        "alice", "s1", request_id="r1", auth=pi_chat.QDashAuth("alice-token", "p1")
     )
 
     assert result == {"reason": None, "entry_id": None, **expected}
@@ -1214,12 +1216,12 @@ async def test_a_steer_status_only_reads_and_never_sends_the_message(
 async def test_a_refused_steer_status_raises(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected_status: int
 ) -> None:
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), [])
-    with pytest.raises(pi_chat_service.SteerRefusedError) as raised:
-        await pi_chat_service.steer_runtime_status(
-            "alice", "s1", request_id="r1", auth=pi_chat_service.QDashAuth("t", "p2")
+    with pytest.raises(pi_chat.SteerRefusedError) as raised:
+        await pi_chat.steer_runtime_status(
+            "alice", "s1", request_id="r1", auth=pi_chat.QDashAuth("t", "p2")
         )
     assert raised.value.status_code == expected_status
 
@@ -1275,12 +1277,12 @@ async def test_a_refused_steer_status_raises(
 async def test_the_running_turn_is_read_for_the_user_and_project(
     monkeypatch: pytest.MonkeyPatch, status_code: int, body: Any, expected: dict[str, Any]
 ) -> None:
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, body), sent)
-    result = await pi_chat_service.active_runtime_turn(
-        "alice", "s1", auth=pi_chat_service.QDashAuth("alice-token", "p1")
+    result = await pi_chat.active_runtime_turn(
+        "alice", "s1", auth=pi_chat.QDashAuth("alice-token", "p1")
     )
 
     assert result == expected
@@ -1306,7 +1308,7 @@ async def test_an_unreachable_runtime_reports_the_turn_unavailable(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     errors: dict[str, Exception] = {
         "connect": httpx.ConnectError("down"),
@@ -1317,9 +1319,10 @@ async def test_an_unreachable_runtime_reports_the_turn_unavailable(
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
     _failing_runtime(monkeypatch, errors[error])
     # An outage is never the runtime's answer that nothing runs.
-    assert await pi_chat_service.active_runtime_turn(
-        "alice", "s1", auth=pi_chat_service.QDashAuth("t", "p1")
-    ) == {"running": False, "unavailable": True}
+    assert await pi_chat.active_runtime_turn("alice", "s1", auth=pi_chat.QDashAuth("t", "p1")) == {
+        "running": False,
+        "unavailable": True,
+    }
 
 
 def _failing_runtime(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
@@ -1347,18 +1350,18 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import (
+    from qdash.api.services import pi_chat
+    from qdash.api.services.agent_chat import (
         BranchRefusedError,
         ForkSettledError,
     )
 
     # The store generation is read from MongoDB; this test is about the runtime call only.
-    monkeypatch.setattr(pi_chat_service, "store_generation", lambda _user, _store: "g1")
+    monkeypatch.setattr(pi_chat.runtime, "store_generation", lambda _user, _store: "g1")
 
     async def fork() -> Any:
-        return await pi_chat_service.fork_runtime_branch(
-            "alice", "s1", None, "5", "b1", auth=pi_chat_service.QDashAuth("t", "p1")
+        return await pi_chat.fork_runtime_branch(
+            "alice", "s1", None, "5", "b1", auth=pi_chat.QDashAuth("t", "p1")
         )
 
     # A refusal: the runtime created nothing.
@@ -1383,8 +1386,8 @@ async def test_a_fork_failure_says_whether_the_request_may_still_run(
 async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import RuntimeTarget
+    from qdash.api.services import pi_chat
+    from qdash.api.services.agent_chat import RuntimeTarget
 
     answers = [False, True]
     deletes: list[tuple[str, str | None]] = []
@@ -1398,18 +1401,16 @@ async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it
         aborts.append((username, session_id, target))
         return "stopped"
 
-    monkeypatch.setattr(pi_chat_service, "delete_runtime_session_state", delete)
-    monkeypatch.setattr(pi_chat_service, "abort_runtime_turn", abort)
+    monkeypatch.setattr(pi_chat.runtime, "delete_runtime_session_state", delete)
+    monkeypatch.setattr(pi_chat.runtime, "abort_runtime_turn", abort)
     chats = [("b1", RuntimeTarget("s1", "7", "g1"))]
-    assert await pi_chat_service.remove_runtime_store(
-        "alice", "s1", "g1", chats, attempts=3, retry_delay=0
-    )
+    assert await pi_chat.remove_runtime_store("alice", "s1", "g1", chats, attempts=3, retry_delay=0)
     # Every attempt, a retry included, removes only the generation it was given.
     assert deletes == [("s1", "g1"), ("s1", "g1")]
     assert aborts == [("alice", "b1", RuntimeTarget("s1", "7", "g1"))]
     # Still held after every attempt: reported, so the deleted chat is kept for a retry.
     answers[:] = [False, False]
-    assert not await pi_chat_service.remove_runtime_store(
+    assert not await pi_chat.remove_runtime_store(
         "alice", "s1", "g1", chats, attempts=2, retry_delay=0
     )
 
@@ -1422,14 +1423,12 @@ async def test_a_store_held_by_a_deleted_chats_turn_is_removed_after_stopping_it
 async def test_stopping_a_turn_reports_what_the_runtime_confirmed(
     monkeypatch: pytest.MonkeyPatch, status_code: int, expected: str
 ) -> None:
-    from qdash.api.services import pi_chat_service
-    from qdash.api.services.agent_chat_session_service import RuntimeTarget
+    from qdash.api.services import pi_chat
+    from qdash.api.services.agent_chat import RuntimeTarget
 
     sent: list[dict[str, Any]] = []
     _fake_runtime(monkeypatch, _RuntimeResponse(status_code, {}), sent)
-    outcome = await pi_chat_service.abort_runtime_turn(
-        "alice", "b1", RuntimeTarget("s1", "7", "g1")
-    )
+    outcome = await pi_chat.abort_runtime_turn("alice", "b1", RuntimeTarget("s1", "7", "g1"))
     assert outcome == expected
     # Exactly that chat: its store, that incarnation of it, and its conversation.
     assert sent[0]["json"] == {
@@ -1442,17 +1441,17 @@ async def test_stopping_a_turn_reports_what_the_runtime_confirmed(
     assert "X-QDash-Token" not in sent[0]["headers"]
     # A deleted chat's stop also asks for work its store kept, with the user's credentials.
     sent.clear()
-    await pi_chat_service.abort_runtime_turn(
+    await pi_chat.abort_runtime_turn(
         "alice",
         "b1",
         RuntimeTarget("s1", "7", "g1"),
-        stored_with=pi_chat_service.QDashAuth("alice-token", "p1"),
+        stored_with=pi_chat.QDashAuth("alice-token", "p1"),
     )
     assert sent[0]["json"]["include_stored"] is True
     assert sent[0]["headers"]["X-QDash-Token"] == "alice-token"
     # A stop naming its turn is forwarded with it, so the runtime spares a newer turn.
     sent.clear()
-    await pi_chat_service.abort_runtime_turn(
+    await pi_chat.abort_runtime_turn(
         "alice", "b1", RuntimeTarget("s1", "7", "g1"), turn_request_id="t1"
     )
     assert sent[0]["json"]["turn_request_id"] == "t1"
@@ -1464,28 +1463,28 @@ async def test_a_stop_the_runtime_never_answered_is_unknown(
 ) -> None:
     import httpx
 
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
     _failing_runtime(monkeypatch, httpx.ConnectError("down"))
-    assert await pi_chat_service.abort_runtime_turn("alice", "s1") == "unknown"
+    assert await pi_chat.abort_runtime_turn("alice", "s1") == "unknown"
 
 
 def test_a_reattach_is_forwarded_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     request = ChatRequest.model_validate(
         {"message": "calibrate Q0", "session_id": "s1", "request_id": "r1", "reattach": True}
     )
-    payload = pi_chat_service._request_payload(request, config, "alice")
+    payload = pi_chat.request_payload(request, config, "alice")
 
     assert payload["reattach"] is True
     assert payload["request_id"] == "r1"
     plain = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
-    assert "reattach" not in pi_chat_service._request_payload(plain, config, "alice")
+    assert "reattach" not in pi_chat.request_payload(plain, config, "alice")
 
 
 class TestStreamLoss:
@@ -1530,8 +1529,19 @@ def _mock_runtime(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "runtime-token")
 
 
-async def _stream_payload(payload: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
-    from qdash.api.services.pi_chat_service import QDashAuth, stream_payload
+_REATTACH: RuntimeChatPayload = {
+    "owner_id": "alice",
+    "conversation_id": "s1",
+    "request_id": "r1",
+    "message": "",
+    "model": {"provider": "openai", "name": "gpt-test"},
+    "thinking_level": None,
+    "reattach": True,
+}
+
+
+async def _stream_payload(payload: RuntimeChatPayload) -> list[tuple[str, dict[str, Any]]]:
+    from qdash.api.services.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
     return [
@@ -1551,7 +1561,7 @@ async def test_a_dropped_runtime_connection_is_reported_as_stream_lost(
         raise httpx.RemoteProtocolError("peer closed connection", request=request)
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     assert events[-1][0] == "error"
     assert events[-1][1]["code"] == "stream_lost"
@@ -1572,9 +1582,9 @@ async def test_a_reattach_to_an_unknown_turn_is_turn_not_found(
         )
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
-    assert sent == [{"request_id": "r1", "reattach": True}]
+    assert sent == [_REATTACH]
     assert events == [
         (
             "error",
@@ -1599,7 +1609,7 @@ async def test_a_reattach_whose_turn_end_is_unsettled_is_retryable(
         )
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     assert events == [
         (
@@ -1628,7 +1638,7 @@ async def test_a_reattached_stream_replays_the_resumed_turn_to_its_result(
         return httpx.Response(200, text=body, headers={"Content-Type": "application/x-ndjson"})
 
     _mock_runtime(monkeypatch, handler)
-    events = await _stream_payload({"request_id": "r1", "reattach": True})
+    events = await _stream_payload(_REATTACH)
 
     names = [name for name, _ in events]
     assert names == ["tool_start", "status", "tool_end", "status", "delta", "status", "result"]
@@ -1640,13 +1650,13 @@ def test_a_turns_start_is_forwarded_only_with_the_turn(monkeypatch: pytest.Monke
 
     from qdash.agent.config import AgentConfig, ModelConfig
     from qdash.agent.contracts.models import ChatRequest
-    from qdash.api.services import pi_chat_service
+    from qdash.api.services import pi_chat
 
-    monkeypatch.setattr(pi_chat_service, "user_instructions", lambda _username: None)
+    monkeypatch.setattr(pi_chat.payload, "user_instructions", lambda _username: None)
     config = AgentConfig(model=ModelConfig(provider="vllm", name="m"))
     start = {"index": 3, "digest": "0123456789abcdef"}
     sent = ChatRequest.model_validate({"message": "hi", "session_id": "s1", "turn_start": start})
-    assert pi_chat_service._request_payload(sent, config, "alice")["turn_start"] == start
+    assert pi_chat.request_payload(sent, config, "alice")["turn_start"] == start
     # A reattach submits nothing, and so names no start either.
     reattach = ChatRequest.model_validate(
         {
@@ -1657,9 +1667,9 @@ def test_a_turns_start_is_forwarded_only_with_the_turn(monkeypatch: pytest.Monke
             "turn_start": start,
         }
     )
-    assert "turn_start" not in pi_chat_service._request_payload(reattach, config, "alice")
+    assert "turn_start" not in pi_chat.request_payload(reattach, config, "alice")
     plain = ChatRequest.model_validate({"message": "hi", "session_id": "s1"})
-    assert "turn_start" not in pi_chat_service._request_payload(plain, config, "alice")
+    assert "turn_start" not in pi_chat.request_payload(plain, config, "alice")
     for bad in ({"index": -1, "digest": "0123456789abcdef"}, {"index": 0, "digest": "XYZ"}):
         with pytest.raises(ValidationError):
             ChatRequest.model_validate({"message": "hi", "session_id": "s1", "turn_start": bad})

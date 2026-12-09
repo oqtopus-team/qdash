@@ -18,7 +18,7 @@ from fastapi import HTTPException
 
 if TYPE_CHECKING:
     from qdash.agent.contracts import InvestigationTarget
-    from qdash.api.services.execution_service import ExecutionService
+    from qdash.api.services.execution import ExecutionService
     from qdash.api.services.source_access_service import SourceAccessService, SourceRoot
     from qdash.api.services.task_service import TaskService
 
@@ -64,9 +64,9 @@ def _field(value: Any) -> str:
 
 
 def _revision_line(root: SourceRoot) -> str:
-    version = f" {root.version}" if root.version else ""
-    if root.revision:
-        dirty = " with uncommitted local changes" if root.dirty else ""
+    version = f" {root.version}" if root.version is not None and root.version != "" else ""
+    if root.revision is not None and root.revision != "":
+        dirty = " with uncommitted local changes" if root.dirty is True else ""
         revision = f"revision `{root.revision}` (from {root.revision_source}){dirty}"
     else:
         revision = "revision unknown"
@@ -78,13 +78,15 @@ def _source_section(source: SourceAccessService) -> str:
     lines = ["## Source you can read", ""]
     if roots:
         lines += [
-            "Search with `qdash_search_source` (literal text, or `mode: path` for file "
-            "names) and read with `qdash_read_source` (a path inside a root, or a path "
-            "exactly as a traceback prints it), for example "
-            '`qdash_read_source {"path": "qdash/workflow/engine/task/executor.py"}` or '
-            '`{"root": "qdash", "path": "workflow/engine/task/executor.py"}`. They are '
-            "read-only. `qdash_query` `files_tree` and `file_content` cover only the "
-            "calibration config directory; never use them for source. Available roots:",
+            (
+                "Search with `qdash_search_source` (literal text, or `mode: path` for file "
+                "names) and read with `qdash_read_source` (a path inside a root, or a path "
+                "exactly as a traceback prints it), for example "
+                '`qdash_read_source {"path": "qdash/workflow/engine/task/executor.py"}` or '
+                '`{"root": "qdash", "path": "workflow/engine/task/executor.py"}`. They are '
+                "read-only. `qdash_query` `files_tree` and `file_content` cover only the "
+                "calibration config directory; never use them for source. Available roots:"
+            ),
             "",
             *(_revision_line(root) for root in roots),
         ]
@@ -103,10 +105,12 @@ def _source_section(source: SourceAccessService) -> str:
         ]
     lines += [
         "",
-        "QDash does not record which source revision an execution ran with. You cannot "
-        "establish that the source above matches the code that produced this failure: "
-        "say so when you cite it, and treat a mismatch between the traceback and the "
-        "source (missing lines, different names) as a sign of a different revision.",
+        (
+            "QDash does not record which source revision an execution ran with. You cannot "
+            "establish that the source above matches the code that produced this failure: "
+            "say so when you cite it, and treat a mismatch between the traceback and the "
+            "source (missing lines, different names) as a sign of a different revision."
+        ),
     ]
     return "\n".join(lines)
 
@@ -164,11 +168,17 @@ class AgentInvestigationService:
     def _execution_task(execution: Any, target: InvestigationTarget) -> Any | None:
         """The execution's own record of the task, for a task without a result."""
         for task in execution.task or []:
-            if target.task_id and task.task_id == target.task_id:
+            if (
+                target.task_id is not None
+                and target.task_id != ""
+                and task.task_id == target.task_id
+            ):
                 return task
-        if target.task_name:
+        if target.task_name is not None and target.task_name != "":
             for task in execution.task or []:
-                if task.name == target.task_name and (not target.qid or task.qid == target.qid):
+                if task.name == target.task_name and (
+                    target.qid is None or target.qid == "" or task.qid == target.qid
+                ):
                     return task
         return None
 
@@ -227,8 +237,9 @@ class AgentInvestigationService:
             sections.append("")
 
         has_task_result = False
-        if target.task_id or target.task_name:
-            result = self._task_result(project_id, target.task_id) if target.task_id else None
+        task_id = target.task_id if target.task_id != "" else None
+        if task_id is not None or (target.task_name is not None and target.task_name != ""):
+            result = self._task_result(project_id, task_id) if task_id is not None else None
             sections += ["## Task", ""]
             if result is not None:
                 if result.execution_id != target.execution_id:
@@ -278,8 +289,10 @@ class AgentInvestigationService:
 
         if not has_logs:
             sections += [
-                "No logs were recorded for this failure. Use `qdash_get_execution` for "
-                "what else QDash holds about it before reading code.",
+                (
+                    "No logs were recorded for this failure. Use `qdash_get_execution` for "
+                    "what else QDash holds about it before reading code."
+                ),
                 "",
             ]
 

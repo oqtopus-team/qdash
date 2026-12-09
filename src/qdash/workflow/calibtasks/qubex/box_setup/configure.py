@@ -1,6 +1,8 @@
+import logging
 from typing import ClassVar, get_args
 
 from qubex.typing import ConfigurationMode
+from typing_extensions import override
 
 from qdash.datamodel.task import (
     InputParameterSpec,
@@ -14,6 +16,9 @@ from qdash.workflow.calibtasks.base import (
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.engine.backend.qubex import QubexBackend
+from qdash.workflow.logging_config import run_logger
+
+logger = logging.getLogger(__name__)
 
 
 class Configure(QubexTask):
@@ -49,11 +54,13 @@ class Configure(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
 
@@ -68,7 +75,9 @@ class Configure(QubexTask):
             raise ValueError(f"Unsupported configuration_mode: {mode!r}")
 
         label = self.get_qubit_label(backend, qid)
-        print(f"[{self.name}] Loading system_manager for {label} (qid={qid}, mode={mode})")
+        run_logger(logger).info(
+            f"[{self.name}] Loading system_manager for {label} (qid={qid}, mode={mode})"
+        )
         resonator_label = exp.get_resonator_label(int(qid))
         port = exp.targets[resonator_label].channel.port
         labels = [
@@ -91,7 +100,7 @@ class Configure(QubexTask):
             for target in exp.experiment_system.gen_targets.values()
             if target.qubit == label and target.channel.port.box_id in exp.box_ids
         )
-        print(
+        run_logger(logger).info(
             f"[{self.name}] Pushing system_manager for {label} "
             f"(box_ids={exp.box_ids}, target_labels={target_labels})"
         )
@@ -101,7 +110,7 @@ class Configure(QubexTask):
             parallel=False,
             target_labels=target_labels,
         )
-        print(f"[{self.name}] Done for {label}")
+        run_logger(logger).info(f"[{self.name}] Done for {label}")
         self.save_calibration(backend)
         return RunResult(raw_result=None)
 
@@ -131,6 +140,7 @@ class ConfigureEF(Configure):
         ),
     }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         mode = self.run_parameters["configuration_mode"].value
         if mode not in ("ge-ef-cr", "ge-ef-fh"):

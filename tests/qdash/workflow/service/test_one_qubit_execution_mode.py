@@ -15,9 +15,8 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service import strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
-    CustomOneQubit,
-    OneQubitCheck,
-    OneQubitFineTune,
+    ConfigureAll,
+    OneQubit,
 )
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets
@@ -25,19 +24,17 @@ from tests.qdash.workflow.calibration_session_fake import install_fake_session
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]
 RABI = [TaskCall(name="CheckRabi")]
 
 STEP_BUILDERS = [
-    lambda **kw: CustomOneQubit(tasks=RABI, **kw),
-    lambda **kw: OneQubitCheck(tasks=RABI, **kw),
-    lambda **kw: OneQubitFineTune(tasks=RABI, **kw),
+    lambda **kw: OneQubit(tasks=RABI, **kw),
     lambda **kw: BringUp(tasks=RABI, **kw),
 ]
-STEP_IDS = ["CustomOneQubit", "OneQubitCheck", "OneQubitFineTune", "BringUp"]
+STEP_IDS = ["OneQubit", "BringUp"]
 
 
 # ---------------------------------------------------------------------------
@@ -56,9 +53,9 @@ def test_registry_maps_every_execution_mode_to_its_strategy() -> None:
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
-def test_get_strategy_returns_the_registered_strategy(mode: str) -> None:
+def test_get_strategy_returns_the_registered_strategy(mode: OneQubitExecutionMode) -> None:
     strategy = strategy_module.get_one_qubit_strategy(mode)
-    assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]  # type: ignore[index]
+    assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]
 
 
 @pytest.mark.parametrize("value", [*REMOVED, "fast"])
@@ -73,9 +70,7 @@ def test_get_strategy_rejects_removed_and_unknown_names(value: str) -> None:
 
 
 def test_step_defaults_are_unchanged() -> None:
-    assert CustomOneQubit(tasks=RABI).execution_mode == "parallel_by_round"
-    assert OneQubitCheck().execution_mode == "parallel_by_round"
-    assert OneQubitFineTune().execution_mode == "parallel_by_round"
+    assert OneQubit(tasks=RABI).execution_mode == "parallel_by_round"
     assert BringUp().execution_mode == "parallel_by_mux"
 
 
@@ -99,9 +94,9 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
 
 
 def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
-    assert CustomOneQubit(tasks=RABI).connect_parent_backend is False
-    assert CustomOneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
-    assert CustomOneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
+    assert OneQubit(tasks=RABI).connect_parent_backend is False
+    assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
+    assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
@@ -123,7 +118,7 @@ def test_execute_dispatches_the_strategy_of_its_mode(
     monkeypatch.setattr("qdash.workflow.service.steps.one_qubit.get_run_logger", lambda: logger)
     session = SimpleNamespace(chip_id="64Qv3", plan_digest=None)
 
-    OneQubitCheck(tasks=RABI, execution_mode=mode).execute(
+    OneQubit(tasks=RABI, execution_mode=mode).execute(
         cast("ExecutionRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
     )
 
@@ -141,6 +136,8 @@ TEMPLATES = {
     "fake_backend": ("fake_calibration", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
     "box_setup": ("box_setup", {"mux_ids": [0]}),
+    "bringupv2": ("bringupv2", {"mux_ids": [0]}),
+    "bringupv3": ("bringupv3", {"mux_ids": [0]}),
 }
 
 
@@ -164,7 +161,9 @@ def _template(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
 
     def run(**kwargs: Any) -> str:
         steps = fn(username="alice", chip_id="64Q", **TEMPLATES[name][1], **kwargs)
-        return str(steps[0].execution_mode)
+        # ConfigureAll has no execution mode; the first measurement step carries it.
+        measured = next(step for step in steps if not isinstance(step, ConfigureAll))
+        return str(measured.execution_mode)
 
     return run
 

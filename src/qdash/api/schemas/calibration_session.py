@@ -36,6 +36,7 @@ from qdash.datamodel.run import (  # noqa: TC001 - pydantic fields
     RunFlowEndState,
     RunFlowStatus,
 )
+from qdash.datamodel.run_triage import RunTriageState  # noqa: TC001 - pydantic field
 
 
 class CreateCalibrationSessionRequest(BaseModel):
@@ -186,6 +187,20 @@ class CalibrationPipelineRunResponse(BaseModel):
         default=None, description="The first step's execution, as returned at dispatch"
     )
     error: str = ""
+    plan_id: str | None = Field(
+        default=None,
+        description=(
+            "For a run of a stored calibration pipeline plan: the plan it carries out; null "
+            "for a run requested with a spec"
+        ),
+    )
+    review_digest: str | None = Field(
+        default=None,
+        description=(
+            "For a run of a stored plan: the review digest the request approved and the run "
+            "carries out; null for a run requested with a spec"
+        ),
+    )
     requested_at: datetime
     updated_at: datetime
     pipeline: PipelineProgress | None = Field(
@@ -199,6 +214,13 @@ class CalibrationPipelineRunResponse(BaseModel):
         description=(
             "Every step execution of the run on the chip, oldest first: those the worker "
             "stamped with the run, or, for older runs, those of its flow run"
+        ),
+    )
+    triage: RunTriageState | None = Field(
+        default=None,
+        description=(
+            "The run's post-run Agent triage: its configuration, status, flagged tasks, "
+            "Agent chat, and summary; null for a run without one"
         ),
     )
 

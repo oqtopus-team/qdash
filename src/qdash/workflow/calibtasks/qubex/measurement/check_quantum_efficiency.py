@@ -11,7 +11,10 @@ import numpy as np
 import numpy.typing as npt
 from qubex.core import DataModel
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
+from typing_extensions import override
 
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -19,6 +22,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -89,41 +93,28 @@ class CheckQuantumEfficiency(QubexTask):
             ),
         ),
     )
-    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
+        ),
+        params.readout_frequency.required(
+            fallback_parameter_names=("resonator_frequency",), greater_than=0
+        ).with_description("Calibrated readout frequency"),
+        params.readout_amplitude.required(greater_than=0, less_than_or_equal=1).with_description(
+            "Calibrated readout amplitude"
+        ),
+        params.hpi_amplitude.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse amplitude"
+        ),
+        params.hpi_duration.required(greater_than=0).with_description(
+            "Calibrated half-pi pulse duration"
+        ),
         **required_rabi_normalization_inputs(),
-        "control_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("qubit_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated GE control frequency",
-        ),
-        "readout_frequency": InputParameterSpec.required_database(
-            fallback_parameter_names=("resonator_frequency",),
-            unit="GHz",
-            greater_than=0,
-            description="Calibrated readout frequency",
-        ),
-        "readout_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            less_than_or_equal=1,
-            description="Calibrated readout amplitude",
-        ),
-        "hpi_amplitude": InputParameterSpec.required_database(
-            unit="a.u.",
-            greater_than=0,
-            description="Calibrated half-pi pulse amplitude",
-        ),
-        "hpi_duration": InputParameterSpec.required_database(
-            unit="ns",
-            greater_than=0,
-            description="Calibrated half-pi pulse duration",
-        ),
-    }
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "amplitude_range": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="list",
             default=None,
             description=(
@@ -132,24 +123,21 @@ class CheckQuantumEfficiency(QubexTask):
             ),
         ),
         "shots": RunParameterSpec(
-            unit="a.u.",
+            unit=Unit.au,
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Shots per Ramsey phase and readout-state measurement",
         ),
         "interval": RunParameterSpec(
-            unit="ns",
+            unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
         ),
     }
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "quantum_efficiency": OutputParameterSpec(
-            unit="a.u.",
-            description="Fit-based readout-chain quantum efficiency",
-        ),
-    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.quantum_efficiency,
+    )
 
     def _amplitude_range(self) -> np.ndarray | None:
         parameter = self.run_parameters["amplitude_range"]
@@ -183,6 +171,7 @@ class CheckQuantumEfficiency(QubexTask):
             "save_image": False,
         }
 
+    @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         """Run Qubex quantum-efficiency measurement with calibrated context."""
         from qubex.contrib import quantum_efficiency_measurement
@@ -210,6 +199,7 @@ class CheckQuantumEfficiency(QubexTask):
             raise TypeError(f"Quantum-efficiency result field {name!r} must be a mapping")
         return value
 
+    @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
         data = self._mapping(run_result.raw_result.data, "data")
@@ -262,6 +252,7 @@ class CheckQuantumEfficiency(QubexTask):
         )
         return [artifact]
 
+    @override
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:

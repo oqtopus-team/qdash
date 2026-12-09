@@ -2,7 +2,7 @@
 
 The server records every turn itself, whoever watches it, so the transcript a
 chat shows after a reload is the one the server saved. This is the server's
-copy of the fold the chat page does (``ui/src/lib/agentChatStream.ts`` and
+copy of the fold the chat page does (``ui/src/lib/agentChat/agentChatStream.ts`` and
 ``runTurn`` in ``AgentChatSessionContext.tsx``): the same trace steps, the
 same limits on what is stored, and the same message shapes, so the page renders
 a saved answer exactly like one it folded itself. Kept free of I/O.
@@ -11,13 +11,31 @@ a saved answer exactly like one it folded itself. Kept free of I/O.
 from __future__ import annotations
 
 import json
+import math
 import time
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSteer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Unpack
+
+    from qdash.api.services.chat_types import (
+        BlocksResultDict,
+        ClassificationOutcome,
+        ContentBlock,
+        JsonObject,
+        RankedCategoryDict,
+        Step,
+        ThinkingStepDict,
+        ToolCallDict,
+        ToolClassificationDict,
+        ToolEvaluationDict,
+        ToolStepDict,
+        TraceDict,
+        UnfinishedAnswerDict,
+    )
 
 # Bound what a single message adds to the stored session document (as the page does).
 MAX_PERSISTED_THINKING = 20_000
@@ -30,20 +48,22 @@ MAX_PERSISTED_WRITE_ARGS = 64_000
 
 TurnEnd = Literal["completed", "failed", "stopped", "noop"]
 
-_CLASSIFICATION_OUTCOMES = {"classified", "ambiguous", "failed"}
+_CLASSIFICATION_OUTCOMES: frozenset[ClassificationOutcome] = frozenset(
+    ("classified", "ambiguous", "failed")
+)
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def to_json(value: Any) -> str:
+def to_json(value: object) -> str:
     """JSON as the page writes it (``JSON.stringify``): compact, non-ASCII kept."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 # ---------------------------------------------------------------------------
-# Transcript digest (``transcriptDigest`` in ui/src/lib/agentObservedTurn.ts)
+# Transcript digest (``transcriptDigest`` in ui/src/lib/agentChat/agentObservedTurn.ts)
 # ---------------------------------------------------------------------------
 
 
@@ -79,7 +99,9 @@ def transcript_digest(messages: list[AgentChatMessage]) -> str:
                 [
                     m.role,
                     f"@turn:{m.turn_request_id}"
-                    if m.role == "assistant" and m.turn_request_id
+                    if m.role == "assistant"
+                    and m.turn_request_id is not None
+                    and m.turn_request_id != ""
                     else m.content,
                     1 if m.steer else 0,
                 ]
@@ -90,17 +112,19 @@ def transcript_digest(messages: list[AgentChatMessage]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Trace steps (camelCase keys: they are stored for the page as it stores them)
+# Trace steps (camelCase keys: they are stored for the page as it stores them;
+# their shapes are in ``chat_types``)
 # ---------------------------------------------------------------------------
-
-Step = dict[str, Any]
 
 
 def _close_thinking(steps: list[Step], now: int) -> list[Step]:
-    return [
-        {**s, "endedAt": now} if s["kind"] == "thinking" and "endedAt" not in s else s
-        for s in steps
-    ]
+    closed: list[Step] = []
+    for s in steps:
+        if s["kind"] == "thinking" and "endedAt" not in s:
+            closed.append({**s, "endedAt": now})
+        else:
+            closed.append(s)
+    return closed
 
 
 def _close_open_steps(steps: list[Step], now: int) -> list[Step]:
@@ -147,13 +171,13 @@ def interrupted_content(content: str, now: int | None = None) -> str | None:
     return to_json(payload)
 
 
-def _tool_evaluation(value: Any) -> dict[str, Any] | None:
+def _tool_evaluation(value: object) -> ToolEvaluationDict | None:
     if not isinstance(value, dict):
         return None
     prompt = value.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return None
-    result: dict[str, Any] = {"prompt": prompt}
+    result: ToolEvaluationDict = {"prompt": prompt}
     if isinstance(value.get("model"), str) and value["model"]:
         result["model"] = value["model"]
     if value.get("fallback") is True:
@@ -165,16 +189,17 @@ def _tool_evaluation(value: Any) -> dict[str, Any] | None:
     return result
 
 
-def _is_probability(value: Any) -> bool:
+def _is_probability(value: object) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
-        and value == value  # not NaN
+        # Only a float can be NaN; math.isnan() overflows on a huge int.
+        and not (isinstance(value, float) and math.isnan(value))
         and 0 <= value <= 1
     )
 
 
-def _tool_classification(value: Any) -> dict[str, Any] | None:
+def _tool_classification(value: object) -> ToolClassificationDict | None:
     if not isinstance(value, dict):
         return None
     classifier = value.get("classifier")
@@ -183,15 +208,19 @@ def _tool_classification(value: Any) -> dict[str, Any] | None:
         return None
     if outcome not in _CLASSIFICATION_OUTCOMES:
         return None
-    result: dict[str, Any] = {"classifier": classifier, "outcome": outcome}
+    result: ToolClassificationDict = {"classifier": classifier, "outcome": outcome}
     if isinstance(value.get("category"), str) and value["category"]:
         result["category"] = value["category"]
     if _is_probability(value.get("probability")):
         result["probability"] = value["probability"]
     margin = value.get("margin")
-    if isinstance(margin, (int, float)) and not isinstance(margin, bool) and margin == margin:
+    if (
+        isinstance(margin, (int, float))
+        and not isinstance(margin, bool)
+        and not (isinstance(margin, float) and math.isnan(margin))
+    ):
         result["margin"] = margin
-    ranked = [
+    ranked: list[RankedCategoryDict] = [
         {"category": e["category"], "probability": e["probability"]}
         for e in value.get("probabilities") or []
         if isinstance(e, dict)
@@ -236,42 +265,44 @@ class LiveTurn:
 
     def __init__(self, started_at: int, clock: Callable[[], int]) -> None:
         self.steps: list[Step] = []
-        self.blocks: list[dict[str, Any]] = []
+        self.blocks: list[ContentBlock] = []
         self.started_at = started_at
         self._clock = clock
 
-    def append_delta(self, kind: str, text: str) -> None:
+    def append_delta(self, kind: Literal["text", "thinking"], text: str) -> None:
         last = self.steps[-1] if self.steps else None
-        if last is not None and last["kind"] == kind:
+        if last is not None and last["kind"] == "text" and kind == "text":
+            self.steps[-1] = {**last, "text": last["text"] + text}
+            return
+        if last is not None and last["kind"] == "thinking" and kind == "thinking":
             self.steps[-1] = {**last, "text": last["text"] + text}
             return
         now = self._clock()
         self.steps = _close_thinking(self.steps, now)
         self.steps.append(
-            {"kind": kind, "text": text}
+            {"kind": "text", "text": text}
             if kind == "text"
-            else {"kind": kind, "text": text, "startedAt": now}
+            else {"kind": "thinking", "text": text, "startedAt": now}
         )
 
-    def start_draft(self, payload: dict[str, Any]) -> None:
+    def start_draft(self, payload: JsonObject) -> None:
         now = self._clock()
         tool = str(payload.get("tool") or "")
         index = payload.get("index")
+        draft: ToolStepDict = {
+            "kind": "tool",
+            "id": payload.get("id") or f"draft-{tool}-{index}-{now}",
+            "tool": tool,
+            "label": payload.get("label") or tool,
+            "status": "drafting",
+            "startedAt": now,
+            "draft": {},
+            "draftIndex": index,
+        }
         self.steps = _close_thinking(self.steps, now)
-        self.steps.append(
-            {
-                "kind": "tool",
-                "id": payload.get("id") or f"draft-{tool}-{index}-{now}",
-                "tool": tool,
-                "label": payload.get("label") or tool,
-                "status": "drafting",
-                "startedAt": now,
-                "draft": {},
-                "draftIndex": index,
-            }
-        )
+        self.steps.append(draft)
 
-    def append_args_delta(self, payload: dict[str, Any]) -> None:
+    def append_args_delta(self, payload: JsonObject) -> None:
         delta = payload.get("delta")
         path = payload.get("path")
         if not isinstance(delta, str) or not delta or not isinstance(path, list):
@@ -281,7 +312,7 @@ class LiveTurn:
             s = self.steps[i]
             if (
                 s["kind"] == "tool"
-                and s.get("status") == "drafting"
+                and s["status"] == "drafting"
                 and s.get("draftIndex") == payload.get("index")
             ):
                 draft = dict(s.get("draft") or {})
@@ -289,7 +320,7 @@ class LiveTurn:
                 self.steps[i] = {**s, "draft": draft}
                 return
 
-    def start_tool(self, payload: dict[str, Any]) -> None:
+    def start_tool(self, payload: JsonObject) -> None:
         now = self._clock()
         call_id = payload.get("id")
         tool = str(payload.get("tool") or "")
@@ -297,7 +328,7 @@ class LiveTurn:
         same_tool = -1
         for i in range(len(self.steps) - 1, -1, -1):
             s = self.steps[i]
-            if s["kind"] != "tool" or s.get("status") != "drafting":
+            if s["kind"] != "tool" or s["status"] != "drafting":
                 continue
             if call_id is not None and s["id"] == call_id:
                 idx = i
@@ -310,7 +341,7 @@ class LiveTurn:
                 same_tool = i
         if idx == -1:
             idx = same_tool
-        running: Step = {
+        running: ToolCallDict = {
             "id": call_id if call_id is not None else f"{tool}-{now}",
             "tool": tool,
             "label": payload.get("label") or tool,
@@ -318,21 +349,24 @@ class LiveTurn:
         }
         if payload.get("args") is not None:
             running["args"] = payload["args"]
-        if idx != -1:
-            rest = {k: v for k, v in self.steps[idx].items() if k not in ("draft", "draftIndex")}
+        drafted = self.steps[idx] if idx != -1 else None
+        if drafted is not None and drafted["kind"] == "tool":
+            rest = drafted.copy()
+            rest.pop("draft", None)
+            rest.pop("draftIndex", None)
             self.steps[idx] = {**rest, **running}
             return
         self.steps = _close_thinking(self.steps, now)
         self.steps.append({"kind": "tool", **running, "startedAt": now})
 
-    def end_tool(self, payload: dict[str, Any]) -> None:
+    def end_tool(self, payload: JsonObject) -> None:
         call_id = payload.get("id")
         tool = payload.get("tool")
         idx = -1
         if call_id is not None:
             for i in range(len(self.steps) - 1, -1, -1):
                 s = self.steps[i]
-                if s["kind"] == "tool" and s["id"] == call_id and s.get("status") == "running":
+                if s["kind"] == "tool" and s["id"] == call_id and s["status"] == "running":
                     idx = i
                     break
             if idx == -1:
@@ -349,26 +383,28 @@ class LiveTurn:
                 (
                     i
                     for i, s in enumerate(self.steps)
-                    if s["kind"] == "tool" and s["tool"] == tool and s.get("status") == "running"
+                    if s["kind"] == "tool" and s["tool"] == tool and s["status"] == "running"
                 ),
                 -1,
             )
         if idx == -1:
             return
         step = self.steps[idx]
+        if step["kind"] != "tool":
+            return
         figures = [p for p in payload.get("figures") or [] if isinstance(p, str) and p]
         evaluation = _tool_evaluation(payload.get("evaluation"))
         classification = _tool_classification(payload.get("classification"))
-        ended: Step = {
+        ended: ToolStepDict = {
             **step,
             "status": "error" if payload.get("is_error") else "done",
             "endedAt": self._clock(),
         }
         if figures:
             ended["figures"] = figures
-        if evaluation:
+        if evaluation is not None:
             ended["evaluation"] = evaluation
-        if classification:
+        if classification is not None:
             ended["classification"] = classification
         if isinstance(payload.get("output"), str) and payload["output"]:
             ended["output"] = payload["output"]
@@ -377,24 +413,27 @@ class LiveTurn:
             ended["exitCode"] = exit_code
         self.steps[idx] = ended
 
-    def append_block(self, payload: dict[str, Any]) -> None:
+    def append_block(self, payload: JsonObject) -> None:
         if payload.get("type") == "ui" and isinstance(payload.get("ui"), dict):
             self.blocks.append(payload)
-        elif payload.get("type") == "text" and isinstance(payload.get("content"), str):
-            if payload["content"]:
-                self.blocks.append({"type": "text", "content": payload["content"], "chart": None})
+        elif (
+            payload.get("type") == "text"
+            and isinstance(payload.get("content"), str)
+            and payload["content"]
+        ):
+            self.blocks.append({"type": "text", "content": payload["content"], "chart": None})
 
-    def stopped_blocks(self) -> list[dict[str, Any]]:
+    def stopped_blocks(self) -> list[ContentBlock]:
         """Finished UI blocks, then the answer text streamed so far."""
         partial = "".join(
             s["text"] for s in self.steps[_answer_start(self.steps) :] if s["kind"] == "text"
         )
-        return [
-            *self.blocks,
-            *([{"type": "text", "content": partial, "chart": None}] if partial else []),
-        ]
+        tail: list[ContentBlock] = (
+            [{"type": "text", "content": partial, "chart": None}] if partial else []
+        )
+        return [*self.blocks, *tail]
 
-    def trace(self, now: int, *, settle: bool = True) -> dict[str, Any] | None:
+    def trace(self, now: int, *, settle: bool = True) -> TraceDict | None:
         """The steps as stored with the answer (``toPersistedTrace``).
 
         ``settle``: the turn ended, so a step still open is closed (a call still being
@@ -412,17 +451,23 @@ class LiveTurn:
             if s["kind"] == "thinking":
                 text = s["text"][: max(0, budget)]
                 budget -= len(text)
-                steps.append({**s, "text": text})
+                thinking: ThinkingStepDict = {**s, "text": text}
+                steps.append(thinking)
             elif s["kind"] == "tool":
-                rest = {k: v for k, v in s.items() if k not in ("draft", "draftIndex", "output")}
+                rest = s.copy()
+                for key in ("draft", "draftIndex", "output"):
+                    rest.pop(key, None)
                 # Closing marks a running call done; keep that its end was not seen.
                 # Progress keeps the call running, so it is not interrupted.
-                interrupted = settle and self.steps[index].get("status") == "running"
+                original = self.steps[index]
+                interrupted = (
+                    settle and original["kind"] == "tool" and original["status"] == "running"
+                )
                 args = _truncate_args(
                     s.get("args") if s.get("args") is not None else s.get("draft")
                 )
                 full = s.get("args")
-                if s["tool"] == "write" and s.get("status") == "done" and not interrupted and full:
+                if s["tool"] == "write" and s["status"] == "done" and not interrupted and full:
                     length = _json_length(full)
                     if length is not None and MAX_PERSISTED_ARGS < length <= write_budget:
                         write_budget -= length
@@ -434,16 +479,17 @@ class LiveTurn:
                 if interrupted:
                     rest["interrupted"] = True
                 output = s.get("output")
-                if output:
+                if output is not None and output != "":
                     rest["output"] = (
                         f"…{output[-MAX_PERSISTED_OUTPUT:]}"
                         if len(output) > MAX_PERSISTED_OUTPUT
                         else output
                     )
-                if isinstance(s.get("evaluation"), dict):
+                evaluation = s.get("evaluation")
+                if evaluation is not None:
                     rest["evaluation"] = {
-                        **s["evaluation"],
-                        "prompt": s["evaluation"]["prompt"][:MAX_PERSISTED_PROMPT],
+                        **evaluation,
+                        "prompt": evaluation["prompt"][:MAX_PERSISTED_PROMPT],
                     }
                 steps.append(rest)
             else:
@@ -451,7 +497,7 @@ class LiveTurn:
         return {"steps": steps, "durationMs": now - self.started_at}
 
 
-def _result_blocks(payload: dict[str, Any]) -> dict[str, Any]:
+def _result_blocks(payload: JsonObject) -> JsonObject | BlocksResultDict:
     """``resultToBlocks``: a blocks payload, or the payload's text as one block."""
     if isinstance(payload.get("blocks"), list):
         return payload
@@ -466,6 +512,11 @@ def _result_blocks(payload: dict[str, Any]) -> dict[str, Any]:
         ],
         "assessment": None,
     }
+
+
+class _MessageFields(TypedDict, total=False):
+    entry_id: str | None
+    steer: AgentChatSteer
 
 
 class TurnTranscript:
@@ -500,28 +551,24 @@ class TurnTranscript:
         self.error: str | None = None
         self._final: AgentChatMessage | None = None
 
-    def _message(self, role: str, content: str, **fields: Any) -> AgentChatMessage:
+    def _message(
+        self, role: str, content: str, **fields: Unpack[_MessageFields]
+    ) -> AgentChatMessage:
         return AgentChatMessage(
             role=role, content=content, turn_request_id=self.request_id, **fields
         )
 
-    def _segment(self, payload: Any, now: int) -> AgentChatMessage | None:
-        segment = (
-            _result_blocks(payload)
-            if isinstance(payload, dict)
-            else {
-                "blocks": [],
-                "assessment": None,
-            }
-        )
+    def _segment(self, payload: object, now: int) -> AgentChatMessage | None:
+        empty: BlocksResultDict = {"blocks": [], "assessment": None}
+        segment = _result_blocks(payload) if isinstance(payload, dict) else empty
         trace = self.turn.trace(now)
-        if not segment.get("blocks") and not trace:
+        if not bool(segment.get("blocks")) and trace is None:
             return None
         return self._message(
-            "assistant", to_json({**segment, "trace": trace} if trace else segment)
+            "assistant", to_json({**segment, "trace": trace} if trace is not None else segment)
         )
 
-    def apply(self, event: str, data: dict[str, Any]) -> None:
+    def apply(self, event: str, data: JsonObject) -> None:
         """Fold one SSE event of the turn."""
         turn = self.turn
         if event == "delta" and isinstance(data.get("text"), str):
@@ -556,7 +603,7 @@ class TurnTranscript:
             entry_id = data.get("entry_id")
             self._final = self._message(
                 "assistant",
-                to_json({**blocks, "trace": trace} if trace else blocks),
+                to_json({**blocks, "trace": trace} if trace is not None else blocks),
                 entry_id=entry_id if isinstance(entry_id, str) and entry_id else None,
             )
             self.end = "completed"
@@ -566,14 +613,15 @@ class TurnTranscript:
             self.error = str(data.get("detail") or "Agent failed")
             self.end = "failed"
 
-    def _place_steer(self, data: dict[str, Any]) -> None:
+    def _place_steer(self, data: JsonObject) -> None:
         request_id = data.get("request_id")
         if not isinstance(request_id, str) or request_id in self._placed:
             return
         self._placed.add(request_id)
         now = self._clock()
         segment = self._segment(data.get("result"), now)
-        text = data.get("text") if isinstance(data.get("text"), str) else ""
+        raw_text = data.get("text")
+        text = raw_text if isinstance(raw_text, str) else ""
         entry_id = data.get("entry_id") if isinstance(data.get("entry_id"), str) else None
         before_turn = data.get("before_turn") is True and self.user_message is not None
         target = self._before if before_turn else self._after
@@ -592,6 +640,17 @@ class TurnTranscript:
                 )
             )
         self.turn = LiveTurn(now, self._clock)
+
+    def _unfinished(self, now: int) -> AgentChatMessage | None:
+        """The answer so far of a failed turn, marked ``interrupted``; None if nothing streamed."""
+        blocks = self.turn.stopped_blocks()
+        trace = self.turn.trace(now)
+        if not blocks and trace is None:
+            return None
+        payload: UnfinishedAnswerDict = {"blocks": blocks, "assessment": None, "interrupted": True}
+        return self._message(
+            "assistant", to_json({**payload, "trace": trace} if trace is not None else payload)
+        )
 
     def _streamed(self) -> bool:
         return bool(self.turn.steps or self.turn.blocks)
@@ -613,17 +672,23 @@ class TurnTranscript:
             if self.user_message is None and not head and not self._streamed():
                 # A refused continue changed nothing.
                 return head
-            return [*head, self._message("assistant", f"Error: {self.error}")]
+            error = self._message("assistant", f"Error: {self.error}")
+            # What streamed before the failure (progress updates, steps, the answer so far)
+            # is kept as an unfinished answer ahead of the error, as a stopped turn keeps it.
+            partial = self._unfinished(now)
+            return [*head, *([partial] if partial is not None else []), error]
         blocks = self.turn.stopped_blocks()
         trace = self.turn.trace(now, settle=self.end == "stopped")
         if self.end == "stopped":
-            payload: dict[str, Any] = {"blocks": blocks, "assessment": None, "stopped": True}
-        elif blocks or trace:
+            payload: UnfinishedAnswerDict = {"blocks": blocks, "assessment": None, "stopped": True}
+        elif blocks or trace is not None:
             # Still running: the answer so far, marked as such for a page that shows it.
             payload = {"blocks": blocks, "assessment": None, "in_progress": True}
         else:
             return head
         return [
             *head,
-            self._message("assistant", to_json({**payload, "trace": trace} if trace else payload)),
+            self._message(
+                "assistant", to_json({**payload, "trace": trace} if trace is not None else payload)
+            ),
         ]

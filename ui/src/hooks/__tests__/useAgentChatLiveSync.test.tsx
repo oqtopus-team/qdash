@@ -16,8 +16,8 @@ import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
-import { turnStartOf } from "@/lib/agentObservedTurn";
-import { readStoredTurns, storeTurn } from "@/lib/agentTurnStore";
+import { turnStartOf } from "@/lib/agentChat/agentObservedTurn";
+import { readStoredTurns, storeTurn } from "@/lib/agentChat/agentTurnStore";
 import type { ChatMessage, AgentBlocksResult, TraceStep } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";
@@ -775,53 +775,73 @@ describe("a turn whose state the runtime cannot report", () => {
   ])(
     "keeps the pointer and asks again when the API %s, never saying the turn is gone",
     async (_case, outage) => {
-      pointer("r-out");
-      activeReply = outage;
-      const reloaded = await openWindow();
-      await waitFor(() => expect(activeCalls()).toHaveLength(1));
-      // The saved chat lacked the turn while the runtime could not say: unknown, not gone.
-      expect(reloaded.result.current.chat.notice).toBeNull();
-      expect(readStoredTurns("alice").s1?.requestId).toBe("r-out");
-      expect(contents(reloaded)).toEqual(["Hi", "Hello"]);
-      expect(reloaded.result.current.store.detachedTurns.s1?.reason).toBe("restoring");
-
-      // The runtime answers again, and the turn was running all along: followed live.
-      activeReply = null;
-      runs("r-out");
-      await waitFor(() => expect(tools(reloaded)).toEqual([`${WAIT}:running`]), {
-        timeout: 4_000,
+      // Fake timers skip the 2 s wait before the lookup's first retry.
+      vi.useFakeTimers({
+        shouldAdvanceTime: true,
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
       });
-      expect(reloaded.result.current.chat.notice).toBeNull();
-      expect(reattaches().map((c) => c.body.request_id)).toEqual(["r-out"]);
-      expect(submissions()).toHaveLength(0);
-      end("r-out", "completed", "Q0 is calibrated.");
-      await waitFor(() => expect(lastAnswer(reloaded).blocks[0].content).toBe("Q0 is calibrated."));
-      expect(readStoredTurns("alice").s1).toBeUndefined();
+      try {
+        pointer("r-out");
+        activeReply = outage;
+        const reloaded = await openWindow();
+        await waitFor(() => expect(activeCalls()).toHaveLength(1));
+        // The saved chat lacked the turn while the runtime could not say: unknown, not gone.
+        expect(reloaded.result.current.chat.notice).toBeNull();
+        expect(readStoredTurns("alice").s1?.requestId).toBe("r-out");
+        expect(contents(reloaded)).toEqual(["Hi", "Hello"]);
+        expect(reloaded.result.current.store.detachedTurns.s1?.reason).toBe("restoring");
+
+        // The runtime answers again, and the turn was running all along: followed live.
+        activeReply = null;
+        runs("r-out");
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        await waitFor(() => expect(tools(reloaded)).toEqual([`${WAIT}:running`]));
+        expect(reloaded.result.current.chat.notice).toBeNull();
+        expect(reattaches().map((c) => c.body.request_id)).toEqual(["r-out"]);
+        expect(submissions()).toHaveLength(0);
+        end("r-out", "completed", "Q0 is calibrated.");
+        await waitFor(() =>
+          expect(lastAnswer(reloaded).blocks[0].content).toBe("Q0 is calibrated."),
+        );
+        expect(readStoredTurns("alice").s1).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
 
   it("recovers live after the initial outage retries are exhausted without reloading", async () => {
-    pointer("r-long-outage");
-    activeReply = () => Response.json({ running: false, unavailable: true });
-    const reloaded = await openWindow();
-    await waitFor(() => expect(activeCalls()).toHaveLength(4), { timeout: 20_000 });
-    expect(reloaded.result.current.store.detachedTurns.s1?.reason).toBe("restoring");
-    expect(readStoredTurns("alice").s1?.requestId).toBe("r-long-outage");
-    expect(reloaded.result.current.chat.notice).toBeNull();
-
-    activeReply = null;
-    runs("r-long-outage");
-    await waitFor(() => expect(tools(reloaded)).toEqual([`${WAIT}:running`]), {
-      timeout: 17_000,
+    // The lookup retries after 2 s, 5 s and 10 s, then polls every 15 s; fake timers skip
+    // those waits while real time still drives the rest of the test.
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
-    expect(reattaches().map((c) => c.body.request_id)).toEqual(["r-long-outage"]);
-    expect(submissions()).toHaveLength(0);
-    end("r-long-outage", "completed", "Recovered without a reload.");
-    await waitFor(() =>
-      expect(lastAnswer(reloaded).blocks[0].content).toBe("Recovered without a reload."),
-    );
-    expect(readStoredTurns("alice").s1).toBeUndefined();
-  }, 40_000);
+    try {
+      pointer("r-long-outage");
+      activeReply = () => Response.json({ running: false, unavailable: true });
+      const reloaded = await openWindow();
+      await act(() => vi.advanceTimersByTimeAsync(17_000));
+      await waitFor(() => expect(activeCalls()).toHaveLength(4));
+      expect(reloaded.result.current.store.detachedTurns.s1?.reason).toBe("restoring");
+      expect(readStoredTurns("alice").s1?.requestId).toBe("r-long-outage");
+      expect(reloaded.result.current.chat.notice).toBeNull();
+
+      activeReply = null;
+      runs("r-long-outage");
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      await waitFor(() => expect(tools(reloaded)).toEqual([`${WAIT}:running`]));
+      expect(reattaches().map((c) => c.body.request_id)).toEqual(["r-long-outage"]);
+      expect(submissions()).toHaveLength(0);
+      end("r-long-outage", "completed", "Recovered without a reload.");
+      await waitFor(() =>
+        expect(lastAnswer(reloaded).blocks[0].content).toBe("Recovered without a reload."),
+      );
+      expect(readStoredTurns("alice").s1).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("never takes a recorded turn for orphaned while the runtime cannot say", async () => {
     saved.s1 = [

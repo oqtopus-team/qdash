@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from typing_extensions import override
+
 from qdash.workflow.engine.scheduler.plugins.base import CRPairFilter, FilterContext
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,7 @@ class FidelityFilter(CRPairFilter):
         ```
     """
 
-    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity"):
+    def __init__(self, min_fidelity: float, fidelity_key: str = "x90_fidelity") -> None:
         """Initialize fidelity filter.
 
         Args:
@@ -35,6 +37,7 @@ class FidelityFilter(CRPairFilter):
         self._filtered_count = 0
         self._total_count = 0
 
+    @override
     def filter(self, pairs: list[str], context: FilterContext) -> list[str]:
         """Filter pairs by qubit fidelity."""
         self._total_count = len(pairs)
@@ -59,10 +62,14 @@ class FidelityFilter(CRPairFilter):
 
         self._filtered_count = len(filtered)
         logger.info(
-            f"FidelityFilter (≥{self.min_fidelity}): {self._total_count} → {self._filtered_count} pairs"
+            "FidelityFilter (≥%s): %s → %s pairs",
+            self.min_fidelity,
+            self._total_count,
+            self._filtered_count,
         )
         return filtered
 
+    @override
     def get_stats(self) -> dict[str, Any]:
         """Return filtering statistics."""
         return {
@@ -73,6 +80,7 @@ class FidelityFilter(CRPairFilter):
             "fidelity_key": self.fidelity_key,
         }
 
+    @override
     def __repr__(self) -> str:
         """String representation."""
         return f"FidelityFilter(min={self.min_fidelity})"

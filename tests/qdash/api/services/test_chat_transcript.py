@@ -3,7 +3,11 @@
 import json
 from typing import Any
 
-from qdash.api.services.chat_transcript import TurnTranscript, transcript_digest
+from qdash.api.services.chat_transcript import (
+    TurnTranscript,
+    _tool_classification,
+    transcript_digest,
+)
 from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSteer
 
 
@@ -22,7 +26,7 @@ def _payload(message: AgentChatMessage) -> dict[str, Any]:
 
 
 def test_the_digest_matches_the_pages_digest() -> None:
-    # Values computed by transcriptDigest in ui/src/lib/agentObservedTurn.ts.
+    # Values computed by transcriptDigest in ui/src/lib/agentChat/agentObservedTurn.ts.
     messages = [
         AgentChatMessage(role="user", content='こんにちは "q" \n\t\x01 😀'),
         AgentChatMessage(
@@ -205,6 +209,26 @@ def test_a_stopped_turn_keeps_what_streamed_and_a_failed_one_says_why() -> None:
     assert failed.end == "failed"
 
 
+def test_a_failed_turn_keeps_its_progress_updates_ahead_of_the_error() -> None:
+    fold = TurnTranscript("r1", _user(), clock=_clock())
+    fold.apply("delta", {"text": "Checking the latest T1 results."})
+    fold.apply("tool_start", {"id": "c1", "tool": "qdash_get_task_results", "args": {}})
+    fold.apply("tool_end", {"id": "c1", "tool": "qdash_get_task_results", "is_error": False})
+    fold.apply("delta", {"text": "Q3 looks low; comparing"})
+    fold.apply("error", {"detail": "conversation was not answered: model_error"})
+    *_, partial, error = fold.messages()
+    assert error.content == "Error: conversation was not answered: model_error"
+    payload = _payload(partial)
+    assert payload["interrupted"] is True
+    # The update before the tool stays in the trace; the text after it is the answer so far.
+    assert [s["kind"] for s in payload["trace"]["steps"]] == ["text", "tool"]
+    assert payload["trace"]["steps"][0]["text"] == "Checking the latest T1 results."
+    assert payload["blocks"] == [
+        {"type": "text", "content": "Q3 looks low; comparing", "chart": None}
+    ]
+    assert partial.turn_request_id == error.turn_request_id == "r1"
+
+
 def test_a_continue_adds_no_user_message_and_a_noop_or_refusal_adds_nothing() -> None:
     fold = TurnTranscript("r1", None, clock=_clock())
     fold.apply("noop", {"reason": "nothing_to_answer"})
@@ -225,3 +249,33 @@ def test_a_restart_folds_the_replayed_turn_once() -> None:
     fold.apply("result", {"blocks": [{"type": "text", "content": "Hello", "chart": None}]})
     assert [m.role for m in fold.messages()] == ["user", "assistant"]
     assert _payload(fold.messages()[-1])["blocks"][0]["content"] == "Hello"
+
+
+def test_a_classification_drops_nan_and_out_of_range_numbers_without_overflowing() -> None:
+    huge = 10**400
+    nan = float("nan")
+    parsed = _tool_classification(
+        {
+            "classifier": "fit",
+            "outcome": "classified",
+            "probability": huge,
+            "margin": huge,
+            "probabilities": [
+                {"category": "huge", "probability": huge},
+                {"category": "nan", "probability": nan},
+                {"category": "ok", "probability": 1},
+            ],
+        }
+    )
+    assert parsed == {
+        "classifier": "fit",
+        "outcome": "classified",
+        "margin": huge,
+        "probabilities": [{"category": "ok", "probability": 1}],
+    }
+    assert "margin" not in (
+        _tool_classification(
+            {"classifier": "fit", "outcome": "classified", "probability": nan, "margin": nan}
+        )
+        or {}
+    )

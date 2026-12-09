@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashClient } from "@oqtopus-team/qdash-client";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Script } from "@oqtopus-team/qdash-sdk";
 import { Type } from "typebox";
 
-import { dashboardPagePath, metricScriptPagePath } from "../lib/links.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
+import { dashboardPagePath, metricScriptPagePath } from "../lib/render/links.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import { sdkSession, type SdkSessionFactory } from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 /**
  * Metric scripts and dashboards.
@@ -25,9 +26,9 @@ import { sdkSession, type SdkSessionFactory } from "../lib/sdk-session.js";
 
 type ConnectionParams = { profile?: string; configPath?: string; useEnv?: boolean };
 
-/** The slice of QDashClient these tools use; tests pass a stub. */
+/** The slice of QDashConnection these tools use; tests pass a stub. */
 export type MetricScriptClient = Pick<
-  QDashClient,
+  QDashConnection,
   | "listMetricScripts"
   | "getMetricScript"
   | "listMetricScriptTemplates"
@@ -35,8 +36,7 @@ export type MetricScriptClient = Pick<
   | "validateMetricScript"
   | "evaluateMetricScriptDraft"
   | "evaluateMetricScript"
-  | "createMetricScript"
-  | "updateMetricScript"
+  | "qdash"
   | "listDashboards"
   | "getDashboard"
   | "listDashboardTemplates"
@@ -55,9 +55,7 @@ export type MetricScriptDependencies = {
   sdk?: SdkSessionFactory;
 };
 
-// ---------------------------------------------------------------------------
 // Response shapes (the fields formatting reads; the full response stays in details.data)
-// ---------------------------------------------------------------------------
 
 export type Diagnostic = { message: string; line?: number | null; column?: number | null; function?: string | null };
 
@@ -156,9 +154,7 @@ type DashboardResponse = {
   panels: DashboardPanel[];
 };
 
-// ---------------------------------------------------------------------------
 // qdash_query actions
-// ---------------------------------------------------------------------------
 
 export const METRIC_SCRIPT_QUERY_ACTIONS = [
   "metric_scripts",
@@ -222,9 +218,7 @@ export async function metricScriptQuery(
   }
 }
 
-// ---------------------------------------------------------------------------
 // Formatting
-// ---------------------------------------------------------------------------
 
 function formatValue(value: number): string {
   if (value === 0) return "0";
@@ -437,9 +431,7 @@ function rejection(tool: string, error: unknown, what: string, extra: Record<str
   );
 }
 
-// ---------------------------------------------------------------------------
 // Local checks before a write is confirmed
-// ---------------------------------------------------------------------------
 
 const MAX_SOURCE_BYTES = 256 * 1024;
 const MAX_SCRIPT_NAME = 120;
@@ -552,13 +544,11 @@ export function formatSavedDashboard(result: DashboardResponse, created: boolean
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------------------
 // Tools
-// ---------------------------------------------------------------------------
 
 const connectionParams = {
-  profile: Type.Optional(Type.String({ description: "QDash profile name. Defaults to env when QDASH_BASE_URL is set, otherwise 'default'." })),
-  configPath: Type.Optional(Type.String({ description: "Optional path to qdash config.ini." })),
+  profile: Type.Optional(Type.String({ description: PROFILE_DESCRIPTION })),
+  configPath: Type.Optional(Type.String({ description: CONFIG_PATH_DESCRIPTION })),
   useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
 };
 
@@ -674,7 +664,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
           : await client.evaluateMetricScript(params.scriptId as string, {
               ...common,
               ...(params.revision !== undefined ? { revision: params.revision } : {}),
-            })) as unknown as EvaluateResponse;
+            }));
         return toTextToolResult(formatEvaluation(result), result, {
           tool: "qdash_preview_metric_script",
           ok: true,
@@ -747,7 +737,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       await requireWriteApproval(tool, toolCallId, params, ctx, { title: "Save QDash metric script?", message: `This saves ${what} to the project.` });
       try {
         const created = !params.scriptId;
-        const qdash = (deps.sdk ?? sdkSession)(client as QDashClient);
+        const qdash = (deps.sdk ?? sdkSession)(client);
         const script = new Script({
           name: params.name,
           source: params.source,
@@ -759,7 +749,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
           : await qdash.scripts.update(params.scriptId as string, script, {
               ...(params.expectedRevision !== undefined ? { expectedRevision: params.expectedRevision } : {}),
             });
-        const result = saved.response as unknown as ScriptResponse;
+        const result = saved.response;
         const page = url(client, metricScriptPagePath(result.script_id));
         return toTextToolResult(formatSavedScript(result, created, page), { ...result, url: page }, {
           tool,
@@ -830,7 +820,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
       let preview: TemplatePreview | undefined;
       if (!params.dashboardId && params.templateId && !params.panels?.length) {
         try {
-          preview = (await client.previewDashboardTemplate(params.templateId)) as unknown as TemplatePreview;
+          preview = (await client.previewDashboardTemplate(params.templateId));
         } catch (error) {
           return rejection(tool, error, "dashboard template", { saved: false });
         }
@@ -858,7 +848,7 @@ export function registerMetricScriptTools(pi: Pick<ExtensionAPI, "registerTool">
               ...(params.name !== undefined ? { name: params.name } : {}),
               ...fields,
               ...(params.expectedVersion !== undefined ? { expected_version: params.expectedVersion } : {}),
-            } as Parameters<MetricScriptClient["updateDashboard"]>[1])) as unknown as DashboardResponse;
+            } as Parameters<MetricScriptClient["updateDashboard"]>[1]));
         const page = url(client, dashboardPagePath(result.dashboard_id));
         const text = [formatSavedDashboard(result, created, page), ...(scriptsNotice ? [scriptsNotice.replace(/^It also adds/, "Creation also added")] : [])].join("\n");
         return toTextToolResult(text, { ...result, url: page, scripts_created: preview?.scripts_to_create ?? [] }, {

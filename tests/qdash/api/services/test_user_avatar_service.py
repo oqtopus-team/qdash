@@ -195,7 +195,7 @@ class TestMongoUserAvatarRepository:
 
     def test_records_from_the_svg_storing_version_stay_readable(self, alice: UserDocument) -> None:
         """An earlier version stored rendered SVG and automatic records; neither is used now."""
-        collection = UserAvatarDocument.get_motor_collection()
+        collection = UserAvatarDocument.get_collection()
         legacy = {
             "user_id": alice.user_id,
             "username": "alice",

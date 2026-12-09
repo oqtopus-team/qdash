@@ -29,16 +29,14 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
     target_dir = Path(target_dir)
     temp_dir = None
     logger = get_run_logger()
+    repo_url = os.getenv("CONFIG_REPO_URL", "")
+
+    github_user = os.getenv("GITHUB_USER", "")
+    github_token = os.getenv("GITHUB_TOKEN", "")
+    if not all([github_user, github_token]):
+        raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
 
     try:
-        # Get authentication details from environment
-        github_user = os.getenv("GITHUB_USER", "")
-        github_token = os.getenv("GITHUB_TOKEN", "")
-        repo_url = os.getenv("CONFIG_REPO_URL", "")
-
-        if not all([github_user, github_token]):
-            raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
-
         # Parse and reconstruct URL with authentication
         parsed = urlparse(repo_url)
         auth_netloc = f"{github_user}:{github_token}@{parsed.netloc}"
@@ -74,8 +72,8 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         message = (
             current.message if isinstance(current.message, str) else current.message.decode("utf-8")
         )
-        logger.info(f"Updated to commit: {current.hexsha[:8]} - {message.strip()}")
-        logger.info(f"Config files updated successfully in: {target_dir}")
+        logger.info("Updated to commit: %s - %s", current.hexsha[:8], message.strip())
+        logger.info("Config files updated successfully in: %s", target_dir)
 
     except GitCommandError as e:
         # Mask credentials in error message
@@ -84,13 +82,14 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         masked_url = urlunparse(
             (parsed_err.scheme, str(parsed_err.netloc).split("@")[-1], parsed_err.path, "", "", "")
         )
-        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Failed to update config: {e!s}")
+        raise RuntimeError(f"Failed to update config: {e!s}") from e
 
     finally:
         if temp_dir and Path(temp_dir).exists():
             shutil.rmtree(temp_dir)
 
-        return str(current.hexsha[:8]) if current else ""
+    return str(current.hexsha[:8])

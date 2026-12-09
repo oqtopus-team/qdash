@@ -9,8 +9,12 @@ inserted directly, so the run's guarantees are shown not to depend on a session.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from collections import UserDict
 from datetime import timedelta
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
@@ -18,7 +22,12 @@ from pymongo import ASCENDING
 
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.services.calibration_session_service import CalibrationSessionService
-from qdash.api.services.run_ledger import RunLedger, run_request_hash, scoped_request_hash
+from qdash.api.services.run_ledger import (
+    RunLedger,
+    pipeline_request_hash,
+    run_request_hash,
+    scoped_request_hash,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationChildKind, CalibrationSessionStatus
 from qdash.datamodel.run import (
@@ -42,6 +51,9 @@ from qdash.repository.run_ledger import (
     record_worker_run,
     run_id_for_flow_run,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 PROJECT = "p"
 CHIP = "c"
@@ -460,7 +472,7 @@ class TestAdmissionLivesOnTheRun:
         await launch(session="cs-1")
         [identity] = launch.dispatched
         assert _run(identity.run_id).admission == RunAdmission.ADMITTED
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": "cs-1"},
             {"$set": {"status": CalibrationSessionStatus.CLOSED.value}},
         )
@@ -470,7 +482,7 @@ class TestAdmissionLivesOnTheRun:
     async def test_a_run_binds_even_if_its_session_record_is_gone(self, launch: _Launcher) -> None:
         await launch()
         [identity] = launch.dispatched
-        CalibrationSessionDocument.get_motor_collection().delete_many({})
+        CalibrationSessionDocument.get_collection().delete_many({})
         assert _bind(identity) == identity
 
     def test_a_pending_attempt_is_never_carried_out(self, init_db: Any) -> None:
@@ -575,7 +587,7 @@ class TestUpgradedRecords:
         )
         doc.insert()
         # Stored as the earlier release wrote it: without the fields it did not have.
-        RunDocument.get_motor_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": "cpr-old"},
             {"$unset": {"idempotency_scope": "", "admission": "", "association": ""}},
         )
@@ -709,10 +721,39 @@ class TestStaleReservation:
             kind=RunKind.WORKFLOW,
             run_name="nightly",
         )
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": "cs-1"},
             {"$set": {"pending_children.0.reserved_at": now() - timedelta(hours=1)}},
         )
         again = await launch(session="cs-1")
         assert again.run_id == "cpr-stalled" and not again.replayed
         assert _run("cpr-stalled").attempts == 2
+
+
+def _equivalent_requests() -> list[Mapping[str, Any]]:
+    """One request as a dict, a read-only proxy and a ``UserDict``, keys in opposite orders."""
+    forward = {"qids": ["0", "1"], "options": {"shots": 1024, "mode": "fast"}}
+    return [
+        forward,
+        MappingProxyType(
+            {"options": MappingProxyType({"mode": "fast", "shots": 1024}), "qids": ("0", "1")}
+        ),
+        UserDict({"options": UserDict({"mode": "fast", "shots": 1024}), "qids": ["0", "1"]}),
+    ]
+
+
+def test_request_hashes_ignore_the_mapping_type_and_key_order() -> None:
+    requests = _equivalent_requests()
+    run_hashes = {run_request_hash(RunKind.WORKFLOW, CHIP, request) for request in requests}
+    pipeline_hashes = {pipeline_request_hash(CHIP, request, "qubex") for request in requests}
+    assert len(run_hashes) == 1
+    assert len(pipeline_hashes) == 1
+
+
+def test_request_hash_of_a_plain_dict_is_unchanged() -> None:
+    """Runs already recorded keep matching their retries: a dict hashes as it always did."""
+    request = {"b": [1, {"y": 2, "x": 1}], "a": 1}
+    fields = {"run_kind": RunKind.WORKFLOW.value, "chip_id": CHIP, "request": request}
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), default=str)
+    expected = hashlib.sha256(payload.encode()).hexdigest()
+    assert run_request_hash(RunKind.WORKFLOW, CHIP, request) == expected

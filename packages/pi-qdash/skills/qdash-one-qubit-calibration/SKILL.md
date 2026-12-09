@@ -37,11 +37,14 @@ results of the selected qubits in that cooldown.
 - `fine_one`: after coarse calibration, two rounds of pulse calibration with readout amplitude
   and frequency optimization and `Configure` between them, a final pulse calibration, then
   `ReadoutClassification`, `RandomizedBenchmarking`, and `X90InterleavedRandomizedBenchmarking`.
+  The opt-in `X90InterleavedRandomizedBenchmarkingV2` task runs paired IRB in a custom flow and
+  records `x90_gate_fidelity_v2` with its bootstrap error.
 - `one_qubit`: the `coarse_one` stage, `FilterByStatus`, then the `fine_one` stage. Only
   qubits whose coarse stage succeeded enter the fine stage, and each stage records its own
   execution. `check_only=true` runs the coarse stage alone.
 - `full_calibration` and `fast_full_calibration`: `ConfigureAll`, a one-qubit check stage,
-  `FilterByStatus`, a fine-tune stage, `FilterByMetric` on `x90_fidelity`, then two-qubit
+  `FilterByStatus`, a fine-tune stage, `FilterByMetric` on the `x90_gate_fidelity` output of
+  `X90InterleavedRandomizedBenchmarking`, then two-qubit
   calibration of the scheduled couplings. They accept only `mux_ids`. `fast_full_calibration`
   shortens the check stage and skips the averaged T1 and T2 measurements. Choose them only when
   two-qubit calibration is part of the goal; see `qdash-two-qubit-calibration` for that part.
@@ -79,7 +82,7 @@ of failed tasks with `qdash_get_task_figures`.
   cause or next step remains unclear, or a change would exceed that scope.
 
 Report each qubit as calibrated, failed at a named task and stage, or filtered out, with the
-key outputs (for example `x90_fidelity`) and execution links.
+key outputs (for example `x90_gate_fidelity`) and execution links.
 
 ## Running
 

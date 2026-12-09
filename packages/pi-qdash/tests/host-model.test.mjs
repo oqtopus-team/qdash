@@ -8,10 +8,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { QDashClient, QDashConfig } from "@oqtopus-team/qdash-client";
+import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/host-model.js";
-import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/write-approval.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
+
+import { DEFAULT_HOST_NAME, HOST_NAME_KEY, hostModelIdentity } from "../.test-dist/lib/connection/host-model.js";
+import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import qdashExtension from "../.test-dist/qdash.js";
 import { registerAgentLoopTools } from "../.test-dist/tools/agent-loop.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
@@ -144,7 +146,7 @@ function loopTools() {
   const registered = new Map();
   registerAgentLoopTools({ registerTool(tool) { registered.set(tool.name, tool); } }, {
     async makeClient() {
-      return new QDashClient(new QDashConfig({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+      return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
     },
   });
   return (name, id, params, ctx) => registered.get(name).execute(id, params, undefined, undefined, { hasUI: false, ...ctx });

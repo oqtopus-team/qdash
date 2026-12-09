@@ -21,15 +21,16 @@ def compact_number(value: Any) -> Any:
 
 def compact_timestamp(iso_str: str | None) -> str:
     """Shorten ISO timestamp: '2026-02-24T02:22:04.211000' -> '02-24 02:22'."""
-    if not iso_str:
+    if iso_str is None or iso_str == "":
         return ""
     try:
         date_part, _, time_part = iso_str.partition("T")
         month_day = date_part[5:10]
         hour_min = time_part[:5]
-        return f"{month_day} {hour_min}"
     except (IndexError, ValueError):
         return iso_str[:16]
+    else:
+        return f"{month_day} {hour_min}"
 
 
 def compact_output_parameters(params: dict[str, Any]) -> dict[str, Any]:

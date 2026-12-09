@@ -64,6 +64,7 @@ from qdash.dbmodel.metric_script import MetricScriptDocument
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
+    from qdash.api.metric_runtime.types import MetricCatalogEntryDict, TopologyPayloadDict
     from qdash.api.services.metrics_service import MetricsService
     from qdash.repository.chip import MongoChipRepository
     from qdash.repository.dashboard import MongoDashboardRepository
@@ -193,16 +194,16 @@ def normalize_targets(metric: MetricInfo | None, targets: list[str] | None) -> l
         ValueError: With a message for the caller.
     """
     if metric is not None and metric.result == "scalar":
-        if targets:
+        if targets is not None and len(targets) > 0:
             raise ValueError(
                 f"targets apply only to series metrics; '{metric.id}' is evaluated for every "
                 "qubit or pair of the chip"
             )
         return None
     if metric is None:
-        if not targets:
+        if targets is None or len(targets) == 0:
             return None
-    elif not targets:
+    elif targets is None or len(targets) == 0:
         kind = "qubits" if metric.target == "qubit" else "directed pairs"
         raise ValueError(
             f"Series metric '{metric.id}' needs targets: select 1 to {MAX_SERIES_TARGETS} {kind}"
@@ -220,7 +221,9 @@ def normalize_targets(metric: MetricInfo | None, targets: list[str] | None) -> l
     return keys
 
 
-def check_targets_on_chip(metric: MetricInfo, keys: list[str], topology: dict[str, Any]) -> None:
+def check_targets_on_chip(
+    metric: MetricInfo, keys: list[str], topology: TopologyPayloadDict
+) -> None:
     """Check that every selected qubit is on the chip and every pair is coupled at its hops.
 
     Raises:
@@ -359,7 +362,7 @@ class MetricScriptService:
     def catalog() -> MetricScriptCatalogResponse:
         data = metrics_catalog()
 
-        def entries(section: dict[str, dict[str, Any]]) -> list[MetricCatalogEntry]:
+        def entries(section: dict[str, MetricCatalogEntryDict]) -> list[MetricCatalogEntry]:
             return [MetricCatalogEntry(name=name, **meta) for name, meta in section.items()]
 
         return MetricScriptCatalogResponse(
@@ -569,13 +572,16 @@ class MetricScriptService:
                     f"{body.expected_revision}; reload it before saving"
                 ),
             )
-        if body.visibility == "private" and doc.visibility == "project":
-            if any(pin.shared and pin.revisions for pin in doc.pins.values()):
-                names = ", ".join(self._pinning_dashboards(ctx, doc, shared_only=True))
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Project dashboards use this script: {names}; it must stay shared",
-                )
+        if (
+            body.visibility == "private"
+            and doc.visibility == "project"
+            and any(pin.shared and pin.revisions for pin in doc.pins.values())
+        ):
+            names = ", ".join(self._pinning_dashboards(ctx, doc, shared_only=True))
+            raise HTTPException(
+                status_code=409,
+                detail=f"Project dashboards use this script: {names}; it must stay shared",
+            )
         if body.source is not None and body.source != doc.source:
             source = _source_to_store(body.source)
             # Text that formats to the stored source is not a new revision.
@@ -629,11 +635,11 @@ class MetricScriptService:
 
     # -- evaluation --------------------------------------------------------
 
-    def _topology(self, project_id: str, chip_id: str) -> dict[str, Any]:
-        chip = self._chips.find_one_document({"project_id": project_id, "chip_id": chip_id})
+    def _topology(self, project_id: str, chip_id: str) -> TopologyPayloadDict:
+        chip = self._chips.find_by_id(project_id, chip_id)
         if chip is None:
             raise HTTPException(status_code=404, detail=f"Chip '{chip_id}' not found")
-        if not chip.topology_id:
+        if chip.topology_id is None or chip.topology_id == "":
             raise HTTPException(
                 status_code=409,
                 detail=f"Chip '{chip_id}' has no topology; set its topology to evaluate metrics",

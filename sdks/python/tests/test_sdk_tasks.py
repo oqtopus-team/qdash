@@ -18,7 +18,7 @@ from qdash.sdk import (
     TaskRun,
 )
 from qdash.sdk.calibration import TaskCall, sweep
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits
+from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits
 
 EXECUTE = ("POST", "/tasks/CheckT1/execute")
 
@@ -110,7 +110,7 @@ def test_get_selects_exactly_one_definition() -> None:
             qdash.tasks.get("Missing", backend_name="qubex")
         with pytest.raises(ValueError, match=r"more than once: a\.py, b\.py"):
             qdash.tasks.get("Twin", backend_name="qubex")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="name must be a non-empty string"):
             qdash.tasks.get("", backend_name="qubex")
 
 
@@ -149,9 +149,7 @@ def test_run_sends_a_task_call_as_the_workbench_does() -> None:
 
 def test_the_same_task_call_runs_in_a_calibration_pipeline() -> None:
     call = TaskCall(name="CheckT1", run={"shots": 1024}, update_calibration_parameters=False)
-    spec = Pipeline(
-        targets=Qubits(["0"]), steps=[CustomOneQubit(step_name="t1", tasks=[call])]
-    ).to_spec()
+    spec = Pipeline(targets=Qubits(["0"]), steps=[OneQubit(step_id="t1", tasks=[call])]).to_spec()
     assert spec["steps"][0]["tasks"][0] == {
         "name": "CheckT1",
         "run": {"shots": 1024},
@@ -245,7 +243,7 @@ def test_pipeline_only_call_fields_are_rejected_locally(fields: dict[str, Any], 
 )
 def test_empty_identifiers_are_rejected_locally(kwargs: dict[str, Any]) -> None:
     server = run_server()
-    with server.session() as qdash, pytest.raises(ValueError):
+    with server.session() as qdash, pytest.raises(ValueError, match="must be a non-empty string"):
         qdash.tasks.run(TaskCall(name="CheckT1"), **kwargs)
     assert server.requests == []
 
@@ -253,12 +251,12 @@ def test_empty_identifiers_are_rejected_locally(kwargs: dict[str, Any]) -> None:
 def test_invalid_task_and_flags_are_rejected_locally() -> None:
     server = run_server()
     with server.session() as qdash:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="String should match pattern"):
             qdash.tasks.run("not a task", chip_id=CHIP, qid="0")
         with pytest.raises(TypeError):
-            qdash.tasks.run({"name": "CheckT1"}, chip_id=CHIP, qid="0")
+            qdash.tasks.run({"name": "CheckT1"}, chip_id=CHIP, qid="0")  # ty: ignore[invalid-argument-type]
         with pytest.raises(TypeError):
-            qdash.tasks.run("CheckT1", chip_id=CHIP, qid="0", reconfigure="yes")
+            qdash.tasks.run("CheckT1", chip_id=CHIP, qid="0", reconfigure="yes")  # ty: ignore[invalid-argument-type]
     assert server.requests == []
 
 
@@ -276,7 +274,9 @@ def test_run_needs_a_project() -> None:
         (httpx.Response(503, json={"detail": "busy"}), QDashApiError),
     ],
 )
-def test_failures_are_sent_once_and_raised(response: httpx.Response, error: type) -> None:
+def test_failures_are_sent_once_and_raised(
+    response: httpx.Response, error: type[Exception]
+) -> None:
     server = run_server(response)
     with server.session() as qdash, pytest.raises(error):
         qdash.tasks.run(TaskCall(name="CheckT1"), chip_id=CHIP, qid="0", idempotency_key="k-1")

@@ -13,6 +13,7 @@ import test_sdk_calibration_session as sessions
 import test_sdk_tasks as tasks
 import test_sdk_workflows as workflows
 from test_sdk_session import CHIP, Server, execute_body, pipeline
+from typing_extensions import override
 
 from qdash.calibration import CalibrationRunError, TaskCall
 from qdash.sdk import CalibrationSession, QDash, QDashAuthError
@@ -80,14 +81,17 @@ def pipeline_server(*details: dict[str, Any]) -> Server:
 
 
 class TtyStream(io.StringIO):
+    @override
     def isatty(self) -> bool:
         return True
 
 
 class BrokenStream(io.StringIO):
+    @override
     def write(self, text: str) -> int:
         raise OSError("stderr closed")
 
+    @override
     def isatty(self) -> bool:
         return False
 
@@ -98,6 +102,12 @@ class FakeHandle:
 
     def update(self, bundle: Any, **kwargs: Any) -> None:
         self.log.append(("update", bundle["text/plain"]))
+
+
+@pytest.fixture(autouse=True)
+def wide_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the terminal width so the live line is not cut by the runner's real terminal."""
+    monkeypatch.setenv("COLUMNS", "200")
 
 
 @pytest.fixture
@@ -115,10 +125,10 @@ def notebook(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
 
     shell = types.SimpleNamespace(kernel=object())
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: shell  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: shell  # ty: ignore[missing-attribute]
     display_module = types.ModuleType("IPython.display")
-    display_module.display = display  # type: ignore[attr-defined]
-    display_module.clear_output = clear_output  # type: ignore[attr-defined]
+    display_module.display = display  # ty: ignore[missing-attribute]
+    display_module.clear_output = clear_output  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
     return log
@@ -152,11 +162,15 @@ def test_redirected_stderr_gets_one_line_per_change_by_default(
 
     assert detail.pipeline is not None and detail.pipeline.status == "completed"
     assert capsys.readouterr().err.splitlines() == [
-        "qdash: pipeline run exec-1: running | steps 0/2 ended | "
-        "step 1 s1 running, tasks 1/4 finished | elapsed 0s",
+        (
+            "qdash: pipeline run exec-1: running | steps 0/2 ended | "
+            "step 1 s1 running, tasks 1/4 finished | elapsed 0s"
+        ),
         # The first step's execution completed; the whole run is still running.
-        "qdash: pipeline run exec-1: running | steps 1/2 ended | "
-        "step 2 s2 running, tasks 0/2 finished | elapsed 10s",
+        (
+            "qdash: pipeline run exec-1: running | steps 1/2 ended | "
+            "step 2 s2 running, tasks 0/2 finished | elapsed 10s"
+        ),
         "qdash: pipeline run exec-1: completed | steps 2/2 ended | elapsed 15s",
     ]
     # Exactly the reads the wait makes anyway: one per poll.
@@ -218,9 +232,9 @@ def test_a_failing_notebook_display_falls_back_to_stderr(
         raise RuntimeError("no frontend")
 
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: types.SimpleNamespace(kernel=object())  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: types.SimpleNamespace(kernel=object())  # ty: ignore[missing-attribute]
     display_module = types.ModuleType("IPython.display")
-    display_module.display = display  # type: ignore[attr-defined]
+    display_module.display = display  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     monkeypatch.setitem(sys.modules, "IPython.display", display_module)
     server = pipeline_server(RUNNING_STEPS[-1])
@@ -234,7 +248,7 @@ def test_ipython_outside_a_kernel_is_not_a_notebook(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ipython = types.ModuleType("IPython")
-    ipython.get_ipython = lambda: None  # type: ignore[attr-defined]
+    ipython.get_ipython = lambda: None  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, "IPython", ipython)
     server = pipeline_server(RUNNING_STEPS[-1])
     with server.session() as qdash:

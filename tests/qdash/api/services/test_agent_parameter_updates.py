@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
+from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     ApplyAgentCandidateRequest,
@@ -24,8 +25,8 @@ from qdash.api.schemas.agent_session import (
     RecordAgentDecisionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_candidate_commit import AgentCandidateCommitService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService, records
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentActionType,
@@ -62,7 +63,7 @@ from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
 
 PROJECT = "project-1"
 OWNER = "alice"
@@ -823,17 +824,17 @@ def test_stale_superseded_and_concurrent_updates_are_refused(service: AgentSessi
     )
 
     # A running measurement of the session blocks the update.
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": first}, {"$set": {"execution_status": "running"}}
     )
     decision = _decide(session_id, second)
     _refused(lambda: _commit(service, session_id, second, decision), 409, "still running")
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": first}, {"$set": {"execution_status": "completed"}}
     )
 
     # Someone changed the stored value after the measurement was proposed.
-    QubitDocument.get_motor_collection().update_one(
+    QubitDocument.get_collection().update_one(
         {"qid": "Q00"},
         {
             "$set": {
@@ -845,7 +846,7 @@ def test_stale_superseded_and_concurrent_updates_are_refused(service: AgentSessi
         },
     )
     _refused(lambda: _commit(service, session_id, second, decision), 409, "may be stale")
-    QubitDocument.get_motor_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
+    QubitDocument.get_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
 
     # Two commits decided from one state version: one wins, the other changes nothing.
     version = _version(session_id)
@@ -862,11 +863,11 @@ def test_a_paused_or_expired_session_commits_nothing(service: AgentSessionServic
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
     decision = _decide(session_id, chevron)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"status": AgentSessionStatus.WAITING_FOR_HUMAN.value}}
     )
     _refused(lambda: _commit(service, session_id, chevron, decision), 409, "not active")
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id},
         {"$set": {"status": "active", "expires_at": now() - timedelta(seconds=1)}},
     )
@@ -946,12 +947,15 @@ async def test_apply_needs_the_explicit_grant_and_a_commit_of_that_authority(
     assert queued.backend_status == "queued"
     assert queued.backend_authority == "session_policy"
     assert queued.backend_requested_by == OWNER
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": own.commit_id}).run()
+    assert stored is not None
     assert flow.calls == [
         {
             "project_id": PROJECT,
             "session_id": granted,
             "commit_id": own.commit_id,
             "push_to_github": False,
+            "dispatch_token": stored.backend_dispatch_token,
         }
     ]
     replay = await _apply(service, granted, own.commit_id, flow)
@@ -959,7 +963,7 @@ async def test_apply_needs_the_explicit_grant_and_a_commit_of_that_authority(
     assert len(flow.calls) == 1
 
     # A failed apply is an unknown error: it is not retried under the session's authority.
-    AgentCandidateCommitDocument.get_motor_collection().update_one(
+    AgentCandidateCommitDocument.get_collection().update_one(
         {"commit_id": own.commit_id}, {"$set": {"backend_status": "failed"}}
     )
     await _refused_async(
@@ -979,7 +983,7 @@ async def test_apply_refuses_a_value_that_is_no_longer_stored(service: AgentSess
     session_id = _session(service, updates=GRANT.model_copy(update={"apply_backend": True}))
     chevron = _measure(service, session_id, "CheckChevron")
     committed = _commit(service, session_id, chevron, _decide(session_id, chevron))
-    QubitDocument.get_motor_collection().update_one(
+    QubitDocument.get_collection().update_one(
         {"qid": "Q00"}, {"$set": {"data.qubit_frequency.value": 7.3}}
     )
     await _refused_async(
@@ -1186,7 +1190,7 @@ def test_a_dependent_step_waits_for_the_granted_backend_apply(service: AgentSess
     _refused(
         lambda: _measure(service, session_id, "CheckRabi"), 409, "not applied to the backend yet"
     )
-    collection = AgentCandidateCommitDocument.get_motor_collection()
+    collection = AgentCandidateCommitDocument.get_collection()
     collection.update_one(
         {"commit_id": committed.commit_id}, {"$set": {"backend_status": "applying"}}
     )
@@ -1205,7 +1209,7 @@ def test_a_paused_session_cannot_be_bypassed_with_a_new_auto_session(
     service: AgentSessionService,
 ) -> None:
     session_id = _session(service)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id},
         {
             "$set": {
@@ -1312,7 +1316,7 @@ def test_evidence_says_whether_an_evaluation_existed(service: AgentSessionServic
         ("reliable", "SUCCESS")
     ]
 
-    QubitDocument.get_motor_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
+    QubitDocument.get_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
     other = _session(service)
     action = _measure(service, other, "CheckChevron")
     unevaluated = _commit(service, other, action, _decide(other, action), key="c2")
@@ -1323,9 +1327,9 @@ def test_evidence_says_whether_an_evaluation_existed(service: AgentSessionServic
     assert supported.assessment_evidence["evaluations"][0]["evaluator_model"] == "vllm/qcal-vlm"
 
     # A session approved before evaluation modes keeps its record: no mode, state none.
-    QubitDocument.get_motor_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
+    QubitDocument.get_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
     legacy = _session(service)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": legacy}, {"$unset": {"policy.evaluation": ""}}
     )
     stored = AgentSessionDocument.find_one({"session_id": legacy}).run()
@@ -1371,7 +1375,7 @@ def test_a_required_evaluation_must_exist_complete_and_support_the_update(
     # A pending evaluation makes the update wait.
     _evaluate(chevron, status="pending", key="ev-pending")
     _refused(lambda: _commit(service, session_id, chevron, decision), 409, "wait for it")
-    EvaluationDocument.get_motor_collection().delete_one({"evaluation_id": "ev-pending"})
+    EvaluationDocument.get_collection().delete_one({"evaluation_id": "ev-pending"})
 
     _evaluate(chevron, diagnosis=POSITIVE)
     committed = _commit(service, session_id, chevron, decision)
@@ -1430,12 +1434,12 @@ def test_evaluation_off_still_refuses_an_existing_negative_evaluation(
 def test_a_change_without_calibrated_at_since_the_proposal_is_detected(
     service: AgentSessionService,
 ) -> None:
-    QubitDocument.get_motor_collection().update_one(
+    QubitDocument.get_collection().update_one(
         {"qid": "Q00"}, {"$set": {"data.qubit_frequency": {"value": 7.1, "unit": "GHz"}}}
     )
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
-    QubitDocument.get_motor_collection().update_one(
+    QubitDocument.get_collection().update_one(
         {"qid": "Q00"}, {"$set": {"data.qubit_frequency.value": 7.2}}
     )
     _refused(
@@ -1451,7 +1455,7 @@ def test_an_action_without_a_recorded_baseline_is_not_committed_autonomously(
 ) -> None:
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": chevron}, {"$unset": {"metadata.parameter_baseline": ""}}
     )
     _refused(
@@ -1479,7 +1483,7 @@ def test_an_external_write_after_validation_is_never_overwritten(
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
     decision = _decide(session_id, chevron)
-    reserve = AgentSessionService._reserve_commit
+    reserve = AgentCandidateCommitService._reserve_commit
 
     def reserve_then_external_write(*args: Any, **kwargs: Any) -> Any:
         result = reserve(*args, **kwargs)
@@ -1487,7 +1491,7 @@ def test_an_external_write_after_validation_is_never_overwritten(
         return result
 
     monkeypatch.setattr(
-        AgentSessionService, "_reserve_commit", staticmethod(reserve_then_external_write)
+        AgentCandidateCommitService, "_reserve_commit", staticmethod(reserve_then_external_write)
     )
     _refused(lambda: _commit(service, session_id, chevron, decision), 409, "nothing was written")
     assert _stored_frequency() == {"value": 7.3, "unit": "GHz"}
@@ -1511,7 +1515,7 @@ def test_a_reviewed_commit_also_writes_with_compare_and_set(
         return stored
 
     monkeypatch.setattr(
-        "qdash.api.services.agent_session_service.read_parameter", read_then_external_write
+        "qdash.api.services.agent_candidate_commit.read_parameter", read_then_external_write
     )
     _refused(
         lambda: _commit(service, session_id, chevron, None, autonomous=False),
@@ -1527,17 +1531,17 @@ def test_a_commit_leaves_other_parameters_written_meanwhile(
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
     decision = _decide(session_id, chevron)
-    reserve = AgentSessionService._reserve_commit
+    reserve = AgentCandidateCommitService._reserve_commit
 
     def reserve_then_other_write(*args: Any, **kwargs: Any) -> Any:
         result = reserve(*args, **kwargs)
-        QubitDocument.get_motor_collection().update_one(
+        QubitDocument.get_collection().update_one(
             {"qid": "Q00"}, {"$set": {"data.t1": {"value": 80.0}}}
         )
         return result
 
     monkeypatch.setattr(
-        AgentSessionService, "_reserve_commit", staticmethod(reserve_then_other_write)
+        AgentCandidateCommitService, "_reserve_commit", staticmethod(reserve_then_other_write)
     )
     committed = _commit(service, session_id, chevron, decision)
     assert committed.status == "committed"
@@ -1579,7 +1583,7 @@ async def test_backend_applies_on_a_chip_are_serialized(service: AgentSessionSer
     assert len(flow.calls) == 1
 
     # Once the first apply settled, a lease its worker failed to release is stale.
-    AgentCandidateCommitDocument.get_motor_collection().update_one(
+    AgentCandidateCommitDocument.get_collection().update_one(
         {"commit_id": first.commit_id}, {"$set": {"backend_status": "applied"}}
     )
     retried = await _apply(
@@ -1593,16 +1597,49 @@ async def test_backend_applies_on_a_chip_are_serialized(service: AgentSessionSer
 
 @pytest.mark.asyncio
 async def test_a_refused_dispatch_releases_the_lease(service: AgentSessionService) -> None:
+    """A 503 means nothing reached Prefect, so the apply fails and frees the chip at once."""
+
     class _FailingFlow(_FlowService):
+        @override
         async def execute_agent_candidate_apply(self, **kwargs: object) -> object:
-            raise RuntimeError("deployment unavailable")
+            raise HTTPException(status_code=503, detail="deployment unavailable")
 
     session_id = _session(service, updates=GRANT.model_copy(update={"apply_backend": True}))
     chevron = _measure(service, session_id, "CheckChevron")
     committed = _commit(service, session_id, chevron, _decide(session_id, chevron))
-    with pytest.raises(RuntimeError, match="deployment unavailable"):
+    with pytest.raises(HTTPException, match="deployment unavailable"):
         await _apply(service, session_id, committed.commit_id, _FailingFlow())
     assert AgentBackendApplyLockDocument.find({}).count() == 0
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": committed.commit_id}).run()
+    assert stored is not None
+    assert stored.backend_status == "failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [HTTPException(status_code=500, detail="dispatch timed out"), TimeoutError("timed out")],
+)
+async def test_a_dispatch_with_an_unknown_outcome_keeps_the_reservation_and_lease(
+    service: AgentSessionService, error: Exception
+) -> None:
+    """Prefect may have accepted the run, so its worker may be writing under the lease."""
+
+    class _AmbiguousFlow(_FlowService):
+        @override
+        async def execute_agent_candidate_apply(self, **kwargs: object) -> object:
+            raise error
+
+    session_id = _session(service, updates=GRANT.model_copy(update={"apply_backend": True}))
+    chevron = _measure(service, session_id, "CheckChevron")
+    committed = _commit(service, session_id, chevron, _decide(session_id, chevron))
+    with pytest.raises(type(error)):
+        await _apply(service, session_id, committed.commit_id, _AmbiguousFlow())
+    assert AgentBackendApplyLockDocument.find({}).count() == 1
+    stored = AgentCandidateCommitDocument.find_one({"commit_id": committed.commit_id}).run()
+    assert stored is not None
+    assert stored.backend_status == "dispatching"
+    assert stored.backend_error.startswith("Dispatch outcome unknown")
 
 
 # --------------------------------------------------------------------------- incomplete evidence
@@ -1639,7 +1676,7 @@ async def test_an_incomplete_evaluation_stops_commits_applies_and_every_step(
     )
 
     # Before any commit, the commit itself is refused and the session stops too.
-    QubitDocument.get_motor_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
+    QubitDocument.get_collection().update_one({"qid": "Q00"}, {"$set": {"data": {}}})
     other = _session(service)
     action = _measure(service, other, "CheckChevron", key="other")
     _evaluate(action, diagnosis=diagnosis, key="ev-other")
@@ -1723,7 +1760,7 @@ def test_a_later_decision_or_reviewer_verdict_reopens_an_answered_action(
     _evaluate(action, diagnosis=POSITIVE, key="ev-d", at=now() - timedelta(seconds=50))
     _resume_intervention(other, [action], key="third", at=now() - timedelta(seconds=30))
     assert _measure(service, other, "CheckRabi", key="other-rabi")
-    EvaluationDocument.get_motor_collection().update_one(
+    EvaluationDocument.get_collection().update_one(
         {"evaluation_id": "ev-d"},
         {
             "$set": {
@@ -1748,7 +1785,7 @@ def test_a_settled_evaluation_without_a_completion_time_is_never_covered(
     session_id = _session(service)
     chevron = _measure(service, session_id, "CheckChevron")
     _evaluate(chevron, status="failed", key="ev-a")
-    EvaluationDocument.get_motor_collection().update_one(
+    EvaluationDocument.get_collection().update_one(
         {"evaluation_id": "ev-a"}, {"$set": {"completed_at": None}}
     )
     _resume_intervention(session_id, [chevron], at=now() + timedelta(days=1))
@@ -1765,7 +1802,7 @@ def _untimed_verdicts(monkeypatch: pytest.MonkeyPatch, key: str, verdicts: dict[
     The stored model requires ``updated_at``, so a verdict without a provable time is built
     without validation, as a lenient read of an old document would return it.
     """
-    original = AgentSessionService._evaluations_of
+    original = records.evaluations_of
 
     def read(action: Any) -> list[EvaluationDocument]:
         return [
@@ -1773,7 +1810,7 @@ def _untimed_verdicts(monkeypatch: pytest.MonkeyPatch, key: str, verdicts: dict[
             for item in original(action)
         ]
 
-    monkeypatch.setattr(AgentSessionService, "_evaluations_of", staticmethod(read))
+    monkeypatch.setattr(records, "evaluations_of", read)
 
 
 def _verdict(updated_at: Any) -> EvaluationVerdictModel:

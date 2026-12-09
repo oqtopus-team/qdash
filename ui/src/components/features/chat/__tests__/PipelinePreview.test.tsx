@@ -21,16 +21,34 @@ function wrap(ui: ReactNode) {
   return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
+const CHECK_TASKS = [
+  "CheckRabi",
+  "CheckRabi",
+  "CreateHPIPulse",
+  "CheckHPIPulse",
+  "CheckRabi",
+  "CreateHPIPulse",
+  "CheckHPIPulse",
+  "CheckT1",
+  "CheckT2Echo",
+  "CheckRamsey",
+];
+
 const SPEC = {
-  spec_version: 2,
+  spec_version: 3,
   name: "coarse-then-coherence",
   targets: { qids: ["0", "1"] },
   steps: [
-    { type: "OneQubitCheck", execution_mode: "parallel_by_mux" },
+    {
+      type: "OneQubit",
+      step_id: "one_qubit_check",
+      execution_mode: "parallel_by_mux",
+      tasks: CHECK_TASKS.map((name, i) => ({ name, call_id: `${name}_${i}` })),
+    },
     { type: "FilterByStatus" },
     {
-      type: "CustomOneQubit",
-      step_name: "coherence",
+      type: "OneQubit",
+      step_id: "coherence",
       tasks: [{ name: "CheckT1" }, { name: "CheckT2Echo" }],
     },
   ],
@@ -51,26 +69,15 @@ const RESOLVED = {
   steps: [
     {
       index: 1,
-      type: "OneQubitCheck",
+      type: "OneQubit",
       name: "one_qubit_check",
       kind: "calibration",
-      tasks: [
-        "CheckRabi",
-        "CheckRabi",
-        "CreateHPIPulse",
-        "CheckHPIPulse",
-        "CheckRabi",
-        "CreateHPIPulse",
-        "CheckHPIPulse",
-        "CheckT1",
-        "CheckT2Echo",
-        "CheckRamsey",
-      ],
+      tasks: CHECK_TASKS,
     },
     { index: 2, type: "FilterByStatus", name: "filter_by_status", kind: "transform", tasks: [] },
     {
       index: 3,
-      type: "CustomOneQubit",
+      type: "OneQubit",
       name: "coherence",
       kind: "calibration",
       tasks: ["CheckT1", "CheckT2Echo"],
@@ -85,7 +92,7 @@ const REPEATED = {
   steps: [
     {
       index: 1,
-      type: "CustomOneQubit",
+      type: "OneQubit",
       name: "ramsey",
       step_id: "ramsey",
       kind: "calibration",
@@ -123,15 +130,16 @@ describe("PipelinePreview", () => {
     expect(screen.getByText(/Pipeline · coarse-then-coherence/)).toBeTruthy();
     expect(screen.getByText(/Qubits 0, 1/)).toBeTruthy();
     expect(screen.getByText("Checking…")).toBeTruthy();
-    // Before validation the default list is only named, not expanded.
-    expect(screen.getByText("default task list")).toBeTruthy();
+    expect(screen.getByText("one_qubit_check")).toBeTruthy();
     expect(screen.getByText("coherence")).toBeTruthy();
+    // Before validation each call shows the call id it was written with.
+    expect(screen.getByText(/· CheckRabi_0/)).toBeTruthy();
     expect(validate).toHaveBeenCalledWith({ chip_id: "64Qv3", spec: SPEC });
 
     resolve({ data: RESOLVED });
     await waitFor(() => expect(screen.getByText(/Ready · 12 task calls/)).toBeTruthy());
     expect(screen.getByText("one_qubit_check")).toBeTruthy();
-    expect(screen.queryByText("default task list")).toBeNull();
+    expect(screen.queryByText(/· CheckRabi_0/)).toBeNull();
     // Ten tasks: eight shown, the rest behind "+2 more".
     expect(screen.getAllByText("CheckRabi")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "+2 more" }));
@@ -158,8 +166,8 @@ describe("PipelinePreview", () => {
           ...SPEC,
           steps: [
             {
-              type: "CustomOneQubit",
-              step_name: "ramsey",
+              type: "OneQubit",
+              step_id: "ramsey",
               tasks: [
                 { name: "CheckRamsey", call_id: "ramsey_coarse" },
                 { name: "CheckRamsey", call_id: "ramsey_fine" },
@@ -186,20 +194,35 @@ describe("PipelinePreview", () => {
     expect(screen.getByText(/has no step reference/)).toBeTruthy();
   });
 
-  it("says when QDash converted a version 1 spec", async () => {
+  it("names a step that relies on its default task list until QDash resolves it", () => {
+    validate.mockReturnValue(new Promise(() => {}));
+    wrap(<PipelinePreview chipId="64Qv3" spec={{ ...SPEC, steps: [{ type: "ConfigureAll" }] }} />);
+    expect(screen.getByText("default task list")).toBeTruthy();
+  });
+
+  it("lists QDash's rejection of a legacy spec as problems", async () => {
     validate.mockResolvedValue({
       data: {
         valid: false,
         backend_name: "qubex",
-        problems: [{ path: "spec_version", message: "this is a version 1 spec" }],
-        migrated_spec: { spec_version: 2, steps: [] },
+        problems: [
+          { path: "spec_version", message: "spec_version 2 is no longer accepted" },
+          { path: "steps[0]", message: "step type 'OneQubitCheck' was removed in spec_version 3" },
+        ],
         steps: [],
       },
     });
-    wrap(<PipelinePreview chipId="64Qv3" spec={{ steps: [{ type: "OneQubitCheck" }] }} />);
+    // A removed step type on purpose: the card must show it as written and list the problems.
+    wrap(
+      <PipelinePreview
+        chipId="64Qv3"
+        spec={{ spec_version: 2, steps: [{ type: "OneQubitCheck" }] }}
+      />,
+    );
 
-    await waitFor(() => expect(screen.getByText("1 problem")).toBeTruthy());
-    expect(screen.getByText(/converted version 2 spec/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("2 problems")).toBeTruthy());
+    expect(screen.getByText(/spec_version 2 is no longer accepted/)).toBeTruthy();
+    expect(screen.getByText(/'OneQubitCheck' was removed/)).toBeTruthy();
   });
 
   it("lists problems with their paths", async () => {
@@ -267,5 +290,168 @@ describe("ApprovalCard with a pipeline spec", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
     expect(onDecide).toHaveBeenCalledWith("call-9", true, "Approved: Run calibration pipeline");
+  });
+});
+
+const DIGEST = `sha256:v1:${"e".repeat(64)}`;
+const STORED = {
+  kind: "calibration_pipeline_plan" as const,
+  planId: "cpp-1",
+  reviewDigest: DIGEST,
+  chipId: "64Qv3",
+  backendName: "qubex",
+  expiresAt: "2026-11-27T00:00:00Z",
+  targetQids: ["0", "1", "2", "3"],
+  plan: {
+    plan_id: "cpp-1",
+    spec: { name: "nightly" },
+    task_run_count: 2,
+    default_run_parameters: { shots: 1024 },
+    warnings: [{ path: "steps[1]", message: "probably unintended" }],
+    steps: [
+      {
+        index: 1,
+        type: "OneQubit",
+        name: "coherence",
+        kind: "calibration",
+        tasks: ["CheckT1", "CheckT1"],
+        calls: [
+          {
+            call_id: "t1_short",
+            name: "CheckT1",
+            on_failure: "stop",
+            settings: { run: { shots: 2048 } },
+          },
+          {
+            call_id: "t1_long",
+            name: "CheckT1",
+            on_failure: "continue",
+            settings: { run: {}, input: {} },
+          },
+        ],
+      },
+      {
+        index: 2,
+        type: "FilterByStatus",
+        name: "filter_by_status",
+        kind: "transform",
+        tasks: [],
+        calls: [],
+        reference: { step: "coherence", call_id: "t1_short" },
+      },
+    ],
+  },
+};
+
+describe("ApprovalCard with a stored plan", () => {
+  it("renders the frozen plan preview and never validates live", () => {
+    wrap(
+      <ApprovalCard
+        approval={{
+          id: "call-p",
+          tool: "qdash_run_pipeline",
+          label: "Run calibration pipeline",
+          args: { chipId: "64Qv3", planId: "cpp-1" },
+          preview: STORED,
+        }}
+        state={{ active: true, onAnswer: vi.fn(), onDecide: vi.fn(), onOther: vi.fn() }}
+      />,
+    );
+    const preview = screen.getByTestId("stored-plan-preview");
+    expect(preview.textContent).toContain("Stored plan · nightly");
+    expect(preview.textContent).toContain("0, 1, 2, 3");
+    expect(preview.textContent).toContain(DIGEST);
+    expect(preview.textContent).toContain('{"run":{"shots":2048}}');
+    expect(preview.textContent).toContain("on_failure=continue");
+    expect(preview.textContent).toContain('{"shots":1024}');
+    expect(preview.textContent).toContain("reads coherence.t1_short");
+    expect(screen.getByLabelText("Warnings").textContent).toContain("probably unintended");
+    // The plan's arguments stay listed; nothing asks QDash.
+    expect(screen.getByText("planId")).toBeTruthy();
+    expect(screen.queryByTestId("pipeline-preview")).toBeNull();
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it("shows manual rounds, filter thresholds, and the full approved spec", () => {
+    const spec = {
+      spec_version: 3,
+      name: "manual",
+      targets: { qids: ["0", "1"] },
+      steps: [
+        {
+          type: "OneQubit",
+          step_id: "check",
+          execution_mode: "manual",
+          rounds: [["0"], ["1"]],
+          tasks: [{ name: "CheckRabi", call_id: "CheckRabi" }],
+        },
+        { type: "FilterByMetric", step: "check", metric: "t1", threshold: 12.5, inverse: true },
+      ],
+    };
+    const frozen = JSON.parse(JSON.stringify(spec));
+    const preview = {
+      ...STORED,
+      plan: {
+        ...STORED.plan,
+        spec,
+        steps: [
+          {
+            index: 1,
+            type: "OneQubit",
+            name: "check",
+            kind: "calibration",
+            tasks: ["CheckRabi"],
+            calls: [{ call_id: "CheckRabi", name: "CheckRabi", on_failure: "stop", settings: {} }],
+          },
+          {
+            index: 2,
+            type: "FilterByMetric",
+            name: "filter_by_metric",
+            kind: "transform",
+            tasks: [],
+            calls: [],
+            reference: { step: "check", call_id: null },
+          },
+        ],
+      },
+    };
+    wrap(
+      <ApprovalCard
+        approval={{
+          id: "call-m",
+          tool: "qdash_run_pipeline",
+          label: "Run calibration pipeline",
+          args: { chipId: "64Qv3", planId: "cpp-1" },
+          preview,
+        }}
+        state={{ active: true, onAnswer: vi.fn(), onDecide: vi.fn(), onOther: vi.fn() }}
+      />,
+    );
+    const [manual, filter] = screen
+      .getAllByTestId("stored-plan-step-settings")
+      .map((node) => node.textContent);
+    expect(manual).toBe('{"step_id":"check","execution_mode":"manual","rounds":[["0"],["1"]]}');
+    expect(filter).toBe('{"step":"check","metric":"t1","threshold":12.5,"inverse":true}');
+    expect(JSON.parse(screen.getByTestId("stored-plan-spec").textContent ?? "")).toEqual(frozen);
+    // Rendering never changes the stored preview.
+    expect(preview.plan.spec).toEqual(frozen);
+  });
+
+  it("falls back to the argument list for a preview it does not know", () => {
+    wrap(
+      <ApprovalCard
+        approval={{
+          id: "call-q",
+          tool: "qdash_run_pipeline",
+          label: "Run calibration pipeline",
+          args: { chipId: "64Qv3", planId: "cpp-1" },
+          preview: { ...STORED, kind: "other" } as unknown as typeof STORED,
+        }}
+        state={{ active: true, onAnswer: vi.fn(), onDecide: vi.fn(), onOther: vi.fn() }}
+      />,
+    );
+    expect(screen.queryByTestId("stored-plan-preview")).toBeNull();
+    expect(screen.getByText("planId")).toBeTruthy();
+    expect(validate).not.toHaveBeenCalled();
   });
 });

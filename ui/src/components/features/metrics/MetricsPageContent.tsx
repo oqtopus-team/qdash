@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RefreshCw } from "lucide-react";
-import Select, { type GroupBase, type SingleValue } from "react-select";
 
 import { CouplingMetricsGrid } from "./CouplingMetricsGrid";
 import { MetricsCdfChart } from "./MetricsCdfChart";
@@ -26,8 +25,7 @@ import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
-import { useMetricsUrlState } from "@/hooks/useUrlState";
-import { getDaisySelectStyles } from "@/lib/react-select-theme";
+import { useMetricsUrlState } from "@/hooks/url-state";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
@@ -41,6 +39,8 @@ import {
 import type { ColorRange } from "@/lib/utils/color-scale";
 import { dateToDateTimeLocal } from "@/lib/utils/datetime";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
+import { Combobox } from "@/components/ui/Combobox";
+import type { SelectOptionGroup } from "@/components/ui/selectOptions";
 
 type MetricOption = {
   value: string;
@@ -242,7 +242,7 @@ export function MetricsPageContent() {
     [metricsConfig],
   );
 
-  const groupedMetricOptions: GroupBase<MetricOption>[] = useMemo(
+  const groupedMetricOptions: SelectOptionGroup[] = useMemo(
     () => [
       {
         label: metricType === "qubit" ? "Qubit Metrics" : "Coupling Metrics",
@@ -250,12 +250,6 @@ export function MetricsPageContent() {
       },
     ],
     [metricOptions, metricType],
-  );
-
-  // Use shared DaisyUI-compatible styles for React-Select
-  const metricSelectStyles = useMemo(
-    () => getDaisySelectStyles<MetricOption, false, GroupBase<MetricOption>>(),
-    [],
   );
 
   // Process metric data
@@ -452,19 +446,15 @@ export function MetricsPageContent() {
                   </PageFiltersBar.Item>
 
                   <PageFiltersBar.Item label="Metric">
-                    <Select<MetricOption, false, GroupBase<MetricOption>>
-                      className="w-full text-base-content sm:w-64"
-                      classNamePrefix="react-select"
+                    <Combobox
+                      className="sm:w-64"
                       options={groupedMetricOptions}
-                      value={
-                        metricOptions.find((option) => option.value === selectedMetric) ?? null
-                      }
-                      onChange={(option: SingleValue<MetricOption>) => {
-                        if (option) setSelectedMetric(option.value);
+                      value={selectedMetric || null}
+                      onValueChange={(metric) => {
+                        if (metric) setSelectedMetric(metric);
                       }}
                       placeholder="Select a metric"
-                      isSearchable
-                      styles={metricSelectStyles}
+                      aria-label="Metric"
                     />
                   </PageFiltersBar.Item>
                 </PageFiltersBar.Group>
@@ -611,6 +601,7 @@ export function MetricsPageContent() {
                 title={currentMetricConfig.title}
                 metricKey={currentMetricConfig.key}
                 unit={currentMetricConfig.unit}
+                scale={currentMetricConfig.scale}
                 colorScale={gridColorScale}
                 gridSize={gridSize}
                 chipId={selectedChip}
@@ -625,6 +616,7 @@ export function MetricsPageContent() {
                 title={currentMetricConfig.title}
                 metricKey={currentMetricConfig.key}
                 unit={currentMetricConfig.unit}
+                scale={currentMetricConfig.scale}
                 colorScale={gridColorScale}
                 gridSize={gridSize}
                 chipId={selectedChip}

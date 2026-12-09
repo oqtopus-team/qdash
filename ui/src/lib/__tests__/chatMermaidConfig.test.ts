@@ -8,7 +8,7 @@ beforeEach(() => resetMermaidCache());
 // Uses the real Mermaid: its config handling is what keeps a diagram from loosening it.
 describe("renderMermaid config", () => {
   it("ignores directives that try to loosen the locked settings", async () => {
-    // jsdom cannot lay out SVG, so the render itself may fail; the config is
+    // happy-dom cannot lay out SVG, so the render itself may fail; the config is
     // already applied by then.
     await renderMermaid(
       '%%{init: {"securityLevel": "loose", "suppressErrorRendering": false, "startOnLoad": true, "secure": []}}%%\ngraph TD\n  A-->B',
@@ -28,7 +28,8 @@ describe("renderMermaid config", () => {
     });
     expect(mermaid.mermaidAPI.getConfig().theme).toBe("forest");
 
-    await renderMermaid("graph TD\n  C-->D", "neutral");
+    // A type the fast renderer does not draw, so Mermaid initializes again.
+    await renderMermaid('pie\n  "C": 1', "neutral");
     expect(mermaid.mermaidAPI.getConfig()).toMatchObject({
       theme: "neutral",
       securityLevel: "strict",

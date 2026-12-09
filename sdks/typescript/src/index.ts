@@ -11,11 +11,18 @@
  * `qdash.workflows` lists, reads and runs the project's registered workflows;
  * `qdash.pipelines` works with whole specs; `qdash.scripts` and `qdash.dashboards` save
  * metric scripts and custom dashboards defined with `Script` and `Dashboard`;
- * `qdash.taskResults` combines task-result reads, such as `compareLatest` and `evidence`;
+ * `qdash.taskResults` combines task-result reads, such as `compareLatest`, `evidence` and `summarize`;
  * `qdash.run(executionId)` follows any dispatched run.
  */
 export { QDash } from "./session.js";
-export type { QDashFactoryOptions, QDashSessionOptions } from "./session.js";
+export type {
+  QDashCallOptions,
+  QDashFactoryOptions,
+  QDashFetchOptions,
+  QDashQueryValue,
+  QDashRequestOptions,
+  QDashSessionOptions,
+} from "./session.js";
 export {
   DEFAULT_PROFILE,
   INI_CONFIG_DEPRECATION_CODE,
@@ -71,6 +78,15 @@ export type {
   OutputParameterChange,
   TaskResultComparison,
 } from "./results.js";
+export { SUMMARIZE_DEFAULT_ROWS, SUMMARIZE_MAX_PAGES, SUMMARIZE_MAX_ROWS, SUMMARIZE_PAGE_SIZE } from "./summary.js";
+export type {
+  TaskResultCounts,
+  TaskResultSummary,
+  TaskResultSummaryDiagnostic,
+  TaskResultSummaryDiagnosticCode,
+  TaskResultSummaryFilters,
+  TaskResultSummaryOptions,
+} from "./summary.js";
 export { COOLDOWN_NOT_ASSOCIATED } from "./evidence.js";
 export type {
   CooldownContext,
@@ -83,15 +99,53 @@ export type {
 } from "./evidence.js";
 export { Run, runStatus } from "./runs.js";
 export type { RunResult, WaitOptions } from "./runs.js";
-export { calibrationSpec, customOneQubit, muxTargets, qubitTargets, sweep } from "./definitions.js";
-export type { CalibrationOptions, SweepDeclaration } from "./definitions.js";
+export {
+  bringUp,
+  calibrationDefinitionsSource,
+  calibrationSpec,
+  calibrationStep,
+  configureAll,
+  couplingTargets,
+  filterByMetric,
+  filterByStatus,
+  generateCRSchedule,
+  muxTargets,
+  oneQubit,
+  qubitTargets,
+  SPEC_VERSION,
+  STEP_TYPES,
+  sweep,
+  taskCall,
+  twoQubit,
+} from "./calibration.js";
+export type {
+  BringUpFields,
+  CalibrationDefinitions,
+  CalibrationOptions,
+  CalibrationStep,
+  CalibrationStepFields,
+  CalibrationStepType,
+  ConfigureAllFields,
+  FilterByMetricFields,
+  FilterByStatusFields,
+  GenerateCRScheduleFields,
+  MuxTargetOptions,
+  OneQubitExecutionMode,
+  OneQubitFields,
+  OneQubitStepExecutionMode,
+  SpecVersion,
+  SweepBuilders,
+  SweepDeclaration,
+  TaskCallFields,
+  TwoQubitExecutionMode,
+  TwoQubitFields,
+} from "./calibration.js";
 export type {
   CalibrationPipelineSpec,
   CalibrationPipelineSpecStepsItem,
   ChipMetricsResponse,
   CooldownResponse,
   CouplingResponse,
-  CustomOneQubitStep,
   DashboardPanelModel,
   DashboardResponse,
   ExecuteFlowResponse,
@@ -105,6 +159,7 @@ export type {
   MetricScriptSummary,
   MetricScriptValidateResponse,
   MetricValue,
+  OneQubitStep,
   ParameterModel,
   PipelineCatalogResponse,
   PipelineProblem,

@@ -21,8 +21,8 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from qdash.api.services.agent_execution_links import utc
 from qdash.api.services.calibration_session_links import admitted_parent
@@ -34,7 +34,55 @@ from qdash.dbmodel.calibration_session import (
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from qdash.api.services.agent_execution_links import ChipLinks
+
+
+class CalibrationSessionProjection(TypedDict):
+    """A calibration session projected to the fields its list row shows."""
+
+    calibration_session_id: str
+    chip_id: str
+    objective: NotRequired[str | None]
+    status: NotRequired[str | None]
+    origin: NotRequired[str | None]
+    created_by: NotRequired[str | None]
+    created_at: NotRequired[datetime | None]
+    closed_at: NotRequired[datetime | None]
+
+
+class CalibrationRunProjection(TypedDict):
+    """A calibration pipeline run projected to ``_RUN_FIELDS``."""
+
+    run_id: str
+    calibration_session_id: str
+    flow_run_id: NotRequired[str | None]
+    status: NotRequired[str | None]
+    pipeline_name: NotRequired[str | None]
+    run_kind: NotRequired[str | None]
+    run_name: NotRequired[str | None]
+    trigger: NotRequired[str | None]
+    requested_by: NotRequired[str | None]
+    requested_at: NotRequired[datetime | None]
+    updated_at: NotRequired[datetime | None]
+    reported_origin: NotRequired[dict[str, Any] | None]
+    # Only ``response.targets`` is projected.
+    response: NotRequired[dict[str, Any] | None]
+    decision_id: NotRequired[str | None]
+
+
+class _RunExecutionNoteProjection(TypedDict, total=False):
+    flow_run_id: str | None
+    calibration_run_id: str | None
+
+
+class _RunExecutionProjection(TypedDict):
+    execution_id: str
+    status: NotRequired[str | None]
+    start_at: NotRequired[datetime | None]
+    end_at: NotRequired[datetime | None]
+    note: NotRequired[_RunExecutionNoteProjection | None]
 
 
 @dataclass(frozen=True)
@@ -52,9 +100,9 @@ class RunExecution:
 class ChipCalibrationGroups:
     """The calibration sessions of one chip and what each groups."""
 
-    sessions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sessions: dict[str, CalibrationSessionProjection] = field(default_factory=dict)
     # Runs of each session, oldest request first (every status, as recorded).
-    runs: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    runs: dict[str, list[CalibrationRunProjection]] = field(default_factory=dict)
     # Step executions of each run, oldest first.
     run_executions: dict[str, list[RunExecution]] = field(default_factory=dict)
     # Execution -> calibration session, for the step executions the rows hold.
@@ -89,20 +137,24 @@ def resolve_chip_calibration_groups(
 ) -> ChipCalibrationGroups:
     """Every calibration session of the chip with its runs, step executions, and agents."""
     groups = ChipCalibrationGroups()
-    for doc in CalibrationSessionDocument.get_motor_collection().find(
-        {"project_id": project_id, "chip_id": chip_id},
-        {
-            "_id": 0,
-            "calibration_session_id": 1,
-            "chip_id": 1,
-            "objective": 1,
-            "status": 1,
-            "origin": 1,
-            "created_by": 1,
-            "created_at": 1,
-            "closed_at": 1,
-        },
-    ):
+    sessions = cast(
+        "Iterable[CalibrationSessionProjection]",
+        CalibrationSessionDocument.get_collection().find(
+            {"project_id": project_id, "chip_id": chip_id},
+            {
+                "_id": 0,
+                "calibration_session_id": 1,
+                "chip_id": 1,
+                "objective": 1,
+                "status": 1,
+                "origin": 1,
+                "created_by": 1,
+                "created_at": 1,
+                "closed_at": 1,
+            },
+        ),
+    )
+    for doc in sessions:
         groups.sessions[str(doc["calibration_session_id"])] = doc
     if not groups.sessions:
         return groups
@@ -114,26 +166,38 @@ def resolve_chip_calibration_groups(
             groups.agents.setdefault(parent, []).append(session_id)
 
     runs = list(
-        CalibrationPipelineRunDocument.get_motor_collection().find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "calibration_session_id": {"$in": sorted(groups.sessions)},
-                "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value},
-            },
-            _RUN_FIELDS,
+        cast(
+            "Iterable[CalibrationRunProjection]",
+            CalibrationPipelineRunDocument.get_collection().find(
+                {
+                    "project_id": project_id,
+                    "chip_id": chip_id,
+                    "calibration_session_id": {"$in": sorted(groups.sessions)},
+                    "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value},
+                },
+                _RUN_FIELDS,
+            ),
         )
     )
-    runs.sort(key=lambda run: (utc(run.get("requested_at")) or datetime.min, run["run_id"]))
-    claims = Counter(str(run["flow_run_id"]) for run in runs if run.get("flow_run_id"))
-    by_flow: dict[str, dict[str, Any]] = {}
-    by_id: dict[str, dict[str, Any]] = {}
+    runs.sort(
+        key=lambda run: (
+            utc(run.get("requested_at")) or datetime.min.replace(tzinfo=UTC),
+            run["run_id"],
+        )
+    )
+    claims = Counter(
+        str(flow_run_id)
+        for run in runs
+        if (flow_run_id := run.get("flow_run_id")) is not None and flow_run_id != ""
+    )
+    by_flow: dict[str, CalibrationRunProjection] = {}
+    by_id: dict[str, CalibrationRunProjection] = {}
     for run in runs:
         groups.runs.setdefault(str(run["calibration_session_id"]), []).append(run)
         by_id[str(run["run_id"])] = run
         flow_run_id = run.get("flow_run_id")
         # A flow run two records claim belongs to neither: shown as ordinary executions.
-        if flow_run_id and claims[str(flow_run_id)] == 1:
+        if flow_run_id is not None and flow_run_id != "" and claims[str(flow_run_id)] == 1:
             by_flow[str(flow_run_id)] = run
     if not by_id:
         return groups
@@ -147,26 +211,34 @@ def resolve_chip_calibration_groups(
             }
         )
     found: dict[str, list[RunExecution]] = defaultdict(list)
-    for doc in ExecutionHistoryDocument.get_motor_collection().find(
-        {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
-        {
-            "_id": 0,
-            "execution_id": 1,
-            "status": 1,
-            "start_at": 1,
-            "end_at": 1,
-            "note.flow_run_id": 1,
-            "note.calibration_run_id": 1,
-        },
-    ):
+    executions = cast(
+        "Iterable[_RunExecutionProjection]",
+        ExecutionHistoryDocument.get_collection().find(
+            {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
+            {
+                "_id": 0,
+                "execution_id": 1,
+                "status": 1,
+                "start_at": 1,
+                "end_at": 1,
+                "note.flow_run_id": 1,
+                "note.calibration_run_id": 1,
+            },
+        ),
+    )
+    for doc in executions:
         execution_id = str(doc["execution_id"])
         if execution_id in links.by_execution:
             # Held by an agent session's action: it stays in that group.
             continue
-        note = doc.get("note") or {}
+        note: _RunExecutionNoteProjection = doc.get("note") or {}
         # The stamp names the run; only an execution without one is found by its flow run.
         stamp = note.get("calibration_run_id")
-        run = by_id.get(str(stamp)) if stamp else by_flow.get(str(note.get("flow_run_id") or ""))
+        run = (
+            by_id.get(str(stamp))
+            if stamp is not None and stamp != ""
+            else by_flow.get(str(note.get("flow_run_id") or ""))
+        )
         if run is None:
             continue
         found[str(run["run_id"])].append(

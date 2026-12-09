@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
-import { buildModelsConfig, missingCredentialMessage, NATIVE_API_KEY_ENV, supportedThinkingLevel } from "../src/models-config.ts";
+import { buildModelsConfig, missingCredentialMessage, NATIVE_API_KEY_ENV, supportedThinkingLevel } from "../src/config/models-config.ts";
 
 // The committed default chat model, resolved the way the runtime resolves it: models.json
 // built from config/agent/*.yaml, then pi's bundled catalog. Offline: no model is called,
@@ -167,5 +167,62 @@ test("a chat on Claude Opus 5.5 without ANTHROPIC_API_KEY is refused with what t
     assert.doesNotMatch(JSON.stringify(auth), /placeholder-not-a-key/);
   } finally {
     restore();
+  }
+});
+
+// Google's key variables, cleared so a developer's own environment cannot leak into a test.
+const GOOGLE_ENV = ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_CLOUD_API_KEY"];
+
+test("Gemini 4 Neon is a native Google model that authenticates with GEMINI_API_KEY", async () => {
+  assert.equal(NATIVE_API_KEY_ENV.google, "GEMINI_API_KEY");
+  const saved = Object.fromEntries(GOOGLE_ENV.map((name) => [name, process.env[name]]));
+  for (const name of GOOGLE_ENV) delete process.env[name];
+  try {
+    let { runtime, models, cleanup } = await runtimeWith({});
+    assert.equal(models.providers.google, undefined, "no endpoint, sampling, or limits of its own");
+    const model = runtime.getModel("google", "gemini-4-neon");
+    assert.ok(model, "gemini-4-neon is in the pinned pi-ai catalog");
+    assert.deepEqual(model.input, ["text", "image"]);
+    assert.equal(model.reasoning, true);
+    const missing = (await runtime.checkAuth("google")) === undefined;
+    cleanup();
+    assert.equal(missing, true);
+    assert.match(
+      missingCredentialMessage("google", "gemini-4-neon", !missing),
+      /^google\/gemini-4-neon needs GEMINI_API_KEY in the agent runtime's environment, and it is not set\. Set GEMINI_API_KEY in \.env/,
+    );
+
+    process.env.GEMINI_API_KEY = "placeholder-not-a-key";
+    ({ runtime, cleanup } = await runtimeWith({}));
+    const auth = await runtime.checkAuth("google");
+    cleanup();
+    assert.equal(auth?.source, "GEMINI_API_KEY");
+    assert.doesNotMatch(JSON.stringify(auth), /placeholder-not-a-key/);
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test("the commercial evaluation models come from the bundled catalog and accept figures", async () => {
+  const { runtime, cleanup } = await runtimeWith({});
+  try {
+    for (const [provider, id] of [
+      ["openai", "gpt-6-sol"],
+      ["openai", "gpt-6-astra"],
+      ["anthropic", "claude-opus-5-5"],
+      ["google", "gemini-4-neon"],
+    ]) {
+      const model = runtime.getModel(provider, id);
+      assert.ok(model, `${provider}/${id} is in the pinned pi-ai catalog`);
+      assert.ok(model.input.includes("image"), `${provider}/${id} reads figures`);
+      assert.match(evaluationYaml, new RegExp(`- provider: ${provider}\\n\\s*name: ${id}\\n`));
+    }
+    // GPT-6 Astra is the configured default evaluation model.
+    assert.match(evaluationYaml, /evaluation_models:\n(?:\s*#.*\n)*\s*- provider: openai\n\s*name: gpt-6-astra\n/);
+  } finally {
+    cleanup();
   }
 });

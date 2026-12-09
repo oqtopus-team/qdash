@@ -12,11 +12,11 @@ from test_sdk_session import CHIP, Server, execute_body, validate_body
 from qdash.calibration import (
     CalibrationResult,
     CalibrationRunError,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     QubitTargets,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
     sweep,
 )
 from qdash.sdk import (
@@ -115,10 +115,10 @@ def targets() -> QubitTargets:
     return QubitTargets(["0", "1"])
 
 
-def steps() -> list[CustomOneQubit]:
+def steps() -> list[OneQubit]:
     return [
-        CustomOneQubit(
-            step_name="t1",
+        OneQubit(
+            step_id="t1",
             tasks=[TaskCall(name="CheckT1", run={"time_range": sweep.linspace(0, 10, 3)})],
         )
     ]
@@ -149,7 +149,7 @@ def test_create_maps_the_name_to_the_objective_and_open_reads_the_session() -> N
         )
         assert session.status == "open" and not session.closed
     with pytest.raises(TypeError, match=r"CalibrationSession\.create"):
-        CalibrationSession(client, record())  # type: ignore[arg-type]
+        CalibrationSession(client, record())  # ty: ignore[invalid-argument-type]
 
 
 def test_create_checks_its_input_and_project_before_any_request() -> None:
@@ -234,12 +234,12 @@ def test_repeated_runs_stay_in_the_session_and_wait_for_the_whole_run() -> None:
     assert [body["calibration_session_id"] for body in executes] == ["cs-1", "cs-1"]
     assert executes[0]["idempotency_key"] == "trial-1"
     assert executes[0]["spec"] == {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": {"qids": ["0", "1"]},
         "steps": [
             {
-                "type": "CustomOneQubit",
-                "step_name": "t1",
+                "type": "OneQubit",
+                "step_id": "t1",
                 "tasks": [
                     {
                         "name": "CheckT1",
@@ -325,7 +325,8 @@ def test_close_ends_admission_without_closing_the_client() -> None:
         with pytest.raises(CalibrationSessionClosedError):
             session.submit(targets(), steps())
         # The client still works after the session closed.
-        assert CalibrationSession.open(client, session_id="cs-1").session_id == "cs-1"
+        opened_again = CalibrationSession.open(client, session_id="cs-1")
+        assert opened_again.session_id == "cs-1"
     assert json_body(server.requests[1]) == {
         "closing_note": "done",
         "acknowledge_unknown_runs": False,
@@ -370,14 +371,26 @@ def test_validate_reports_problems_and_dispatches_nothing() -> None:
     with server.session() as client:
         session = CalibrationSession.open(client, session_id="cs-1")
         result = session.validate(
-            targets(), [TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])]
+            targets(),
+            [
+                TwoQubit(
+                    execution_mode="manual",
+                    rounds=[[("0", "1")]],
+                    tasks=[TaskCall(name="CheckCrossResonance")],
+                )
+            ],
         )
     assert not result.valid
     assert result.problems == ("targets.qids[0]: unknown qubit",)
     body = json_body(server.requests[-1])
     assert body["chip_id"] == CHIP
     assert body["spec"]["steps"] == [
-        {"type": "TwoQubitCalibration", "execution_mode": "manual", "rounds": [[["0", "1"]]]}
+        {
+            "type": "TwoQubit",
+            "execution_mode": "manual",
+            "rounds": [[["0", "1"]]],
+            "tasks": [{"name": "CheckCrossResonance"}],
+        }
     ]
     assert EXECUTE not in [(r.method, r.url.path) for r in server.requests]
 

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
-import { QDashClient, QDashConfig } from "@oqtopus-team/qdash-client";
+import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { buildAgentLoopContext, decideAgentStep, measurementKey } from "../.test-dist/lib/agent-loop.js";
-import { SESSION_GRANTED_WRITE_TOOL_NAMES, REVIEWED_WRITE_TOOL_NAMES, NESTED_READ_TOOL_NAMES, DEFERRED_TOOL_NAMES } from "../.test-dist/lib/tool-policy.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
+
+import { buildAgentLoopContext, decideAgentStep, measurementKey } from "../.test-dist/lib/session/agent-loop.js";
+import { SESSION_GRANTED_WRITE_TOOL_NAMES, REVIEWED_WRITE_TOOL_NAMES, NESTED_READ_TOOL_NAMES, DEFERRED_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
 import { registerAgentLoopTools } from "../.test-dist/tools/agent-loop.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
 import { inZone, NON_UTC_ZONES } from "./helpers/time-zone.mjs";
@@ -20,7 +22,7 @@ function tools() {
   const registered = new Map();
   registerAgentLoopTools({ registerTool(tool) { registered.set(tool.name, tool); } }, {
     async makeClient() {
-      return new QDashClient(new QDashConfig({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+      return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
     },
   });
   const call = (name) => (id, params) => registered.get(name).execute(id, params, undefined, undefined, { hasUI: false });
@@ -1014,7 +1016,7 @@ test("a granted backend apply follows the update; it is never requested without 
 });
 
 test("the context and approval state the session's evaluator use; off never asks for qcal_evaluate", async () => {
-  const { agentSessionApprovalText } = await import("../.test-dist/lib/agent-loop.js");
+  const { agentSessionApprovalText } = await import("../.test-dist/lib/session/agent-loop.js");
   const now = new Date("2026-11-22T02:00:00Z");
   const contextWith = (evaluation) =>
     buildAgentLoopContext({

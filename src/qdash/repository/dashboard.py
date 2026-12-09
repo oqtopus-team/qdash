@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from bunnet.exceptions import DocumentNotFound
-
 from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.dbmodel.odm import DocumentNotFound
 
 
 class MongoDashboardRepository:
@@ -25,8 +24,7 @@ class MongoDashboardRepository:
 
     def get(self, *, project_id: str, dashboard_id: str) -> DashboardDocument | None:
         return DashboardDocument.find_one(
-            DashboardDocument.project_id == project_id,
-            DashboardDocument.dashboard_id == dashboard_id,
+            {"project_id": project_id, "dashboard_id": dashboard_id}
         ).run()
 
     def insert(self, doc: DashboardDocument) -> DashboardDocument:

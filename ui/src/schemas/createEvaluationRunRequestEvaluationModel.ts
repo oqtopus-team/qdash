@@ -8,6 +8,6 @@
 import type { EvaluationModelSelection } from './evaluationModelSelection';
 
 /**
- * Configured evaluation model to use; defaults to evaluation_models[0]
+ * Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)
  */
 export type CreateEvaluationRunRequestEvaluationModel = EvaluationModelSelection | null;

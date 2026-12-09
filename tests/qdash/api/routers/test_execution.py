@@ -1,10 +1,10 @@
 """Tests for execution router endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
@@ -150,8 +150,8 @@ def sample_execution(test_project: ProjectDocument) -> ExecutionHistoryDocument:
         calib_data_path="/tmp/calib",
         message="completed",
         system_info=SystemInfoModel(),
-        start_at=datetime.now(tz=timezone.utc),
-        end_at=datetime.now(tz=timezone.utc),
+        start_at=datetime.now(tz=UTC),
+        end_at=datetime.now(tz=UTC),
         elapsed_time=10.0,
     )
     execution.insert()
@@ -187,7 +187,7 @@ def _seed_execution(
 
 def _utc(moment: datetime) -> str:
     """A bucket boundary as the API renders it: UTC with a Z suffix."""
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _hours(bucket: dict[str, Any]) -> float:
@@ -253,10 +253,8 @@ class TestExecutionActivity:
         self, test_client, test_project, auth_headers
     ) -> None:
         """An execution late in the UTC evening belongs to the next day in Tokyo."""
-        utc_today = datetime.now(tz=timezone.utc).date()
-        late_utc = datetime.combine(utc_today, datetime.min.time(), tzinfo=timezone.utc).replace(
-            hour=22
-        )
+        utc_today = datetime.now(tz=UTC).date()
+        late_utc = datetime.combine(utc_today, datetime.min.time(), tzinfo=UTC).replace(hour=22)
         _seed_execution(execution_id="late", status="completed", start_at=late_utc)
 
         in_utc = test_client.get(
@@ -325,7 +323,7 @@ class TestExecutionActivity:
     def test_chip_id_still_limits_the_counts_to_that_chip(
         self, test_client, test_project, auth_headers
     ) -> None:
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         _seed_execution(execution_id="a-1", status="completed", start_at=now, chip_id="chip-1")
         _seed_execution(execution_id="b-1", status="failed", start_at=now, chip_id="chip-2")
 
@@ -351,7 +349,7 @@ class TestExecutionActivity:
             owner_user_id=owner.user_id,
             owner_username="test_user",
         ).insert()
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         _seed_execution(execution_id="t-1", status="completed", start_at=now)
         _seed_execution(execution_id="p2-1", status="failed", start_at=now, project_id="p2")
         _seed_execution(execution_id="p2-2", status="failed", start_at=now, project_id="p2")
@@ -366,9 +364,7 @@ class TestExecutionActivity:
     def test_viewer_can_read_project_wide_counts(
         self, test_client, test_project, viewer_user, viewer_headers
     ) -> None:
-        _seed_execution(
-            execution_id="t-1", status="completed", start_at=datetime.now(tz=timezone.utc)
-        )
+        _seed_execution(execution_id="t-1", status="completed", start_at=datetime.now(tz=UTC))
 
         response = test_client.get("/executions/activity", headers=viewer_headers)
 
@@ -384,9 +380,7 @@ class TestExecutionActivity:
             access_token="outsider_token",
             system_info=SystemInfoModel(),
         ).insert()
-        _seed_execution(
-            execution_id="t-1", status="completed", start_at=datetime.now(tz=timezone.utc)
-        )
+        _seed_execution(execution_id="t-1", status="completed", start_at=datetime.now(tz=UTC))
 
         response = test_client.get(
             "/executions/activity",
@@ -411,7 +405,7 @@ def pin_activity_now(monkeypatch: pytest.MonkeyPatch):
 
     def pin(moment: datetime) -> None:
         monkeypatch.setattr(
-            "qdash.api.services.execution_service._activity_now",
+            "qdash.api.services.execution.activity._activity_now",
             moment.astimezone,
         )
 
@@ -534,7 +528,7 @@ class TestExecutionActivityBuckets:
         _seed_execution(
             execution_id="repeated-hour",
             status="completed",
-            start_at=datetime(2026, 11, 1, 6, 30, tzinfo=timezone.utc),
+            start_at=datetime(2026, 11, 1, 6, 30, tzinfo=UTC),
         )
 
         daily = _activity(test_client, auth_headers, days=3, timezone="America/New_York").json()
@@ -619,7 +613,7 @@ def test_get_execution_lock_status_includes_latest_execution(
         calib_data_path="/tmp/calib",
         message="running",
         system_info=SystemInfoModel(),
-        start_at=datetime.now(tz=timezone.utc),
+        start_at=datetime.now(tz=UTC),
     )
     execution.insert()
     ExecutionLockDocument.lock(test_project.project_id)
@@ -826,7 +820,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -856,7 +850,7 @@ class TestCancelExecution:
             calib_data_path="/tmp/calib",
             message="running",
             system_info=SystemInfoModel(),
-            start_at=datetime.now(tz=timezone.utc),
+            start_at=datetime.now(tz=UTC),
         )
         execution.insert()
 
@@ -875,7 +869,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -911,9 +905,9 @@ class TestCancelExecution:
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
         with (
-            patch("qdash.api.services.execution_service.get_client", return_value=async_cm),
+            patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm),
             patch(
-                "qdash.api.services.execution_service.mark_executions_cancelling_by_flow_run_id",
+                "qdash.api.services.execution.cancellation.mark_executions_cancelling_by_flow_run_id",
                 side_effect=RuntimeError("boom"),
             ),
         ):
@@ -961,7 +955,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -990,7 +984,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.services.execution.cancellation.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -1057,7 +1051,7 @@ class TestListExecutions:
         auth_headers: dict[str, str],
     ) -> None:
         """Test that total reflects all records even when pagination limits results."""
-        now = datetime.now(tz=timezone.utc)
+        now = datetime.now(tz=UTC)
         for i in range(3):
             execution = ExecutionHistoryDocument(
                 project_id="test_project",
@@ -1071,7 +1065,7 @@ class TestListExecutions:
                 calib_data_path="/tmp/calib",
                 message="completed",
                 system_info=SystemInfoModel(),
-                start_at=datetime(2024, 1, i + 1, tzinfo=timezone.utc),
+                start_at=datetime(2024, 1, i + 1, tzinfo=UTC),
                 end_at=now,
                 elapsed_time=10.0,
             )
@@ -1097,18 +1091,18 @@ class TestListExecutions:
         _seed_execution(
             execution_id="noon",
             status="completed",
-            start_at=datetime(2024, 1, 1, 10, tzinfo=timezone.utc),
+            start_at=datetime(2024, 1, 1, 10, tzinfo=UTC),
         )
         _seed_execution(
             execution_id="late",
             status="failed",
-            start_at=datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            start_at=datetime(2024, 1, 1, 22, tzinfo=UTC),
         )
         _seed_execution(execution_id="unstarted", status="scheduled", start_at=None)
         _seed_execution(
             execution_id="other-project",
             status="completed",
-            start_at=datetime(2024, 1, 1, 10, tzinfo=timezone.utc),
+            start_at=datetime(2024, 1, 1, 10, tzinfo=UTC),
             project_id="p2",
         )
 
@@ -1118,7 +1112,7 @@ class TestListExecutions:
             )
             assert response.status_code == 200
             body = response.json()
-            return [e["execution_id"] for e in body["executions"]], body["total"]
+            return [e["execution_id"] for e in body["executions"]], cast("int", body["total"])
 
         assert ids({"date": "20240101"}) == (["late", "noon"], 2)
         # 22:00 UTC is already January 2 in Tokyo.

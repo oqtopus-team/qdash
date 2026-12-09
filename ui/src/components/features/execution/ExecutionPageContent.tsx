@@ -75,7 +75,7 @@ import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { useToast } from "@/components/ui/Toast";
 import { useProject } from "@/contexts/ProjectContext";
 import { useDateNavigation } from "@/hooks/useDateNavigation";
-import { useExecutionUrlState } from "@/hooks/useUrlState";
+import { useExecutionUrlState } from "@/hooks/url-state";
 
 // Task rows keep their established mapping: any status outside the known set reads as failed.
 function getTaskStatusDisplay(status?: string | null) {
@@ -685,6 +685,8 @@ export function ExecutionPageContent() {
                 <ExecutionRunSummary
                   status={executionDetailData.data.status}
                   tasks={executionDetailData.data.task ?? []}
+                  startAt={executionDetailData.data.start_at}
+                  elapsedTime={executionDetailData.data.elapsed_time}
                   className="mt-3"
                 />
               )}

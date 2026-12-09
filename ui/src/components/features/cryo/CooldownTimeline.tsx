@@ -27,32 +27,34 @@ const CHIP_STYLES = [
   {
     bar: "bg-sky-600/85 hover:bg-sky-600",
     dot: "bg-sky-600",
-    badge: "border-sky-200 bg-sky-50 text-sky-800",
+    badge: "border-sky-500/35 bg-sky-500/15 text-base-content",
   },
   {
     bar: "bg-emerald-600/85 hover:bg-emerald-600",
     dot: "bg-emerald-600",
-    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    badge: "border-emerald-500/35 bg-emerald-500/15 text-base-content",
   },
   {
     bar: "bg-amber-600/85 hover:bg-amber-600",
     dot: "bg-amber-600",
-    badge: "border-amber-200 bg-amber-50 text-amber-900",
+    badge: "border-amber-500/35 bg-amber-500/15 text-base-content",
   },
   {
     bar: "bg-violet-600/85 hover:bg-violet-600",
     dot: "bg-violet-600",
-    badge: "border-violet-200 bg-violet-50 text-violet-800",
+    badge: "border-violet-500/35 bg-violet-500/15 text-base-content",
   },
   {
     bar: "bg-rose-600/85 hover:bg-rose-600",
     dot: "bg-rose-600",
-    badge: "border-rose-200 bg-rose-50 text-rose-800",
+    badge: "border-rose-500/35 bg-rose-500/15 text-base-content",
   },
   {
     bar: "bg-cyan-700/85 hover:bg-cyan-700",
-    dot: "bg-cyan-700",
-    badge: "border-cyan-200 bg-cyan-50 text-cyan-800",
+    // No single cyan shade reaches 3:1 on the badge tint in both light and dark themes, so the
+    // dot shifts toward base-content: darker on light themes, lighter on dark ones.
+    dot: "bg-[color-mix(in_oklab,var(--color-cyan-600)_70%,var(--color-base-content))]",
+    badge: "border-cyan-500/35 bg-cyan-500/15 text-base-content",
   },
 ] as const;
 

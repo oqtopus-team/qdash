@@ -165,7 +165,7 @@ def _row_executions(item: dict[str, Any]) -> list[str]:
         return [item["execution"]["execution_id"]]
     if item["kind"] == "agent_session":
         return [child["execution"]["execution_id"] for child in item["children"]]
-    ids = [e["execution_id"] for run in item["pipeline_runs"] for e in run["executions"]]
+    ids: list[str] = [e["execution_id"] for run in item["pipeline_runs"] for e in run["executions"]]
     for nested in item["nested_agent_sessions"]:
         ids += [child["execution"]["execution_id"] for child in nested["children"]]
     return ids
@@ -213,14 +213,14 @@ class TestGroupedList:
         # A standalone agent session, as recorded before automatic calibration sessions.
         make_standalone_agent_session("lab-a", alone)
         _plain_execution("alone-exec", minutes_ago=2)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": alone}, {"$set": {"created_at": now() - timedelta(minutes=3)}}
         )
         from qdash.dbmodel.agent_session import AgentActionDocument
 
         template = AgentActionDocument.find_one({"session_id": nested}).run()
         assert template is not None
-        AgentActionDocument.get_motor_collection().insert_one(
+        AgentActionDocument.get_collection().insert_one(
             {
                 **template.model_dump(exclude={"id"}),
                 "action_id": "action-alone",
@@ -280,7 +280,7 @@ class TestGroupedList:
         session_id = _create_session(test_client)
         other = _create_session(test_client)
         pending = _agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": pending}, {"$set": {"calibration_admission": "pending"}}
         )
         executed = _execute(test_client, session_id, "run-a", "flow-a")
@@ -325,7 +325,7 @@ class TestGroupedList:
         new_run = _execute(test_client, newer, "run-new", "flow-new")
         _step_execution(new_run["execution_id"], "flow-new", 1, "completed")
         _step_execution("new-step3", "flow-new", 3, "completed")
-        collection = ExecutionHistoryDocument.get_motor_collection()
+        collection = ExecutionHistoryDocument.get_collection()
         moment = now()
         collection.update_one(
             {"execution_id": old_run["execution_id"]},
@@ -340,7 +340,7 @@ class TestGroupedList:
 
         # Creation counts as activity, so both sessions were opened before any execution.
         for session_id, minutes in ((older, 60), (newer, 50)):
-            CalibrationSessionDocument.get_motor_collection().update_one(
+            CalibrationSessionDocument.get_collection().update_one(
                 {"calibration_session_id": session_id},
                 {"$set": {"created_at": moment - timedelta(minutes=minutes)}},
             )
@@ -382,10 +382,10 @@ class TestGroupedList:
         three_days_ago = now() - timedelta(days=3)
         from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id}, {"$set": {"created_at": three_days_ago}}
         )
-        ExecutionHistoryDocument.get_motor_collection().update_one(
+        ExecutionHistoryDocument.get_collection().update_one(
             {"execution_id": run["execution_id"]}, {"$set": {"start_at": three_days_ago}}
         )
         _plain_execution("old-manual", minutes_ago=3 * 24 * 60)
@@ -600,15 +600,15 @@ class TestAudit:
     def test_legacy_run_without_spec_and_refused_dispatch(self, test_client):
         session_id = _create_session(test_client)
         run = _execute(test_client, session_id, "run-a", "flow-a")
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": run["pipeline_run_id"]}, {"$unset": {"spec": ""}}
         )
         from unittest.mock import AsyncMock, patch
 
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
 
         with patch(
-            "qdash.api.services.flow_service.prefect_gateway.PrefectGateway.read_deployment_id",
+            "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
             new=AsyncMock(side_effect=SystemDeploymentUnavailable("missing")),
         ):
             refused = test_client.post(
@@ -653,7 +653,7 @@ class TestAudit:
         _task("t-a", run_a["execution_id"], run={"shots": {"value": 2048}})
         _task("t-b", run_b["execution_id"], run={"shots": {"value": 2048}})
         finished = now()
-        collection = ExecutionHistoryDocument.get_motor_collection()
+        collection = ExecutionHistoryDocument.get_collection()
         # B (requested second) completed first; A (requested first) completed an hour later.
         collection.update_one(
             {"execution_id": run_b["execution_id"]},
@@ -697,9 +697,7 @@ class TestAudit:
     def test_latest_requested_run_outcomes(self, test_client, statuses, outcome):
         session_id = _create_session(test_client)
         run = _execute(test_client, session_id, "run-o", "flow-o")
-        ExecutionHistoryDocument.get_motor_collection().delete_many(
-            {"execution_id": run["execution_id"]}
-        )
+        ExecutionHistoryDocument.get_collection().delete_many({"execution_id": run["execution_id"]})
         for index, value in enumerate(statuses, start=1):
             _step_execution(f"{run['execution_id']}-{index}", "flow-o", index, value)
         latest = _detail(test_client, session_id)["latest_requested_run"]
