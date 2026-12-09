@@ -21,6 +21,3 @@ TEMPLATES_DIR: Path = WORKFLOW_DIR / "templates"
 
 SERVICE_DIR: Path = WORKFLOW_DIR / "service"
 """Directory for calibration service modules."""
-
-QUBEX_CONFIG_BASE: Path = CONFIG_DIR / "qubex-config"
-"""Base directory for Qubex backend configuration files."""

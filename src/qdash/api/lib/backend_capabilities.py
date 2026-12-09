@@ -17,9 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from qdash.backends.qubex.mux_mapping import qubex_mux_mapping_errors
+from qdash.backends.qubex.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash.common.config.backend import get_default_backend
-from qdash.common.config.path_resolver import resolve_config_base_path
-from qdash.common.mux_mapping import qubex_mux_mapping_errors
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -72,7 +72,15 @@ class BackendCapabilities:
 
     def config_tree_base(self) -> Path | None:
         """The configuration tree this backend reads, or ``None`` when it has none."""
-        return resolve_config_base_path() if self.config_tree else None
+        return resolve_qubex_config_dir() if self.config_tree else None
+
+    def wiring_path(self, chip_id: str) -> Path | None:
+        """The chip's ``wiring.yaml`` that execution locks read, or ``None`` without a tree.
+
+        Mirrors ``BaseBackend.resource_wiring_path`` on the workflow side, so the API
+        reserves the same hardware scope the run later claims.
+        """
+        return qubex_wiring_path(chip_id) if self.config_tree else None
 
 
 QUBEX = BackendCapabilities(

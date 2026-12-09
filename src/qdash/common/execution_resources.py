@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from qdash.common.config.path_resolver import resolve_config_base_path
 from qdash.common.mux_mapping import MuxMapping
 from qdash.common.wiring_resources import mux_module_resources
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ def resolve_execution_resource_scope(
     chip_id: str,
     parameters: Mapping[str, Any],
     *,
+    wiring_path: Path | None,
     mux_mapping: MuxMapping | None = None,
 ) -> ExecutionResourceScope:
     """Resolve flow parameters into a conservative hardware resource scope.
@@ -41,6 +42,10 @@ def resolve_execution_resource_scope(
     claim the whole chip. So does any standalone qubit (one the topology lists
     in no MUX): ``wiring.yaml`` maps only MUXes to hardware, so the modules a
     standalone qubit shares with other targets are unknown.
+
+    ``wiring_path`` is the chip's ``wiring.yaml``, which the caller resolves for
+    the deployment's backend; ``None`` means the backend has none, so MUX
+    targets claim the whole chip.
     """
     normalized_chip_id = chip_id.strip()
     if not normalized_chip_id:
@@ -52,7 +57,7 @@ def resolve_execution_resource_scope(
         return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
 
     resources = {f"mux:{mux_id}" for mux_id in mux_ids}
-    entries = _load_wiring_entries(normalized_chip_id)
+    entries = _load_wiring_entries(normalized_chip_id, wiring_path)
     wiring = _wiring_resources(entries)
     if any(mux_id not in wiring for mux_id in mux_ids):
         return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
@@ -138,9 +143,10 @@ def _target_mux_ids(parameters: Mapping[str, Any], mapping: MuxMapping) -> set[i
     return resolved or None
 
 
-def _load_wiring_entries(chip_id: str) -> list[dict[str, Any]]:
-    """MUX rows of the chip's ``wiring.yaml``; ``[]`` when unreadable or malformed."""
-    path = resolve_config_base_path() / chip_id / "config" / "wiring.yaml"
+def _load_wiring_entries(chip_id: str, path: Path | None) -> list[dict[str, Any]]:
+    """MUX rows of the chip's ``wiring.yaml``; ``[]`` when absent, unreadable or malformed."""
+    if path is None:
+        return []
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError):

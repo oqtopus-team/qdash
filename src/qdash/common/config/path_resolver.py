@@ -8,13 +8,11 @@ from pathlib import Path
 
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
-    QUBEX_CONFIG_BASE,
     SERVICE_DIR,
     TEMPLATES_DIR,
 )
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
-REPO_QUBEX_CONFIG_BASE = Path("config/qubex-config")
 
 
 def _env_path(name: str) -> Path | None:
@@ -32,13 +30,18 @@ def _first_existing_env_path(*names: str) -> Path | None:
     return None
 
 
-def _resolve_runtime_base_path(
+def resolve_runtime_base_path(
     *,
     env_name: str | tuple[str, ...] | None,
     container_path: Path,
     repo_local_path: Path | None = None,
 ) -> Path:
-    """Resolve a base path with explicit env, container, then repo-local fallback."""
+    """Resolve a base path with explicit env, container, then repo-local fallback.
+
+    The first environment variable that names an existing path wins, then
+    ``container_path`` when it exists, then ``repo_local_path`` resolved against the
+    current directory. Without either fallback, ``container_path`` is returned.
+    """
     if env_name is not None and len(env_name) > 0:
         env_names = (env_name,) if isinstance(env_name, str) else env_name
         env_value = _first_existing_env_path(*env_names)
@@ -49,15 +52,6 @@ def _resolve_runtime_base_path(
     if repo_local_path is not None:
         return repo_local_path.resolve()
     return container_path
-
-
-def resolve_config_base_path() -> Path:
-    """Resolve the Qubex backend configuration tree for host and container execution."""
-    return _resolve_runtime_base_path(
-        env_name="CONFIG_PATH",
-        container_path=QUBEX_CONFIG_BASE,
-        repo_local_path=REPO_QUBEX_CONFIG_BASE,
-    )
 
 
 def resolve_custom_calibtasks_path() -> Path | None:
@@ -100,7 +94,7 @@ def is_extension_module_name(name: str) -> bool:
 
 def resolve_workflow_path(container_path: Path, relative_path: str) -> Path:
     """Resolve a workflow path for host and container execution."""
-    return _resolve_runtime_base_path(
+    return resolve_runtime_base_path(
         env_name=None,
         container_path=container_path,
         repo_local_path=REPO_WORKFLOW_DIR / relative_path,

@@ -116,7 +116,13 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
     mapping = _mapping()
     calls: list[tuple[dict[str, Any], Any]] = []
 
-    def scope(chip_id: str, parameters: dict[str, Any], *, mux_mapping: Any = None):
+    def scope(
+        chip_id: str,
+        parameters: dict[str, Any],
+        *,
+        wiring_path: Any = None,
+        mux_mapping: Any = None,
+    ):
         calls.append((parameters, mux_mapping))
         return ExecutionResourceScope(chip_id, (f"p{len(calls)}",))
 

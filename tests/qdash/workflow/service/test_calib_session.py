@@ -1203,7 +1203,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
 
 @pytest.fixture
 def pipeline_wiring(tmp_path, monkeypatch):
-    from qdash.common import execution_resources
+    from qdash.backends.qubex import paths as qubex_paths
 
     path = tmp_path / "chip-1" / "config" / "wiring.yaml"
     path.parent.mkdir(parents=True)
@@ -1213,7 +1213,8 @@ def pipeline_wiring(tmp_path, monkeypatch):
             f"  - mux: {mux}\n    ctrl: [C{mux}-1]\n    read_out: R{mux}-1\n" for mux in range(4)
         )
     )
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
+    monkeypatch.setattr(qubex_paths, "resolve_qubex_config_dir", lambda: tmp_path)
+    return path
 
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wiring):
@@ -1390,7 +1391,7 @@ def test_task_and_isolated_worker_reject_unreserved_hardware(
 ):
     from qdash.common.execution_resources import resolve_execution_resource_scope
 
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"})
+    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=pipeline_wiring)
     session = _borrowing_worker(scope)
     runner = MagicMock()
     session._runner = runner
@@ -1418,7 +1419,7 @@ def test_rejected_task_forgets_its_previous_distributed_runs(
     from qdash.common.execution_resources import resolve_execution_resource_scope
     from qdash.datamodel.task_invocation import TaskInvocation
 
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"})
+    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=pipeline_wiring)
     session = _borrowing_worker(scope)
     runner = MagicMock()
     session._runner = runner
@@ -1441,7 +1442,9 @@ def test_configure_all_scope_uses_session_task_defaults(pipeline_wiring):
     """Per-task MUX defaults are used for operation scope validation."""
     from qdash.common.execution_resources import resolve_execution_resource_scope
 
-    scope = resolve_execution_resource_scope("chip-1", {"mux_ids": [0]})
+    scope = resolve_execution_resource_scope(
+        "chip-1", {"mux_ids": [0]}, wiring_path=pipeline_wiring
+    )
     session = _borrowing_worker(scope, task_defaults={"ConfigureAll": {"run": {"mux_ids": [0]}}})
     runner = MagicMock()
     session._runner = runner
@@ -1687,6 +1690,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     import pickle
 
     from qdash.common.execution_resources import resolve_execution_resource_scope
+    from qdash.workflow.backends.registry import resource_wiring_path
 
     owner = ExecutionRuntime(
         _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
@@ -1701,7 +1705,9 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     assert spec.settings.force_update_params is True
     assert spec.lease.execution_id == "exec-step"
     assert spec.lease.reservation == ReservationScope.of(
-        resolve_execution_resource_scope("chip_1", {"qids": ["0"]})
+        resolve_execution_resource_scope(
+            "chip_1", {"qids": ["0"]}, wiring_path=resource_wiring_path("chip_1")
+        )
     )
     # Prefect and Dask move the spec to worker processes unchanged.
     assert pickle.loads(pickle.dumps(spec)) == spec  # noqa: S301

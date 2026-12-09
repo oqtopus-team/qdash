@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 
 from typing_extensions import override
 
-from qdash.common.config.params_updater import YamlParamsUpdater
+from qdash.backends.qubex.params_updater import YamlParamsUpdater
 from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:

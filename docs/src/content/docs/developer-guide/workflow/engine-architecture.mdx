@@ -210,7 +210,7 @@ branches in the engine:
 | --- | --- | --- |
 | `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
 | `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
-| `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply | `None`, so no params files are written |
+| `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply. Publication and apply read the target files from the updater's `target_files(parameters)` | `None`, so no params files are written |
 | `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
 
 Class-level hooks describe a backend before any instance exists. The workflow reads them from
@@ -221,6 +221,7 @@ Class-level hooks describe a backend before any instance exists. The workflow re
 | --- | --- | --- |
 | `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before anything is reserved | `False`; any valid mapping is accepted |
 | `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`; loading wiring raises `FileNotFoundError` |
+| `resource_wiring_path(chip_id)` | Execution locks, through `resource_wiring_path()` in `backends/registry.py` for the default backend. The API's `BackendCapabilities.wiring_path()` must resolve the same file | `None`; a run with MUX targets reserves the whole chip |
 | `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment`, and through `synced_config_layout()` `GitHubIntegration` and the GitHub pull and push tasks | `None` and `False`; GitHub sync is skipped. A backend that declares a layout but returns `False` also skips sync |
 | `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
 | `task_configuration_mode(task_name)` | Single-task runs | `None` |

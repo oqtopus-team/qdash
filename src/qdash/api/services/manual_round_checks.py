@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
-from qdash.common.config.path_resolver import resolve_config_base_path
+from qdash.backends.qubex.paths import resolve_qubex_config_dir
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
@@ -80,7 +80,7 @@ def load_chip_round_model(
     if mapping is not None and not needs_wiring(mapping):
         wiring = []
     else:
-        path = resolve_config_base_path() / chip_id / "config" / "wiring.yaml"
+        path = resolve_qubex_config_dir() / chip_id / "config" / "wiring.yaml"
         try:
             wiring = load_wiring_entries(path, chip_id)
         except (OSError, ValueError, yaml.YAMLError) as exc:

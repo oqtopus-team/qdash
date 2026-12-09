@@ -27,10 +27,10 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateResponse,
 )
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
+from qdash.backends.qubex.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
+from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.backend import get_default_backend
-from qdash.common.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash.common.config.path_resolver import resolve_calib_data_path
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
 from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel

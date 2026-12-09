@@ -213,8 +213,10 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
 # Concrete backends and their task packages that workflow core code must not name. The
 # engine, service and worker reach a backend through `BaseBackend` hooks, the registry
 # (`backend_class`, `build_backend`) and `BaseTask`, so a custom backend runs without
-# editing them.
+# editing them. `qdash.backends` holds backend-specific rules shared with the API, so
+# core code reaches those through the same hooks.
 _CONCRETE_BACKEND_IMPORTS = (
+    "qdash.backends",
     "qdash.workflow.backends.qubex",
     "qdash.workflow.backends.fake",
     "qdash.workflow.calibtasks.qubex",
@@ -250,9 +252,7 @@ _COMMON_FORBIDDEN_IMPORTS = (
 # Current counts of forbidden imports per file. Lower an entry when you remove an import
 # and delete it at zero; never raise one.
 _COMMON_UPWARD_IMPORT_BASELINE: dict[str, int] = {
-    "src/qdash/common/config/params_updater.py": 1,
     "src/qdash/common/domain/qubit.py": 1,
-    "src/qdash/common/mux_mapping.py": 1,
     "src/qdash/common/raw_data.py": 1,
     "src/qdash/common/visualization/metrics_chart.py": 1,
 }
@@ -268,6 +268,39 @@ def test_common_does_not_grow_upward_imports() -> None:
         "datamodel schemas, qubex or plotly. Move the code that needs them up into the "
         "layer that uses it, or pass the data in through a plain type or `Protocol`:\n"
         + "\n".join(violations)
+    )
+
+
+def test_common_does_not_import_backend_specific_code() -> None:
+    """`qdash.common` imports neither `qubex` nor the backend support in `qdash.backends`.
+
+    Shared code stays backend-agnostic: Qubex paths, params YAML persistence, MUX layout
+    and unit rules live in `qdash.backends.qubex`, which callers in the API and the
+    workflow import directly or reach through `BaseBackend` hooks.
+    """
+    violations = sorted(_import_counts(["src/qdash/common"], ["qubex", "qdash.backends"]))
+
+    assert not violations, (
+        "`qdash.common` must stay backend-agnostic. Move backend-specific rules into "
+        "`qdash.backends.<backend>` and pass what shared code needs in as an argument or "
+        "through a `Protocol`:\n" + "\n".join(violations)
+    )
+
+
+def test_backend_support_does_not_import_runtime_layers() -> None:
+    """`qdash.backends` imports neither the backend library nor the API or workflow.
+
+    Both the API and the workflow import it, so it must load without `qubex` and must not
+    couple the two layers through itself.
+    """
+    violations = sorted(
+        _import_counts(["src/qdash/backends"], ["qubex", "qxcore", "qdash.api", "qdash.workflow"])
+    )
+
+    assert not violations, (
+        "`qdash.backends` holds pure-Python backend rules shared by the API and the "
+        "workflow. Keep code that needs the backend library in `qdash.workflow.backends`, "
+        "and code that needs the API or workflow in that layer:\n" + "\n".join(violations)
     )
 
 

@@ -49,10 +49,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.backends.qubex.paths import resolve_qubex_config_dir
 from qdash.common import fake_device
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.path_resolver import resolve_config_base_path
 from qdash.common.utils.chip_id import CHIP_ID_PATTERN, RESERVED_CHIP_IDS, validate_chip_id
 
 if TYPE_CHECKING:
@@ -287,7 +287,7 @@ class ChipConfigScaffolder:
         config_templates_dir: Path | None = None,
         deployment_backend: Callable[[], str] = get_default_backend,
     ) -> None:
-        self._base = config_base or resolve_config_base_path()
+        self._base = config_base or resolve_qubex_config_dir()
         self._deployment_backend = deployment_backend
         self._templates = templates_dir or ConfigLoader.get_config_dir() / PARAMS_TEMPLATES_DIR
         self._config_templates = (

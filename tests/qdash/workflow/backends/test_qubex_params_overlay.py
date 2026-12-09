@@ -16,7 +16,7 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
-from qdash.common.config.params_updater import YamlParamsUpdater
+from qdash.backends.qubex.params_updater import YamlParamsUpdater
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.backends.qubex.params_overlay import prepare_qubex_params_overlay

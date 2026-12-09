@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.lib.errors import ConflictError, ExternalDependencyError
 from qdash.api.services.orchestration import default_flow_dispatcher
 from qdash.common.config.path_resolver import execution_calib_data_dir
@@ -372,7 +373,12 @@ def _resource_scope(
         )
     except MuxMappingError:
         return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
-    return resolve_execution_resource_scope(chip_id, parameters, mux_mapping=mux_mapping)
+    return resolve_execution_resource_scope(
+        chip_id,
+        parameters,
+        wiring_path=get_backend_capabilities().wiring_path(normalized_chip_id),
+        mux_mapping=mux_mapping,
+    )
 
 
 def _flow_run_url(public_url: str, flow_run_id: str) -> str:

@@ -27,6 +27,7 @@ DEFAULT_BASE = "origin/develop"
 # The paths task ci-typecheck passes to ty; test_check_fast keeps them in step.
 TYPECHECK_ROOTS = (
     "src/qdash/common",
+    "src/qdash/backends",
     "src/qdash/datamodel",
     "src/qdash/dbmodel",
     "src/qdash/repository",

@@ -348,7 +348,13 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
     requested: list[list[str]] = []
     mappings: list[Any] = []
 
-    def scope(chip_id: str, parameters: dict[str, Any], *, mux_mapping: Any = None) -> Any:
+    def scope(
+        chip_id: str,
+        parameters: dict[str, Any],
+        *,
+        wiring_path: Any = None,
+        mux_mapping: Any = None,
+    ) -> Any:
         from qdash.common.execution_resources import ExecutionResourceScope
 
         requested.append(list(parameters.get("qids", [])))

@@ -11,10 +11,10 @@ from filelock import FileLock
 
 from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration import CalibrationGitHubSync
+from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
+from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.params_updater import resolve_param_yaml_file_names
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
 from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     push_config_files,

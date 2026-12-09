@@ -25,8 +25,8 @@ from qdash.api.schemas.calibration import (
     SeedParameterComparison,
     SeedQubitComparison,
 )
+from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
 from qdash.common.utils.datetime import now
 from qdash.repository.provenance import (
     MongoActivityRepository,

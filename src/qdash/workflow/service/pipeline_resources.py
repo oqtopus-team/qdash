@@ -39,9 +39,14 @@ def plan_pipeline_resources(
     default backend if None.
     """
     from qdash.common.mux_mapping import MuxMappingError
+    from qdash.workflow.backends.registry import resource_wiring_path
+
+    wiring_path = resource_wiring_path(chip_id)
 
     def scope_of(parameters: dict[str, Any]) -> ExecutionResourceScope:
-        return resolve_execution_resource_scope(chip_id, parameters, mux_mapping=mux_mapping)
+        return resolve_execution_resource_scope(
+            chip_id, parameters, wiring_path=wiring_path, mux_mapping=mux_mapping
+        )
 
     from qdash.workflow.service.steps import (
         BringUp,

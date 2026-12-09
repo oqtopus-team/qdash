@@ -7,14 +7,15 @@ import pytest
 from filelock import FileLock, Timeout
 from ruamel.yaml import YAML
 
-from qdash.common.config.params_updater import ParamsApplyRecord, YamlParamsUpdater
+from qdash.backends.qubex.params_updater import YamlParamsUpdater
+from qdash.common.config.params_updater import ParamsApplyRecord
 from qdash.datamodel.task import ParameterModel
 
 
 @pytest.fixture
 def updater(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {"frequency": "frequency.yaml"},
@@ -191,7 +192,7 @@ def test_rollback_failure_is_explicit(updater, monkeypatch):
 
 def test_mux_files_are_keyed_by_mux_index_with_integer_values(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -231,7 +232,7 @@ def test_mux_files_are_keyed_by_mux_index_with_integer_values(tmp_path, monkeypa
 
 def test_missing_unit_is_added_even_when_the_value_is_unchanged(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {"capture_delay_word": "capture_delay_word.yaml"},
@@ -253,7 +254,7 @@ def test_missing_unit_is_added_even_when_the_value_is_unchanged(tmp_path, monkey
 
 def test_mux_unit_mismatch_rejects_update_without_changing_file(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {"capture_delay_word": "capture_delay_word.yaml"},
@@ -274,7 +275,7 @@ def test_mux_unit_mismatch_rejects_update_without_changing_file(tmp_path, monkey
 
 def test_equal_mux_value_is_rewritten_as_integer(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {"capture_delay_word": "capture_delay_word.yaml"},
@@ -307,7 +308,7 @@ MICRO_SIGN_US = "µs"
 @pytest.fixture
 def unit_updater(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "qdash.common.config.params_updater.ConfigLoader.load_workflow",
+        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

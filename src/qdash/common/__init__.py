@@ -18,7 +18,6 @@ from qdash.common.config.paths import (
     CALIB_DATA_BASE,
     CALIBTASKS_DIR,
     CONFIG_DIR,
-    QUBEX_CONFIG_BASE,
     SERVICE_DIR,
     TEMPLATES_DIR,
     WORKFLOW_DIR,
@@ -29,7 +28,6 @@ __all__ = [
     # Paths
     "CALIB_DATA_BASE",
     "CONFIG_DIR",
-    "QUBEX_CONFIG_BASE",
     "SERVICE_DIR",
     "TEMPLATES_DIR",
     "WORKFLOW_DIR",

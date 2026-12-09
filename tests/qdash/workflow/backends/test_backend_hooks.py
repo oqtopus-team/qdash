@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
+from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.base import BaseBackend, ConfigRepositoryLayout
@@ -112,6 +113,7 @@ def test_base_backend_defaults_describe_a_backend_without_qubex_files() -> None:
     assert LabBackend.requires_mux_mapping is False
     assert LabBackend.validate_mux_mapping(mapping) is None
     assert LabBackend.default_wiring_config_path("chip-1") is None
+    assert LabBackend.resource_wiring_path("chip-1") is None
     assert LabBackend.config_repository_layout() is None
     assert LabBackend.supports_config_sync() is False
     assert LabBackend.default_configuration_mode() is None
@@ -129,6 +131,7 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
     assert QubexBackend.default_wiring_config_path("chip-1") == get_qubex_paths().wiring_yaml(
         "chip-1"
     )
+    assert QubexBackend.resource_wiring_path("chip-1") == qubex_wiring_path("chip-1")
     assert QubexBackend.config_repository_layout() is get_qubex_paths()
     assert QubexBackend.supports_config_sync() is True
     assert QubexBackend.default_configuration_mode() == "ge-ef-cr"

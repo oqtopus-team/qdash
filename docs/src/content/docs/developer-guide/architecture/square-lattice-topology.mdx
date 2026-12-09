@@ -47,6 +47,7 @@ the whole chip when needed.
 Qubex requires every qubit to belong to the conventional MUX and slot: MUX `N` lists a prefix of
 `[4N, 4N+1, 4N+2, 4N+3]` in order. Reordered, remapped, or standalone layouts are rejected before
 connecting hardware, even though the generic topology model can represent them.
+`check_qubex_mux_mapping()` in `src/qdash/backends/qubex/mux_mapping.py` enforces the rule.
 
 ## CR Gate Constraints
 

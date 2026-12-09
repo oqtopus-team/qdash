@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.config.params_updater import resolve_param_yaml_file_names
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
 if TYPE_CHECKING:
@@ -85,7 +84,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     for qid, params in record.calib_data.qubit.items():
         if "-" in qid or not params:
             continue
-        push_candidate_files.update(resolve_param_yaml_file_names(params))
+        push_candidate_files.update(updater_instance.target_files(params))
         try:
             push_candidate_files.update(updater_instance.update(qid, params))
         except Exception as exc:
