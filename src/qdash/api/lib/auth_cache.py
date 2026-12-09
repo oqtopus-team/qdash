@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Generic, TypeVar, cast
 if TYPE_CHECKING:
     from qdash.api.schemas.auth import User
     from qdash.datamodel.project import ProjectRole
-    from qdash.dbmodel.project import ProjectDocument
+    from qdash.repository.project import ProjectDocument
 
 TTL_ENV = "QDASH_AUTH_CACHE_TTL_SECONDS"
 DEFAULT_TTL_SECONDS = 15.0

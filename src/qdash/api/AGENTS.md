@@ -19,7 +19,10 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   before any broad `except Exception`. `tests/infra/test_code_quality_guardrails.py` fails on a
   broad handler that swallows one.
 - Persist through `src/qdash/repository/` and the ODM in `qdash.dbmodel.odm`. Never import
-  `bunnet`; Ruff `TID251` rejects it.
+  `bunnet`; Ruff `TID251` rejects it. Routers and `lib/` never import `qdash.dbmodel`.
+- Call Prefect only from `adapters/prefect/`. Services depend on the protocols in
+  `services/orchestration.py` and take an implementation as a constructor argument.
+  `tests/infra/test_api_import_boundaries.py` enforces both rules.
 - Split a growing service into a package, such as `services/execution/` or
   `services/agent_parameter_update/`, with one module per responsibility and the same public
   contract. Pass Pydantic models, dataclasses, or `TypedDict` values between layers instead of

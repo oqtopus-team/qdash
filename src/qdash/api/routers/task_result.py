@@ -679,11 +679,7 @@ async def re_execute_task_result(
     """
     from starlette.exceptions import HTTPException
 
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-    doc = await asyncio.to_thread(
-        TaskResultHistoryDocument.find_one({"project_id": ctx.project_id, "task_id": task_id}).run
-    )
+    doc = await asyncio.to_thread(service.find_task_result, ctx.project_id, task_id)
 
     if doc is None:
         raise HTTPException(
@@ -772,6 +768,7 @@ def set_task_result_excluded(
     task_id: str,
     body: TaskResultExcludeRequest,
     ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    service: Annotated[TaskResultService, Depends(get_task_result_service)],
 ) -> TaskResultExcludeResponse:
     """Toggle the excluded flag on a task result.
 
@@ -780,25 +777,20 @@ def set_task_result_excluded(
     """
     from starlette.exceptions import HTTPException
 
-    from qdash.common.utils.datetime import now
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-    doc = TaskResultHistoryDocument.find_one(
-        {"project_id": ctx.project_id, "task_id": task_id}
-    ).run()
+    doc = service.set_excluded(
+        ctx.project_id,
+        task_id,
+        excluded=body.excluded,
+        reason=body.reason,
+        user_id=ctx.user.user_id,
+        username=ctx.user.username,
+    )
 
     if doc is None:
         raise HTTPException(
             status_code=404,
             detail=f"Task result '{task_id}' not found",
         )
-
-    doc.excluded = body.excluded
-    doc.excluded_reason = body.reason if body.excluded else ""
-    doc.excluded_by_user_id = ctx.user.user_id
-    doc.excluded_by = ctx.user.username
-    doc.excluded_at = now()
-    doc.save()
 
     return TaskResultExcludeResponse(
         task_id=doc.task_id,

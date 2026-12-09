@@ -116,7 +116,9 @@ See [Cancellation](/developer-guide/workflow/engine-architecture/#cancellation).
 
 - `src/qdash/api/services/flow/`: files, dispatch, source inspection
 - `src/qdash/api/services/flow_schedule_service.py`: schedules
-- `src/qdash/api/services/flow/deployment.py` and `inspection.py`: registration
+- `src/qdash/api/adapters/prefect/deployment.py` and `src/qdash/api/services/flow/inspection.py`: registration
+- `src/qdash/api/services/orchestration.py`: orchestrator protocols that services depend on
+- `src/qdash/api/adapters/prefect/`: the Prefect implementations of those protocols
 - `src/qdash/workflow/register_system_flows.py`: system flow registration
 - `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract
 - `src/qdash/workflow/service/_internal/`: runtime policy

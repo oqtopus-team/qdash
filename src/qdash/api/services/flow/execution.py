@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.lib.errors import ConflictError, ExternalDependencyError
-from qdash.api.services.flow.prefect_gateway import PrefectGateway, SystemDeployment
+from qdash.api.services.orchestration import default_flow_dispatcher
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
     ExecutionResourceScope,
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from qdash.api.services.flow.types import CalibrationRunNote, FlowRunContext
+    from qdash.api.services.orchestration import FlowDispatcher, SystemDeployment
     from qdash.repository import MongoExecutionLockRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -68,7 +69,7 @@ class ExecutionCoordinator:
         *,
         lock_repository: MongoExecutionLockRepository | None = None,
         execution_repository: MongoExecutionRepository | None = None,
-        prefect: PrefectGateway | None = None,
+        prefect: FlowDispatcher | None = None,
         id_factory: Callable[..., str] = generate_execution_id,
         reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
@@ -80,7 +81,7 @@ class ExecutionCoordinator:
         """
         self._locks = lock_repository
         self._executions = execution_repository
-        self._prefect = prefect or PrefectGateway()
+        self._prefect = prefect or default_flow_dispatcher()
         self._new_execution_id = id_factory
         self._reconcile_locks = reconcile_locks
 

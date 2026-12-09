@@ -2,7 +2,7 @@
 
 import logging
 from dataclasses import dataclass
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Header, HTTPException, Path, status
 
@@ -10,8 +10,11 @@ from qdash.api.lib.auth import get_current_active_user
 from qdash.api.lib.auth_cache import cached_membership_role, cached_project
 from qdash.api.schemas.auth import User
 from qdash.datamodel.project import ProjectPermission, ProjectRole, role_has_permission
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
+from qdash.repository.project import MongoProjectRepository
+from qdash.repository.project_membership import MongoProjectMembershipRepository
+
+if TYPE_CHECKING:
+    from qdash.repository.project import ProjectDocument
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +24,7 @@ class ProjectContext:
     """Context object containing project and user information."""
 
     project_id: str
-    project: ProjectDocument
+    project: "ProjectDocument"
     user: User
     role: ProjectRole
 
@@ -61,10 +64,8 @@ def _resolve_project_id(
         return str(user.default_project_id)
 
     # Fallback: check if user owns a project.
-    from qdash.dbmodel.project import ProjectDocument
-
     if user.user_id:
-        owned_project = ProjectDocument.find_one({"owner_user_id": user.user_id}).run()
+        owned_project = MongoProjectRepository().find_one({"owner_user_id": user.user_id})
         if owned_project:
             return str(owned_project.project_id)
 
@@ -80,7 +81,9 @@ def _get_membership_role(project_id: str, username: str, user_id: str | None) ->
         return None
 
     def load() -> ProjectRole | None:
-        membership = ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
+        membership = MongoProjectMembershipRepository().get_active_membership(
+            project_id, username, user_id
+        )
         return membership.role if membership is not None else None
 
     return cached_membership_role(project_id, user_id, load)
@@ -90,7 +93,7 @@ def _check_permission(
     project_id: str,
     user: User,
     required_permission: ProjectPermission = ProjectPermission.READ,
-) -> tuple[ProjectDocument, ProjectRole]:
+) -> tuple["ProjectDocument", ProjectRole]:
     """Check if user has permission to access project.
 
     Args:
@@ -105,7 +108,7 @@ def _check_permission(
         HTTPException: If project not found or user lacks permission
     """
     # Find project
-    project = cached_project(project_id, lambda: ProjectDocument.find_by_id(project_id))
+    project = cached_project(project_id, lambda: MongoProjectRepository().find_by_id(project_id))
     if project is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

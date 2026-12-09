@@ -605,10 +605,10 @@ class TestAudit:
         )
         from unittest.mock import AsyncMock, patch
 
-        from qdash.api.services.flow.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.orchestration import SystemDeploymentUnavailable
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.read_deployment_id",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.read_deployment_id",
             new=AsyncMock(side_effect=SystemDeploymentUnavailable("missing")),
         ):
             refused = test_client.post(

@@ -208,11 +208,6 @@ _PERSISTENCE_CHECKED_ROOTS = (
 # a file moves its queries into `qdash.repository` and delete it at zero; never raise one.
 _DIRECT_PERSISTENCE_IMPORT_BASELINE: dict[str, int] = {
     "src/qdash/agent/services/data_access.py": 23,
-    "src/qdash/api/lib/auth.py": 1,
-    "src/qdash/api/lib/auth_cache.py": 1,
-    "src/qdash/api/lib/project.py": 3,
-    "src/qdash/api/routers/agent/preferences.py": 2,
-    "src/qdash/api/routers/task_result.py": 2,
     "src/qdash/api/services/admin_execution_lock_service.py": 4,
     "src/qdash/api/services/admin_service.py": 4,
     "src/qdash/api/services/agent_apply_reconciliation.py": 2,

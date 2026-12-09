@@ -27,6 +27,7 @@ PROJECT = "proj-locked"
 ADMIN_HEADERS = {"Authorization": "Bearer admin-token"}
 USER_HEADERS = {"Authorization": "Bearer regular-token"}
 SERVICE = "qdash.api.services.admin_execution_lock_service"
+FLOW_RUNS = "qdash.api.adapters.prefect.flow_runs"
 
 
 def _user(username: str, token: str, role: SystemRole) -> None:
@@ -135,7 +136,7 @@ def _prefect(
     read = MagicMock(side_effect=error) if error is not None else MagicMock(return_value=states)
     with (
         patch(f"{SERVICE}.read_flow_run_states", read),
-        patch(f"{SERVICE}.get_client", return_value=context),
+        patch(f"{FLOW_RUNS}.get_client", return_value=context),
     ):
         yield client
 

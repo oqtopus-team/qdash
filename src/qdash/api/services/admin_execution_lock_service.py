@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from prefect.client.orchestration import get_client
-from prefect.states import Cancelling
 
 from qdash.api.schemas.admin import (
     AdminExecutionLockClaim,
@@ -29,6 +27,7 @@ from qdash.api.schemas.admin import (
 )
 from qdash.api.services.execution.reconciliation import LockReconciler, read_flow_run_states
 from qdash.api.services.execution_reconciliation import OPEN_EXECUTION_STATUSES, is_uuid
+from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
@@ -37,6 +36,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_finalizer import OPEN_TASK_STATUSES
 
 if TYPE_CHECKING:
+    from qdash.api.services.orchestration import FlowRunController
     from qdash.repository.execution_history import MongoExecutionHistoryRepository
     from qdash.repository.execution_lock import MongoExecutionLockRepository
 
@@ -86,9 +86,11 @@ class AdminExecutionLockService:
         self,
         history_repo: MongoExecutionHistoryRepository,
         lock_repo: MongoExecutionLockRepository,
+        flow_runs: FlowRunController | None = None,
     ) -> None:
         self._history_repo = history_repo
         self._lock_repo = lock_repo
+        self._flow_runs = flow_runs
 
     def list_locks(self) -> AdminExecutionLockListResponse:
         """List projects whose lock is held or still carries claims, by project ID."""
@@ -152,7 +154,7 @@ class AdminExecutionLockService:
     def reconcile(self, project_id: str) -> ReconcileExecutionLockResponse:
         """Release the project's claims whose runs Prefect reports as ended."""
         self._require_lock(project_id)
-        LockReconciler(self._history_repo, self._lock_repo).reconcile(
+        LockReconciler(self._history_repo, self._lock_repo, self._flow_runs).reconcile(
             project_id, include_running=True
         )
         doc = self._require_lock(project_id)
@@ -288,13 +290,13 @@ class AdminExecutionLockService:
             )
         return sorted({value for value in candidates if value is not None and is_uuid(value)})
 
-    @staticmethod
-    def _cancel_flow_runs(flow_run_ids: list[str], warnings: list[str]) -> list[str]:
+    def _cancel_flow_runs(self, flow_run_ids: list[str], warnings: list[str]) -> list[str]:
         """Move still-active flow runs to Cancelling; record why one could not be cancelled."""
         if not flow_run_ids:
             return []
+        controller = self._flow_runs or default_flow_run_controller()
         try:
-            states = read_flow_run_states(flow_run_ids)
+            states = read_flow_run_states(flow_run_ids, controller)
         except Exception as error:
             logger.warning("Failed to read flow runs %s", flow_run_ids, exc_info=True)
             warnings.append(
@@ -312,13 +314,9 @@ class AdminExecutionLockService:
             if states[flow_run_id] not in _CANCELLABLE_STATES:
                 continue
             try:
-                with get_client(
-                    sync_client=True,
-                    httpx_settings={"timeout": PREFECT_CANCEL_TIMEOUT_SECONDS},
-                ) as client:
-                    client.set_flow_run_state(
-                        flow_run_id=UUID(flow_run_id), state=Cancelling(), force=True
-                    )
+                controller.request_cancellation_blocking(
+                    UUID(flow_run_id), timeout=PREFECT_CANCEL_TIMEOUT_SECONDS
+                )
             except Exception as error:
                 logger.warning("Failed to cancel flow run %s", flow_run_id, exc_info=True)
                 warnings.append(

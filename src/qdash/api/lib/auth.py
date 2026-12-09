@@ -1,4 +1,5 @@
 import logging
+from typing import TYPE_CHECKING
 
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
@@ -7,7 +8,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from qdash.api.lib.auth_cache import cached_user
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.user import UserDocument
+from qdash.repository.user import MongoUserRepository
+
+if TYPE_CHECKING:
+    from qdash.repository.user import UserDocument
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +71,7 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8")
 
 
-def _user_in_db(user: UserDocument | None) -> UserInDB | None:
+def _user_in_db(user: "UserDocument | None") -> UserInDB | None:
     logger.debug("Database lookup result: %s", user is not None)
     return UserInDB.model_validate(user, from_attributes=True) if user is not None else None
 
@@ -75,7 +79,7 @@ def _user_in_db(user: UserDocument | None) -> UserInDB | None:
 def get_user(username: str) -> UserInDB | None:
     """Retrieve a user from the database by username."""
     logger.debug("Looking up user in database: %s", username)
-    return _user_in_db(UserDocument.find_one({"username": username}).run())
+    return _user_in_db(MongoUserRepository().find_by_username(username))
 
 
 def get_user_by_token(access_token: str) -> User | None:
@@ -85,7 +89,7 @@ def get_user_by_token(access_token: str) -> User | None:
     lack, and copied into ``User`` once.
     """
     logger.debug("Looking up user by access token")
-    user = UserDocument.find_one({"access_token": access_token}).run()
+    user = MongoUserRepository().find_one({"access_token": access_token})
     return User.model_validate(user, from_attributes=True) if user is not None else None
 
 

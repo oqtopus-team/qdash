@@ -11,7 +11,6 @@ from qdash.api.schemas.execution import (
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
 )
-from qdash.api.services.flow.deployment import PrefectDeploymentClient
 from qdash.api.services.flow.dispatch import (
     PreparedFlowRun,
     calibration_note_of,
@@ -31,6 +30,7 @@ from qdash.api.services.flow.target_defaults import (
 )
 from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.api.services.manual_round_checks import load_chip_round_model
+from qdash.api.services.orchestration import default_deployment_registrar
 from qdash.common.manual_rounds import MANUAL_TARGET_OVERRIDE_REASON
 from qdash.common.mux_mapping import resolve_topology_mux_mapping
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
         SaveFlowResponse,
     )
     from qdash.api.services.flow.types import ApprovedPlanContract, FlowRunContext
+    from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.datamodel.run import RunIdentity
     from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
@@ -74,7 +75,7 @@ class FlowService:
         *,
         coordinator: ExecutionCoordinator | None = None,
         source_store: FlowSourceStore | None = None,
-        deployment_client: PrefectDeploymentClient | None = None,
+        deployment_client: DeploymentRegistrar | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
         reconcile_locks: Callable[[str], None] | None = None,
@@ -87,7 +88,7 @@ class FlowService:
             reconcile_locks=reconcile_locks,
         )
         self._sources = source_store or FlowSourceStore()
-        self._deployment = deployment_client or PrefectDeploymentClient()
+        self._deployment = deployment_client or default_deployment_registrar()
         self._templates = templates or TemplateCatalog()
         self._library = FlowLibrary(
             flow_repository, self._sources, self._deployment, self._coordinator

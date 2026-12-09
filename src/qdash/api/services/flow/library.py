@@ -26,7 +26,6 @@ from qdash.api.schemas.flow import (
     SaveFlowRequest,
     SaveFlowResponse,
 )
-from qdash.api.services.flow.prefect_gateway import SchedulePauseError
 from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
@@ -36,11 +35,12 @@ from qdash.api.services.flow.validation import (
     validate_flow_code,
     validate_flow_name,
 )
+from qdash.api.services.orchestration import SchedulePauseError
 
 if TYPE_CHECKING:
-    from qdash.api.services.flow.deployment import PrefectDeploymentClient
     from qdash.api.services.flow.execution import ExecutionCoordinator
     from qdash.api.services.flow.source_store import FlowSourceStore
+    from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
 
@@ -60,7 +60,7 @@ class FlowLibrary:
         self,
         flow_repository: MongoFlowRepository,
         sources: FlowSourceStore,
-        deployment: PrefectDeploymentClient,
+        deployment: DeploymentRegistrar,
         coordinator: ExecutionCoordinator,
     ) -> None:
         self._flow_repo = flow_repository

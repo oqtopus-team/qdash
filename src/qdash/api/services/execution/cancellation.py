@@ -1,13 +1,10 @@
-"""Cancel a scheduled or running flow run through Prefect."""
+"""Cancel a scheduled or running flow run through the workflow orchestrator."""
 
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
-
-from prefect.client.orchestration import get_client
-from prefect.states import Cancelling
 
 from qdash.api.lib.errors import (
     AppError,
@@ -17,22 +14,23 @@ from qdash.api.lib.errors import (
     ValidationError,
 )
 from qdash.api.schemas.execution import CancelExecutionResponse
+from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.repository.execution_finalizer import mark_executions_cancelling_by_flow_run_id
 
 if TYPE_CHECKING:
-    from prefect.client.schemas.objects import FlowRun
+    from qdash.api.services.orchestration import FlowRunController, FlowRunSnapshot
 
 logger = logging.getLogger(__name__)
 
 _CANCELLABLE_STATES = frozenset({"SCHEDULED", "PENDING", "RUNNING", "PAUSED"})
 
 
-def _cancellable_state(flow_run: FlowRun, project_id: str) -> str:
+def _cancellable_state(flow_run: FlowRunSnapshot, project_id: str) -> str:
     """Return the run's state name, or raise 403/409 when the project cannot cancel it."""
-    run_project_id = (flow_run.parameters or {}).get("project_id")
+    run_project_id = flow_run.parameters.get("project_id")
     if run_project_id and run_project_id != project_id:
         raise PermissionDeniedError("You do not have permission to cancel this execution.")
-    current_state = flow_run.state.type.value.upper() if flow_run.state else "UNKNOWN"
+    current_state = flow_run.state or "UNKNOWN"
     if current_state not in _CANCELLABLE_STATES:
         raise ConflictError(
             f"Execution cannot be cancelled: current state is '{current_state}'. "
@@ -41,12 +39,17 @@ def _cancellable_state(flow_run: FlowRun, project_id: str) -> str:
     return current_state
 
 
-async def cancel_flow_run(flow_run_id: str, project_id: str) -> CancelExecutionResponse:
+async def cancel_flow_run(
+    flow_run_id: str,
+    project_id: str,
+    flow_runs: FlowRunController | None = None,
+) -> CancelExecutionResponse:
     """Move a flow run of ``project_id`` to Cancelling and mark its executions cancelling.
 
     Raises 400 for a malformed ID, 403/409 when the project cannot cancel the run, and 500
-    (``execution_cancel_failed``) when Prefect cannot be reached.
+    (``execution_cancel_failed``) when the orchestrator cannot be reached.
     """
+    controller = flow_runs or default_flow_run_controller()
     try:
         parsed_flow_run_id = UUID(flow_run_id)
     except ValueError:
@@ -55,39 +58,34 @@ async def cancel_flow_run(flow_run_id: str, project_id: str) -> CancelExecutionR
         ) from None
 
     try:
-        async with get_client() as client:
-            flow_run = await client.read_flow_run(parsed_flow_run_id)
-            current_state = _cancellable_state(flow_run, project_id)
+        flow_run = await controller.read_flow_run(parsed_flow_run_id)
+        current_state = _cancellable_state(flow_run, project_id)
 
-            await client.set_flow_run_state(
-                flow_run_id=parsed_flow_run_id,
-                state=Cancelling(),
-                force=True,
+        await controller.request_cancellation(parsed_flow_run_id)
+
+        logger.info(
+            "Cancellation requested for flow run %s (was in state: %s)",
+            flow_run_id,
+            current_state,
+        )
+
+        try:
+            mark_executions_cancelling_by_flow_run_id(
+                project_id=project_id,
+                flow_run_id=flow_run_id,
             )
-
-            logger.info(
-                "Cancellation requested for flow run %s (was in state: %s)",
+        except Exception:
+            logger.warning(
+                "Failed to mark execution cancelling for flow run %s",
                 flow_run_id,
-                current_state,
+                exc_info=True,
             )
 
-            try:
-                mark_executions_cancelling_by_flow_run_id(
-                    project_id=project_id,
-                    flow_run_id=flow_run_id,
-                )
-            except Exception:
-                logger.warning(
-                    "Failed to mark execution cancelling for flow run %s",
-                    flow_run_id,
-                    exc_info=True,
-                )
-
-            return CancelExecutionResponse(
-                execution_id=flow_run_id,
-                status="cancelling",
-                message=f"Cancellation requested for flow run {flow_run_id}",
-            )
+        return CancelExecutionResponse(
+            execution_id=flow_run_id,
+            status="cancelling",
+            message=f"Cancellation requested for flow run {flow_run_id}",
+        )
 
     except AppError:
         raise

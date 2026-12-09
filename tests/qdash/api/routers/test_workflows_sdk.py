@@ -61,7 +61,7 @@ def qdash(test_client: Any, flows: None) -> Iterator[QDash]:
 def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         run = qdash.workflows.get("coherence_check").run(**kwargs)
@@ -72,7 +72,7 @@ def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
 def test_list_and_get_read_the_project_workflows_without_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock()
     with patch(
-        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         names = [(w.name, w.chip_id) for w in qdash.workflows.list()]

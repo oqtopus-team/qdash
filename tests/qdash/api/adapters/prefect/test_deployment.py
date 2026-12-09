@@ -10,12 +10,9 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from qdash.api.services.flow import deployment as deployment_module
-from qdash.api.services.flow.deployment import (
-    WORK_POOL_NAME,
-    DeploymentRegistrationError,
-    PrefectDeploymentClient,
-)
+from qdash.api.adapters.prefect import deployment as deployment_module
+from qdash.api.adapters.prefect.deployment import WORK_POOL_NAME, PrefectDeploymentClient
+from qdash.api.services.orchestration import DeploymentRegistrationError
 
 WORKFLOW_DIR = Path("/app/qdash/workflow")
 CONTAINER_FILE = "/app/qdash/workflow/user_flows/project-1/my_flow.py"

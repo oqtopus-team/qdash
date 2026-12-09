@@ -11,8 +11,8 @@ import httpx
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow.deployment import DeploymentRegistrationError, PrefectDeploymentClient
-from qdash.api.services.flow.prefect_gateway import SchedulePauseError
+from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
+from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.flow import FlowDocument
@@ -276,7 +276,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -305,7 +305,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -375,7 +375,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -434,7 +434,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="never")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -456,7 +456,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-1")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -477,7 +477,7 @@ class TestFlowExecutionRunRecording:
 
         create_flow_run = AsyncMock(return_value="flow-run-2")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -498,7 +498,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-3")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             first = test_client.post(
@@ -536,7 +536,7 @@ class TestFlowExecutionRunRecording:
 class TestFlowExecutionTriage:
     """A flow launched with an enabled triage records it pending on its run."""
 
-    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run"
     AGENT = "qdash.api.services.calibration_run_launch.load_agent_config"
 
     @staticmethod
@@ -657,7 +657,7 @@ class TestFlowExecutionTriage:
 class TestFlowExecutionOnBusyHardware:
     """A saved flow whose chip is already claimed is refused before anything is recorded."""
 
-    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run"
 
     @staticmethod
     def _hold(chip_id: str, resources: tuple[str, ...] = (), exclusive: bool = True) -> None:
@@ -1239,9 +1239,7 @@ class TestFlowSourceFailures:
         assert unknown.status_code == 404
 
 
-PAUSE_SCHEDULES = (
-    "qdash.api.services.flow.prefect_gateway.PrefectGateway.pause_deployment_schedules"
-)
+PAUSE_SCHEDULES = "qdash.api.adapters.prefect.gateway.PrefectGateway.pause_deployment_schedules"
 
 
 class TestFlowArchive:
@@ -1358,7 +1356,7 @@ class TestFlowArchive:
         assert [(flow["name"], flow["is_archived"]) for flow in listed] == [("legacy_flow", False)]
 
 
-SCHEDULE_GET_CLIENT = "qdash.api.services.flow_schedule_service.get_client"
+SCHEDULE_GET_CLIENT = "qdash.api.adapters.prefect.schedules.get_client"
 
 
 class _PrefectClientCtx:
@@ -1459,7 +1457,12 @@ class TestFlowScheduleErrors:
             created_at=datetime.now(UTC),
             updated_at=datetime.now(UTC),
         ).insert()
-        schedule = SimpleNamespace(id=schedule_id)
+        schedule = SimpleNamespace(
+            id=schedule_id,
+            schedule=SimpleNamespace(cron="0 2 * * *", timezone="UTC"),
+            active=True,
+            created=None,
+        )
         client = SimpleNamespace(
             read_deployment_schedules=AsyncMock(return_value=[schedule]),
             update_deployment_schedule=AsyncMock(
