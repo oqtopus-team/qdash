@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.common import fake_device
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
@@ -294,9 +295,14 @@ class ChipConfigScaffolder:
         )
 
     @property
+    def uses_config_tree(self) -> bool:
+        """Whether this deployment's backend keeps chip configuration in a directory tree."""
+        return get_backend_capabilities(self.deployment_backend).config_tree
+
+    @property
     def available(self) -> bool:
-        """Whether a configuration tree is mounted."""
-        return self._base.is_dir()
+        """Whether the backend uses a configuration tree and one is mounted."""
+        return self.uses_config_tree and self._base.is_dir()
 
     def chip_dir(self, chip_id: str) -> Path:
         return self._base / chip_id
@@ -398,6 +404,15 @@ class ChipConfigScaffolder:
             raise ChipConfigError(str(exc)) from exc
         if preset is not None:
             return self._scaffold_preset(chip_id, n_qubits, self.resolve_preset(preset))
+        if not self.uses_config_tree:
+            return ScaffoldResult(
+                status="skipped",
+                path=chip_id,
+                message=(
+                    f"The '{self.deployment_backend}' backend keeps chip configuration in "
+                    "the database; no files were created."
+                ),
+            )
         if not self.available:
             return ScaffoldResult(
                 status="skipped",

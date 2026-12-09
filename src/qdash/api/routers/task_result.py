@@ -18,6 +18,7 @@ from qdash.api.dependencies.aliases import (
     TaskFileServiceDep,
     TaskResultServiceDep,
 )
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
@@ -60,8 +61,10 @@ def _validated_reexecution_overrides(
 ) -> dict[str, dict[str, Any]] | None:
     """Check re-execution overrides against the task definition before starting a run.
 
-    ``readout_duration`` configures the Qubex session, so it is kept as a run
-    override only for tasks that declare it.
+    On a backend with a session-wide ``readout_duration`` (Qubex), the duration
+    configures the session, so it is accepted for every task but kept as a run
+    override only for tasks that declare it. Other backends treat it like any
+    other run parameter.
     """
     if parameter_overrides is None or len(parameter_overrides) == 0:
         return parameter_overrides
@@ -75,6 +78,10 @@ def _validated_reexecution_overrides(
     input_overrides = dict(parameter_overrides.get("input") or {})
     run_overrides = dict(parameter_overrides.get("run") or {})
     declares_readout_duration = "readout_duration" in task.run_parameters
+    session_scoped = get_backend_capabilities().session_readout_duration
+    if not session_scoped:
+        validate_overrides(task, input_overrides, run_overrides)
+        return {"input": input_overrides, "run": run_overrides}
     if not declares_readout_duration and "readout_duration" in run_overrides:
         # The duration still configures the Qubex session for tasks that do not
         # expose it as a task-level run parameter. Add temporary metadata so the
@@ -673,7 +680,11 @@ async def re_execute_task_result(
             detail="You can only re-execute your own task results",
         )
 
-    readout_duration = _reexecution_readout_duration(doc, parameter_overrides)
+    readout_duration = (
+        _reexecution_readout_duration(doc, parameter_overrides)
+        if get_backend_capabilities().session_readout_duration
+        else None
+    )
     # Reads and parses the task definition from disk, so keep it off the event loop.
     parameter_overrides = await asyncio.to_thread(
         _validated_reexecution_overrides, task_file_service, doc.name, parameter_overrides

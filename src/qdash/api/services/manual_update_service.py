@@ -17,6 +17,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from fastapi import HTTPException
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -312,7 +313,8 @@ class ManualUpdateService:
         parameters: dict[str, Any],
     ) -> AbstractContextManager[None]:
         """Use the same YAML mapping and shared files as the workflow worker."""
-        if get_default_backend() != "qubex" or not resolve_param_yaml_file_names(parameters):
+        capabilities = get_backend_capabilities(get_default_backend())
+        if not capabilities.parameter_yaml_sync or not resolve_param_yaml_file_names(parameters):
             return nullcontext()
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", request.chip_id):
             raise HTTPException(status_code=400, detail="Invalid chip ID")

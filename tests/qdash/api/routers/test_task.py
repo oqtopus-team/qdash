@@ -537,6 +537,53 @@ async def test_re_execute_rejects_conflicting_legacy_two_qubit_durations(
     execute.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_re_execute_on_backend_without_session_duration_skips_qubex_rule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Conflicting legacy durations matter only to a session-wide readout_duration."""
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["my_backend"]
+    )
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
+    )
+    doc = SimpleNamespace(
+        username="alice",
+        name="CheckRabi",
+        qid="0",
+        chip_id="chip-1",
+        execution_id="exec-1",
+        tags=["calibration"],
+        input_parameters={
+            "control_readout_duration": {"value": 1024},
+            "target_readout_duration": {"value": 2048},
+        },
+        run_parameters={},
+    )
+    monkeypatch.setattr(
+        TaskResultHistoryDocument,
+        "find_one",
+        lambda *_args: SimpleNamespace(run=lambda: doc),
+    )
+    execute = AsyncMock()
+
+    await re_execute_task_result(
+        task_id="task-1",
+        ctx=_project_context(),
+        service=_task_results(),
+        flow_service=_stub(execute_single_task_from_snapshot=execute),
+        task_file_service=_task_file_service(_task_info()),
+        sessions=_sessions(),
+        parameter_overrides={"run": {"readout_duration": 512}},
+    )
+
+    sent = execute.await_args_list[0].kwargs
+    assert sent["default_run_parameters"] is None
+    assert sent["parameter_overrides"] == {"input": {}, "run": {"readout_duration": 512}}
+
+
 def _reexecution_doc(monkeypatch: pytest.MonkeyPatch, name: str = "CheckRabi") -> None:
     doc = SimpleNamespace(
         username="alice",

@@ -15,6 +15,7 @@ from typing import Any, Literal
 
 import yaml
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration import (
     SeedCompareResponse,
     SeedImportRequest,
@@ -153,6 +154,12 @@ class SeedImportService:
 
         """
         if request.source == SeedImportSource.QUBEX_PARAMS:
+            capabilities = get_backend_capabilities()
+            if not capabilities.config_tree:
+                raise ValueError(
+                    f"The '{capabilities.name}' backend has no parameter files to import; "
+                    "use the manual source instead"
+                )
             return self._import_from_qubex(request, project_id, username)
         if request.source == SeedImportSource.MANUAL:
             return self._import_from_manual(request, project_id, username)
@@ -632,7 +639,7 @@ class SeedImportService:
 
         """
         params_dir = self._params_dir(chip_id)
-        if not params_dir.exists():
+        if not get_backend_capabilities().config_tree or not params_dir.exists():
             return []
 
         importable_parameters = getattr(self, "_importable_parameters", None)

@@ -96,7 +96,8 @@ class FileService:
         Parameters
         ----------
         config_base_path : Path | None
-            Base path of the workspace. Defaults to the Qubex config tree.
+            Base path of the workspace. Defaults to the configuration tree
+            (``CONFIG_PATH``, else the mounted ``qubex-config`` directory).
         label : str
             Workspace name used in branch names, PR text, and messages.
         repo_url_env : str
@@ -409,7 +410,7 @@ class FileService:
         return (year, month, day, hour, minute, second)
 
     def _resolve_download_path(self, path: str) -> Path:
-        """Resolve a download path to the configured qubex-config tree."""
+        """Resolve a download path inside the workspace root."""
         base_path = self._base_path.resolve()
         requested_path = Path(path).expanduser()
 

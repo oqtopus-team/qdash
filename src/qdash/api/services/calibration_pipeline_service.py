@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration_pipeline import (
     PipelineCatalogResponse,
     PipelineProblem,
@@ -46,7 +47,6 @@ from qdash.common.manual_rounds import mux_target_qids
 from qdash.common.mux_mapping import (
     MuxMappingError,
     canonical_qid,
-    qubex_mux_mapping_errors,
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_pipeline import (
@@ -472,8 +472,9 @@ class CalibrationPipelineService:
     def _validate_backend_mux_layout(
         project_id: str, chip_id: str, backend: str, problems: list[PipelineProblem]
     ) -> None:
-        """Report a MUX layout the Qubex backend would refuse before connecting."""
-        if backend != "qubex":
+        """Report a MUX layout the backend would refuse before connecting."""
+        capabilities = get_backend_capabilities(backend)
+        if capabilities.mux_mapping_validator is None:
             return
         chip = MongoChipRepository().find_by_id(project_id, chip_id)
         if chip is None:
@@ -482,15 +483,15 @@ class CalibrationPipelineService:
             mapping = resolve_topology_mux_mapping(chip.topology_id)
         except MuxMappingError:
             return  # Reported against the targets.
-        errors = qubex_mux_mapping_errors(mapping)
+        errors = capabilities.validate_mux_mapping(mapping)
         if errors:
+            requirement = capabilities.mux_layout_requirement
             problems.append(
                 _problem(
                     "backend_name",
-                    f"the Qubex backend cannot drive the MUX layout of topology "
-                    f"{chip.topology_id!r}: {'; '.join(errors)}. Qubex requires every qubit "
-                    "to be in a MUX, and MUX N to list qubits 4N, 4N+1, 4N+2, 4N+3 in "
-                    "this order",
+                    f"the {capabilities.display_name} backend cannot drive the MUX layout of "
+                    f"topology {chip.topology_id!r}: {'; '.join(errors)}"
+                    + (f". {requirement}" if requirement else ""),
                 )
             )
 
