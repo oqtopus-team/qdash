@@ -104,6 +104,14 @@ class MongoEvaluationRepository:
 
     # --- evaluations ----------------------------------------------------------------------
 
+    def list_runs_by_ids(
+        self, *, project_id: str, run_ids: Sequence[str]
+    ) -> list[EvaluationRunDocument]:
+        """The project's evaluation runs with these IDs, in one query."""
+        return EvaluationRunDocument.find(
+            {"project_id": project_id, "run_id": {"$in": list(run_ids)}}
+        ).run()
+
     def find_evaluation(
         self, evaluation_id: str, *, project_id: str | None = None
     ) -> EvaluationDocument | None:

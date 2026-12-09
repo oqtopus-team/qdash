@@ -7,14 +7,13 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.schemas.agent_chat_session import ListAgentChatSessionsResponse
 from qdash.api.services.agent_chat import branching, removal, store
 from qdash.api.services.agent_chat.merge import merge_saved_messages
 from qdash.api.services.agent_chat.serialization import to_doc_message, to_response, to_summary
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.repository.agent_chat_session import AgentChatSessionRecord
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -33,11 +32,7 @@ class AgentChatSessionService:
     """CRUD for per-user agent chat sessions."""
 
     def list_sessions(self, *, username: str) -> ListAgentChatSessionsResponse:
-        docs = (
-            AgentChatSessionDocument.find({"username": username}, store.VISIBLE)
-            .sort("-updated_at")
-            .to_list()
-        )
+        docs = store.sessions.list_visible(username)
         return ListAgentChatSessionsResponse(sessions=[to_summary(d) for d in docs])
 
     def get_session(
@@ -63,7 +58,7 @@ class AgentChatSessionService:
                 detail=f"Session {request.session_id} already exists",
             )
         timestamp = now()
-        doc = AgentChatSessionDocument(
+        doc = AgentChatSessionRecord(
             username=username,
             session_id=request.session_id,
             title=request.title,
@@ -72,13 +67,11 @@ class AgentChatSessionService:
             created_at=timestamp,
             updated_at=timestamp,
         )
-        try:
-            doc.insert()
-        except DuplicateKeyError as exc:
+        if not store.sessions.insert(doc):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Session {request.session_id} already exists",
-            ) from exc
+            )
         return to_response(doc)
 
     def update_session(
@@ -98,20 +91,17 @@ class AgentChatSessionService:
                 changes["title"] = request.title
             if request.context is not None:
                 changes["context"] = request.context.to_stored()
-            query: dict[str, Any] = {"_id": doc.id, **store.VISIBLE}
-            update: dict[str, Any] = {"$set": changes}
+            revision: int | None = None
             if incoming is not None:
                 # The messages of the turn the server records are its own: a save made
                 # from an older copy keeps them, and is merged again if a server write
                 # lands in between (``revision``).
                 merged = merge_saved_messages(doc, incoming)
                 changes["messages"] = [m.model_dump() for m in merged]
-                query.update(store.at_revision(doc.revision))
-                update["$inc"] = {"revision": 1}
+                revision = doc.revision
             # Never a whole-document save: a save racing a delete would bring the chat back.
-            result = store.sessions_collection().update_one(query, update)
-            if result.matched_count:
-                return to_response(store.reload(doc.id))
+            if store.sessions.update_visible(doc, changes, revision=revision):
+                return to_response(store.reload(doc))
             if store.find_session(username, session_id) is None:
                 break
         else:

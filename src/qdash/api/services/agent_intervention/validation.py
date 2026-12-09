@@ -17,18 +17,24 @@ from qdash.api.services.agent_execution_links import resolve_chip_links
 from qdash.api.services.agent_intervention.plan import PlanHistory, plan_identity
 from qdash.api.services.agent_session_gate import given
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentInterventionDocument
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.agent_intervention import MongoAgentInterventionRepository
+from qdash.repository.agent_session import MongoAgentSessionRepository
+from qdash.repository.evaluation import MongoEvaluationRepository
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import CreateAgentInterventionRequest
     from qdash.datamodel.agent_session import AgentPlanCheckpoint
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 CHECKPOINT_REJECTED = "checkpoint_rejected"
+
+_interventions = MongoAgentInterventionRepository()
+_sessions = MongoAgentSessionRepository()
+_evaluations = MongoEvaluationRepository()
+_executions = MongoExecutionHistoryRepository()
+_task_results = MongoTaskResultHistoryRepository()
 
 
 def conflict(detail: str) -> HTTPException:
@@ -55,7 +61,10 @@ def checkpoint_rejected(detail: str) -> HTTPException:
 
 
 def validate_references(
-    session: AgentSessionDocument, body: CreateAgentInterventionRequest
+    session: AgentSessionRecord,
+    body: CreateAgentInterventionRequest,
+    *,
+    intervention_repository: MongoAgentInterventionRepository | None = None,
 ) -> None:
     """Check that every reference belongs to this project and session scope."""
     project_id = session.project_id
@@ -80,17 +89,11 @@ def validate_references(
                 )
         if checkpoint.planner == "evaluation" and policy.autonomy.value != "auto":
             raise invalid("An evaluation-planned checkpoint needs a session with autonomy=auto")
-    actions: dict[str, AgentActionDocument] = {}
+    actions: dict[str, AgentActionRecord] = {}
     if action_ids:
         actions = {
             doc.action_id: doc
-            for doc in AgentActionDocument.find(
-                {
-                    "project_id": project_id,
-                    "session_id": session.session_id,
-                    "action_id": {"$in": sorted(action_ids)},
-                }
-            ).run()
+            for doc in _sessions.list_actions_by_ids(project_id, session.session_id, action_ids)
         }
         missing = sorted(action_ids - set(actions))
         if missing:
@@ -101,9 +104,9 @@ def validate_references(
         task_ids = {c.task_id for c in checkpoint.accepted_candidates}
         known = {
             doc.task_id
-            for doc in TaskResultHistoryDocument.find(
-                {"project_id": project_id, "task_id": {"$in": sorted(task_ids)}}
-            ).run()
+            for doc in _task_results.list_by_task_ids(
+                project_id=project_id, task_ids=sorted(task_ids)
+            )
         }
         missing = sorted(task_ids - known)
         if missing:
@@ -111,26 +114,18 @@ def validate_references(
     if checkpoint is not None and given(checkpoint.source_execution_id):
         # Provenance only (the snapshot the plan was started from); it need not be one of
         # this session's executions, but it must be a real execution of the session's chip.
-        source = ExecutionHistoryDocument.find_one(
-            {
-                "project_id": project_id,
-                "chip_id": session.chip_id,
-                "execution_id": checkpoint.source_execution_id,
-            }
-        ).run()
+        source = _executions.find_on_chip(
+            project_id, session.chip_id, checkpoint.source_execution_id
+        )
         if source is None:
             raise invalid(
                 f"Checkpoint source execution {checkpoint.source_execution_id} is not an "
                 f"execution of chip {session.chip_id} in this project"
             )
     if body.previous_intervention_id is not None:
-        previous = AgentInterventionDocument.find_one(
-            {
-                "project_id": project_id,
-                "session_id": session.session_id,
-                "intervention_id": body.previous_intervention_id,
-            }
-        ).run()
+        previous = (intervention_repository or _interventions).find_in_session(
+            project_id, session.session_id, body.previous_intervention_id
+        )
         if previous is None:
             raise invalid("The previous intervention is not part of this session")
     # Last, so every reference, scope, and format failure above stays a plain 422 and
@@ -140,9 +135,9 @@ def validate_references(
 
 
 def validate_attempt_evidence(
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     body: CreateAgentInterventionRequest,
-    actions: dict[str, AgentActionDocument],
+    actions: dict[str, AgentActionRecord],
 ) -> None:
     """Check that each attempt's references form one chain of this session's evidence.
 
@@ -173,9 +168,7 @@ def validate_attempt_evidence(
     evaluations = (
         {
             doc.evaluation_id: doc
-            for doc in EvaluationDocument.find(
-                {"project_id": project_id, "evaluation_id": {"$in": evaluation_ids}}
-            ).run()
+            for doc in _evaluations.list_by_ids(evaluation_ids, project_id=project_id)
         }
         if evaluation_ids
         else {}
@@ -187,9 +180,7 @@ def validate_attempt_evidence(
     runs = (
         {
             doc.run_id: doc
-            for doc in EvaluationRunDocument.find(
-                {"project_id": project_id, "run_id": {"$in": run_ids}}
-            ).run()
+            for doc in _evaluations.list_runs_by_ids(project_id=project_id, run_ids=run_ids)
         }
         if run_ids
         else {}
@@ -204,9 +195,7 @@ def validate_attempt_evidence(
     results = (
         {
             doc.task_id: doc
-            for doc in TaskResultHistoryDocument.find(
-                {"project_id": project_id, "task_id": {"$in": task_ids}}
-            ).run()
+            for doc in _task_results.list_by_task_ids(project_id=project_id, task_ids=task_ids)
         }
         if task_ids
         else {}
@@ -317,7 +306,7 @@ def validate_attempt_evidence(
             )
 
 
-def validate_checkpoint(session: AgentSessionDocument, checkpoint: AgentPlanCheckpoint) -> None:
+def validate_checkpoint(session: AgentSessionRecord, checkpoint: AgentPlanCheckpoint) -> None:
     """Reconcile a checkpoint with the session's plan and with QDash's own records.
 
     A session runs one approved plan. Its first checkpoint binds the plan's identity
@@ -395,12 +384,10 @@ def validate_checkpoint(session: AgentSessionDocument, checkpoint: AgentPlanChec
     results = (
         {
             doc.task_id: doc
-            for doc in TaskResultHistoryDocument.find(
-                {
-                    "project_id": session.project_id,
-                    "task_id": {"$in": sorted({c.task_id for c in candidates})},
-                }
-            ).run()
+            for doc in _task_results.list_by_task_ids(
+                project_id=session.project_id,
+                task_ids=sorted({c.task_id for c in candidates}),
+            )
         }
         if candidates
         else {}

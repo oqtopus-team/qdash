@@ -19,12 +19,13 @@ from qdash.api.services.agent_session_gate import in_flight_blockers
 from qdash.datamodel.agent_session import AgentInterventionStatus
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.agent_session import AgentInterventionDocument, AgentSessionDocument
+    from qdash.repository.agent_intervention import AgentInterventionRecord
+    from qdash.repository.agent_session import AgentSessionRecord
 
 
 def intervention_resume_blockers(
-    doc: AgentInterventionDocument,
-    session: AgentSessionDocument,
+    doc: AgentInterventionRecord,
+    session: AgentSessionRecord,
     *,
     resume_node_id: str | None,
     expected_status: AgentInterventionStatus,
@@ -60,7 +61,7 @@ def intervention_resume_blockers(
 
 
 def resume_options(
-    doc: AgentInterventionDocument, session: AgentSessionDocument
+    doc: AgentInterventionRecord, session: AgentSessionRecord
 ) -> list[AgentResumeOption]:
     """Every plan node with its visits, counted from the checkpoint and QDash's actions."""
     checkpoint = doc.checkpoint
@@ -83,13 +84,13 @@ def resume_options(
     return options
 
 
-def page_path(doc: AgentInterventionDocument) -> str:
+def page_path(doc: AgentInterventionRecord) -> str:
     """The QDash UI path of the intervention page."""
     return f"/agent-sessions/{doc.session_id}/interventions/{doc.intervention_id}"
 
 
 def intervention_response(
-    doc: AgentInterventionDocument, session: AgentSessionDocument
+    doc: AgentInterventionRecord, session: AgentSessionRecord
 ) -> AgentInterventionResponse:
     blockers: list[str] = []
     if doc.status == AgentInterventionStatus.OPEN:

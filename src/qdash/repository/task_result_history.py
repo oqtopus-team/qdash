@@ -29,7 +29,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from qdash.common.units import Unit
 
@@ -420,6 +420,14 @@ class MongoTaskResultHistoryRepository:
         """The task result with ``task_id`` in a project, or None."""
         return TaskResultHistoryDocument.find_one(
             {"project_id": project_id, "task_id": task_id}
+        ).run()
+
+    def list_by_task_ids(
+        self, *, project_id: str, task_ids: "Sequence[str]"
+    ) -> list[TaskResultHistoryDocument]:
+        """A project's task results with the given IDs, in one query."""
+        return TaskResultHistoryDocument.find(
+            {"project_id": project_id, "task_id": {"$in": list(task_ids)}}
         ).run()
 
     def list_by_execution(

@@ -30,6 +30,7 @@ from qdash.api.services.agent_chat import (
 from qdash.api.services.agent_chat.serialization import to_doc_message, to_schema_message
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.repository.agent_chat_store import store_key
 
 
 def test_a_steer_message_round_trips_with_its_placement() -> None:
@@ -810,13 +811,19 @@ def test_a_store_being_torn_down_cannot_be_reused_by_a_new_chat(init_db) -> None
     assert _target_of("alice", "s9") == RuntimeTarget("s9")
 
 
+def _expire_teardown(username: str, store_id: str) -> None:
+    """End the store's teardown lease, as if the request holding it had crashed."""
+    teardowns = AgentChatSessionDocument.get_collection().database["copilot_store_teardown"]
+    teardowns.update_one(
+        {"_id": store_key(username, store_id)},
+        {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},
+    )
+
+
 def test_an_expired_teardown_is_taken_over(init_db) -> None:
     assert store.acquire_teardown("alice", "s1", "crashed")
     assert not store.acquire_teardown("alice", "s1", "next")
-    store.teardowns().update_one(
-        {"_id": store.teardown_key("alice", "s1")},
-        {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},
-    )
+    _expire_teardown("alice", "s1")
     assert not store.teardown_held("alice", "s1")
     assert store.acquire_teardown("alice", "s1", "next")
     assert store.holds_teardown("alice", "s1", "next")
@@ -881,11 +888,7 @@ def test_a_teardown_that_outlived_its_lease_never_removes_or_forgets_a_recreated
         )
         await entered.wait()
         # Its lease runs out; a retry takes the teardown over and removes the store.
-        await asyncio.to_thread(
-            store.teardowns().update_one,
-            {"_id": store.teardown_key("alice", "s1")},
-            {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},
-        )
+        await asyncio.to_thread(_expire_teardown, "alice", "s1")
         assert await removal.settle_store("alice", "s1", release)
         assert "s1" not in stores.stores
         # The chat is created again under the same ID, with a new generation, and

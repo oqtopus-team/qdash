@@ -12,9 +12,9 @@ from qdash.api.schemas.agent_chat_session import (
     AgentChatTurnSchema,
 )
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import (
+from qdash.repository.agent_chat_session import (
     AgentChatMessage,
-    AgentChatSessionDocument,
+    AgentChatSessionRecord,
     AgentChatSteer,
 )
 
@@ -50,7 +50,7 @@ def to_schema_message(msg: AgentChatMessage) -> AgentChatMessageSchema:
     )
 
 
-def to_branch_schema(doc: AgentChatSessionDocument) -> AgentChatBranchSchema | None:
+def to_branch_schema(doc: AgentChatSessionRecord) -> AgentChatBranchSchema | None:
     if doc.branch is None:
         return None
     return AgentChatBranchSchema(
@@ -60,7 +60,7 @@ def to_branch_schema(doc: AgentChatSessionDocument) -> AgentChatBranchSchema | N
 
 
 def to_turn_schema(
-    doc: AgentChatSessionDocument, project_id: str | None
+    doc: AgentChatSessionRecord, project_id: str | None
 ) -> AgentChatTurnSchema | None:
     """The session's recorded turn, named only to a reader in the project it was sent from.
 
@@ -81,7 +81,7 @@ def to_turn_schema(
 
 
 def to_response(
-    doc: AgentChatSessionDocument, *, turn_project: str | None | _NoTurn = NO_TURN
+    doc: AgentChatSessionRecord, *, turn_project: str | None | _NoTurn = NO_TURN
 ) -> AgentChatSessionResponse:
     """The session as returned to its owner; ``turn`` only for a reader in ``turn_project``."""
     return AgentChatSessionResponse(
@@ -96,7 +96,7 @@ def to_response(
     )
 
 
-def to_summary(doc: AgentChatSessionDocument) -> AgentChatSessionSummary:
+def to_summary(doc: AgentChatSessionRecord) -> AgentChatSessionSummary:
     return AgentChatSessionSummary(
         session_id=doc.session_id,
         title=doc.title,

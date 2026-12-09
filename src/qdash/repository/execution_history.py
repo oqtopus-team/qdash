@@ -245,6 +245,14 @@ class MongoExecutionHistoryRepository:
             {"project_id": project_id, "execution_id": execution_id}
         ).run()
 
+    def find_on_chip(
+        self, project_id: str, chip_id: str, execution_id: str
+    ) -> ExecutionHistoryDocument | None:
+        """The project's execution with this ID, only when it ran on ``chip_id``."""
+        return ExecutionHistoryDocument.find_one(
+            {"project_id": project_id, "chip_id": chip_id, "execution_id": execution_id}
+        ).run()
+
     def list_by_flow_run_id(
         self,
         project_id: str,

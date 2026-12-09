@@ -1,14 +1,19 @@
-"""Batched reads of agent sessions and their records for the API's list views.
+"""Reads of agent sessions and their actions, and the conditional session state updates.
 
 A list row of an agent session shows the session, its actions, and how many of its
-interventions are unanswered and decisions are recorded. Each read here covers every session
-of one page in one query, so a page never reads per session.
+interventions are unanswered and decisions are recorded. Each batched read here covers every
+session of one page in one query, so a page never reads per session.
+
+A session's state changes only through ``advance_state``: one conditional update that
+expects the state the caller decided on and increments ``state_version``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias
+
+from pymongo import ReturnDocument
 
 from qdash.dbmodel.agent_session import (
     AgentActionDocument,
@@ -18,7 +23,7 @@ from qdash.dbmodel.agent_session import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 # The stored records this repository returns. Services name them through these aliases so
 # they depend on the repository's contract, not on the persistence models.
@@ -70,6 +75,49 @@ class MongoAgentSessionRepository:
                 _scope(project_id, session_ids), {"_id": 0, "session_id": 1, "policy.qids": 1}
             )
         }
+
+    def advance_state(
+        self,
+        project_id: str,
+        session_id: str,
+        *,
+        expect: Mapping[str, Any],
+        fields: Mapping[str, Any],
+    ) -> bool:
+        """Set ``fields`` and increment ``state_version`` while the session matches ``expect``.
+
+        One atomic update: False when another update changed the session first.
+        """
+        updated = AgentSessionDocument.get_collection().find_one_and_update(
+            {"project_id": project_id, "session_id": session_id, **expect},
+            {"$set": dict(fields), "$inc": {"state_version": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return updated is not None
+
+    def list_with_pending_intervention(self, *, limit: int) -> list[AgentSessionDocument]:
+        """Sessions whose pause still carries an intervention record to write, in any project."""
+        return AgentSessionDocument.find({"pending_intervention": {"$ne": None}}, limit=limit).run()
+
+    def list_actions_by_ids(
+        self, project_id: str, session_id: str, action_ids: Collection[str]
+    ) -> list[AgentActionDocument]:
+        """The session's recorded actions with these IDs."""
+        return AgentActionDocument.find(
+            {
+                "project_id": project_id,
+                "session_id": session_id,
+                "action_id": {"$in": sorted(action_ids)},
+            }
+        ).run()
+
+    def list_actions_of_type(
+        self, project_id: str, session_id: str, action_type: str
+    ) -> list[AgentActionDocument]:
+        """The session's recorded actions of ``action_type``."""
+        return AgentActionDocument.find(
+            {"project_id": project_id, "session_id": session_id, "action_type": action_type}
+        ).run()
 
 
 def _scope(project_id: str, session_ids: Sequence[str]) -> dict[str, object]:
