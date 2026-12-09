@@ -21,15 +21,21 @@ from qdash.sdk import (
 CONFIG = "/metrics/config"
 
 
+T1 = {"title": "T1", "unit": "us", "scale": 1e6, "evaluation": {"mode": "maximize"}}
+FREQUENCY = {"title": "Frequency", "unit": "GHz", "scale": 1e-9, "evaluation": {"mode": "none"}}
+ZX90 = {"title": "ZX90", "unit": "%", "scale": 100, "evaluation": {"mode": "maximize"}}
+COLOR_SCALE = {"colors": ["#000", "#fff"]}
+CDF_GROUPS = {
+    "qubit": [{"id": "coherence", "title": "Coherence", "unit": "us", "metrics": ["t1", "t2_echo"]}]
+}
+
+
 def config_body(**extra: Any) -> dict[str, Any]:
     return {
-        "qubit_metrics": {
-            "t1": {"title": "T1", "unit": "us", "scale": 1e6},
-            "qubit_frequency": {"title": "Frequency", "unit": "GHz"},
-        },
-        "coupling_metrics": {"zx90_gate_fidelity": {"title": "ZX90", "unit": "%"}},
-        "color_scale": {"colors": ["#000", "#fff"]},
-        "cdf_groups": {"coherence": {"metrics": ["t1", "t2_echo"]}},
+        "qubit_metrics": {"t1": T1, "qubit_frequency": FREQUENCY},
+        "coupling_metrics": {"zx90_gate_fidelity": ZX90},
+        "color_scale": COLOR_SCALE,
+        "cdf_groups": CDF_GROUPS,
         **extra,
     }
 
@@ -44,10 +50,10 @@ def test_config_reads_every_section_scoped_to_the_project() -> None:
     assert server.paths() == [("GET", CONFIG)]
     assert server.requests[0].headers["X-Project-Id"] == "project-b"
     assert set(config.qubit_metrics) == {"t1", "qubit_frequency"}
-    assert config.qubit_metrics["t1"] == {"title": "T1", "unit": "us", "scale": 1e6}
+    assert config.qubit_metrics["t1"] == T1
     assert config.coupling_metrics["zx90_gate_fidelity"]["title"] == "ZX90"
-    assert config.color_scale == {"colors": ["#000", "#fff"]}
-    assert config.cdf_groups == {"coherence": {"metrics": ["t1", "t2_echo"]}}
+    assert config.color_scale == COLOR_SCALE
+    assert config.cdf_groups == CDF_GROUPS
     assert config.raw["added_later"] == [1]
     assert dict(config.raw) == config_body(added_later=[1])
     assert repr(config) == "MetricsConfig(qubit_metrics=2, coupling_metrics=1)"
@@ -66,13 +72,22 @@ def test_config_sections_are_read_only() -> None:
         config.color_scale = {}  # ty: ignore[invalid-assignment]
 
 
-def test_missing_sections_are_empty_mappings() -> None:
-    server = Server({("GET", CONFIG): [httpx.Response(200, json={"qubit_metrics": {"t1": {}}})]})
+def test_missing_cdf_groups_section_is_an_empty_mapping() -> None:
+    body = {"qubit_metrics": {"t1": T1}, "coupling_metrics": {}, "color_scale": COLOR_SCALE}
+    server = Server({("GET", CONFIG): [httpx.Response(200, json=body)]})
     config = server.session().metrics.config()
 
-    assert dict(config.qubit_metrics) == {"t1": {}}
-    assert (config.coupling_metrics, config.color_scale, config.cdf_groups) == ({}, {}, {})
-    assert dict(config.raw) == {"qubit_metrics": {"t1": {}}}
+    assert dict(config.qubit_metrics) == {"t1": T1}
+    assert (config.coupling_metrics, config.cdf_groups) == ({}, {})
+    assert dict(config.raw) == body
+
+
+def test_a_metric_without_its_required_metadata_is_a_transport_error() -> None:
+    body = config_body(qubit_metrics={"t1": {"title": "T1", "unit": "us"}})
+    server = Server({("GET", CONFIG): [httpx.Response(200, json=body)]})
+    with pytest.raises(QDashTransportError) as raised:
+        server.session().metrics.config()
+    assert raised.value.status_code == 200
 
 
 @pytest.mark.parametrize(
