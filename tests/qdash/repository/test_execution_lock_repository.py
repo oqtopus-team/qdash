@@ -404,3 +404,73 @@ def test_interleaved_acquisitions_by_one_owner_leave_one_claim(
     doc = _reload_lock()
     assert doc is not None
     assert len(doc.claims) == 1
+
+
+def _claimed_lock(project_id: str, *owners: str, locked: bool = True) -> None:
+    from qdash.dbmodel.execution_lock import ExecutionLockClaim
+
+    ExecutionLockDocument(
+        project_id=project_id,
+        locked=locked,
+        execution_id=owners[-1] if owners else None,
+        claims=[ExecutionLockClaim(execution_id=owner) for owner in owners],
+    ).insert()
+
+
+def test_find_by_project_returns_the_lock_record(init_db: object) -> None:
+    repo = MongoExecutionLockRepository()
+    repo.lock(project_id=PROJECT_ID, execution_id="exec-1")
+
+    doc = repo.find_by_project(PROJECT_ID)
+
+    assert doc is not None
+    assert doc.execution_id == "exec-1"
+    assert repo.find_by_project("missing") is None
+
+
+def test_list_held_or_claimed_lists_held_and_claimed_locks_by_project(init_db: object) -> None:
+    _claimed_lock("proj-b", "exec-b")
+    _claimed_lock("proj-a", "exec-a", locked=False)
+    _claimed_lock("proj-c")
+    MongoExecutionLockRepository().lock(project_id="proj-d")
+
+    docs = MongoExecutionLockRepository().list_held_or_claimed()
+
+    assert [doc.project_id for doc in docs] == ["proj-a", "proj-b", "proj-c", "proj-d"]
+
+
+def test_list_held_or_claimed_skips_released_locks(init_db: object) -> None:
+    _claimed_lock(PROJECT_ID, locked=False)
+
+    assert MongoExecutionLockRepository().list_held_or_claimed() == []
+
+
+def test_release_owners_unlocks_once_the_last_claim_is_pulled(init_db: object) -> None:
+    _claimed_lock(PROJECT_ID, "exec-1", "exec-2")
+    repo = MongoExecutionLockRepository()
+
+    repo.release_owners(PROJECT_ID, {"exec-1"})
+    doc = _reload_lock()
+    assert doc is not None
+    assert doc.locked is True
+    assert [claim.execution_id for claim in doc.claims] == ["exec-2"]
+
+    repo.release_owners(PROJECT_ID, {"exec-2"})
+    doc = _reload_lock()
+    assert doc is not None
+    assert (doc.locked, doc.execution_id, doc.claims) == (False, None, [])
+
+
+def test_release_owners_releases_a_legacy_lock_only_for_its_owner(init_db: object) -> None:
+    repo = MongoExecutionLockRepository()
+    repo.lock(project_id=PROJECT_ID, execution_id="exec-1")
+
+    repo.release_owners(PROJECT_ID, {"exec-other"})
+    doc = _reload_lock()
+    assert doc is not None
+    assert doc.locked is True
+
+    repo.release_owners(PROJECT_ID, {"exec-1"})
+    doc = _reload_lock()
+    assert doc is not None
+    assert (doc.locked, doc.execution_id) == (False, None)

@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 from qdash.api.schemas.forum import ForumPostResponse, ForumTaskResultSummary
 from qdash.api.services.forum.normalization import normalize_forum_status
 from qdash.api.services.forum.taxonomy import defined_label_keys
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.forum import ForumPostDocument
+    from qdash.repository.forum import ForumPostRecord
 
 
 def task_result_summaries(
@@ -21,9 +21,9 @@ def task_result_summaries(
     wanted = sorted({task_id for task_id in task_ids if task_id is not None and task_id != ""})
     if not wanted:
         return {}
-    docs = TaskResultHistoryDocument.find(
+    docs = MongoTaskResultHistoryRepository().find(
         {"project_id": project_id, "task_id": {"$in": wanted}}
-    ).to_list()
+    )
     return {
         doc.task_id: ForumTaskResultSummary(
             task_id=doc.task_id,
@@ -40,7 +40,7 @@ def task_result_summaries(
 
 
 def post_to_response(
-    doc: ForumPostDocument,
+    doc: ForumPostRecord,
     reply_count: int = 0,
     task_result: ForumTaskResultSummary | None = None,
     label_keys: set[str] | None = None,
@@ -51,7 +51,7 @@ def post_to_response(
     batch of posts; otherwise this post's keys are looked up.
     """
     user_id = doc.user_id or ""
-    user = UserDocument.find_one({"user_id": user_id}).run() if user_id != "" else None
+    user = MongoUserRepository().find_one({"user_id": user_id}) if user_id != "" else None
     labels = list(doc.labels)
     if labels:
         defined = (

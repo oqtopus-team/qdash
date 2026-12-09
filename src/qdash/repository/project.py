@@ -71,6 +71,14 @@ class MongoProjectRepository:
         """
         project.delete()
 
+    def count(self) -> int:
+        """Count every project."""
+        return ProjectDocument.find_all().count()
+
+    def list_page(self, *, skip: int, limit: int) -> list[ProjectDocument]:
+        """List projects in storage order, one page at a time."""
+        return list(ProjectDocument.find_all().skip(skip).limit(limit).run())
+
     def create_project(
         self,
         owner_username: str,

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     from qdash.api.services.notification_service import NotificationService
     from qdash.api.services.slack_notification_service import SlackNotificationService
-    from qdash.dbmodel.forum import ForumPostDocument
+    from qdash.repository.forum import ForumPostRecord
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +46,8 @@ class ForumNotifier:
     def post_created(
         self,
         *,
-        doc: ForumPostDocument,
-        root_doc: ForumPostDocument | None,
+        doc: ForumPostRecord,
+        root_doc: ForumPostRecord | None,
         actor_username: str,
         background_tasks: BackgroundTasks | None,
     ) -> None:
@@ -78,7 +78,7 @@ class ForumNotifier:
                 actor_username=actor_username,
             )
 
-    def post_updated(self, *, doc: ForumPostDocument, actor_username: str) -> None:
+    def post_updated(self, *, doc: ForumPostRecord, actor_username: str) -> None:
         """Notify mentions in an edited post, addressed to its thread."""
         if not self._notifications:
             return
@@ -98,7 +98,7 @@ class ForumNotifier:
         )
 
     def ai_reply_saved(
-        self, *, doc: ForumPostDocument, root_post_id: str, actor_username: str
+        self, *, doc: ForumPostRecord, root_post_id: str, actor_username: str
     ) -> None:
         """Post an assistant reply to Slack."""
         if self._slack is not None:
@@ -111,7 +111,7 @@ class ForumNotifier:
     def status_changed(
         self,
         *,
-        doc: ForumPostDocument,
+        doc: ForumPostRecord,
         actor_username: str,
         background_tasks: BackgroundTasks | None,
     ) -> None:
@@ -128,7 +128,7 @@ class ForumNotifier:
     def _forum_event(
         self,
         *,
-        doc: ForumPostDocument,
+        doc: ForumPostRecord,
         root_post_id: str,
         actor_username: str,
         title: str | None,

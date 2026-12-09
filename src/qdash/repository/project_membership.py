@@ -1,5 +1,6 @@
 """Project membership repository implementation."""
 
+from collections.abc import Sequence
 from typing import Any, TypeAlias
 
 from qdash.datamodel.project import ProjectRole
@@ -165,3 +166,21 @@ class MongoProjectMembershipRepository:
         )
         membership.insert()
         return membership
+
+    def delete_for_user(self, *, user_id: str, username: str) -> None:
+        """Delete every membership held by the user, matched by user ID or username."""
+        ProjectMembershipDocument.find(
+            {"$or": [{"user_id": user_id}, {"username": username}]}
+        ).delete().run()
+
+    def count_active_by_project(self, project_ids: Sequence[str]) -> dict[str, int]:
+        """Count active members per project in one aggregation; absent projects have none."""
+        if not project_ids:
+            return {}
+        rows = ProjectMembershipDocument.get_collection().aggregate(
+            [
+                {"$match": {"project_id": {"$in": list(project_ids)}, "status": "active"}},
+                {"$group": {"_id": "$project_id", "count": {"$sum": 1}}},
+            ]
+        )
+        return {row["_id"]: row["count"] for row in rows}

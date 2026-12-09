@@ -3,29 +3,24 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
-from bson import ObjectId
+from qdash.repository.forum import MongoForumPostRepository
 
-from qdash.dbmodel.forum import ForumPostDocument
+if TYPE_CHECKING:
+    from qdash.repository.forum import ForumPostRecord
+
+_posts = MongoForumPostRepository()
 
 
-def find_live_post(project_id: str, post_id: str) -> ForumPostDocument | None:
+def find_live_post(project_id: str, post_id: str) -> ForumPostRecord | None:
     """Return the undeleted post *post_id* of the project, root or reply."""
-    return ForumPostDocument.find_one(
-        {"_id": ObjectId(post_id), "project_id": project_id, "is_deleted": False}
-    ).run()
+    return _posts.find_live(project_id, post_id)
 
 
-def find_live_thread(project_id: str, post_id: str) -> ForumPostDocument | None:
+def find_live_thread(project_id: str, post_id: str) -> ForumPostRecord | None:
     """Return the undeleted root thread *post_id* of the project."""
-    return ForumPostDocument.find_one(
-        {
-            "_id": ObjectId(post_id),
-            "project_id": project_id,
-            "parent_id": None,
-            "is_deleted": False,
-        }
-    ).run()
+    return _posts.find_live_thread(project_id, post_id)
 
 
 def search_clauses(q: str) -> list[dict[str, object]]:
@@ -54,16 +49,4 @@ def search_clauses(q: str) -> list[dict[str, object]]:
 
 def reply_counts(project_id: str, root_ids: list[str]) -> dict[str, int]:
     """Return the number of undeleted replies of each given root thread."""
-    if not root_ids:
-        return {}
-    pipeline = [
-        {
-            "$match": {
-                "project_id": project_id,
-                "parent_id": {"$in": root_ids},
-                "is_deleted": False,
-            }
-        },
-        {"$group": {"_id": "$parent_id", "count": {"$sum": 1}}},
-    ]
-    return {item["_id"]: item["count"] for item in ForumPostDocument.aggregate(pipeline).to_list()}
+    return _posts.reply_counts(project_id, root_ids)

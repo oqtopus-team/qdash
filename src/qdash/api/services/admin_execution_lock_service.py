@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -28,17 +28,16 @@ from qdash.api.schemas.admin import (
 from qdash.api.services.execution.reconciliation import LockReconciler, read_flow_run_states
 from qdash.api.services.execution_reconciliation import OPEN_EXECUTION_STATUSES, is_uuid
 from qdash.api.services.orchestration import default_flow_run_controller
-from qdash.common.utils.datetime import now
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.repository.execution_finalizer import OPEN_TASK_STATUSES
+from qdash.repository.execution_finalizer import fail_open_executions
+from qdash.repository.project import MongoProjectRepository
 
 if TYPE_CHECKING:
     from qdash.api.services.orchestration import FlowRunController
-    from qdash.repository.execution_history import MongoExecutionHistoryRepository
-    from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash.repository.execution_history import (
+        ExecutionHistoryRecord,
+        MongoExecutionHistoryRepository,
+    )
+    from qdash.repository.execution_lock import ExecutionLockRecord, MongoExecutionLockRepository
 
 logger = logging.getLogger(__name__)
 
@@ -54,27 +53,23 @@ def _aware(moment: datetime | None) -> datetime | None:
     return moment.replace(tzinfo=UTC)
 
 
-def _flow_run_id_of(execution: ExecutionHistoryDocument) -> str | None:
+def _flow_run_id_of(execution: ExecutionHistoryRecord) -> str | None:
     flow_run_id = (execution.note or {}).get("flow_run_id")
     return flow_run_id if isinstance(flow_run_id, str) and flow_run_id else None
 
 
-def _lock_owner_ids(lock: ExecutionLockDocument) -> set[str]:
+def _lock_owner_ids(lock: ExecutionLockRecord) -> set[str]:
     owners = {claim.execution_id for claim in lock.claims if claim.execution_id is not None}
     if lock.execution_id is not None:
         owners.add(lock.execution_id)
     return owners
 
 
-def _open_execution_query(project_id: str, **match: str) -> dict[str, Any]:
-    return {"project_id": project_id, "status": {"$in": list(OPEN_EXECUTION_STATUSES)}, **match}
-
-
 @dataclass
 class _ReleaseTargets:
     """What a force release closes, cancels, and releases."""
 
-    executions: list[ExecutionHistoryDocument]
+    executions: list[ExecutionHistoryRecord]
     flow_run_ids: list[str]
     release_owner_ids: set[str] = field(default_factory=set)
 
@@ -87,32 +82,28 @@ class AdminExecutionLockService:
         history_repo: MongoExecutionHistoryRepository,
         lock_repo: MongoExecutionLockRepository,
         flow_runs: FlowRunController | None = None,
+        project_repo: MongoProjectRepository | None = None,
     ) -> None:
         self._history_repo = history_repo
         self._lock_repo = lock_repo
         self._flow_runs = flow_runs
+        self._project_repo = project_repo or MongoProjectRepository()
 
     def list_locks(self) -> AdminExecutionLockListResponse:
         """List projects whose lock is held or still carries claims, by project ID."""
-        docs = ExecutionLockDocument.find(
-            {"$or": [{"locked": True}, {"claims.0": {"$exists": True}}]}
-        ).run()
-        docs = sorted(docs, key=lambda doc: doc.project_id)
+        docs = self._lock_repo.list_held_or_claimed()
         project_ids = [doc.project_id for doc in docs]
         if not project_ids:
             return AdminExecutionLockListResponse(locks=[], total=0)
 
         names = {
             project.project_id: project.name
-            for project in ProjectDocument.find({"project_id": {"$in": project_ids}}).run()
+            for project in self._project_repo.find({"project_id": {"$in": project_ids}})
         }
         open_by_project: dict[str, list[AdminOpenExecution]] = {}
-        open_docs = ExecutionHistoryDocument.find(
-            {
-                "project_id": {"$in": project_ids},
-                "status": {"$in": list(OPEN_EXECUTION_STATUSES)},
-            }
-        ).run()
+        open_docs = self._history_repo.list_with_status_in_projects(
+            project_ids=project_ids, statuses=OPEN_EXECUTION_STATUSES
+        )
         for execution in open_docs:
             open_by_project.setdefault(str(execution.project_id), []).append(
                 AdminOpenExecution(
@@ -184,9 +175,9 @@ class AdminExecutionLockService:
         )
 
         if execution_id is None:
-            ExecutionLockDocument.unlock(project_id, execution_id=None)
+            self._lock_repo.unlock(project_id, execution_id=None)
         else:
-            self._release_owners(project_id, targets.release_owner_ids | set(closed))
+            self._lock_repo.release_owners(project_id, targets.release_owner_ids | set(closed))
 
         released = self._is_released(project_id, execution_id, targets.release_owner_ids)
         logger.warning(
@@ -207,8 +198,8 @@ class AdminExecutionLockService:
             warnings=warnings,
         )
 
-    def _require_lock(self, project_id: str) -> ExecutionLockDocument:
-        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
+    def _require_lock(self, project_id: str) -> ExecutionLockRecord:
+        doc = self._lock_repo.find_by_project(project_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -216,40 +207,40 @@ class AdminExecutionLockService:
             )
         return doc
 
-    def _project_targets(self, project_id: str, lock: ExecutionLockDocument) -> _ReleaseTargets:
-        executions = ExecutionHistoryDocument.find(_open_execution_query(project_id)).run()
+    def _project_targets(self, project_id: str, lock: ExecutionLockRecord) -> _ReleaseTargets:
+        executions = self._history_repo.list_with_status(
+            project_id=project_id, statuses=OPEN_EXECUTION_STATUSES
+        )
         return _ReleaseTargets(
             executions=executions,
             flow_run_ids=self._flow_run_ids(project_id, executions, sorted(_lock_owner_ids(lock))),
         )
 
     def _owner_targets(
-        self, project_id: str, lock: ExecutionLockDocument, execution_id: str
+        self, project_id: str, lock: ExecutionLockRecord, execution_id: str
     ) -> _ReleaseTargets:
         owner_ids = _lock_owner_ids(lock)
         if execution_id.startswith(_FLOW_CLAIM_PREFIX):
             flow_run_id: str | None = execution_id[len(_FLOW_CLAIM_PREFIX) :] or None
         else:
-            owner = ExecutionHistoryDocument.find_one(
-                {"project_id": project_id, "execution_id": execution_id}
-            ).run()
+            owner = self._history_repo.find_by_id(project_id, execution_id)
             flow_run_id = _flow_run_id_of(owner) if owner is not None else None
 
         release_ids = {execution_id}
         if flow_run_id is not None:
             release_ids.add(f"{_FLOW_CLAIM_PREFIX}{flow_run_id}")
-            siblings = ExecutionHistoryDocument.find(
-                {"project_id": project_id, "note.flow_run_id": flow_run_id}
-            ).run()
+            siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
             # Closed siblings may still hold claims their own closing hooks never released.
             release_ids.update(sibling.execution_id for sibling in siblings)
             executions = [
                 sibling for sibling in siblings if sibling.status in OPEN_EXECUTION_STATUSES
             ]
         else:
-            executions = ExecutionHistoryDocument.find(
-                _open_execution_query(project_id, execution_id=execution_id)
-            ).run()
+            executions = self._history_repo.list_with_status(
+                project_id=project_id,
+                statuses=OPEN_EXECUTION_STATUSES,
+                execution_id=execution_id,
+            )
 
         if execution_id not in owner_ids and not executions:
             raise HTTPException(
@@ -265,9 +256,8 @@ class AdminExecutionLockService:
             release_owner_ids=release_ids,
         )
 
-    @staticmethod
     def _flow_run_ids(
-        project_id: str, executions: list[ExecutionHistoryDocument], owners: list[str]
+        self, project_id: str, executions: list[ExecutionHistoryRecord], owners: list[str]
     ) -> list[str]:
         """Flow runs of the open executions and of every claim owner, whatever its status.
 
@@ -284,9 +274,9 @@ class AdminExecutionLockService:
         if recorded:
             candidates.extend(
                 _flow_run_id_of(doc)
-                for doc in ExecutionHistoryDocument.find(
-                    {"project_id": project_id, "execution_id": {"$in": recorded}}
-                ).run()
+                for doc in self._history_repo.list_by_ids(
+                    project_id=project_id, execution_ids=recorded
+                )
             )
         return sorted({value for value in candidates if value is not None and is_uuid(value)})
 
@@ -329,57 +319,17 @@ class AdminExecutionLockService:
 
     @staticmethod
     def _close_executions(
-        project_id: str, executions: list[ExecutionHistoryDocument], message: str
+        project_id: str, executions: list[ExecutionHistoryRecord], message: str
     ) -> list[str]:
-        end_time = now()
-        closed: list[str] = []
-        for execution in executions:
-            result = (
-                ExecutionHistoryDocument.find(
-                    _open_execution_query(project_id, execution_id=execution.execution_id)
-                )
-                .update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}})
-                .run()
-            )
-            if result and result.modified_count:
-                closed.append(execution.execution_id)
-        if closed:
-            TaskResultHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "execution_id": {"$in": closed},
-                    "status": {"$in": list(OPEN_TASK_STATUSES)},
-                }
-            ).update_many(
-                {"$set": {"status": "failed", "end_at": end_time, "message": message}}
-            ).run()
-        return sorted(closed)
-
-    @staticmethod
-    def _release_owners(project_id: str, owner_ids: set[str]) -> None:
-        collection = ExecutionLockDocument.get_collection()
-        owners = sorted(owner_ids)
-        pulled = collection.update_one(
-            {"project_id": project_id},
-            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
-        )
-        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
-        if pulled.modified_count:
-            # The top-level owner only mirrors the latest claim once claims exist.
-            collection.update_one(
-                {"project_id": project_id, **no_claims},
-                {"$set": {"locked": False, "execution_id": None}},
-            )
-            return
-        # A legacy project-wide lock carries no claims; release it only for its own owner.
-        collection.update_one(
-            {"project_id": project_id, **no_claims, "execution_id": {"$in": [None, *owners]}},
-            {"$set": {"locked": False, "execution_id": None}},
+        return fail_open_executions(
+            project_id=project_id,
+            execution_ids=[execution.execution_id for execution in executions],
+            open_statuses=OPEN_EXECUTION_STATUSES,
+            message=message,
         )
 
-    @staticmethod
-    def _is_released(project_id: str, execution_id: str | None, owner_ids: set[str]) -> bool:
-        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
+    def _is_released(self, project_id: str, execution_id: str | None, owner_ids: set[str]) -> bool:
+        doc = self._lock_repo.find_by_project(project_id)
         if doc is None:
             return True
         if execution_id is None:

@@ -73,6 +73,28 @@ class MongoCooldownRepository:
             {"project_id": project_id, "cooldown_id": cooldown_id}
         ).run()
 
+    def find_with_chip(
+        self, *, project_id: str, cooldown_id: str, chip_id: str
+    ) -> CooldownDocument | None:
+        """The cool-down ``cooldown_id`` when it includes ``chip_id``, or None."""
+        return CooldownDocument.find_one(
+            {"project_id": project_id, "cooldown_id": cooldown_id, "chip_ids": chip_id}
+        ).run()
+
+    def list_for_chip(self, *, project_id: str, chip_id: str) -> list[CooldownDocument]:
+        """Every cool-down that includes ``chip_id``, in storage order."""
+        return list(CooldownDocument.find({"project_id": project_id, "chip_ids": chip_id}).run())
+
+    def find_current_for_chip(self, *, project_id: str, chip_id: str) -> CooldownDocument | None:
+        """The cool-down the chip's ``current_cooldown_id`` points at, if it includes the chip."""
+        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        if chip is None:
+            return None
+        cooldown_id = chip.current_cooldown_id
+        if not isinstance(cooldown_id, str) or not cooldown_id:
+            return None
+        return self.find_with_chip(project_id=project_id, cooldown_id=cooldown_id, chip_id=chip_id)
+
     def find_active_for_chip(self, *, project_id: str, chip_id: str) -> CooldownDocument | None:
         """Return the chip's currently-active cool-down (ended_at is None)."""
         return CooldownDocument.find_one(

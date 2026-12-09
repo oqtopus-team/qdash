@@ -7,11 +7,11 @@ import logging
 import re
 from typing import Any
 
-from bson import ObjectId
 from starlette.exceptions import HTTPException
 
 from qdash.api.services.forum.numbering import ensure_root_thread_number
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumPostDocument
+from qdash.repository.forum import ForumPostRecord, MongoForumPostRepository
+from qdash.repository.forum_taxonomy import MongoForumCategoryRepository
 
 logger = logging.getLogger(__name__)
 
@@ -60,36 +60,21 @@ def build_ai_reply_context(*, project_id: str, post_id: str) -> dict[str, Any]:
     otherwise ``actual_root_id``, ``conversation_history``, ``title``, and
     ``category_name`` are also set.
     """
-    root_doc = ForumPostDocument.find_one(
-        {"_id": ObjectId(post_id), "project_id": project_id, "is_deleted": False}
-    ).run()
+    posts = MongoForumPostRepository()
+    root_doc = posts.find_live(project_id, post_id)
 
     if root_doc is None:
         return {"root_doc": None}
 
     actual_root_id = post_id if root_doc.parent_id is None else root_doc.parent_id
     if root_doc.parent_id is not None:
-        root_doc = ForumPostDocument.find_one(
-            {
-                "_id": ObjectId(actual_root_id),
-                "project_id": project_id,
-                "is_deleted": False,
-            }
-        ).run()
+        root_doc = posts.find_live(project_id, actual_root_id)
         if root_doc is None:
             return {"root_doc": None}
 
-    reply_docs = (
-        ForumPostDocument.find(
-            {"project_id": project_id, "parent_id": actual_root_id, "is_deleted": False}
-        )
-        .sort("system_info.created_at")
-        .to_list()
-    )
+    reply_docs = posts.list_live_replies(project_id, actual_root_id)
 
-    category = ForumCategoryDocument.find_one(
-        {"project_id": project_id, "key": root_doc.category}
-    ).run()
+    category = MongoForumCategoryRepository().find(project_id, root_doc.category)
     category_name = category.name if category else root_doc.category
     title = root_doc.title or "Forum thread"
 
@@ -120,15 +105,14 @@ def build_ai_reply_context(*, project_id: str, post_id: str) -> dict[str, Any]:
     }
 
 
-def insert_ai_reply(*, project_id: str, parent_id: str, content: str) -> ForumPostDocument:
+def insert_ai_reply(*, project_id: str, parent_id: str, content: str) -> ForumPostRecord:
     """Insert an AI-generated reply that inherits the thread's metadata."""
-    root_doc = ForumPostDocument.find_one(
-        {"_id": ObjectId(parent_id), "project_id": project_id, "is_deleted": False}
-    ).run()
+    posts = MongoForumPostRepository()
+    root_doc = posts.find_live(project_id, parent_id)
     if root_doc is None:
         raise HTTPException(status_code=404, detail="Forum post not found")
 
-    ai_doc = ForumPostDocument(
+    ai_doc = ForumPostRecord(
         project_id=project_id,
         number=ensure_root_thread_number(root_doc),
         category=root_doc.category,
@@ -145,5 +129,5 @@ def insert_ai_reply(*, project_id: str, parent_id: str, content: str) -> ForumPo
         parent_id=parent_id,
         is_ai_reply=True,
     )
-    ai_doc.insert()
+    posts.insert(ai_doc)
     return ai_doc
