@@ -1,19 +1,22 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 import numpy as np
 from typing_extensions import override
 
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import inputs, outputs
-from qdash.datamodel.task import (
+from qdash.plugin_sdk import (
+    BaseBackend,
     InputParameterSpec,
     OutputParameterSpec,
+    PostProcessResult,
     RunParameterSpec,
+    RunResult,
     TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash_qibocal import params
 from qdash_qibocal.backend import finite_or_none
 from qdash_qibocal.fits import qubit_spectroscopy_curve
@@ -26,9 +29,6 @@ from qdash_qibocal.tasks.base import (
     signal_figure,
 )
 from qdash_qibocal.units import hz_array_to_ghz, hz_to_ghz
-
-if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
 
 
 class CheckQubitSpectroscopy(QibocalTask):

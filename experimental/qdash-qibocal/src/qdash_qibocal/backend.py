@@ -20,8 +20,7 @@ from typing import Any, ClassVar, Final, Protocol
 
 from typing_extensions import override
 
-from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.backends.base import BaseBackend
+from qdash.plugin_sdk import BaseBackend
 from qdash_qibocal.units import to_qibolab_parameters
 
 DEFAULT_PLATFORM: Final = "emulator"
@@ -73,8 +72,9 @@ class QibocalSession(Protocol):
 class QibocalOptions:
     """Settings of a Qibocal session.
 
-    They come from ``options`` under the backend's entry in ``config/app/backend.yaml``,
-    overridden key by key by ``backend_options`` of the calibration session config.
+    They come from ``backend_options`` of the session config, where QDash merges the
+    ``options`` under the backend's entry in ``config/app/backend.yaml`` with a run's own
+    ``backend_options``, which override them key by key.
 
     Attributes:
         platform: Qibolab platform name (``emulator`` by default). Qibolab looks it up
@@ -146,27 +146,7 @@ def _positive_int(value: Any, key: str) -> int:
     return value
 
 
-def deployment_options(backend: str) -> Mapping[str, Any]:
-    """Return the ``options`` mapping of ``backend``'s entry in ``config/app/backend.yaml``.
-
-    QDash's own backend schema ignores the key, so the plugin reads the raw file.
-
-    Raises:
-        TypeError: If the entry's ``options`` is not a mapping.
-
-    """
-    backends = ConfigLoader.load_backend().get("backends") or {}
-    entry = backends.get(backend) if isinstance(backends, Mapping) else None
-    options = entry.get("options") if isinstance(entry, Mapping) else None
-    if options is None:
-        return {}
-    if not isinstance(options, Mapping):
-        raise TypeError(f"backend.yaml backends.{backend}.options must be a mapping")
-    return options
-
-
 SessionFactory = Callable[[QibocalOptions], QibocalSession]
-CalibrationLoader = Callable[[str], Mapping[str, Any]]
 
 
 def _default_session_factory(options: QibocalOptions) -> QibocalSession:
@@ -190,15 +170,10 @@ class QibocalBackend(BaseBackend):
         config: Mapping[str, Any],
         *,
         session_factory: SessionFactory | None = None,
-        calibration_loader: CalibrationLoader | None = None,
     ) -> None:
         self._config: dict[str, Any] = dict(config)
-        # A run's backend_options override the deployment's backend.yaml options.
-        self.options = QibocalOptions.from_mapping(
-            {**deployment_options(self.name), **(self._config.get("backend_options") or {})}
-        )
+        self.options = QibocalOptions.from_mapping(self._config.get("backend_options") or {})
         self._session_factory = session_factory or _default_session_factory
-        self._calibration_loader = calibration_loader
         self._session: QibocalSession | None = None
 
     @property
@@ -278,20 +253,10 @@ class QibocalBackend(BaseBackend):
     def calibration_data(self, qid: str) -> Mapping[str, Any]:
         """Return the stored calibration parameters of ``qid``, keyed by parameter name.
 
-        Without an injected loader, the qubit document of the session's project and chip
-        is read; a session without both returns no data.
+        QDash binds the reader of the execution's project and chip; without one, such as
+        outside an execution, there is no stored data.
         """
-        if self._calibration_loader is not None:
-            return self._calibration_loader(qid)
-        project_id = self._config.get("project_id")
-        chip_id = self._config.get("chip_id")
-        if not project_id or not chip_id:
-            return {}
-        from qdash.repository.qubit import MongoQubitCalibrationRepository
-
-        return MongoQubitCalibrationRepository().get_calibration_data(
-            project_id=project_id, chip_id=chip_id, qid=qid
-        )
+        return self.get_qubit_calibration_data(qid)
 
 
 def finite_or_none(value: Any) -> float | None:

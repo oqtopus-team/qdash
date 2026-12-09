@@ -1,0 +1,138 @@
+"""qdash.plugin_sdk imports and works with nothing but its own source and Pydantic.
+
+The probe runs in a fresh interpreter whose ``sys.path`` keeps no other source directory of
+this repository, so the ``qdash`` namespace holds only ``plugin_sdk``, and an import hook
+refuses the QDash server modules and the server's heavy dependencies.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SDK_SRC = REPO_ROOT / "sdks/plugin-python/src"
+BLOCKED = (
+    "qdash.agent",
+    "qdash.api",
+    "qdash.backends",
+    "qdash.calibration",
+    "qdash.client",
+    "qdash.common",
+    "qdash.datamodel",
+    "qdash.dbmodel",
+    "qdash.repository",
+    "qdash.sdk",
+    "qdash.workflow",
+    "numpy",
+    "pendulum",
+    "pint",
+    "plotly",
+    "prefect",
+    "pymongo",
+    "qubex",
+)
+
+PROBE = """
+import importlib.abc
+import json
+import sys
+from pathlib import Path
+
+repo_root, sdk_src, blocked = Path(sys.argv[1]), sys.argv[2], tuple(json.loads(sys.argv[3]))
+
+
+environment = Path(sys.prefix).resolve()
+
+
+def keep(entry):
+    # The environment may live inside the checkout (.venv); its editable installs add the
+    # other source trees of this repository, which are dropped.
+    path = Path(entry).resolve()
+    inside = lambda root: path == root or root in path.parents
+    return inside(environment) or not inside(repo_root)
+
+
+sys.path[:] = [sdk_src, *(entry for entry in sys.path if entry and keep(entry))]
+
+
+class Blocker(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if any(name == module or name.startswith(module + ".") for module in blocked):
+            raise ImportError(f"blocked import of {name}")
+        return None
+
+
+sys.meta_path.insert(0, Blocker())
+
+import qdash
+import qdash.plugin_sdk as sdk
+
+params = sdk.ParameterDef(name="t1", unit=sdk.Unit.us, description="T1 time")
+
+
+class Task(sdk.BaseTask):
+    name = "IsolatedTask"
+    backend = "isolated"
+    task_type = "qubit"
+    input_spec = sdk.inputs(params.optional())
+    output_spec = sdk.outputs(params)
+    run_spec = {"delays": sdk.RunParameterSpec(value_type="range", default=(0, 10, 5))}
+
+    def preprocess(self, backend, qid):
+        return sdk.PreProcessResult()
+
+    def run(self, backend, qid):
+        return sdk.RunResult(raw_result=None)
+
+    def postprocess(self, backend, execution_id, run_result, qid):
+        return sdk.PostProcessResult(output_parameters=self.output_parameters)
+
+    def batch_run(self, backend, qids):
+        raise NotImplementedError
+
+
+task = Task()
+result = sdk.PostProcessResult(output_parameters=task.output_parameters, figures=[object()])
+try:
+    sdk.RunParameterModel(value_type="np.linspace", value=(0, 1, 3)).get_value()
+    linspace = "evaluated"
+except ImportError:
+    linspace = "needs numpy"
+
+print(json.dumps({
+    "namespace": [str(Path(entry).resolve()) for entry in qdash.__path__],
+    "registered": sorted(sdk.BaseTask.registry["isolated"]),
+    "delays": list(task.run_parameters["delays"].get_value()),
+    "converted": sdk.convert_unit(25.5, "us", "ns"),
+    "figures": len(result.figures),
+    "linspace": linspace,
+    "loaded": sorted(
+        name for name in sys.modules
+        if any(name == module or name.startswith(module + ".") for module in blocked)
+    ),
+}))
+"""
+
+
+def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
+    completed = subprocess.run(  # noqa: S603 - fixed interpreter and probe source
+        [sys.executable, "-I", "-c", PROBE, str(REPO_ROOT), str(SDK_SRC), json.dumps(BLOCKED)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    report = json.loads(completed.stdout)
+    assert report == {
+        "namespace": [str((SDK_SRC / "qdash").resolve())],
+        "registered": ["IsolatedTask"],
+        "delays": [0, 5],
+        "converted": 25500.0,
+        "figures": 1,
+        "linspace": "needs numpy",
+        "loaded": [],
+    }

@@ -36,8 +36,10 @@ TYPECHECK_ROOTS = (
     "clients/python/src/qdash/client",
     "sdks/python/src/qdash/sdk",
     "sdks/python/src/qdash/calibration",
+    "sdks/plugin-python/src/qdash/plugin_sdk",
     "clients/python/tests",
     "sdks/python/tests",
+    "sdks/plugin-python/tests",
     "tests",
 )
 PYTEST_FLAGS = ("-q", "-p", "no:cov", "-p", "no:typeguard", "--tb=short")
@@ -51,6 +53,7 @@ TEST_LOCATIONS = (
     ("clients/python/src/qdash/client/", ("clients/python/tests/",)),
     ("sdks/python/src/qdash/sdk/", ("sdks/python/tests/",)),
     ("sdks/python/src/qdash/calibration/", ("sdks/python/tests/",)),
+    ("sdks/plugin-python/src/qdash/plugin_sdk/", ("sdks/plugin-python/tests/",)),
 )
 # Changing one of these files runs the package's own checks.
 PACKAGE_TASKS = (

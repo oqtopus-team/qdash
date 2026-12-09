@@ -1,0 +1,282 @@
+"""The plugin contracts behave as QDash relies on, with or without the server installed."""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import math
+from typing import TYPE_CHECKING, Any, ClassVar
+
+import pytest
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    InputParameterSpec,
+    OutputParameterModel,
+    ParameterDef,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterModel,
+    RunParameterSpec,
+    RunResult,
+    TaskWarning,
+    Unit,
+    batch_run_stub,
+    convert_unit,
+    inputs,
+    outputs,
+    parse_unit,
+    unit_family,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+QUBIT_FREQUENCY = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Frequency")
+T1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
+
+
+class StubBackend(BaseBackend):
+    name = "plugin_sdk_stub"
+
+    def __init__(self) -> None:
+        self.connected = False
+
+    @override
+    def connect(self) -> None:
+        self.connected = True
+
+    @override
+    def disconnect(self) -> None:
+        self.connected = False
+
+    @property
+    @override
+    def is_connected(self) -> bool:
+        return self.connected
+
+    @override
+    def version(self) -> str:
+        return "stub 1.0"
+
+    @override
+    def get_instance(self) -> object:
+        return self
+
+
+class StubTask(BaseTask):
+    name = "PluginSdkStubTask"
+    backend = "plugin_sdk_stub"
+    task_type = "qubit"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(
+        QUBIT_FREQUENCY, t1=T1.optional()
+    )
+    output_spec = outputs(T1)
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+        "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
+        "delays": RunParameterSpec(unit=Unit.ns, value_type="range", default=(0, 100, 50)),
+    }
+
+    @override
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result={"qid": qid})
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        return PostProcessResult(output_parameters=self.output_parameters)
+
+    @override
+    @batch_run_stub
+    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+        raise NotImplementedError
+
+
+class RecordingProvider:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def get_qubit_calibration_data(self, qid: str) -> Mapping[str, Any]:
+        self.calls.append(("qubit", qid))
+        return {"qubit_frequency": {"value": 5.1, "unit": "GHz"}}
+
+    def get_coupling_calibration_data(self, qid: str) -> Mapping[str, Any]:
+        self.calls.append(("coupling", qid))
+        return {"zx90_gate_fidelity": {"value": 0.99, "unit": ""}}
+
+
+@pytest.mark.parametrize(
+    ("value", "source", "target", "expected"),
+    [
+        (5.0, Unit.GHz, Unit.MHz, 5000.0),
+        (7250.0, "MHz", "GHz", 7.25),
+        (0.1, "GHz", "Hz", 100_000_000.0),
+        (25.5, Unit.us, Unit.ns, 25500.0),
+        (25.5, "us", "ns", 25500.0),
+        (25.5, "µs", "ns", 25500.0),
+        (40, "ns", "μs", 0.04),
+        (3, "ms", "s", 0.003),
+        (1, "s", "ms", 1000.0),
+        (1.5, "kHz", "kHz", 1.5),
+    ],
+)
+def test_convert_unit_scales_by_exact_powers_of_ten(
+    value: float, source: Unit | str, target: Unit | str, expected: float
+) -> None:
+    assert convert_unit(value, source, target) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "source", "target"),
+    [
+        (True, "GHz", "MHz"),
+        (math.nan, "GHz", "MHz"),
+        (math.inf, "ns", "us"),
+        ("5", "GHz", "MHz"),
+        (1.0, "GHz", "ns"),
+        (1.0, "parsec", "ns"),
+        (1.0, "KHz", "Hz"),
+        (1.0, "a.u.", "a.u."),
+        (1.0, "dB", "dB"),
+    ],
+)
+def test_convert_unit_rejects_invalid_values_and_units(
+    value: object, source: str, target: str
+) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        convert_unit(value, source, target)  # ty: ignore[invalid-argument-type]
+
+
+def test_unit_helpers_accept_microsecond_spellings() -> None:
+    assert parse_unit(" us ") is Unit.us
+    assert parse_unit("µs") is Unit.us
+    assert unit_family("μs") == "time"
+    assert unit_family(Unit.MHz) == "frequency"
+    assert unit_family("a.u.") is None
+
+
+def test_parameter_builders_produce_specs_and_runtime_models() -> None:
+    task = StubTask()
+
+    assert StubTask.input_spec["qubit_frequency"].resolution == "database_required"
+    assert StubTask.input_spec["t1"].resolution == "database_optional"
+    assert StubTask.output_spec["t1"].unit is Unit.us
+    assert task.input_parameters["qubit_frequency"].unit == Unit.GHz
+    assert task.output_parameters["t1"].value == 0
+    assert task.run_parameters["shots"].get_value() == 1024
+    assert task.run_parameters["delays"].get_value() == range(0, 100, 50)
+    assert task.input_parameters["t1"].calibrated_at.tzinfo is not None
+
+
+def test_parameter_builders_reject_duplicate_and_mismatched_entries() -> None:
+    with pytest.raises(ValueError, match="more than once"):
+        inputs(QUBIT_FREQUENCY, qubit_frequency=QUBIT_FREQUENCY)
+    with pytest.raises(TypeError, match="output-only"):
+        inputs(T1.publish("t1_average"))
+    with pytest.raises(ValueError, match="must be published as"):
+        outputs(other=T1)
+
+
+def test_run_parameter_sweeps_need_numpy_only_when_evaluated() -> None:
+    model = RunParameterModel(value_type="np.linspace", value=(0, 1, 3))
+    if importlib.util.find_spec("numpy") is None:
+        pytest.skip("numpy is not installed")
+
+    assert list(model.get_value()) == [0.0, 0.5, 1.0]
+
+
+def test_task_registers_and_overrides_are_validated() -> None:
+    task = StubTask({"run": {"shots": 64}, "input": {"qubit_frequency": "5.2"}})
+
+    assert BaseTask.registry["plugin_sdk_stub"]["PluginSdkStubTask"] is StubTask
+    assert task.run_overrides == {"shots": 64}
+    assert task.input_overrides == {"qubit_frequency": 5.2}
+    assert task.is_qubit_task()
+    assert not StubTask.supports_batch_run()
+    with pytest.raises(ValueError, match="does not declare run parameter"):
+        StubTask({"run": {"unknown": 1}})
+
+
+def test_backend_reads_no_calibration_until_a_provider_is_bound() -> None:
+    backend = StubBackend()
+
+    assert backend.get_qubit_calibration_data("0") == {}
+    assert backend.get_coupling_calibration_data("0-1") == {}
+
+    provider = RecordingProvider()
+    backend.bind_calibration_data_provider(provider)
+
+    assert backend.get_qubit_calibration_data("0")["qubit_frequency"]["value"] == 5.1
+    assert backend.get_coupling_calibration_data("0-1")["zx90_gate_fidelity"]["value"] == 0.99
+    assert provider.calls == [("qubit", "0"), ("coupling", "0-1")]
+    assert StubBackend().get_qubit_calibration_data("0") == {}
+
+
+def test_backend_defaults_describe_a_backend_without_constraints() -> None:
+    backend = StubBackend()
+
+    assert backend.accepts_task(StubTask())
+    assert backend.create_params_updater() is None
+    assert StubBackend.config_repository_layout() is None
+    assert not StubBackend.supports_config_sync()
+    assert StubBackend.resource_wiring_path("chip") is None
+
+
+def test_post_process_result_accepts_any_figure_object() -> None:
+    class Figure:
+        pass
+
+    figure = Figure()
+    result = PostProcessResult(
+        output_parameters={"t1": OutputParameterModel(value=40.0, unit="μs")},
+        figures=[figure, {"data": []}],
+        warnings=[TaskWarning(code="weak_fit", message="Weak fit")],
+    )
+    second = PostProcessResult(output_parameters={})
+
+    assert result.figures[0] is figure
+    assert result.output_parameters["t1"].value == 40.0
+    second.figures.append(figure)
+    assert PostProcessResult(output_parameters={}).figures == []
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("qdash.workflow") is None, reason="the QDash server is not installed"
+)
+def test_server_modules_re_export_the_sdk_classes(monkeypatch: pytest.MonkeyPatch) -> None:
+    import qdash.plugin_sdk as sdk
+
+    # Importing qdash.workflow connects to MongoDB unless ENV=test, as in QDash's own tests.
+    monkeypatch.setenv("ENV", "test")
+
+    modules = {
+        name: importlib.import_module(name)
+        for name in (
+            "qdash.common.units",
+            "qdash.datamodel.task",
+            "qdash.datamodel.parameter_spec",
+            "qdash.workflow.backends.base",
+            "qdash.workflow.calibtasks.base",
+            "qdash.workflow.calibtasks.results",
+            "qdash.workflow.engine.progress",
+        )
+    }
+
+    assert modules["qdash.common.units"].Unit is sdk.Unit
+    assert modules["qdash.datamodel.task"].InputParameterSpec is sdk.InputParameterSpec
+    assert modules["qdash.datamodel.task"].TaskDocumentation is sdk.TaskDocumentation
+    assert modules["qdash.datamodel.parameter_spec"].ParameterDef is sdk.ParameterDef
+    assert modules["qdash.workflow.backends.base"].BaseBackend is sdk.BaseBackend
+    assert modules["qdash.workflow.calibtasks.base"].BaseTask is sdk.BaseTask
+    assert modules["qdash.workflow.calibtasks.base"].BaseTask.registry is sdk.BaseTask.registry
+    assert modules["qdash.workflow.calibtasks.results"].PostProcessResult is sdk.PostProcessResult
+    assert modules["qdash.workflow.engine.progress"].TaskProgress is sdk.TaskProgress

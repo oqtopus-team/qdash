@@ -8,8 +8,8 @@ import sys
 import textwrap
 
 
-def imported_modules(code: str) -> set[str]:
-    """Run ``code`` in a fresh interpreter and return the top-level modules it imported.
+def loaded_modules(code: str) -> set[str]:
+    """Run ``code`` in a fresh interpreter and return the full names of the modules it loaded.
 
     A fresh process keeps the answer independent of what other tests imported.
     """
@@ -18,4 +18,9 @@ def imported_modules(code: str) -> set[str]:
     completed = subprocess.run(  # noqa: S603
         [sys.executable, "-c", script], capture_output=True, text=True, check=True, env=env
     )
-    return {name.split(".")[0] for name in completed.stdout.split()}
+    return set(completed.stdout.split())
+
+
+def imported_modules(code: str) -> set[str]:
+    """Return the top-level modules ``code`` imported, in a fresh interpreter."""
+    return {name.split(".")[0] for name in loaded_modules(code)}

@@ -14,6 +14,7 @@ on:
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
+      - "sdks/plugin-python/**"
       - "sdks/testdata/**"
       - "tests/**"
       - "pyproject.toml"
@@ -37,6 +38,7 @@ on:
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
+      - "sdks/plugin-python/**"
       - "sdks/testdata/**"
       - "tests/**"
       - "pyproject.toml"
@@ -181,13 +183,14 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests)"
+          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests sdks/plugin-python/tests)"
           mapfile -t files <<< "$paths"
           xdist="$(python3 scripts/check_resources.py --pytest-xdist-args)"
           read -ra xdist_args <<< "$xdist"
           echo "Shard $SHARD/2: ${#files[@]} test files, pytest ${xdist_args[*]}"
           uv run pytest "${files[@]}" "${xdist_args[@]}" -v --tb=short \
             --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk \
+            --cov=sdks/plugin-python/src/qdash/plugin_sdk \
             --cov-report=xml --cov-report=term
 
       # Codecov merges the uploads of both shards for the commit.

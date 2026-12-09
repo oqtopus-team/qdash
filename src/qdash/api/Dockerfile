@@ -26,6 +26,8 @@ COPY clients/python/pyproject.toml clients/python/pyproject.toml
 COPY clients/python/README.md clients/python/README.md
 COPY sdks/python/pyproject.toml sdks/python/pyproject.toml
 COPY sdks/python/README.md sdks/python/README.md
+COPY sdks/plugin-python/pyproject.toml sdks/plugin-python/pyproject.toml
+COPY sdks/plugin-python/README.md sdks/plugin-python/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package qdash-api --no-dev
@@ -45,11 +47,13 @@ COPY --from=builder /app/.venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# The image carries the source, the SDK's qdash/calibration (picked up by the qdash
-# namespace package from /app/sdk) and the default config, so it runs without the
-# repository. The development compose.yaml bind-mounts the same paths over these copies.
+# The image carries the source, the SDK's qdash/calibration and the plugin SDK's
+# qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk) and the
+# default config, so it runs without the repository. The development compose.yaml
+# bind-mounts the same paths over these copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
+COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
 COPY config /app/config
 # The Agent searches /app/source/qdash when it investigates a failure; the task catalog
 # reads custom tasks mounted under it only when CALIB_TASKS_PATH names them, and serves

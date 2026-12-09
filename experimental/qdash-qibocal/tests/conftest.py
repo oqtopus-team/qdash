@@ -13,12 +13,18 @@ os.environ["ENV"] = "test"
 
 
 class CalibrationStore:
-    """Stored calibration of each qid, shaped like QubitDocument.data."""
+    """Stored calibration of each qid, shaped like QubitDocument.data.
+
+    It is the ``CalibrationDataProvider`` QDash would bind to the backend for an execution.
+    """
 
     def __init__(self) -> None:
         self.data: dict[str, dict[str, dict[str, object]]] = {}
 
-    def load(self, qid: str) -> dict[str, dict[str, object]]:
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
         return self.data.get(qid, {})
 
     def publish(self, qid: str, outputs: dict[str, Any]) -> None:
@@ -49,10 +55,11 @@ def make_backend(store, sessions):
             sessions.append(session)
             return session
 
-        return QibocalBackend(
+        backend = QibocalBackend(
             {"chip_id": "emu", "project_id": "p", "backend_options": backend_options},
             session_factory=open_session,
-            calibration_loader=store.load,
         )
+        backend.bind_calibration_data_provider(store)
+        return backend
 
     return factory

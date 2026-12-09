@@ -27,9 +27,9 @@ def no_platform_folders(monkeypatch):
     monkeypatch.delenv("QIBOLAB_PLATFORMS", raising=False)
 
 
-def run_chain(qid):
-    store: dict[str, dict[str, dict[str, object]]] = {}
-    backend = QibocalBackend({"chip_id": "emu"}, calibration_loader=lambda q: store.get(q, {}))
+def run_chain(qid, store):
+    backend = QibocalBackend({"chip_id": "emu"})
+    backend.bind_calibration_data_provider(store)
     results = {}
     try:
         for task_class in CHAIN:
@@ -39,9 +39,7 @@ def run_chain(qid):
             run_result = task.run(backend, qid)
             result = task.postprocess(backend, "exec", run_result, qid)
             assert result.validation_error is None, (task_class.name, result.validation_error)
-            record = store.setdefault(qid, {})
-            for name, output in result.output_parameters.items():
-                record[name] = {"value": output.value, "unit": output.unit}
+            store.publish(qid, result.output_parameters)
             results[task_class.name] = result
     finally:
         backend.disconnect()
@@ -49,11 +47,11 @@ def run_chain(qid):
 
 
 @pytest.mark.parametrize("qid", ["0", "7", "15"])
-def test_the_chain_recovers_the_emulator_ground_truth(qid):
+def test_the_chain_recovers_the_emulator_ground_truth(qid, store):
     from qdash_qibocal.emulator import emulator_truths
 
     truth = emulator_truths()[int(qid)]
-    results = run_chain(qid)
+    results = run_chain(qid, store)
     outputs = {
         name: output.value
         for result in results.values()

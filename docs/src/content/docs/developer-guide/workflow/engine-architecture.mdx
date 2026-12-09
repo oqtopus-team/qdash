@@ -222,7 +222,11 @@ reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and 
 ## Add a backend
 
 QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
-enabled. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
+enabled. The contract ships in the `qdash-plugin-sdk` package (`sdks/plugin-python/`) as
+`qdash.plugin_sdk`, with `BaseTask`, the parameter specs, the result types, and `Unit`. It depends
+only on Pydantic, so a plugin imports it without the QDash server. The server modules that held
+these classes, such as `qdash.workflow.backends.base` and `qdash.workflow.calibtasks.base`,
+re-export the same objects. The package README describes how to write and register a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
 under its name. To add a backend without changing QDash or packaging a distribution, put its
 implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
 point an `adapter` at it the same way:
@@ -273,6 +277,7 @@ branches in the engine:
 | Hook | Called by | Default |
 | --- | --- | --- |
 | `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
+| `bind_calibration_data_provider(provider)` | `create_backend_for_execution`, before `prepare_for_execution`, when the execution names a project and a chip. It binds `MongoCalibrationDataProvider` from `backends/calibration_data.py` | Unbound; `get_qubit_calibration_data(qid)` and `get_coupling_calibration_data(qid)` return an empty mapping |
 | `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
 | `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply. Publication and apply read the target files from the updater's `target_files(parameters)` | `None`, so no params files are written |
 | `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
@@ -333,7 +338,8 @@ never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` 
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
 | `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
-| `backends/base.py` | `BaseBackend` contract and lifecycle hooks |
+| `backends/base.py` | Re-exports the `BaseBackend` contract from `qdash.plugin_sdk.backend` |
+| `backends/calibration_data.py` | `MongoCalibrationDataProvider`, the stored-calibration reader bound to each execution's backend |
 | `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
 | `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
 | `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |

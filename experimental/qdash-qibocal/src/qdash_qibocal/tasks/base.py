@@ -9,25 +9,26 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import plotly.graph_objects as go
 from typing_extensions import override
 
-from qdash.common.units import convert_unit, parse_unit, unit_family
-from qdash.datamodel.task import InputParameterModel, InputParameterSpec
-from qdash.workflow.calibtasks.base import (
+from qdash.plugin_sdk import (
+    BaseBackend,
     BaseTask,
+    InputParameterModel,
+    InputParameterSpec,
     PreProcessResult,
     RunResult,
     batch_run_stub,
+    convert_unit,
+    parse_unit,
+    unit_family,
 )
 from qdash_qibocal.backend import ProtocolOutput, QibocalBackend, QubitTarget
 from qdash_qibocal.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
-
-if TYPE_CHECKING:
-    from qdash.workflow.backends.base import BaseBackend
 
 
 def _stored_in_declared_unit(

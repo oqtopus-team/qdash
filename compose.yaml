@@ -118,6 +118,7 @@ services:
     volumes:
       - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ./sdks/plugin-python/src/qdash/plugin_sdk:/app/sdk/qdash/plugin_sdk # Backend and task contracts (shipped in qdash-plugin-sdk)
       - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
       # Custom calibration tasks added to the built-in ones (also in api); set
       # CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
@@ -140,6 +141,7 @@ services:
     volumes:
       - ./src/qdash:/app/qdash
       - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
+      - ./sdks/plugin-python/src/qdash/plugin_sdk:/app/sdk/qdash/plugin_sdk # Backend and task contracts (shipped in qdash-plugin-sdk)
       - ./config:/app/config # QDash app/domain/agent config files
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data

@@ -1,0 +1,101 @@
+"""Contracts for building QDash backend and calibration task plugins.
+
+A plugin implements :class:`BaseBackend` and :class:`BaseTask` against these types and
+needs only Pydantic at run time. QDash imports the same classes, so a plugin's tasks
+register with the QDash worker that loads them.
+"""
+
+from qdash.plugin_sdk.backend import (
+    BackendSessionConfig,
+    BaseBackend,
+    CalibrationDataProvider,
+    ConfigRepositoryLayout,
+)
+from qdash.plugin_sdk.parameter_spec import (
+    DatabaseResolution,
+    InputOverrides,
+    ParameterDef,
+    ParameterEntry,
+    ParameterRef,
+    inputs,
+    outputs,
+)
+from qdash.plugin_sdk.parameters import (
+    SWEEP_OVERRIDE_VALUE_TYPES,
+    SWEEP_VALUE_TYPES,
+    InputParameterModel,
+    InputParameterSpec,
+    OutputParameterModel,
+    OutputParameterSpec,
+    ParameterModel,
+    ParameterSpec,
+    RunParameterModel,
+    RunParameterSpec,
+    TaskDocumentation,
+    TaskType,
+    TaskTypes,
+    TaskWarning,
+    compatible_value_type,
+    is_sweep_value_type,
+)
+from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
+from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.task import BaseTask, batch_run_stub
+from qdash.plugin_sdk.units import (
+    FREQUENCY_UNITS,
+    TIME_UNITS,
+    Unit,
+    UnitFamily,
+    convert_unit,
+    is_frequency_unit,
+    is_time_unit,
+    parse_unit,
+    unit_family,
+)
+
+__all__ = [
+    "FREQUENCY_UNITS",
+    "SWEEP_OVERRIDE_VALUE_TYPES",
+    "SWEEP_VALUE_TYPES",
+    "TIME_UNITS",
+    "BackendSessionConfig",
+    "BaseBackend",
+    "BaseTask",
+    "CalibrationDataProvider",
+    "ConfigRepositoryLayout",
+    "DatabaseResolution",
+    "InputOverrides",
+    "InputParameterModel",
+    "InputParameterSpec",
+    "OutputParameterModel",
+    "OutputParameterSpec",
+    "ParameterDef",
+    "ParameterEntry",
+    "ParameterModel",
+    "ParameterRef",
+    "ParameterSpec",
+    "PostProcessResult",
+    "PreProcessResult",
+    "ProgressPlan",
+    "ProgressReporter",
+    "RunParameterModel",
+    "RunParameterSpec",
+    "RunResult",
+    "TaskDocumentation",
+    "TaskProgress",
+    "TaskType",
+    "TaskTypes",
+    "TaskWarning",
+    "Unit",
+    "UnitFamily",
+    "batch_run_stub",
+    "compatible_value_type",
+    "convert_unit",
+    "inputs",
+    "is_frequency_unit",
+    "is_sweep_value_type",
+    "is_time_unit",
+    "outputs",
+    "parse_unit",
+    "unit_family",
+]
