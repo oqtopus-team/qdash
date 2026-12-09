@@ -85,12 +85,7 @@ from qdash.api.services.calibration_audit_search import (
     search_view,
 )
 from qdash.common.utils.datetime import now
-from qdash.datamodel.calibration_session import CalibrationRunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
-)
+from qdash.repository import calibration_audit
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -100,7 +95,7 @@ if TYPE_CHECKING:
         CalibrationDecisionResponse,
         RecordCalibrationDecisionRequest,
     )
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+    from qdash.repository.calibration_session import CalibrationSessionRecord
 
 __all__ = [
     "CALIBRATION_AUDIT_NOTES",
@@ -196,24 +191,23 @@ class CalibrationSessionAuditService:
 
     # ------------------------------------------------------------------ search view
 
-    def search(self, session: CalibrationSessionDocument) -> SearchView:
+    def search(self, session: CalibrationSessionRecord) -> SearchView:
         """Experiments, decisions, the recommendation, and the latest requested run."""
         return search_view(session)
 
     # ------------------------------------------------------------------ timeline
 
-    def timeline(self, session: CalibrationSessionDocument) -> list[AgentAuditEvent]:
+    def timeline(self, session: CalibrationSessionRecord) -> list[AgentAuditEvent]:
         """Every event of the calibration session, in stable chronological order."""
         return session_timeline(session)
 
     # ------------------------------------------------------------------ reads
 
     @staticmethod
-    def _header(session: CalibrationSessionDocument) -> CalibrationAuditSessionHeader:
-        scope = {
-            "project_id": session.project_id,
-            "calibration_session_id": session.calibration_session_id,
-        }
+    def _header(session: CalibrationSessionRecord) -> CalibrationAuditSessionHeader:
+        counts = calibration_audit.count_children(
+            session.project_id, session.calibration_session_id
+        )
         return CalibrationAuditSessionHeader(
             calibration_session_id=session.calibration_session_id,
             project_id=session.project_id,
@@ -222,11 +216,9 @@ class CalibrationSessionAuditService:
             created_by=session.created_by,
             created_at=cast("datetime", utc(session.created_at)),
             status=session.status,
-            pipeline_run_total=CalibrationPipelineRunDocument.find(
-                {**scope, "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
-            ).count(),
-            agent_session_total=AgentSessionDocument.find(scope).count(),
-            decision_total=CalibrationDecisionDocument.find(scope).count(),
+            pipeline_run_total=counts["pipeline_runs"],
+            agent_session_total=counts["agent_sessions"],
+            decision_total=counts["decisions"],
         )
 
     def _read_once(

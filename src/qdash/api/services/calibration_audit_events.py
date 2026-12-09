@@ -32,10 +32,8 @@ from qdash.datamodel.calibration_session import (
 )
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.calibration_session import (
-        CalibrationPipelineRunDocument,
-        CalibrationSessionDocument,
-    )
+    from qdash.repository.calibration_session import CalibrationSessionRecord
+    from qdash.repository.run_dispatch import RunRecord
 
 # Task facts one measurement event lists.
 MAX_TASKS_PER_EVENT = 100
@@ -52,7 +50,7 @@ KIND_RANK = {
 }
 
 
-def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEvent]:
+def session_timeline(session: CalibrationSessionRecord) -> list[AgentAuditEvent]:
     """Every event of the calibration session, in stable chronological order."""
     records = CalibrationAuditRecords(session)
     events: list[AgentAuditEvent] = []
@@ -218,9 +216,7 @@ def session_timeline(session: CalibrationSessionDocument) -> list[AgentAuditEven
     return events
 
 
-def _run_events(
-    records: CalibrationAuditRecords, run: CalibrationPipelineRunDocument, cited: bool, add: Any
-) -> None:
+def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, add: Any) -> None:
     """A run's request, its dispatch, and a measurement per step execution of the run."""
     origin = run.reported_origin
     agent_tool = origin is not None and origin.source == "agent_tool"

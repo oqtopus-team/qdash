@@ -335,6 +335,16 @@ class MongoExecutionHistoryRepository:
             .run()
         )
 
-    def find(self, query: dict[str, Any]) -> list[ExecutionHistoryDocument]:
-        """The executions matching a query built by a service, such as a run's step scope."""
-        return ExecutionHistoryDocument.find(query).run()
+    def find(
+        self,
+        query: dict[str, Any],
+        sort: list[tuple[str, SortDirection]] | None = None,
+    ) -> list[ExecutionHistoryDocument]:
+        """The executions matching a query built by a service, such as a run's step scope.
+
+        ``sort`` orders them; without it they come in the collection's natural order.
+        """
+        finder = ExecutionHistoryDocument.find(query)
+        if sort is not None and len(sort) > 0:
+            finder = finder.sort(sort)
+        return finder.run()

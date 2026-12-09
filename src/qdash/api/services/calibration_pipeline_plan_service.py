@@ -28,7 +28,6 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.schemas.calibration_pipeline import (
     PipelinePlanResponse,
@@ -48,13 +47,16 @@ from qdash.datamodel.calibration_plan import (
     review_content,
     review_digest,
 )
-from qdash.dbmodel.calibration_pipeline_plan import (
+from qdash.repository.calibration_pipeline_plan import (
     MAX_PLAN_SPEC_BYTES,
     PLAN_RETENTION_AFTER_EXPIRY,
     PLAN_TTL,
-    CalibrationPipelinePlanDocument,
+    CalibrationPipelinePlanRecord,
+    PlanAlreadyRecorded,
+    find_plan,
+    find_plan_by_scope,
+    insert_plan,
 )
-from qdash.repository.calibration_pipeline_plan import find_plan, find_plan_by_scope, insert_plan
 from qdash.repository.run_ledger import key_scope
 
 if TYPE_CHECKING:
@@ -88,7 +90,7 @@ def _not_found(plan_id: str) -> HTTPException:
     )
 
 
-def _expired(doc: CalibrationPipelinePlanDocument) -> HTTPException:
+def _expired(doc: CalibrationPipelinePlanRecord) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_410_GONE,
         detail=(
@@ -102,7 +104,7 @@ def _expired(doc: CalibrationPipelinePlanDocument) -> HTTPException:
 class ValidatedPlan:
     """A plan checked for one execution request, as the run ledger hands it on."""
 
-    doc: CalibrationPipelinePlanDocument
+    doc: CalibrationPipelinePlanRecord
     result: ValidatePipelineResponse
     review: ReviewContentDict
 
@@ -138,12 +140,12 @@ class PipelinePlanService:
 
     # ------------------------------------------------------------------ helpers
 
-    def _is_expired(self, doc: CalibrationPipelinePlanDocument) -> bool:
+    def _is_expired(self, doc: CalibrationPipelinePlanRecord) -> bool:
         expires = utc(doc.expires_at)
         return expires is None or self._clock() >= expires
 
     def response(
-        self, doc: CalibrationPipelinePlanDocument, *, replayed: bool = False
+        self, doc: CalibrationPipelinePlanRecord, *, replayed: bool = False
     ) -> PipelinePlanResponse:
         """The plan as the API answers it."""
         preview = doc.preview
@@ -250,7 +252,7 @@ class PipelinePlanService:
         _, review = self._review(project_id, chip_id, result)
         created = self._clock()
         expires = created + PLAN_TTL
-        doc = CalibrationPipelinePlanDocument(
+        doc = CalibrationPipelinePlanRecord(
             plan_id=f"cpp-{uuid4().hex}",
             project_id=project_id,
             created_by=username,
@@ -274,7 +276,7 @@ class PipelinePlanService:
         )
         try:
             insert_plan(doc)
-        except DuplicateKeyError:
+        except PlanAlreadyRecorded:
             # A concurrent creation with the same key stored its plan first.
             raced = find_plan_by_scope(project_id, scope)
             if raced is None:
@@ -283,7 +285,7 @@ class PipelinePlanService:
         return self.response(doc)
 
     def _replay(
-        self, existing: CalibrationPipelinePlanDocument, request_hash: str
+        self, existing: CalibrationPipelinePlanRecord, request_hash: str
     ) -> PipelinePlanResponse:
         if existing.request_hash != request_hash:
             raise HTTPException(

@@ -6,6 +6,7 @@ from typing import Any
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.repository.execution_history import ExecutionListRow, MongoExecutionHistoryRepository
+from qdash.repository.types import SortDirection
 
 OPEN = ("running", "scheduled")
 
@@ -118,3 +119,22 @@ def test_find_runs_a_service_built_query(init_db: Any) -> None:
     repo = MongoExecutionHistoryRepository()
 
     assert _ids(repo.find({"project_id": "proj-1", "status": "failed"})) == ["e-2"]
+
+
+def test_find_sorts_only_when_asked(init_db: Any) -> None:
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    _started("e-b", start)
+    _started("e-a", start)
+    _started("e-c", start - timedelta(minutes=1))
+
+    found = MongoExecutionHistoryRepository().find(
+        {"project_id": "proj-1"},
+        sort=[("start_at", SortDirection.ASCENDING), ("execution_id", SortDirection.ASCENDING)],
+    )
+
+    assert [e.execution_id for e in found] == ["e-c", "e-a", "e-b"]
+    assert _ids(MongoExecutionHistoryRepository().find({"project_id": "proj-1"})) == [
+        "e-a",
+        "e-b",
+        "e-c",
+    ]

@@ -44,12 +44,12 @@ if TYPE_CHECKING:
         AuditExecutionProjection,
         AuditTaskProjection,
     )
-    from qdash.dbmodel.calibration_session import (
-        CalibrationDecisionDocument,
+    from qdash.repository.calibration_session import (
+        CalibrationDecisionRecord,
         CalibrationExperimentPlan,
-        CalibrationPipelineRunDocument,
-        CalibrationSessionDocument,
+        CalibrationSessionRecord,
     )
+    from qdash.repository.run_dispatch import RunRecord
 
 # Most recent decisions the detail read lists.
 MAX_DETAIL_DECISIONS = 200
@@ -125,7 +125,7 @@ def _measurements(
 
 
 def measure(
-    run: CalibrationPipelineRunDocument | None,
+    run: RunRecord | None,
     executions: list[AuditExecutionProjection],
     tasks: list[AuditTaskProjection],
     *,
@@ -173,7 +173,7 @@ def measure(
 
 def _parameter_checks(
     plan: CalibrationExperimentPlan,
-    run: CalibrationPipelineRunDocument | None,
+    run: RunRecord | None,
     tasks: list[AuditTaskProjection],
 ) -> list[CalibrationParameterCheck]:
     """Each requested change against the run's exact request and the task's executed value."""
@@ -230,7 +230,7 @@ def _parameter_checks(
 
 def _latest_requested_run(
     records: CalibrationAuditRecords,
-    decisions: dict[str, CalibrationDecisionDocument],
+    decisions: dict[str, CalibrationDecisionRecord],
     recommendation: CalibrationDecisionResponse | None,
 ) -> CalibrationLatestRequestedRun | None:
     """The last run by request order with its recorded outcome; never a hardware state.
@@ -293,12 +293,12 @@ def _latest_requested_run(
     )
 
 
-def search_view(session: CalibrationSessionDocument) -> SearchView:
+def search_view(session: CalibrationSessionRecord) -> SearchView:
     """Experiments, decisions, the recommendation, and the latest requested run."""
     records = CalibrationAuditRecords(session)
     decisions = decision_responses(records)
     recent = decisions[-MAX_DETAIL_DECISIONS:]
-    runs_of: dict[str, list[CalibrationPipelineRunDocument]] = defaultdict(list)
+    runs_of: dict[str, list[RunRecord]] = defaultdict(list)
     for recorded in records.runs:
         if recorded.decision_id is not None and recorded.decision_id != "":
             runs_of[recorded.decision_id].append(recorded)
@@ -309,9 +309,7 @@ def search_view(session: CalibrationSessionDocument) -> SearchView:
         plan = doc.experiment
         if plan is None:
             continue
-        carried: list[CalibrationPipelineRunDocument | None] = list(
-            runs_of.get(doc.decision_id, [])
-        )
+        carried: list[RunRecord | None] = list(runs_of.get(doc.decision_id, []))
         for run in carried or [None]:
             if run is not None:
                 executions = records.executions_of(run)

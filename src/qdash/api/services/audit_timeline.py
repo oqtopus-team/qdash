@@ -30,11 +30,10 @@ from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentModelIdentity
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository import decision_ledger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -375,7 +374,7 @@ class DecisionLedger(Generic[D]):
         self._slots = slots
 
     def by_key(self, scope: Mapping[str, str], key: str) -> D | None:
-        return cast("D | None", self.document.find_one({**scope, "idempotency_key": key}).run())
+        return cast("D | None", decision_ledger.find_by_key(self.document, scope, key))
 
     def used_slots(self, scope: Mapping[str, str]) -> int:
         """The next free quota slot, through the hook when one was given."""
@@ -383,13 +382,7 @@ class DecisionLedger(Generic[D]):
 
     def count_slots(self, scope: Mapping[str, str]) -> int:
         """One past the highest quota slot of the scope; a removed record leaves its slot."""
-        last = list(
-            self.document.find(dict(scope))
-            .sort([("quota_slot", SortDirection.DESCENDING)])
-            .limit(1)
-            .run()
-        )
-        return int(last[0].quota_slot) + 1 if last else 0
+        return decision_ledger.next_quota_slot(self.document, scope)
 
     def quota_full(self) -> HTTPException:
         return HTTPException(
@@ -434,9 +427,7 @@ class DecisionLedger(Generic[D]):
             doc = self.document(
                 decision_id=str(uuid4()), recorded_at=now(), quota_slot=slot, **fields
             )
-            try:
-                doc.insert()
-            except DuplicateKeyError:
+            if not decision_ledger.insert_unique(doc):
                 raced = self.by_key(scope, fields["idempotency_key"])
                 if raced is not None:
                     return self.replay(raced, request_hash)

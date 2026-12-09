@@ -18,11 +18,12 @@ from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     push_config_files,
 )
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def _params_directory(chip_id: str) -> Path:
 class CalibrationGitHubService:
     """Push only mapped files; a remote failure never undoes local calibration."""
 
-    def sync(self, result: TaskResultHistoryDocument) -> CalibrationGitHubSync:
+    def sync(self, result: TaskResultHistoryRecord) -> CalibrationGitHubSync:
         sync = CalibrationGitHubSync()
         try:
             settings: dict[str, Any] = ConfigLoader.load_workflow().get("github", {})
@@ -71,9 +72,7 @@ class CalibrationGitHubService:
             )
             logger.warning("GitHub synchronization failed for manual edit %s", result.task_id)
         try:
-            result.get_collection().update_one(
-                {"_id": result.id}, {"$set": {"note.github_sync": sync.model_dump()}}
-            )
+            MongoTaskResultHistoryRepository().record_github_sync(result, sync.model_dump())
         except Exception:
             logger.warning("Could not record GitHub sync status for manual edit %s", result.task_id)
         return sync
