@@ -86,7 +86,7 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
-from qdash.workflow.engine.scheduler.wiring import load_wiring_config
+from qdash.workflow.engine.scheduler.wiring import load_optional_wiring_config
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -104,9 +104,16 @@ BoxPartition = tuple[str, list[int], list[str]]
 
 @dataclass(frozen=True)
 class _Targets:
-    """Target qubits split by box type, with the wiring maps they were classified by."""
+    """Target qubits split by box type, with the wiring maps they were classified by.
+
+    ``wired`` is True when wiring rows placed the MUX qubits. It is False when
+    no wiring was read: the backend declares no wiring (MUX membership then
+    comes from the chip topology alone and no hardware module is known), or
+    the targets are all standalone, which never read the wiring.
+    """
 
     wiring_config: list[dict[str, Any]]
+    wired: bool
     mux_box_map: dict[int, set[str]]
     qid_to_mux: dict[str, int]
     muxed: list[str]  # box_a + box_b + mixed, in input order
@@ -122,6 +129,7 @@ class _Targets:
             "box_b_count": len(self.box_b),
             "mixed_count": len(self.mixed),
             "standalone_count": len(self.standalone),
+            "wired": self.wired,
         }
 
 
@@ -161,7 +169,9 @@ class OneQubitScheduler:
         Args:
             chip_id: Chip ID (e.g., "64Qv3", "144Qv2")
             wiring_config_path: Path to wiring.yaml configuration file.
-                If None, uses the wiring file ``backend_name`` declares.
+                If None, uses the wiring file ``backend_name`` declares; a
+                backend that declares none (database-only) schedules MUXes by
+                the chip topology without hardware module constraints.
             mux_mapping: MUX membership resolved from the chip topology. If None,
                 the legacy convention applies (MUX N owns qubits 4N..4N+3).
             backend_name: Backend whose wiring file applies when
@@ -172,18 +182,31 @@ class OneQubitScheduler:
         self.backend_name = backend_name
         self.mux_mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
         self._wiring_config: list[dict[str, Any]] | None = None
+        # False once the backend is found to declare no wiring file.
+        self._wiring_declared = True
         self._mux_box_map: dict[int, set[str]] | None = None
         self._qid_to_mux: dict[str, int] | None = None
         self._box_b_module_to_muxes: dict[str, list[int]] | None = None
         self._mux_module_map: dict[int, set[str]] | None = None
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Load wiring configuration from YAML file (cached per instance)."""
+        """Wiring rows; empty when the backend declares no wiring (cached per instance).
+
+        Raises:
+            FileNotFoundError: If an explicit or backend-declared wiring file is missing
+        """
         if self._wiring_config is None:
-            self._wiring_config = load_wiring_config(
+            wiring_config = load_optional_wiring_config(
                 self.chip_id, self.wiring_config_path, backend_name=self.backend_name
             )
+            self._wiring_declared = wiring_config is not None
+            self._wiring_config = wiring_config if wiring_config is not None else []
         return self._wiring_config
+
+    def _load_optional_wiring_config(self) -> list[dict[str, Any]] | None:
+        """Wiring rows, or None when the backend declares no wiring file."""
+        wiring_config = self._load_wiring_config()
+        return wiring_config if self._wiring_declared else None
 
     @staticmethod
     def _extract_box_type(module_name: str) -> str | None:
@@ -295,15 +318,24 @@ class OneQubitScheduler:
 
     def _load_mux_resources(
         self, muxed_qids: list[str]
-    ) -> tuple[list[dict[str, Any]], dict[int, set[str]], dict[str, int]]:
-        """Wiring, MUX box map and qubit -> MUX map, or empties without MUX qubits.
+    ) -> tuple[list[dict[str, Any]] | None, dict[int, set[str]], dict[str, int]]:
+        """Wiring, MUX box map and qubit -> MUX map; the wiring is None when unread.
 
         A run of only standalone qubits does not read the wiring: it maps no
-        hardware for them.
+        hardware for them. When the backend declares no wiring, every MUX qubit
+        maps to its topology MUX with no known box.
         """
         if not muxed_qids:
-            return [], {}, {}
-        wiring_config = self._load_wiring_config()
+            return None, {}, {}
+        wiring_config = self._load_optional_wiring_config()
+        if wiring_config is None:
+            logger.info(
+                "Backend declares no wiring for chip %s; MUXes follow %s without "
+                "hardware module constraints",
+                self.chip_id,
+                self.mux_mapping.label(),
+            )
+            return None, {}, {qid: self.mux_mapping.mux_of(qid) for qid in muxed_qids}
         qid_to_mux = self._build_qubit_to_mux_map(wiring_config)
         if not self.mux_mapping.unbounded:
             # A targeted MUX of the topology without a wiring row has no hardware:
@@ -336,9 +368,16 @@ class OneQubitScheduler:
             raise ValueError(msg)
         muxed_qids, standalone_qids = self._split_standalone(qids)
         wiring_config, mux_box_map, qid_to_mux = self._load_mux_resources(muxed_qids)
-        box_a, box_b, mixed = classify_qubits(muxed_qids, qid_to_mux, mux_box_map)
+        if wiring_config is None:
+            # No wiring was read (no wiring declared, or no MUX qubit): no box is
+            # known, so every MUX qubit is MIXED; skip the per-qubit "no detected
+            # box types" warnings of classify_qubits.
+            box_a, box_b, mixed = [], [], list(muxed_qids)
+        else:
+            box_a, box_b, mixed = classify_qubits(muxed_qids, qid_to_mux, mux_box_map)
         return _Targets(
-            wiring_config=wiring_config,
+            wiring_config=wiring_config if wiring_config is not None else [],
+            wired=wiring_config is not None,
             mux_box_map=mux_box_map,
             qid_to_mux=qid_to_mux,
             muxed=muxed_qids,
@@ -356,16 +395,20 @@ class OneQubitScheduler:
         and MIXED MUXes; see :func:`partition_muxes_by_module_conflict`. A wave
         is labeled ``A`` or ``B`` when all its MUXes use only that box, else
         ``MIXED``. Qubits keep their input order; qubits without a wired MUX
-        are in no partition.
+        are in no partition. Without declared wiring no module is shared, so
+        all MUXes form one ``MIXED`` wave.
         """
         qid_to_mux = targets.qid_to_mux
         wired_qids = [qid for qid in targets.muxed if qid in qid_to_mux]
         if not wired_qids:
             return []
-        waves = partition_muxes_by_module_conflict(
-            mux_ids_of(wired_qids, qid_to_mux),
-            self._build_mux_module_map(targets.wiring_config),
-        )
+        mux_ids = mux_ids_of(wired_qids, qid_to_mux)
+        if targets.wired:
+            waves = partition_muxes_by_module_conflict(
+                mux_ids, self._build_mux_module_map(targets.wiring_config)
+            )
+        else:
+            waves = [mux_ids]
         partitions: list[BoxPartition] = []
         for wave in waves:
             wave_set = set(wave)

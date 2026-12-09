@@ -318,7 +318,7 @@ def test_all_mux_targets_reject_a_declared_mux_without_wiring(tmp_path) -> None:
         )
     )
     with patch(
-        "qdash.workflow.engine.scheduler.wiring.default_wiring_path",
+        "qdash.workflow.engine.scheduler.wiring.declared_wiring_path",
         return_value=wiring,
     ):
         with pytest.raises(MuxMappingError, match=r"MUXes \[4\].*no row in the wiring"):

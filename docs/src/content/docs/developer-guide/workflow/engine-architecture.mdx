@@ -288,7 +288,7 @@ Class-level hooks describe a backend before any instance exists. The workflow re
 | Class hook | Called by | Default |
 | --- | --- | --- |
 | `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before anything is reserved | `False`; any valid mapping is accepted |
-| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`; loading wiring raises `FileNotFoundError` |
+| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`. The schedulers then group qubits by the chip topology's MUXes alone, with no hardware module or cross-MUX conflicts; manual rounds raise `FileNotFoundError`. A declared path that does not exist raises `FileNotFoundError` when the wiring is loaded; scheduling only standalone qubits never loads it |
 | `resource_wiring_path(chip_id)` | Execution locks, through `resource_wiring_path()` in `backends/registry.py` for the default backend. The API's `BackendCapabilities.wiring_path()` must resolve the same file | `None`; a run with MUX targets reserves the whole chip |
 | `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment`, and through `synced_config_layout()` `GitHubIntegration` and the GitHub pull and push tasks | `None` and `False`; GitHub sync is skipped. A backend that declares a layout but returns `False` also skips sync |
 | `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
