@@ -107,6 +107,9 @@ vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () =>
   ),
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/task-results/TaskResultFigure", () => ({
+  TaskResultFigure: () => null,
+}));
 vi.mock("@/components/features/metrics/ParametersTable", () => ({ ParametersTable: () => null }));
 vi.mock("@/components/features/metrics/TaskResultMemo", () => ({
   TaskResultMemo: () => {

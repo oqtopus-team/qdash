@@ -5,8 +5,8 @@ import { ChatUiBlock } from "../ChatUiBlock";
 import { messageText } from "../ChatMessages";
 
 // Plotly is code-split; a stand-in shows what it would draw and can fail on demand.
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({
-  ChatPlotlyChart: ({ layout }: { layout: Record<string, unknown> }) => {
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({
+  ExpandablePlotlyChart: ({ layout }: { layout: Record<string, unknown> }) => {
     if (layout.title === "boom") throw new Error("plot failed");
     return <div data-testid="plot">{String(layout.title ?? "")}</div>;
   },

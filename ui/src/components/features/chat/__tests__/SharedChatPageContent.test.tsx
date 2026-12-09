@@ -36,8 +36,8 @@ vi.mock("@/components/features/chat/ChatMarkdown", () => ({
     <div data-testid="markdown">{children}</div>
   ),
 }));
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({
-  ChatPlotlyChart: () => <div data-testid="chart" />,
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({
+  ExpandablePlotlyChart: () => <div data-testid="chart" />,
 }));
 vi.mock("@/components/features/chat/ChatUiBlock", () => ({
   ChatUiBlock: ({ ui }: { ui: { fallback?: string } }) => <div data-testid="ui">{ui.fallback}</div>,

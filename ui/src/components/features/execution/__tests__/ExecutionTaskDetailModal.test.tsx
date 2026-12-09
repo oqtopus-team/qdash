@@ -24,6 +24,9 @@ vi.mock("@/components/features/task-history/ExecutionHistoryModalContent", () =>
   ),
 }));
 vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
+vi.mock("@/components/features/task-results/TaskResultFigure", () => ({
+  TaskResultFigure: () => null,
+}));
 vi.mock("@/components/features/execution/DiagnoseTaskWithAi", () => ({
   DiagnoseTaskWithAi: (props: {
     qid: string;

@@ -4,15 +4,13 @@ import { useEffect, useState } from "react";
 import { RotateCw, ZoomIn } from "lucide-react";
 
 import { FigureStrip } from "@/components/charts/FigureStrip";
-import { useGetTaskResult } from "@/client/task/task";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { FigureLightbox } from "./FigureLightbox";
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 
-interface TaskFigureProps {
-  path?: string | string[];
-  jsonFigurePath?: string | string[];
-  taskId?: string;
+export interface TaskFigureProps {
+  path?: string | string[] | null;
+  jsonFigurePath?: string | string[] | null;
   qid: string;
   className?: string;
   hideExpandButton?: boolean;
@@ -178,56 +176,26 @@ function ExpandableImage({
   );
 }
 
+/** Lists a figure path prop as an array: one path, several, or none. */
+function toPathList(raw: string | string[] | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw;
+  return raw ? [raw] : [];
+}
+
+/**
+ * The figures of a task result, from their stored paths. To show the figures of a task
+ * result by its id, use `TaskResultFigure`, which loads the paths first.
+ */
 export function TaskFigure({
   path,
   jsonFigurePath,
-  taskId,
   qid,
   className = "",
   hideExpandButton,
   fit = false,
 }: TaskFigureProps) {
-  // Use generated API client hook when taskId is provided
-  const {
-    data: taskResultResponse,
-    isLoading: loading,
-    error: fetchError,
-  } = useGetTaskResult(taskId!, {
-    query: {
-      enabled: !!taskId && !path,
-    },
-  });
-
-  const taskResult = taskResultResponse?.data;
-  const error = (fetchError as Error)?.message || null;
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <span className="loading loading-spinner loading-lg"></span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="alert alert-error">
-        <span>Error loading figure: {error}</span>
-      </div>
-    );
-  }
-
-  // Normalize to string array
-  const raw = path || taskResult?.figure_path || taskResult?.json_figure_path || [];
-  const normalizedPaths = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
-
-  // Normalize json figure paths
-  const rawJson = jsonFigurePath || taskResult?.json_figure_path || [];
-  const normalizedJsonPaths = Array.isArray(rawJson)
-    ? rawJson
-    : typeof rawJson === "string"
-      ? [rawJson]
-      : [];
+  const normalizedPaths = toPathList(path);
+  const normalizedJsonPaths = toPathList(jsonFigurePath);
 
   if (normalizedPaths.length === 0) {
     return (

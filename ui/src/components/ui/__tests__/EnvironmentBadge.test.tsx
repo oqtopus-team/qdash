@@ -1,52 +1,30 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
-import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
-import type { RuntimeConfig } from "@/lib/runtimeConfig";
-
-const runtimeConfig: RuntimeConfig = {
-  env: "",
-  defaultTheme: "light",
-  apiUrl: "/api",
-  timezone: "Asia/Tokyo",
-};
 
 describe("EnvironmentBadge", () => {
-  afterEach(() => {
-    cleanup();
-    vi.unstubAllEnvs();
-  });
+  afterEach(cleanup);
 
-  it("shows the runtime environment over the build-time value", () => {
-    vi.stubEnv("VITE_ENV", "build-env");
-
-    render(
-      <RuntimeConfigProvider value={{ ...runtimeConfig, env: "lab-02" }}>
-        <EnvironmentBadge />
-      </RuntimeConfigProvider>,
-    );
+  it("shows the environment name", () => {
+    render(<EnvironmentBadge env="lab-02" />);
 
     expect(screen.getByTitle("Environment: lab-02").textContent).toBe("lab-02");
   });
 
-  it("renders nothing when the runtime environment is empty", () => {
-    vi.stubEnv("VITE_ENV", "build-env");
+  it("uses the medium size unless the caller sets the classes", () => {
+    const { rerender } = render(<EnvironmentBadge env="lab-02" />);
+    expect(screen.getByTitle("Environment: lab-02").className).toContain("badge-md");
 
-    render(
-      <RuntimeConfigProvider value={{ ...runtimeConfig, env: "" }}>
-        <EnvironmentBadge />
-      </RuntimeConfigProvider>,
-    );
-
-    expect(screen.queryByTitle(/^Environment:/)).toBeNull();
+    rerender(<EnvironmentBadge env="lab-02" className="badge-sm" />);
+    const badge = screen.getByTitle("Environment: lab-02");
+    expect(badge.className).toContain("badge-sm");
+    expect(badge.className).not.toContain("badge-md");
   });
 
-  it("falls back to VITE_ENV outside a RuntimeConfigProvider", () => {
-    vi.stubEnv("VITE_ENV", "standalone");
+  it("renders nothing when the environment is empty", () => {
+    render(<EnvironmentBadge env="" />);
 
-    render(<EnvironmentBadge />);
-
-    expect(screen.getByTitle("Environment: standalone")).toBeTruthy();
+    expect(screen.queryByTitle(/^Environment:/)).toBeNull();
   });
 });

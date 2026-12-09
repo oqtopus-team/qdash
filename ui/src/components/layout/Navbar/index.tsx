@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/DropdownMenu";
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
 import { useProject } from "@/contexts/ProjectContext";
+import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import { GlobalCommandPalette } from "@/components/layout/GlobalCommandPalette";
 import { GlobalExecutionIndicator } from "@/components/layout/GlobalExecutionIndicator";
 import { NotificationsMenu } from "@/components/layout/NotificationsMenu";
@@ -71,11 +72,13 @@ function ProjectSelector() {
 }
 
 export function Navbar() {
+  const { env } = useRuntimeConfig();
+
   return (
     <nav className="navbar z-20 min-h-14 w-full border-b border-base-300 bg-base-100/95 px-3 backdrop-blur-sm sm:px-4">
       <div className="flex flex-1 md:gap-1 lg:gap-2 items-center">
         <ProjectSelector />
-        <EnvironmentBadge className="badge-sm sm:badge-md" />
+        <EnvironmentBadge env={env} className="badge-sm sm:badge-md" />
         <Suspense fallback={null}>
           <GlobalCommandPalette />
         </Suspense>

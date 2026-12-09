@@ -6,7 +6,7 @@ import {
   AgentSessionPolicyPreview,
   isAgentSessionPolicy,
 } from "@/components/features/chat/AgentSessionPolicyPreview";
-import { CodeBlock } from "@/components/features/chat/CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 import {
   PipelinePreview,
   StoredPlanPreview,

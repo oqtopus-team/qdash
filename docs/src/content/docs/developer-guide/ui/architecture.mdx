@@ -19,6 +19,24 @@ project data and permissions.
 | `hooks/url-state/` | Shareable filters through `nuqs` |
 | `client/`, `schemas/` | Generated API hooks and types |
 
+## Dependency Direction
+
+Features build on primitives and charts, never the reverse. Code in `components/ui/` and
+`components/charts/`, including its tests, does not import from `components/features/`; an
+oxlint `no-restricted-imports` override in `ui/.oxlintrc.json` enforces this. When a feature
+component becomes useful to a primitive, move it down, as `CodeBlock` and
+`ExpandablePlotlyChart` were.
+
+Primitives and charts take their data through props rather than generated query hooks.
+`TaskFigure` renders figure paths; the feature-level `TaskResultFigure` loads a task result by
+ID and passes its paths down. Two kinds of lower-level import remain allowed:
+
+- The theme from `@/contexts/ThemeContext`, read by `Plot`, `PierreDiffViewer`,
+  `PierreFileTree`, and `ToastContainer`. The theme is app-wide, and passing it through every
+  caller would add no flexibility.
+- Generated types from `@/schemas`, such as `TaskWarning`. They are type-only API contracts
+  without runtime behavior.
+
 ## Route and Layout Model
 
 `routes/__root.tsx` renders the providers, the app layout, and the error and not-found pages.

@@ -30,5 +30,23 @@
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/static-components": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/components/ui/**", "src/components/charts/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["@/components/features/**", "@/features/**", "**/features/**"],
+                "message": "Primitives and charts must not depend on feature modules. Promote the shared piece into components/ui or components/charts, or pass it in through props."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
 }

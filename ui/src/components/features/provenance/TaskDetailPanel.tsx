@@ -4,7 +4,7 @@ import { useCallback, useMemo } from "react";
 
 import { X } from "lucide-react";
 
-import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskResultFigure } from "@/components/features/task-results/TaskResultFigure";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { formatParameterValue } from "@/lib/formatParameterValue";
 import type { LineageEdgeResponse, LineageNodeResponse } from "@/schemas";
@@ -107,7 +107,7 @@ export function TaskDetailPanel({ activityNodeId, nodes, edges, onClose }: TaskD
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3">
         {activity?.task_id && activity.qid && (
           <div className="h-44 rounded-lg border border-base-300 bg-base-100 p-1">
-            <TaskFigure taskId={activity.task_id} qid={activity.qid} fit />
+            <TaskResultFigure taskId={activity.task_id} qid={activity.qid} fit />
           </div>
         )}
         <ParameterRows title="Wrote" nodes={outputs} />

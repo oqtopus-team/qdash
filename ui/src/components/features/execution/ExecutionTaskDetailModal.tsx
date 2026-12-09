@@ -7,6 +7,7 @@ import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-rea
 import type { Task } from "@/schemas";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskResultFigure } from "@/components/features/task-results/TaskResultFigure";
 import { DiagnoseTaskWithAi } from "@/components/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
 import { taskRunLabels } from "@/components/features/execution/executionTopologyTasks";
@@ -233,7 +234,7 @@ export function ExecutionTaskDetailModal({
             />
           ))
         ) : selectedTask.task_id ? (
-          <TaskFigure
+          <TaskResultFigure
             taskId={selectedTask.task_id}
             qid={qid}
             className="h-full w-auto object-contain"

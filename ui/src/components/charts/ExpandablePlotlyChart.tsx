@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip
 
 const Plot = lazyComponent(() => import("@/components/charts/Plot"));
 
-interface ChatPlotlyChartProps {
+interface ExpandablePlotlyChartProps {
   data: Record<string, unknown>[];
   layout: Record<string, unknown>;
   /**
@@ -50,7 +50,11 @@ class ChartErrorBoundary extends Component<
   }
 }
 
-export function ChatPlotlyChart({ data, layout, onRenderError }: ChatPlotlyChartProps) {
+/**
+ * An inline Plotly chart from a raw figure spec, with a button that opens it in a
+ * full-size dialog. Used by chat answers, rich UI blocks, and Markdown content.
+ */
+export function ExpandablePlotlyChart({ data, layout, onRenderError }: ExpandablePlotlyChartProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const openLightbox = useCallback(() => {

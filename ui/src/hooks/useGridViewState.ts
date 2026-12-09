@@ -2,14 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-/** `pan-zoom` renders the grid with pan and zoom; `region` locks it at its cell size. */
-export type GridViewMode = "pan-zoom" | "region";
-
-/** Row and column of a square region of the grid, in region units. */
-export interface GridRegion {
-  row: number;
-  col: number;
-}
+import type { GridRegion, GridViewMode } from "@/types/gridView";
 
 /**
  * View state shared by the chip and metrics grids: the Zoom/Lock view mode and, in the

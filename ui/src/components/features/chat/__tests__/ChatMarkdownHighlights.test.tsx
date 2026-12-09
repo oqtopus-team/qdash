@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CodeBlock } from "../CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 import { ChatMarkdown } from "../ChatMarkdown";
 
 vi.mock("mermaid", () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));

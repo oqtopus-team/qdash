@@ -1,13 +1,8 @@
-"use client";
-
-import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
-
 /**
- * Shows the deployment's environment name (the server's ENV), or nothing when unset.
+ * Shows a deployment's environment name, or nothing when it is empty. Callers pass the
+ * server's ENV from `useRuntimeConfig()`.
  */
-export function EnvironmentBadge({ className }: { className?: string }) {
-  const { env } = useRuntimeConfig();
-
+export function EnvironmentBadge({ env, className }: { env: string; className?: string }) {
   if (!env) {
     return null;
   }

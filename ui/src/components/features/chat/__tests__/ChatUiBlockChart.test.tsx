@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/Tooltip";
 
-import { ChatPlotlyChart } from "../ChatPlotlyChart";
+import { ExpandablePlotlyChart } from "@/components/charts/ExpandablePlotlyChart";
 import { ChatUiBlock } from "../ChatUiBlock";
 
 // Exercise the real Plot wrapper, including rejected asynchronous renders.
@@ -51,7 +51,7 @@ describe("chart rendering failures", () => {
   it("keeps the inline message for a standalone chart", async () => {
     render(
       <TooltipProvider>
-        <ChatPlotlyChart data={[{ y: [1] }]} layout={{}} />
+        <ExpandablePlotlyChart data={[{ y: [1] }]} layout={{}} />
       </TooltipProvider>,
     );
     expect(await screen.findByText(/Chart rendering failed/)).toBeInTheDocument();

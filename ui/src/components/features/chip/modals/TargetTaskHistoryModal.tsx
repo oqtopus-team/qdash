@@ -11,6 +11,7 @@ import { formatDateTime, formatDateTimeCompact } from "@/lib/utils/datetime";
 
 import { useGetExecution } from "@/client/execution/execution";
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskResultFigure } from "@/components/features/task-results/TaskResultFigure";
 import { TaskArtifactDownloads } from "@/components/features/chip/TaskArtifactDownloads";
 import {
   ExecutionHistoryModalContent,
@@ -326,7 +327,7 @@ export function TargetTaskHistoryModal({
             />
           ))
         ) : selectedTask.task_id ? (
-          <TaskFigure
+          <TaskResultFigure
             taskId={selectedTask.task_id}
             qid={qid}
             className="h-full w-auto object-contain"

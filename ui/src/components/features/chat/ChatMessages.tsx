@@ -21,7 +21,7 @@ import {
   ThumbsUp,
   XCircle,
 } from "lucide-react";
-import { ChatPlotlyChart } from "@/components/features/chat/ChatPlotlyChart";
+import { ExpandablePlotlyChart } from "@/components/charts/ExpandablePlotlyChart";
 import { ChatUiBlock } from "@/components/features/chat/ChatUiBlock";
 import { ChatMarkdown } from "@/components/features/chat/ChatMarkdown";
 import { ChatTraceSummary, LiveTrace, TurnActivity } from "@/components/features/chat/ChatTrace";
@@ -369,7 +369,7 @@ function BlocksContent({
               key={i}
               className="my-3 rounded-[var(--radius-box)] border border-base-300/60 overflow-hidden"
             >
-              <ChatPlotlyChart
+              <ExpandablePlotlyChart
                 data={block.chart.data as Record<string, unknown>[]}
                 layout={block.chart.layout as Record<string, unknown>}
               />

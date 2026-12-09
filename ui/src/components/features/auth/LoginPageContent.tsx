@@ -10,6 +10,7 @@ import { z } from "zod";
 import { EnvironmentBadge } from "@/components/ui/EnvironmentBadge";
 import { DARK_THEMES } from "@/constants/themes";
 import { useAuth } from "@/contexts/AuthContext";
+import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { navigateTo } from "@/lib/navigation";
 
@@ -39,6 +40,7 @@ export function LoginPageContent() {
   });
   const { login: authLogin, loading } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { env } = useRuntimeConfig();
 
   const isDarkTheme = DARK_THEMES.includes(theme);
 
@@ -85,7 +87,10 @@ export function LoginPageContent() {
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-xl font-medium">QDash</h1>
             {/* Operational context, not decoration: stays legible and wraps rather than overflows. */}
-            <EnvironmentBadge className="badge-md h-auto min-h-0 max-w-full whitespace-normal break-all py-1 text-left" />
+            <EnvironmentBadge
+              env={env}
+              className="badge-md h-auto min-h-0 max-w-full whitespace-normal break-all py-1 text-left"
+            />
           </div>
           <button
             type="button"

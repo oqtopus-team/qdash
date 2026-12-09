@@ -14,6 +14,7 @@ import type { ExecutionResponseDetail, TaskInfo, TaskResultResponse } from "@/sc
 import { getChipCoupling, getChipQubit, useListChips } from "@/client/chip/chip";
 import { getGetExecutionLockStatusQueryKey, useGetExecution } from "@/client/execution/execution";
 import { TaskFigure } from "@/components/charts/TaskFigure";
+import { TaskResultFigure } from "@/components/features/task-results/TaskResultFigure";
 import { ExecutionTaskProgress } from "@/components/features/execution/ExecutionTaskProgress";
 import { ParametersTable } from "@/components/features/metrics/ParametersTable";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
@@ -788,7 +789,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
                         />
                       ))
                     ) : resultTask?.task_id ? (
-                      <TaskFigure
+                      <TaskResultFigure
                         taskId={resultTask.task_id}
                         qid={submittedTarget}
                         className="h-full w-auto shrink-0 rounded object-contain"
