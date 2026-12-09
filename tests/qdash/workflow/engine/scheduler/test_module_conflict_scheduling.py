@@ -230,6 +230,7 @@ def test_full_64qv3_wiring_stage_layout(tmp_path: Path) -> None:
         "box_b_count": 0,
         "mixed_count": 24,
         "standalone_count": 0,
+        "wired": True,
         "num_stages": 2,
         "chip_id": None,
     }

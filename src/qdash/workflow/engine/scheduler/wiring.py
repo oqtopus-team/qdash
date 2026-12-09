@@ -8,6 +8,18 @@ from typing import Any
 import yaml
 
 
+def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:
+    """The ``wiring.yaml`` that backend ``backend_name`` declares for ``chip_id``, if any.
+
+    ``backend_name`` defaults to the deployment's default backend. None means
+    the backend keeps no wiring file (for example a database-only backend);
+    the returned path is not checked for existence.
+    """
+    from qdash.workflow.backends.registry import backend_class
+
+    return backend_class(backend_name).default_wiring_config_path(chip_id)
+
+
 def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
     """The ``wiring.yaml`` that backend ``backend_name`` declares for ``chip_id``.
 
@@ -16,18 +28,29 @@ def default_wiring_path(chip_id: str, backend_name: str | None = None) -> Path:
     Raises:
         FileNotFoundError: The backend declares no wiring file.
     """
-    from qdash.workflow.backends.registry import backend_class
-
-    backend = backend_class(backend_name)
-    path = backend.default_wiring_config_path(chip_id)
+    path = declared_wiring_path(chip_id, backend_name)
     if path is None:
-        label = backend_name if backend_name is not None else backend.name
+        from qdash.workflow.backends.registry import backend_class
+
+        label = backend_name if backend_name is not None else backend_class(None).name
         msg = (
             f"Backend {label!r} declares no wiring configuration for chip {chip_id!r}; "
             "pass wiring_config_path or override BaseBackend.default_wiring_config_path"
         )
         raise FileNotFoundError(msg)
     return path
+
+
+def _read_wiring_file(chip_id: str, wiring_path: Path) -> list[dict[str, Any]]:
+    if not wiring_path.exists():
+        msg = f"Wiring config not found: {wiring_path}"
+        raise FileNotFoundError(msg)
+
+    yaml_data = yaml.safe_load(wiring_path.read_text())
+    if chip_id in yaml_data:
+        entries: list[dict[str, Any]] = yaml_data[chip_id]
+        return entries
+    return [entry for group in yaml_data.values() for entry in group]
 
 
 def load_wiring_config(
@@ -51,13 +74,28 @@ def load_wiring_config(
         wiring_path = Path(wiring_config_path)
     else:
         wiring_path = default_wiring_path(chip_id, backend_name)
+    return _read_wiring_file(chip_id, wiring_path)
 
-    if not wiring_path.exists():
-        msg = f"Wiring config not found: {wiring_path}"
-        raise FileNotFoundError(msg)
 
-    yaml_data = yaml.safe_load(wiring_path.read_text())
-    if chip_id in yaml_data:
-        entries: list[dict[str, Any]] = yaml_data[chip_id]
-        return entries
-    return [entry for group in yaml_data.values() for entry in group]
+def load_optional_wiring_config(
+    chip_id: str,
+    wiring_config_path: str | Path | None,
+    *,
+    backend_name: str | None = None,
+) -> list[dict[str, Any]] | None:
+    """Like :func:`load_wiring_config`, but None when there is no wiring to load.
+
+    None is returned only when ``wiring_config_path`` is None and the backend
+    declares no wiring file, so the schedulers can tell a database-only
+    backend from a misconfigured one.
+
+    Raises:
+        FileNotFoundError: The explicit or backend-declared wiring file does
+            not exist.
+    """
+    if wiring_config_path is not None:
+        return _read_wiring_file(chip_id, Path(wiring_config_path))
+    wiring_path = declared_wiring_path(chip_id, backend_name)
+    if wiring_path is None:
+        return None
+    return _read_wiring_file(chip_id, wiring_path)

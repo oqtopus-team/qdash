@@ -56,7 +56,7 @@ from qdash.workflow.engine.scheduler.cr_utils import (
     infer_direction_from_design,
     split_fast_slow_pairs,
 )
-from qdash.workflow.engine.scheduler.wiring import load_wiring_config
+from qdash.workflow.engine.scheduler.wiring import load_optional_wiring_config
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -174,7 +174,9 @@ class CRScheduler:
             username: Username for chip data access
             chip_id: Chip ID
             wiring_config_path: Path to wiring.yaml configuration file.
-                If None, uses the wiring file ``backend_name`` declares.
+                If None, uses the wiring file ``backend_name`` declares; a
+                backend that declares none (database-only) schedules by the
+                chip topology without hardware-derived cross-MUX conflicts.
             chip_repo: Repository for chip data access.
                 If None, uses MongoChipRepository.
             mux_mapping: MUX membership resolved from the chip topology. If None,
@@ -191,6 +193,8 @@ class CRScheduler:
         self._chip_repo = chip_repo
         self._chip: ChipModel | None = None
         self._wiring_config: list[dict[str, Any]] | None = None
+        # False once the backend is found to declare no wiring file.
+        self._wiring_declared = True
         self._topology: TopologyDefinition | None = None
         self._mux_mapping = mux_mapping
         # Cached individual document data (scalable approach for 256+ qubits)
@@ -288,34 +292,73 @@ class CRScheduler:
         return {f"{c[0]}-{c[1]}" for c in topology.couplings}
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Load wiring configuration from YAML file (cached per instance)."""
+        """Wiring rows; empty when the backend declares no wiring (cached per instance).
+
+        Raises:
+            FileNotFoundError: If an explicit or backend-declared wiring file is missing
+        """
         if self._wiring_config is None:
-            self._wiring_config = load_wiring_config(
+            wiring_config = load_optional_wiring_config(
                 self.chip_id, self.wiring_config_path, backend_name=self.backend_name
             )
+            self._wiring_declared = wiring_config is not None
+            self._wiring_config = wiring_config if wiring_config is not None else []
         return self._wiring_config
 
-    def _load_mux_wiring(self) -> list[dict[str, Any]]:
-        """Wiring rows for the chip's MUXes; none when the topology has no MUX.
+    def _load_optional_wiring_config(self) -> list[dict[str, Any]] | None:
+        """Wiring rows, or None when the backend declares no wiring file."""
+        wiring_config = self._load_wiring_config()
+        return wiring_config if self._wiring_declared else None
+
+    def _load_mux_wiring(self) -> list[dict[str, Any]] | None:
+        """Wiring rows for the chip's MUXes; empty when the topology has no MUX.
 
         ``wiring.yaml`` maps only MUXes to hardware, so a chip whose topology
         declares no MUX needs no wiring to schedule its standalone qubits.
+        None means the backend declares no wiring.
         """
         mapping = self._resolve_mux_mapping()
         if not mapping.unbounded and not mapping.mux_ids:
             return []
-        return self._load_wiring_config()
+        return self._load_optional_wiring_config()
 
     def _load_mux_context(self) -> _MuxContext:
         """MUX conflicts, qubit -> MUX map and standalone qubits of the chip."""
         wiring_config = self._load_mux_wiring()
-        mux_conflict_map = build_mux_conflict_map(wiring_config)
         mapping = self._resolve_mux_mapping()
+        standalone = frozenset(mapping.standalone_qids)
+        if wiring_config is None:
+            logger.info(
+                "Backend declares no wiring for chip %s; MUXes follow %s without "
+                "hardware-derived cross-MUX conflicts",
+                self.chip_id,
+                mapping.label(),
+            )
+            return _MuxContext(
+                qid_to_mux=self._topology_qid_to_mux(mapping),
+                mux_conflict_map={},
+                standalone=standalone,
+            )
         return _MuxContext(
             qid_to_mux=build_qubit_to_mux_map(wiring_config, mapping),
-            mux_conflict_map=mux_conflict_map,
-            standalone=frozenset(mapping.standalone_qids),
+            mux_conflict_map=build_mux_conflict_map(wiring_config),
+            standalone=standalone,
         )
+
+    def _topology_qid_to_mux(self, mapping: MuxMapping) -> dict[str, int]:
+        """Qubit -> MUX from the topology alone, for a backend without wiring.
+
+        The unbounded legacy mapping lists no MUX, so its map covers the qubits
+        of the chip's couplings instead.
+        """
+        if not mapping.unbounded:
+            return mapping.qid_to_mux()
+        return {
+            qid: mapping.mux_of(qid)
+            for pair in self._get_two_qubit_pair_list()
+            for qid in pair.split("-")
+            if mapping.find_mux(qid) is not None
+        }
 
     def _get_two_qubit_pair_list(self) -> list[str]:
         """Extract all two-qubit coupling IDs from CouplingDocument collection."""
