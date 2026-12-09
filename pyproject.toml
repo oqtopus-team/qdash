@@ -111,6 +111,7 @@ extend-immutable-calls = [
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type
+"cli/src/qdash_cli/domain/enums.py" = ["S105"]  # .env setting names such as POSTGRES_PASSWORD
 "clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001", "N815"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
 "src/qdash/api/metric_runtime/templates/*.py" = ["ANN"]  # User-script templates import only qdash_metrics
@@ -145,7 +146,7 @@ extend-immutable-calls = [
 
 [tool.ty.environment]
 python-version = "3.11"
-extra-paths = ["src", "clients/python/src", "sdks/python/src", "cli/src"]
+extra-paths = ["src", "clients/python/src", "sdks/python/src"]
 
 [tool.ty.rules]
 all = "error"
@@ -155,6 +156,8 @@ error-on-warning = true
 
 [tool.ty.src]
 exclude = [
+    # qdash-cli has its own environment (Typer, Rich) and ty settings in cli/pyproject.toml.
+    "cli",
     "src/tools",
     "scripts",
     "docs",

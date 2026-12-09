@@ -5,14 +5,15 @@ from pathlib import Path
 
 import pytest
 
-from qdash_cli.compose_ls import (
+from qdash_cli.domain.models import sanitize_env_name, validate_env_name
+from qdash_cli.infra.docker import (
     ComposeProject,
     list_compose_projects,
     name_conflict,
     parse_compose_ls,
 )
-from qdash_cli.project import Project, sanitize_env_name, validate_env_name
-from qdash_cli.runner import CommandResult
+from qdash_cli.infra.project import Project
+from qdash_cli.infra.runner import CommandResult
 
 
 def test_parse_json_array_with_comma_separated_files():
@@ -29,9 +30,13 @@ def test_parse_json_array_with_comma_separated_files():
     projects = parse_compose_ls(output)
     assert projects == [
         ComposeProject(
-            "lab-a", "running(9)", (Path("/srv/a/compose.yaml"), Path("/srv/a/override.yaml"))
+            name="lab-a",
+            status="running(9)",
+            config_files=(Path("/srv/a/compose.yaml"), Path("/srv/a/override.yaml")),
         ),
-        ComposeProject("lab-b", "exited(2)", (Path("/srv/b/compose.yaml"),)),
+        ComposeProject(
+            name="lab-b", status="exited(2)", config_files=(Path("/srv/b/compose.yaml"),)
+        ),
     ]
     assert projects[0].running
     assert not projects[1].running
@@ -89,16 +94,20 @@ def test_belongs_to_compares_resolved_paths(tmp_path):
     project = Project.at(str(tmp_path / "site"))
     (tmp_path / "site").mkdir()
     via_dots = tmp_path / "site" / ".." / "site" / "compose.yaml"
-    assert ComposeProject("x", "running(1)", (via_dots,)).belongs_to(project)
-    assert not ComposeProject("x", "running(1)", (tmp_path / "other" / "compose.yaml",)).belongs_to(
+    assert ComposeProject(name="x", status="running(1)", config_files=(via_dots,)).belongs_to(
         project
     )
+    assert not ComposeProject(
+        name="x", status="running(1)", config_files=(tmp_path / "other" / "compose.yaml",)
+    ).belongs_to(project)
 
 
 def test_name_conflict_ignores_own_project(tmp_path):
     project = Project.at(str(tmp_path / "a"))
-    own = ComposeProject("lab", "running(1)", (project.compose_path,))
-    other = ComposeProject("lab", "exited(1)", (tmp_path / "b" / "compose.yaml",))
+    own = ComposeProject(name="lab", status="running(1)", config_files=(project.compose_path,))
+    other = ComposeProject(
+        name="lab", status="exited(1)", config_files=(tmp_path / "b" / "compose.yaml",)
+    )
     assert name_conflict([own], "lab", project) is None
     assert name_conflict([own, other], "lab", project) == other
     assert name_conflict([other], "else", project) is None
@@ -106,14 +115,14 @@ def test_name_conflict_ignores_own_project(tmp_path):
 
 def test_list_compose_projects(harness):
     harness.runner.results[("docker", "compose", "ls")] = CommandResult(0, '[{"Name": "a"}]')
-    assert [p.name for p in list_compose_projects(harness.ctx) or []] == ["a"]
+    assert [p.name for p in list_compose_projects(harness.runtime) or []] == ["a"]
     assert harness.runner.argvs() == [["docker", "compose", "ls", "--all", "--format", "json"]]
     harness.runner.results[("docker", "compose", "ls")] = CommandResult(0, "not json")
-    assert list_compose_projects(harness.ctx) is None
+    assert list_compose_projects(harness.runtime) is None
     harness.runner.results[("docker", "compose", "ls")] = CommandResult(1)
-    assert list_compose_projects(harness.ctx) is None
+    assert list_compose_projects(harness.runtime) is None
     harness.runner.programs.clear()
-    assert list_compose_projects(harness.ctx) is None
+    assert list_compose_projects(harness.runtime) is None
 
 
 @pytest.mark.parametrize(

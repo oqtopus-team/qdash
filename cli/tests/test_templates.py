@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qdash_cli.templates import compose_template, env_template
+from qdash_cli.infra.templates import compose_template, env_template
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 HINT = "run `uv run python cli/scripts/sync_templates.py`"

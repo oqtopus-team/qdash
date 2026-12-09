@@ -43,19 +43,22 @@ fi
 
 source_spec=${QDASH_CLI_SOURCE:-qdash-cli}
 version=${QDASH_CLI_VERSION:-}
-case "$source_spec" in
-    */* | *.* | git+* | http*)
-        [ -z "$version" ] || say "ignoring QDASH_CLI_VERSION for a path or URL source"
+# A PyPA distribution name, such as qdash-cli or qdash.cli, gets the version pin; anything
+# else (./cli, /opt/qdash/cli, git+https://..., https://...) is a path or URL for uv as is.
+is_distribution_name() {
+    printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$'
+}
+
+if is_distribution_name "$source_spec"; then
+    if [ -n "$version" ]; then
+        spec="$source_spec==$version"
+    else
         spec=$source_spec
-        ;;
-    *)
-        if [ -n "$version" ]; then
-            spec="$source_spec==$version"
-        else
-            spec=$source_spec
-        fi
-        ;;
-esac
+    fi
+else
+    [ -z "$version" ] || say "ignoring QDASH_CLI_VERSION for a path or URL source"
+    spec=$source_spec
+fi
 
 say "installing $spec with $uv_bin"
 "$uv_bin" tool install --upgrade "$spec"

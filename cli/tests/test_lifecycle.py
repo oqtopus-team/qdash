@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from qdash_cli.env import update_env_text
-from qdash_cli.runner import CommandResult
+from qdash_cli.domain.env import update_env_text
+from qdash_cli.infra.runner import CommandResult
 
 
 def test_up_starts_and_waits_for_health(harness, installed):
     urls = []
-    harness.ctx.http_ok = lambda url: urls.append(url) or len(urls) >= 3
+    harness.runtime.http_ok = lambda url: urls.append(url) or len(urls) >= 3
     assert harness("up", str(installed)) == 0
-    assert harness.runner.argvs() == [["docker", "compose", "up", "-d"]]
+    assert harness.runner.raw_argvs() == [
+        ["docker", "compose", "-p", "site", "up", "-d"],
+        ["docker", "compose", "-p", "site", "port", "caddy", "80"],
+    ]
     assert harness.runner.calls[0].cwd == installed
     assert urls == ["http://localhost:5714/api/health"] * 3
     assert "QDash is up." in harness.out
@@ -20,20 +23,20 @@ def test_up_uses_ui_port_not_client_url(harness, installed):
         update_env_text(env.read_text(), {"UI_PORT": "8080", "CLIENT_URL": "https://x.example"})
     )
     urls = []
-    harness.ctx.http_ok = lambda url: urls.append(url) or True
+    harness.runtime.http_ok = lambda url: urls.append(url) or True
     assert harness("up", str(installed)) == 0
     assert urls == ["http://localhost:8080/api/health"]
 
 
 def test_up_no_wait_skips_health(harness, installed):
-    harness.ctx.http_ok = lambda _url: False
+    harness.runtime.http_ok = lambda _url: False
     assert harness("up", "--no-wait", str(installed)) == 0
 
 
 def test_up_timeout_reports_logs_and_hints(harness, installed):
     clock = iter(range(0, 1000, 5))
-    harness.ctx.monotonic = lambda: float(next(clock))
-    harness.ctx.http_ok = lambda _url: False
+    harness.runtime.monotonic = lambda: float(next(clock))
+    harness.runtime.http_ok = lambda _url: False
     harness.runner.results[("docker", "compose", "logs")] = CommandResult(
         0, "api-1 | Running migration 0042\napi-1 | Traceback (most recent call last):\n"
     )

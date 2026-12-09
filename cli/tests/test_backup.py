@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import stat
 
-from qdash_cli.runner import CommandResult
+from qdash_cli.infra.runner import CommandResult
 
 STAMP = "20261209-133005"
 
@@ -29,8 +29,7 @@ def test_backup_copies_settings_and_dumps_mongo(harness, installed):
     assert (target / "mongo.archive.gz").read_bytes() == b"archive"
     assert stat.S_IMODE(target.stat().st_mode) == 0o700
     assert stat.S_IMODE((target / ".env").stat().st_mode) == 0o600
-    [call] = harness.runner.calls
-    assert call.kind == "to_file"
+    [call] = [c for c in harness.runner.calls if c.kind == "to_file"]
     assert call.argv[:7] == ["docker", "compose", "exec", "-T", "mongo", "sh", "-c"]
     assert "--archive --gzip" in call.argv[7]
     assert "$MONGO_INITDB_ROOT_PASSWORD" in call.argv[7]

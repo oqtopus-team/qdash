@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from qdash_cli.env import (
+from qdash_cli.domain.env import (
     compose_profiles,
     expand,
     format_value,
@@ -127,3 +127,19 @@ def test_update_env_text_updates_every_duplicate_assignment():
 @pytest.mark.parametrize("value", ["C:\\", "a\\\\", 'x\\"', '\\"q"\\', "plain\\"])
 def test_format_value_round_trips_backslashes(value):
     assert parse_env(f"K={format_value(value)}\nNEXT=1\n") == {"K": value, "NEXT": "1"}
+
+
+def test_expand_dash_default_applies_only_when_unset():
+    env = {"SET_EMPTY": "", "SET": "v"}
+    assert expand("${SET_EMPTY-fallback}", env) == ""
+    assert expand("${SET_EMPTY:-fallback}", env) == "fallback"
+    assert expand("${UNSET-fallback}", env) == "fallback"
+    assert expand("${UNSET:-fallback}", env) == "fallback"
+    assert expand("${SET-fallback}", env) == "v"
+
+
+@pytest.mark.parametrize(
+    "value", ["\u00b2", "5714\u00b2", "\u0665\u0667\u0661\u0664", "\uff11\uff12\uff13"]
+)
+def test_parse_port_rejects_non_ascii_digits(value):
+    assert parse_port(value) is None

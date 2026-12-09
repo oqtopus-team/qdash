@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import compose_ls
 
-from qdash_cli.runner import CommandResult
+from qdash_cli.infra.runner import CommandResult
 
 
 @pytest.fixture
@@ -28,8 +28,7 @@ def host(harness, tmp_path):
         ("lab-a", "running(9)", tmp_path / "lab-a" / "compose.yaml"),
         ("bare", "running(1)", bare / "compose.yaml"),
     )
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     return tmp_path
 
 
@@ -73,8 +72,7 @@ def test_list_alias(harness, host):
 def test_ls_empty_state(harness):
     assert harness("ls") == 0
     assert harness.out == "No QDash installations found. Create one with `qdash init`.\n"
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     assert harness("ls", "--json") == 0
     assert json.loads(harness.out) == []
 

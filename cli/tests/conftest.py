@@ -1,27 +1,42 @@
 from __future__ import annotations
 
-import io
 import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
+from typer.testing import CliRunner
 
-from qdash_cli.context import CliContext
-from qdash_cli.main import run
-from qdash_cli.runner import CommandResult
+from qdash_cli.cli.app import AppState, app
+from qdash_cli.infra.runner import CommandResult
+from qdash_cli.infra.runtime import RuntimeContext
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+FIXED_NOW = datetime(2026, 12, 9, 13, 30, 5, tzinfo=UTC)
+
+
+def without_project(argv: Sequence[str]) -> list[str]:
+    """Drop ``-p NAME`` after ``docker compose``, so results match on the subcommand."""
+    if list(argv[:3]) == ["docker", "compose", "-p"]:
+        return ["docker", "compose", *argv[4:]]
+    return list(argv)
+
 
 @dataclass
 class Call:
-    argv: list[str]
+    """One command; ``argv`` omits ``-p NAME``, which ``raw`` keeps."""
+
+    raw: list[str]
     cwd: Path | None
     kind: str
+
+    @property
+    def argv(self) -> list[str]:
+        return without_project(self.raw)
 
 
 @dataclass
@@ -34,8 +49,9 @@ class FakeRunner:
     calls: list[Call] = field(default_factory=list)
 
     def _result(self, argv: Sequence[str]) -> CommandResult:
+        key = without_project(argv)
         for prefix in sorted(self.results, key=len, reverse=True):
-            if tuple(argv[: len(prefix)]) == prefix:
+            if tuple(key[: len(prefix)]) == prefix:
                 return self.results[prefix]
         return CommandResult(0)
 
@@ -61,43 +77,58 @@ class FakeRunner:
     def argvs(self) -> list[list[str]]:
         return [call.argv for call in self.calls]
 
+    def raw_argvs(self) -> list[list[str]]:
+        return [call.raw for call in self.calls]
+
+
+def make_runtime(runner: FakeRunner) -> RuntimeContext:
+    return RuntimeContext(
+        runner=runner,
+        port_in_use=lambda _port: False,
+        http_ok=lambda _url: True,
+        sleep=lambda _seconds: None,
+        now=lambda: FIXED_NOW,
+        environ={},
+    )
+
 
 @dataclass
 class Harness:
-    ctx: CliContext
+    """Invokes the Typer app; output accumulates until ``reset``."""
+
+    runtime: RuntimeContext
     runner: FakeRunner
-    stdin: io.StringIO
-    stdout: io.StringIO
-    stderr: io.StringIO
+    is_tty: bool = False
+    input: str = ""
+    stdout_parts: list[str] = field(default_factory=list)
+    stderr_parts: list[str] = field(default_factory=list)
 
     def __call__(self, *argv: str) -> int:
-        return run(argv, self.ctx)
+        result = CliRunner().invoke(
+            app,
+            list(argv),
+            input=self.input,
+            # Wide enough that Rich tables never fold long temporary paths.
+            env={"COLUMNS": "400"},
+            catch_exceptions=False,
+            obj=AppState(runtime=self.runtime, is_tty=self.is_tty),
+            prog_name="qdash",
+        )
+        self.stdout_parts.append(result.stdout)
+        self.stderr_parts.append(result.stderr)
+        return result.exit_code
 
     @property
     def out(self) -> str:
-        return self.stdout.getvalue()
+        return "".join(self.stdout_parts)
 
     @property
     def err(self) -> str:
-        return self.stderr.getvalue()
+        return "".join(self.stderr_parts)
 
-
-@pytest.fixture
-def harness() -> Harness:
-    runner = FakeRunner()
-    stdin, stdout, stderr = io.StringIO(), io.StringIO(), io.StringIO()
-    ctx = CliContext(
-        stdin=stdin,
-        stdout=stdout,
-        stderr=stderr,
-        runner=runner,
-        is_tty=False,
-        http_ok=lambda _url: True,
-        port_in_use=lambda _port: False,
-        sleep=lambda _seconds: None,
-        now=lambda: datetime(2026, 12, 9, 13, 30, 5, tzinfo=UTC),
-    )
-    return Harness(ctx, runner, stdin, stdout, stderr)
+    def reset(self) -> None:
+        self.stdout_parts.clear()
+        self.stderr_parts.clear()
 
 
 def compose_ls(*entries: tuple[str, str, Path | str]) -> CommandResult:
@@ -110,11 +141,25 @@ def compose_ls(*entries: tuple[str, str, Path | str]) -> CommandResult:
 
 
 @pytest.fixture
+def runner() -> FakeRunner:
+    return FakeRunner()
+
+
+@pytest.fixture
+def runtime(runner: FakeRunner) -> RuntimeContext:
+    return make_runtime(runner)
+
+
+@pytest.fixture
+def harness(runtime: RuntimeContext, runner: FakeRunner) -> Harness:
+    return Harness(runtime, runner)
+
+
+@pytest.fixture
 def installed(harness: Harness, tmp_path: Path) -> Path:
     """An installation created with ``qdash init --local``."""
     target = tmp_path / "site"
     assert harness("init", "--local", str(target)) == 0
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     harness.runner.calls.clear()
     return target

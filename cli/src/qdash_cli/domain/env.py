@@ -20,7 +20,9 @@ _ASSIGNMENT = re.compile(
 )
 # A commented-out assignment such as "# CONFIG_PATH=./qubex-config".
 _COMMENTED = re.compile(r"^\s*#\s*(?P<key>[A-Za-z_][A-Za-z0-9_]*)=")
-_INTERPOLATION = re.compile(r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?::?-(?P<default>[^}]*))?\}")
+_INTERPOLATION = re.compile(
+    r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?P<op>:?-)(?P<default>[^}]*))?\}"
+)
 _UNESCAPE = re.compile(r'\\(["\\])')
 _NEEDS_QUOTES = re.compile(r"[\s#'\"$\\]")
 
@@ -74,13 +76,33 @@ def format_value(value: str, quote: str | None = None) -> str:
     return f'"{escaped}"'
 
 
-def update_env_text(text: str, updates: Mapping[str, str]) -> str:
+def env_quotes(text: str) -> dict[str, str | None]:
+    """Return the quote character of each key's effective assignment, or None if unquoted."""
+    quotes: dict[str, str | None] = {}
+    for line in text.splitlines():
+        match = _ASSIGNMENT.match(line)
+        if match is None or line.lstrip().startswith("#"):
+            continue
+        quotes[match["key"]] = _parse_value(match["rest"])[1]
+    return quotes
+
+
+def update_env_text(
+    text: str,
+    updates: Mapping[str, str],
+    quotes: Mapping[str, str | None] | None = None,
+) -> str:
     """Set each key in ``updates``, keeping every other line as it is.
 
     Every active assignment of a key is replaced in place and keeps its quoting, so no
     stale duplicate survives. A key that is only present as a commented-out assignment is
     uncommented there. Any other key is appended.
+
+    ``quotes`` overrides the quoting per key. Pass the quotes a value was read with, from
+    :func:`env_quotes`, to keep its meaning: Compose interpolates ``$`` in double-quoted
+    and unquoted values but not in single-quoted ones.
     """
+    chosen = dict(quotes or {})
     pending = dict(updates)
     lines = text.splitlines(keepends=True)
     for index, line in enumerate(lines):
@@ -88,7 +110,7 @@ def update_env_text(text: str, updates: Mapping[str, str]) -> str:
         if match is None or line.lstrip().startswith("#") or match["key"] not in updates:
             continue
         key = match["key"]
-        quote = _parse_value(match["rest"])[1]
+        quote = chosen[key] if key in chosen else _parse_value(match["rest"])[1]
         newline = "\n" if line.endswith("\n") else ""
         lines[index] = f"{match['lead']}{key}={format_value(updates[key], quote)}{newline}"
         pending.pop(key, None)
@@ -98,23 +120,31 @@ def update_env_text(text: str, updates: Mapping[str, str]) -> str:
             continue
         key = match["key"]
         newline = "\n" if line.endswith("\n") else ""
-        lines[index] = f"{key}={format_value(pending.pop(key))}{newline}"
+        lines[index] = f"{key}={format_value(pending.pop(key), chosen.get(key))}{newline}"
     if pending:
         if lines and not lines[-1].endswith("\n"):
             lines[-1] += "\n"
-        lines.extend(f"{key}={format_value(value)}\n" for key, value in pending.items())
+        lines.extend(
+            f"{key}={format_value(value, chosen.get(key))}\n" for key, value in pending.items()
+        )
     return "".join(lines)
 
 
 def expand(value: str, env: Mapping[str, str]) -> str:
-    """Expand ``${NAME}``, ``${NAME:-default}``, and ``${NAME-default}`` from ``env``."""
+    """Expand ``${NAME}``, ``${NAME:-default}``, and ``${NAME-default}`` from ``env``.
+
+    As in Compose, ``:-`` uses the default when NAME is unset or empty, and ``-`` only
+    when NAME is unset.
+    """
 
     def substitute(match: re.Match[str]) -> str:
-        current = env.get(match["name"], "")
-        default = match["default"]
-        if current == "" and default is not None:
-            return str(default)
-        return current
+        name = str(match["name"])
+        operator = match["op"]
+        if operator == ":-" and env.get(name, "") == "":
+            return str(match["default"])
+        if operator == "-" and name not in env:
+            return str(match["default"])
+        return env.get(name, "")
 
     return _INTERPOLATION.sub(substitute, value)
 
@@ -132,7 +162,8 @@ def placeholder_keys(env: Mapping[str, str]) -> list[str]:
 def parse_port(value: str) -> int | None:
     """Return ``value`` as a TCP port, or None when it is not an integer in 1..65535."""
     text = value.strip()
-    if not text.isdigit():
+    # isdigit() alone accepts characters such as "²" that int() rejects.
+    if not (text.isascii() and text.isdigit()):
         return None
     port = int(text)
     return port if 1 <= port <= 65535 else None

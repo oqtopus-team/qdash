@@ -8,8 +8,19 @@ authors = [
     {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
 ]
 requires-python = ">=3.11"
-# Standard library only, so `uvx` and `uv tool install` need nothing beyond this wheel.
-dependencies = []
+dependencies = [
+    "pydantic>=2.7.0",
+    "rich>=13.0.0",
+    "typer>=0.15.0",
+]
+
+[dependency-groups]
+# Pinned like the repository root's dev group.
+dev = [
+    "pytest==9.0.3",
+    "ruff==0.15.14",
+    "ty==1.0.0",
+]
 
 [project.scripts]
 qdash = "qdash_cli.main:entrypoint"
@@ -22,8 +33,20 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/qdash_cli"]
 
-# Ruff and ty read the repository-root configuration. pytest reads this section when the
-# tests run as `uv run pytest cli/tests` from the repository root.
+# Ruff reads the repository-root configuration. ty and pytest read the sections below;
+# run them in this project's environment: `uv run --project cli ty check --project cli`.
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.ty.src]
+exclude = ["scripts"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

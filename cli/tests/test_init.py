@@ -5,9 +5,9 @@ import stat
 
 from conftest import compose_ls
 
-from qdash_cli.env import parse_env
-from qdash_cli.runner import CommandResult
-from qdash_cli.templates import compose_template
+from qdash_cli.domain.env import parse_env
+from qdash_cli.infra.runner import CommandResult
+from qdash_cli.infra.templates import compose_template
 
 
 def _mode(path):
@@ -102,9 +102,8 @@ def test_init_rejects_unknown_profile(harness, tmp_path):
 
 
 def test_init_interactive_prompts(harness, tmp_path):
-    harness.ctx.is_tty = True
-    harness.stdin.write("lab\nbogus\nfake\n0\n9000\n\n2.0.0\nroot-admin\nagent\n")
-    harness.stdin.seek(0)
+    harness.is_tty = True
+    harness.input = "lab\nbogus\nfake\n0\n9000\n\n2.0.0\nroot-admin\nagent\n"
     assert harness("init", str(tmp_path)) == 0
     env = parse_env((tmp_path / ".env").read_text())
     assert env["ENV"] == "lab"
@@ -157,7 +156,7 @@ def test_init_in_current_directory_uses_default_name(harness, tmp_path, monkeypa
 
 def test_init_picks_next_free_port(harness, tmp_path):
     busy = {5714, 5715}
-    harness.ctx.port_in_use = lambda port: port in busy
+    harness.runtime.port_in_use = lambda port: port in busy
     assert harness("init", "--local", str(tmp_path)) == 0
     assert parse_env((tmp_path / ".env").read_text())["UI_PORT"] == "5716"
     assert "Port 5714 was busy, so UI_PORT is 5716." in harness.out
@@ -170,14 +169,14 @@ def test_init_keeps_default_port_when_free(harness, tmp_path):
 
 
 def test_init_warns_when_every_scanned_port_is_busy(harness, tmp_path):
-    harness.ctx.port_in_use = lambda _port: True
+    harness.runtime.port_in_use = lambda _port: True
     assert harness("init", "--local", str(tmp_path)) == 0
     assert parse_env((tmp_path / ".env").read_text())["UI_PORT"] == "5714"
     assert "5714-5813 are all in use" in harness.err
 
 
 def test_init_explicit_busy_port_warns_but_succeeds(harness, tmp_path):
-    harness.ctx.port_in_use = lambda port: port == 8080
+    harness.runtime.port_in_use = lambda port: port == 8080
     assert harness("init", "--local", "--port", "8080", str(tmp_path)) == 0
     assert parse_env((tmp_path / ".env").read_text())["UI_PORT"] == "8080"
     assert "warning: port 8080 is in use" in harness.err
@@ -208,9 +207,8 @@ def test_init_skips_collision_check_without_docker(harness, tmp_path):
 
 
 def test_init_interactive_rejects_invalid_name(harness, tmp_path):
-    harness.ctx.is_tty = True
-    harness.stdin.write("Bad Name\nlab\n\n\n\n\n\n\n")
-    harness.stdin.seek(0)
+    harness.is_tty = True
+    harness.input = "Bad Name\nlab\n\n\n\n\n\n\n"
     assert harness("init", str(tmp_path / "x")) == 0
     assert parse_env((tmp_path / "x" / ".env").read_text())["ENV"] == "lab"
     assert "lowercase letters" in harness.err

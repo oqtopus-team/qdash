@@ -4,8 +4,8 @@ import shlex
 
 import pytest
 
-from qdash_cli.env import parse_env, update_env_text
-from qdash_cli.runner import CommandResult
+from qdash_cli.domain.env import parse_env, update_env_text
+from qdash_cli.infra.runner import CommandResult
 
 
 def _env(installed):
@@ -21,7 +21,7 @@ def test_upgrade_dry_run_changes_nothing(harness, installed):
     assert "QDASH_VERSION: latest -> 1.2.3" in harness.out
     assert "MONGO_VERSION: 9.0.8 (unchanged" in harness.out
     assert "-QDASH_VERSION=latest +QDASH_VERSION=1.2.3" in harness.out
-    assert "docker compose pull" in harness.out
+    assert "docker compose -p site pull" in harness.out
 
 
 def test_upgrade_backs_up_updates_and_restarts(harness, installed):
@@ -34,11 +34,13 @@ def test_upgrade_backs_up_updates_and_restarts(harness, installed):
     backups = list((installed / "backups").iterdir())
     assert len(backups) == 1
     assert parse_env((backups[0] / ".env").read_text())["QDASH_VERSION"] == "latest"
-    kinds = [(call.kind, call.argv[:3]) for call in harness.runner.calls]
+    kinds = [(call.kind, call.argv[2]) for call in harness.runner.calls]
     assert kinds == [
-        ("to_file", ["docker", "compose", "exec"]),
-        ("interactive", ["docker", "compose", "pull"]),
-        ("interactive", ["docker", "compose", "up"]),
+        ("run", "ps"),
+        ("to_file", "exec"),
+        ("interactive", "pull"),
+        ("interactive", "up"),
+        ("run", "port"),
     ]
     assert "Upgraded QDash from latest to 1.2.3." in harness.out
 
@@ -60,8 +62,8 @@ def test_upgrade_pull_failure_restores_env(harness, installed):
 
 def test_upgrade_health_failure_prints_rollback(harness, installed):
     clock = iter(range(0, 1000, 10))
-    harness.ctx.monotonic = lambda: float(next(clock))
-    harness.ctx.http_ok = lambda _url: False
+    harness.runtime.monotonic = lambda: float(next(clock))
+    harness.runtime.http_ok = lambda _url: False
     assert harness("upgrade", "--to", "1.2.3", "--timeout", "15", str(installed)) == 1
     assert "To roll back:" in harness.err
     assert "QDASH_VERSION=latest" in harness.err
@@ -75,7 +77,7 @@ def test_upgrade_aborts_when_backup_fails(harness, installed):
     harness.runner.results[("docker", "compose", "exec")] = CommandResult(1, stderr="mongo is down")
     assert harness("upgrade", "--to", "1.2.3", str(installed)) == 1
     assert (installed / ".env").read_text() == before
-    assert [c.kind for c in harness.runner.calls] == ["to_file"]
+    assert [c.kind for c in harness.runner.calls] == ["run", "to_file"]
 
 
 def test_upgrade_requires_mongo_version(harness, installed):
@@ -112,13 +114,13 @@ def test_upgrade_interrupted_pull_restores_env(harness, installed, monkeypatch):
 def test_upgrade_rollback_help_quotes_paths(harness, tmp_path, skip_backup):
     site = tmp_path / "my qdash"
     assert harness("init", "--local", str(site)) == 0
-    harness.ctx.http_ok = lambda _url: False
+    harness.runtime.http_ok = lambda _url: False
     clock = iter(range(0, 1000, 10))
-    harness.ctx.monotonic = lambda: float(next(clock))
+    harness.runtime.monotonic = lambda: float(next(clock))
     extra = ["--skip-backup"] if skip_backup else []
     assert harness("upgrade", "--to", "1.2.3", "--timeout", "15", *extra, str(site)) == 1
     assert f"qdash up {shlex.quote(str(site))}" in harness.err
     if not skip_backup:
         [backup] = (site / "backups").iterdir()
         assert f"(cd {shlex.quote(str(site))} && " in harness.err
-        assert f"< {shlex.quote(str(backup / 'mongo.archive.gz'))})" in harness.err
+        assert f"< {shlex.quote(str(backup / 'mongo.archive.gz'))}\n" in harness.err

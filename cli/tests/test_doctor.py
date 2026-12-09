@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from conftest import compose_ls
 
-from qdash_cli.env import update_env_text
-from qdash_cli.runner import CommandResult
+from qdash_cli.domain.env import update_env_text
+from qdash_cli.infra.runner import CommandResult
 
 
 def _set(installed, **values):
@@ -32,7 +33,7 @@ def test_doctor_passes_on_fresh_local_install(harness, installed):
 
 def test_doctor_table_output(harness, installed):
     assert harness("doctor", str(installed)) == 0
-    assert "OK    secrets" in harness.out
+    assert re.search(r"^OK +secrets +no change-me placeholders$", harness.out, re.MULTILINE)
     assert "All checks passed." in harness.out
 
 
@@ -77,13 +78,12 @@ def test_doctor_reports_missing_mongo_version_and_bad_port(harness, installed):
 
 def test_doctor_busy_port_without_docker_daemon_warns_and_strict_fails(harness, installed):
     harness.runner.results[("docker", "info")] = CommandResult(1)
-    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runtime.port_in_use = lambda port: port == 5714
     checks = _checks(harness, str(installed))[1]
     assert checks["UI_PORT"]["status"] == "warn"
     assert "owner is unknown" in checks["UI_PORT"]["detail"]
     assert ["docker", "compose", "ls", "--all", "--format", "json"] not in harness.runner.argvs()
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     harness.runner.results[("docker", "info")] = CommandResult(0, "29\n")
     harness.runner.results[("docker", "compose", "ls")] = CommandResult(1)
     code, checks = _checks(harness, "--strict", str(installed))
@@ -100,12 +100,10 @@ def test_doctor_checks_qubex_config(harness, installed):
     _set(installed, DEFAULT_BACKEND="qubex")
     assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "warn"
     (installed / "qubex-config" / "system.yaml").write_text("{}")
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "ok"
     _set(installed, CONFIG_PATH="./missing")
-    harness.stdout.seek(0)
-    harness.stdout.truncate()
+    harness.reset()
     assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "fail"
 
 
@@ -126,14 +124,16 @@ def test_doctor_reports_unreachable_daemon(harness, installed):
 
 def test_doctor_runs_compose_config(harness, installed):
     harness.runner.results[("docker", "compose", "config")] = CommandResult(
-        1, stderr="WARN x\nrequired variable MONGO_VERSION is missing a value\n"
+        1, stderr='WARN x\nunexpected character "s3cret" in variable name\n'
     )
     code, checks = _checks(harness, str(installed))
     assert code == 1
-    assert (
-        checks["compose config"]["detail"] == "required variable MONGO_VERSION is missing a value"
+    # Compose's own message can quote .env text such as a secret, so it is not repeated.
+    assert checks["compose config"]["detail"] == (
+        "compose.yaml or .env failed validation; run 'docker compose config' locally to inspect"
     )
-    assert ["docker", "compose", "config", "--quiet"] in harness.runner.argvs()
+    assert "s3cret" not in harness.out
+    assert ["docker", "compose", "-p", "site", "config", "--quiet"] in harness.runner.raw_argvs()
 
 
 def test_doctor_env_name_ok(harness, installed):
@@ -172,7 +172,7 @@ def test_doctor_accepts_own_registered_project(harness, installed):
 
 
 def _running_here(harness, installed, port_output=None):
-    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runtime.port_in_use = lambda port: port == 5714
     harness.runner.results[("docker", "compose", "ls")] = compose_ls(
         ("site", "running(9)", installed / "compose.yaml")
     )
@@ -196,7 +196,7 @@ def test_doctor_port_used_by_this_running_installation(harness, installed, publi
 
 
 def test_doctor_port_used_by_something_else(harness, installed, tmp_path):
-    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runtime.port_in_use = lambda port: port == 5714
     harness.runner.results[("docker", "compose", "ls")] = compose_ls(
         ("site", "exited(9)", installed / "compose.yaml"),
         ("other", "running(9)", tmp_path / "other" / "compose.yaml"),
@@ -234,7 +234,7 @@ def test_doctor_env_registered_without_config_files_warns(harness, installed):
 
 
 def test_doctor_malformed_compose_ls_does_not_claim_ownership(harness, installed):
-    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runtime.port_in_use = lambda port: port == 5714
     harness.runner.results[("docker", "compose", "ls")] = CommandResult(0, "not json")
     checks = _checks(harness, str(installed))[1]
     assert checks["ENV"]["status"] == "ok"
