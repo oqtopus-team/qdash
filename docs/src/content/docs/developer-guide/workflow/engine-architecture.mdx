@@ -99,6 +99,43 @@ Implement a task under `src/qdash/workflow/calibtasks/`, register it in the back
 and test input resolution, validation, persistence, and failure handling. Keep hardware calls
 in the run phase and publication policy in the engine.
 
+## Add a custom task outside the package
+
+A lab-specific task can live outside the built-in package. List its directories in
+`CALIB_TASKS_EXTRA_PATHS`, separated by `:`, for both the API and the worker. Each directory
+mirrors the built-in layout, `<backend>/**/<module>.py`, and needs no `__init__.py`:
+
+```text
+/app/plugins/calibtasks/
+  qubex/
+    lab/check_lab_rabi.py   # class CheckLabRabi(QubexTask): name = "CheckLabRabi"
+```
+
+Importing `qdash.workflow.calibtasks` registers the built-in tasks, then calls `load_custom_tasks`
+in `calibtasks/extensions.py`, then routes the fake backend's borrowed tasks to the current qubex
+classes. The loader follows these rules:
+
+- Directories load in the listed order, and the modules of a backend directory in relative path
+  order. A task with the backend and name of a registered task replaces it, built-in or custom,
+  and the replacement is logged; the last definition in that order wins, even when an earlier
+  module imports a later one.
+- Each directory imports as its own package, `_qdash_calibtasks_ext_<hash>`, so its modules never
+  collide with `qdash.workflow.calibtasks.*` and can import their siblings relatively.
+- Directories and modules load only when their names are public Python identifiers, so
+  `_helpers.py`, `_internal/`, and `my-task.py` are skipped. A missing directory, or a module that
+  fails to import, is logged and skipped; the failed module's registrations are rolled back, and
+  a sibling it imported loads again on its own turn.
+- Loading twice imports nothing new.
+
+The API catalog parses the same directories from source, without importing them or reading a
+`task_catalog.json`, and overlays them on the built-in manifest with the same rules, so a new
+backend directory adds a backend. A custom task
+appears only in the catalog of the directory it sits in, so keep each class under the directory
+of its `backend`. Add the task name to `config/app/backend.yaml` to enable it.
+`CALIB_TASKS_PATH` remains the legacy mode that replaces the whole task package.
+The loader is tested in `tests/qdash/workflow/calibtasks/test_extensions.py` and the catalog
+overlay in `tests/qdash/api/services/test_task_file_service_extra_paths.py`.
+
 ## Document a calibration task
 
 Declare `TaskDocumentation` with a required `description` and optional `when_to_use` and
