@@ -108,8 +108,9 @@ class Harness:
             app,
             list(argv),
             input=self.input,
-            # Wide enough that Rich tables never fold long temporary paths.
-            env={"COLUMNS": "400"},
+            # Wide enough that Rich tables never fold long temporary paths, and colorless
+            # so CI runners (where Rich enables ANSI colors under GITHUB_ACTIONS) match local runs.
+            env={"COLUMNS": "400", "NO_COLOR": "1", "FORCE_COLOR": "", "TERM": "dumb"},
             catch_exceptions=False,
             obj=AppState(runtime=self.runtime, is_tty=self.is_tty),
             prog_name="qdash",
