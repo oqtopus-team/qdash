@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.schemas.agent_session import (
     AgentSessionResponse,
@@ -22,12 +20,12 @@ from qdash.api.services.agent_session_gate import (
     admit_calibration_child,
     end_notification_update,
     expire_session_if_due,
-    given,
     in_flight_operations,
     load_agent_session,
     materialize_pending_action,
     materialize_pending_intervention,
     reject_calibration_child,
+    session_repo,
     settle_calibration_admission,
     to_bson,
 )
@@ -45,13 +43,12 @@ from qdash.datamodel.calibration_session import (
     CalibrationChildKind,
     CalibrationRunKind,
 )
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.agent_session import AgentSessionRecord
 from qdash.repository.calibration_run import (
     automatic_objective,
     insert_or_load_automatic_session,
 )
+from qdash.repository.chip import MongoChipRepository
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import (
@@ -72,8 +69,7 @@ def create_session(
     notifications_enabled: bool,
 ) -> AgentSessionResponse:
     """Create an immutable authorization scope for one local agent."""
-    chip = ChipDocument.find_one({"project_id": project_id, "chip_id": body.chip_id}).run()
-    if chip is None:
+    if not MongoChipRepository().exists(project_id, body.chip_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Chip '{body.chip_id}' not found",
@@ -130,7 +126,7 @@ def create_session(
     )
     try:
         timestamp = now()
-        doc = AgentSessionDocument(
+        doc = AgentSessionRecord(
             session_id=session_id,
             project_id=project_id,
             chip_id=body.chip_id,
@@ -158,16 +154,15 @@ def create_session(
             reservation_id=reservation.reservation_id,
         )
         raise
-    try:
-        doc.insert()
-    except DuplicateKeyError:
-        # Not written: nothing can run in it.
-        calibration.release_child(
+    # A duplicate is not written, so nothing can run in it: its reservation is released.
+    session_repo.insert(
+        doc,
+        on_duplicate=lambda: calibration.release_child(
             project_id=project_id,
             calibration_session_id=calibration_session_id,
             reservation_id=reservation.reservation_id,
-        )
-        raise
+        ),
+    )
     # Any other insert failure leaves the reservation pending: whether the session was
     # written is unknown, and a close reports it until it is found or acknowledged. A
     # session written meanwhile stays unadmitted until a load decides it.
@@ -214,12 +209,8 @@ def list_sessions(
     its expiry is reported as ``expired`` and a pause a crash left half written is
     finished before its status is filtered.
     """
-    query: dict[str, Any] = {"project_id": project_id}
-    if given(chip_id):
-        query["chip_id"] = chip_id
-    if given(created_by):
-        query["created_by"] = created_by
     wanted = set(statuses or [])
+    stored: set[str] = set()
     if wanted:
         stored = {wanted_status.value for wanted_status in wanted}
         if AgentSessionStatus.EXPIRED in wanted:
@@ -228,12 +219,12 @@ def list_sessions(
                 AgentSessionStatus.ACTIVE.value,
                 AgentSessionStatus.WAITING_FOR_HUMAN.value,
             }
-        query["status"] = {"$in": sorted(stored)}
-    docs = (
-        AgentSessionDocument.find(query)
-        .sort([("created_at", SortDirection.DESCENDING)])
-        .limit(LIST_SESSIONS_SCAN_LIMIT)
-        .run()
+    docs = session_repo.list_newest(
+        project_id,
+        chip_id=chip_id,
+        created_by=created_by,
+        statuses=stored,
+        limit=LIST_SESSIONS_SCAN_LIMIT,
     )
     items: list[AgentSessionResponse] = []
     for doc in docs:
@@ -294,29 +285,22 @@ def stop_session(
             status_before=session.status,
             state_version=session.state_version + 1,
         )
-        updated = AgentSessionDocument.get_collection().find_one_and_update(
-            {
-                "project_id": project_id,
-                "session_id": session_id,
-                "status": session.status.value,
-                "state_version": session.state_version,
+        updated = session_repo.advance_state(
+            project_id,
+            session_id,
+            expect={"status": session.status.value, "state_version": session.state_version},
+            fields={
+                "status": AgentSessionStatus.CANCELLED.value,
+                "active_intervention_id": None,
+                "updated_at": timestamp,
+                "stop": to_bson(record.model_dump()),
+                # The end message is stored by the same update that ends the session.
+                **end_notification_update(
+                    session, AgentSessionLifecycleEvent.CANCELLED, actor=username
+                ),
             },
-            {
-                "$set": {
-                    "status": AgentSessionStatus.CANCELLED.value,
-                    "active_intervention_id": None,
-                    "updated_at": timestamp,
-                    "stop": to_bson(record.model_dump()),
-                    # The end message is stored by the same update that ends the session.
-                    **end_notification_update(
-                        session, AgentSessionLifecycleEvent.CANCELLED, actor=username
-                    ),
-                },
-                "$inc": {"state_version": 1},
-            },
-            return_document=ReturnDocument.AFTER,
         )
-        if updated is not None:
+        if updated:
             outcome = "stopped"
             break
         # Another write changed the session first; decide again on what it stored.

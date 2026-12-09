@@ -8,14 +8,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 
 from qdash.api.dependencies import get_user_repository
-from qdash.api.lib.auth import get_current_active_user
+from qdash.api.lib.auth import CurrentUserDep
 from qdash.api.schemas.agent_preferences import (
     AgentPreferences,
     AgentPreferencesUpdate,
     AgentSkillList,
     AgentSystemPrompt,
 )
-from qdash.api.schemas.auth import User
 from qdash.api.services import pi_chat
 from qdash.repository import MongoUserRepository
 
@@ -30,7 +29,7 @@ logger = logging.getLogger(__name__)
     operation_id="getAgentPreferences",
 )
 def get_agent_preferences(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     users: Annotated[MongoUserRepository, Depends(get_user_repository)],
 ) -> AgentPreferences:
     """The instructions this user added to their chats."""
@@ -46,7 +45,7 @@ def get_agent_preferences(
 )
 def update_agent_preferences(
     body: AgentPreferencesUpdate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     users: Annotated[MongoUserRepository, Depends(get_user_repository)],
 ) -> AgentPreferences:
     """Replace this user's chat instructions; an empty text clears them."""
@@ -66,7 +65,7 @@ def update_agent_preferences(
     operation_id="getAgentSystemPrompt",
 )
 async def get_agent_system_prompt(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
 ) -> AgentSystemPrompt:
     """QDash's chat system prompt and this user's instructions as appended to it (read-only)."""
     try:
@@ -84,7 +83,7 @@ async def get_agent_system_prompt(
     operation_id="listAgentSkills",
 )
 async def list_agent_skills(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
 ) -> AgentSkillList:
     """Skills loaded by the Agent runtime; a message starting ``/skill:<name>`` runs one."""
     try:

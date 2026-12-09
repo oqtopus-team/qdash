@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.password_reset_response import PasswordResetResponse
+from ..types.success_response import SuccessResponse
 from ..types.token_response import TokenResponse
 from ..types.user import User
 from ..types.user_with_token import UserWithToken
@@ -241,13 +242,13 @@ class AuthClient:
         )
         return _response.data
 
-    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> typing.Dict[str, str]:
+    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -257,7 +258,7 @@ class AuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -276,7 +277,7 @@ class AuthClient:
 
     def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Change the current user's password.
 
@@ -291,7 +292,7 @@ class AuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -305,7 +306,7 @@ class AuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -635,13 +636,13 @@ class AsyncAuthClient:
         )
         return _response.data
 
-    async def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> typing.Dict[str, str]:
+    async def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -651,7 +652,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -678,7 +679,7 @@ class AsyncAuthClient:
 
     async def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Change the current user's password.
 
@@ -693,7 +694,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -707,7 +708,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples

@@ -22,23 +22,22 @@ from qdash.api.services.agent_parameter_update.evaluations import (
     evaluation_problem,
 )
 from qdash.api.services.agent_parameter_update.evidence import review_evidence
-from qdash.api.services.agent_session_gate import SETTLED_EXECUTION_STATUSES
+from qdash.api.services.agent_session_gate import SETTLED_EXECUTION_STATUSES, commit_repo
 from qdash.datamodel.agent_session import AgentDecisionAssessment, AgentEvaluationMode
-from qdash.dbmodel.agent_parameter_state import (
+from qdash.repository.agent_parameter_state import (
     StoredParameter,
     parameter_matches,
     read_parameter,
 )
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import AgentCandidateResponse
     from qdash.api.services.agent_parameter_update.authority import CandidatesOf, EvaluationsOf
     from qdash.datamodel.agent_session import AgentParameterUpdatePolicy
-    from qdash.dbmodel.agent_session import (
-        AgentActionDocument,
-        AgentDecisionDocument,
-        AgentSessionDocument,
+    from qdash.repository.agent_session import (
+        AgentActionRecord,
+        AgentDecisionRecord,
+        AgentSessionRecord,
     )
 
 
@@ -52,7 +51,7 @@ class CommitGrounds:
 
 def _refuse_outside_grant(
     updates: AgentParameterUpdatePolicy,
-    action: AgentActionDocument,
+    action: AgentActionRecord,
     candidate: AgentCandidateResponse,
     task_name: str,
 ) -> None:
@@ -76,8 +75,8 @@ def _refuse_outside_grant(
 
 
 def _refuse_unsettled_or_superseded(
-    action: AgentActionDocument,
-    session_run_tasks: list[AgentActionDocument],
+    action: AgentActionRecord,
+    session_run_tasks: list[AgentActionRecord],
     task_name: str,
     qid: str,
 ) -> None:
@@ -108,19 +107,17 @@ def _refuse_unsettled_or_superseded(
 
 
 def _refuse_existing_commit(
-    session: AgentSessionDocument,
-    action: AgentActionDocument,
+    session: AgentSessionRecord,
+    action: AgentActionRecord,
     candidate: AgentCandidateResponse,
 ) -> None:
-    existing = AgentCandidateCommitDocument.find_one(
-        {
-            "project_id": session.project_id,
-            "session_id": session.session_id,
-            "action_id": action.action_id,
-            "parameter_name": candidate.parameter_name,
-            "status": {"$in": list(LIVE_COMMIT_STATUSES)},
-        }
-    ).run()
+    existing = commit_repo.find_live(
+        session.project_id,
+        session.session_id,
+        action.action_id,
+        candidate.parameter_name,
+        statuses=LIVE_COMMIT_STATUSES,
+    )
     if existing is not None:
         raise conflict(
             f"Candidate '{candidate.parameter_name}' of action {action.action_id} was already "
@@ -129,8 +126,8 @@ def _refuse_existing_commit(
 
 
 def _grounding_decision(
-    session: AgentSessionDocument, action: AgentActionDocument, decision_id: str
-) -> AgentDecisionDocument:
+    session: AgentSessionRecord, action: AgentActionRecord, decision_id: str
+) -> AgentDecisionRecord:
     """The session creator's explicit, current pass decision that cites ``action``."""
     decisions = session_decisions(session.project_id, session.session_id)
     decision = next((item for item in decisions if item.decision_id == decision_id), None)
@@ -175,7 +172,7 @@ def _grounding_decision(
 
 
 def _supporting_evaluations(
-    session: AgentSessionDocument, action: AgentActionDocument, evaluations_of: EvaluationsOf
+    session: AgentSessionRecord, action: AgentActionRecord, evaluations_of: EvaluationsOf
 ) -> list[EvaluationFacts]:
     """The facts of every evaluation of the result, each of which must support the update.
 
@@ -209,8 +206,8 @@ def _supporting_evaluations(
 
 
 def _unchanged_baseline(
-    session: AgentSessionDocument,
-    action: AgentActionDocument,
+    session: AgentSessionRecord,
+    action: AgentActionRecord,
     candidate: AgentCandidateResponse,
     qid: str,
 ) -> StoredParameter:
@@ -236,11 +233,11 @@ def _unchanged_baseline(
 
 def _commit_evidence(
     *,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     updates: AgentParameterUpdatePolicy,
-    action: AgentActionDocument,
+    action: AgentActionRecord,
     candidate: AgentCandidateResponse,
-    decision: AgentDecisionDocument,
+    decision: AgentDecisionRecord,
     facts: list[EvaluationFacts],
 ) -> dict[str, object]:
     mode = session.policy.evaluation
@@ -304,12 +301,12 @@ def _commit_evidence(
 
 def check_commit(
     *,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     updates: AgentParameterUpdatePolicy,
-    action: AgentActionDocument,
+    action: AgentActionRecord,
     candidate: AgentCandidateResponse,
     decision_id: str,
-    session_run_tasks: list[AgentActionDocument],
+    session_run_tasks: list[AgentActionRecord],
     candidates_of: CandidatesOf,
     evaluations_of: EvaluationsOf,
 ) -> CommitGrounds:
@@ -342,8 +339,8 @@ def check_commit(
 
 
 def check_required_evaluation(
-    session: AgentSessionDocument,
-    action: AgentActionDocument,
+    session: AgentSessionRecord,
+    action: AgentActionRecord,
     evaluations_of: EvaluationsOf,
 ) -> None:
     """Refuse a reviewed commit of a ``required`` session without a supporting evaluation.

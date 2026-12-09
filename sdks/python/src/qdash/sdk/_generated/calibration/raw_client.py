@@ -18,6 +18,7 @@ from ..types.calibration_parameter_delete_response import CalibrationParameterDe
 from ..types.manual_correction_point import ManualCorrectionPoint
 from ..types.manual_edits_response import ManualEditsResponse
 from ..types.manual_parameter_update_response import ManualParameterUpdateResponse
+from ..types.seed_compare_response import SeedCompareResponse
 from ..types.seed_import_response import SeedImportResponse
 from ..types.seed_import_source import SeedImportSource
 from pydantic import ValidationError
@@ -353,7 +354,7 @@ class RawCalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[SeedCompareResponse]:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -402,7 +403,7 @@ class RawCalibrationClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[SeedCompareResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -416,9 +417,9 @@ class RawCalibrationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    SeedCompareResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=SeedCompareResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -971,7 +972,7 @@ class AsyncRawCalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[SeedCompareResponse]:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -1020,7 +1021,7 @@ class AsyncRawCalibrationClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[SeedCompareResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1034,9 +1035,9 @@ class AsyncRawCalibrationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    SeedCompareResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=SeedCompareResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

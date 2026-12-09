@@ -1,5 +1,5 @@
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
@@ -19,7 +19,13 @@ BCRYPT_ROUNDS = 10
 BCRYPT_MAX_PASSWORD_BYTES = 72
 
 # Bearer Token authentication scheme
-bearer_scheme = HTTPBearer(auto_error=False)
+# Routes that depend on this scheme carry it as their OpenAPI security requirement; public
+# routes such as /auth/login declare none.
+bearer_scheme = HTTPBearer(
+    scheme_name="BearerAuth",
+    description="Bearer token authentication. Use the access_token from login response.",
+    auto_error=False,
+)
 
 
 def username_header(x_username: str | None = Header(None, alias="X-Username")) -> str | None:
@@ -203,3 +209,10 @@ def get_admin_user(
             detail="Admin privileges required",
         )
     return user
+
+
+CurrentUserDep = Annotated[User, Depends(get_current_active_user)]
+AdminUserDep = Annotated[User, Depends(get_admin_user)]
+# ``bearer_scheme`` yields None for a missing header, but every route that takes this alias is
+# mounted behind ``get_current_active_user``, which has already refused such a request.
+BearerCredentialsDep = Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)]

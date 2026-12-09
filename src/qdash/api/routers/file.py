@@ -8,7 +8,7 @@ repository.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
@@ -18,10 +18,16 @@ from qdash.api.lib.auth import get_current_active_user
 from qdash.api.schemas.auth import User
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.file import (
+    FileContentResponse,
     FileTreeNode,
+    GitPullResponse,
     GitPushRequest,
+    GitPushResponse,
+    GitStatusResponse,
     SaveFileRequest,
+    SaveFileResponse,
     ValidateFileRequest,
+    ValidateFileResponse,
 )
 from qdash.api.services.file_service import FileService
 
@@ -124,7 +130,7 @@ def _workspace_router(
             500: {"model": OperationErrorDetail, "description": "The file could not be read"},
         },
     )
-    def get_file_content(path: str, service: FileService = service_dep) -> dict[str, Any]:
+    def get_file_content(path: str, service: FileService = service_dep) -> FileContentResponse:
         return service.get_file_content(path)
 
     @workspace.get(
@@ -154,13 +160,14 @@ def _workspace_router(
     )
     def save_file_content(
         request: SaveFileRequest, _current_user: User = user_dep, service: FileService = service_dep
-    ) -> dict[str, str]:
+    ) -> SaveFileResponse:
         return service.save_file_content(request.path, request.content)
 
     @workspace.post(
         f"{prefix}/validate",
         summary="Validate file content (YAML/JSON)",
         operation_id=f"validate{operation_prefix}FileContent",
+        response_model_exclude_unset=True,
         responses={
             400: {"model": Detail, "description": "The file type is not supported"},
             500: {"model": OperationErrorDetail, "description": "The content could not be checked"},
@@ -168,19 +175,20 @@ def _workspace_router(
     )
     def validate_file_content(
         request: ValidateFileRequest, service: FileService = service_dep
-    ) -> dict[str, Any]:
+    ) -> ValidateFileResponse:
         return service.validate_file_content(request.content, request.file_type)
 
     @workspace.get(
         f"{prefix}/git/status",
         summary=f"Get Git status of the {label} directory",
         operation_id=f"get{operation_prefix}GitStatus",
+        response_model_exclude_unset=True,
         responses={
             404: {"model": Detail, "description": "The workspace directory is not found"},
             500: {"model": OperationErrorDetail, "description": "The Git status could not be read"},
         },
     )
-    def get_git_status(service: FileService = service_dep) -> dict[str, Any]:
+    def get_git_status(service: FileService = service_dep) -> GitStatusResponse:
         return service.get_git_status()
 
     @workspace.post(
@@ -196,13 +204,14 @@ def _workspace_router(
     )
     def git_pull(
         _current_user: User = user_dep, service: FileService = service_dep
-    ) -> dict[str, Any]:
+    ) -> GitPullResponse:
         return service.git_pull_config()
 
     @workspace.post(
         f"{prefix}/git/push",
         summary=f"Open a pull request with the {label} changes",
         operation_id=f"gitPush{title}",
+        response_model_exclude_unset=True,
         responses={
             500: {
                 "model": OperationErrorDetail,
@@ -215,7 +224,7 @@ def _workspace_router(
     )
     def git_push(
         request: GitPushRequest, _current_user: User = user_dep, service: FileService = service_dep
-    ) -> dict[str, Any]:
+    ) -> GitPushResponse:
         return service.git_push_config(request.commit_message)
 
     return workspace

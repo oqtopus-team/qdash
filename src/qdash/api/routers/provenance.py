@@ -9,13 +9,10 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from fastapi import APIRouter, HTTPException, Path, Query, status
 
-from qdash.api.dependencies import get_provenance_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-)
+from qdash.api.dependencies.aliases import ProvenanceServiceDep
+from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.provenance import (
     DegradationTrendsResponse,
     ExecutionComparisonResponse,
@@ -28,7 +25,6 @@ from qdash.api.schemas.provenance import (
     RecentChangesResponse,
     RecentExecutionsResponse,
 )
-from qdash.api.services.provenance import ProvenanceService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -41,8 +37,8 @@ logger = logging.getLogger(__name__)
     operation_id="getProvenanceEntity",
 )
 def get_entity(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     entity_id: Annotated[str, Path(description="Entity identifier")],
 ) -> ParameterVersionResponse:
     """Get a specific parameter version by entity ID.
@@ -83,8 +79,8 @@ def get_entity(
     operation_id="getProvenanceLineage",
 )
 def get_lineage(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     entity_id: Annotated[str, Path(description="Entity identifier")],
     max_depth: Annotated[
         int,
@@ -127,8 +123,8 @@ def get_lineage(
     operation_id="getProvenanceActivityLineage",
 )
 def get_activity_lineage(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     execution_id: Annotated[str, Path(description="Execution identifier")],
     task_id: Annotated[str, Path(description="Task identifier within the execution")],
     max_depth: Annotated[
@@ -187,8 +183,8 @@ def get_activity_lineage(
     operation_id="getProvenanceImpact",
 )
 def get_impact(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     entity_id: Annotated[str, Path(description="Entity identifier")],
     max_depth: Annotated[
         int,
@@ -231,8 +227,8 @@ def get_impact(
     operation_id="compareExecutions",
 )
 def compare_executions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     execution_id_before: Annotated[
         str,
         Query(description="First execution ID (before)"),
@@ -278,8 +274,8 @@ def compare_executions(
     operation_id="getParameterHistory",
 )
 def get_parameter_history(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     parameter_name: Annotated[
         str,
         Query(description="Name of the parameter"),
@@ -344,8 +340,8 @@ def get_parameter_history(
     operation_id="getProvenanceStats",
 )
 def get_stats(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
 ) -> ProvenanceStatsResponse:
     """Get provenance statistics for a project.
 
@@ -374,8 +370,8 @@ def get_stats(
     operation_id="getRecentExecutions",
 )
 def get_recent_executions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     limit: Annotated[
         int,
         Query(description="Maximum number of execution IDs to return", ge=1, le=50),
@@ -414,8 +410,8 @@ def get_recent_executions(
     operation_id="getRecentChanges",
 )
 def get_recent_changes(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     limit: Annotated[
         int,
         Query(description="Maximum number of changes to return", ge=1, le=50),
@@ -468,8 +464,8 @@ def get_recent_changes(
     operation_id="getDegradationTrends",
 )
 def get_degradation_trends(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     min_streak: Annotated[
         int,
         Query(description="Minimum consecutive worsening steps", ge=3, le=20),
@@ -522,8 +518,8 @@ def get_degradation_trends(
     operation_id="getRecalibrationRecommendations",
 )
 def get_recalibration_recommendations(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ProvenanceService, Depends(get_provenance_service)],
+    ctx: ProjectContextDep,
+    service: ProvenanceServiceDep,
     entity_id: Annotated[str, Path(description="Entity identifier of changed parameter")],
     max_depth: Annotated[
         int,

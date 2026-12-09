@@ -25,9 +25,9 @@ def test_get_file_content_includes_saved_git_diff_base(tmp_path: Path) -> None:
 
     result = FileService(config_base_path=config_dir).get_file_content("settings.yaml")
 
-    assert result["content"] == "name: after\n"
-    assert result["base_content"] == "name: before\n"
-    assert result["is_saved_change"] is True
+    assert result.content == "name: after\n"
+    assert result.base_content == "name: before\n"
+    assert result.is_saved_change is True
 
 
 def test_get_file_content_marks_untracked_file_as_saved_change(tmp_path: Path) -> None:
@@ -42,8 +42,8 @@ def test_get_file_content_marks_untracked_file_as_saved_change(tmp_path: Path) -
 
     result = FileService(config_base_path=config_dir).get_file_content("new.yaml")
 
-    assert result["base_content"] == ""
-    assert result["is_saved_change"] is True
+    assert result.base_content == ""
+    assert result.is_saved_change is True
 
 
 def test_uses_config_path_from_environment(monkeypatch, tmp_path: Path) -> None:
@@ -410,7 +410,7 @@ def test_workspace_messages_name_the_workspace_and_its_repo_variable(
     plain_dir.mkdir()
     service = FileService(plain_dir, label="knowledge", repo_url_env="KNOWLEDGE_REPO_URL")
 
-    assert service.get_git_status()["message"] == "Knowledge directory is not a Git repository"
+    assert service.get_git_status().message == "Knowledge directory is not a Git repository"
     with pytest.raises(AppError) as exc_info:
         service.git_pull_config()
     assert exc_info.value.detail == "The knowledge Git repository is not configured"
@@ -436,7 +436,7 @@ def test_git_env_marks_the_mount_safe_and_keeps_the_token_out_of_urls(
     assert "s3cret" not in env["GIT_CONFIG_VALUE_1"]
     assert env["QDASH_GIT_TOKEN"] == "s3cret"  # noqa: S105 -- test value
     assert repo.git.environment()["GIT_CONFIG_COUNT"] == "2"
-    assert service.get_git_status()["branch"] in {"main", "master"}
+    assert service.get_git_status().branch in {"main", "master"}
     assert [r.url for r in repo.remotes] == []
 
 

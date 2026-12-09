@@ -6,14 +6,10 @@ import logging
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 
-from qdash.api.dependencies import get_note_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies.aliases import NoteServiceDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.note import (
     ChipNotesSummaryResponse,
     ListNoteEventsResponse,
@@ -21,7 +17,6 @@ from qdash.api.schemas.note import (
     NoteUpsertRequest,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.note import NoteService
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 
 router = APIRouter()
@@ -47,8 +42,8 @@ def upsert_qubit_note(
     chip_id: str,
     qid: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -75,8 +70,8 @@ def upsert_qubit_note(
 def delete_qubit_note(
     chip_id: str,
     qid: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -103,8 +98,8 @@ def create_qubit_note_comment(
     chip_id: str,
     qid: str,
     body: NoteCommentRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -133,8 +128,8 @@ def update_qubit_note_comment(
     qid: str,
     comment_id: str,
     body: NoteCommentRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -164,8 +159,8 @@ def delete_qubit_note_comment(
     chip_id: str,
     qid: str,
     comment_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -195,8 +190,8 @@ def upsert_qubit_metric_note(
     qid: str,
     metric_key: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -225,8 +220,8 @@ def delete_qubit_metric_note(
     chip_id: str,
     qid: str,
     metric_key: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -257,8 +252,8 @@ def upsert_coupling_note(
     chip_id: str,
     coupling_id: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -285,8 +280,8 @@ def upsert_coupling_note(
 def delete_coupling_note(
     chip_id: str,
     coupling_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -313,8 +308,8 @@ def create_coupling_note_comment(
     chip_id: str,
     coupling_id: str,
     body: NoteCommentRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -343,8 +338,8 @@ def update_coupling_note_comment(
     coupling_id: str,
     comment_id: str,
     body: NoteCommentRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -374,8 +369,8 @@ def delete_coupling_note_comment(
     chip_id: str,
     coupling_id: str,
     comment_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -405,8 +400,8 @@ def upsert_coupling_metric_note(
     coupling_id: str,
     metric_key: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -435,8 +430,8 @@ def delete_coupling_metric_note(
     chip_id: str,
     coupling_id: str,
     metric_key: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -465,8 +460,8 @@ def delete_coupling_metric_note(
 )
 def get_task_note(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: ProjectContextDep,
+    service: NoteServiceDep,
 ) -> NoteModel:
     note = service.get_task_note(project_id=ctx.project_id, task_id=task_id)
     if note is None:
@@ -483,8 +478,8 @@ def get_task_note(
 def upsert_task_note(
     task_id: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
 ) -> NoteModel:
     return service.upsert_task_note(
         project_id=ctx.project_id,
@@ -502,8 +497,8 @@ def upsert_task_note(
 )
 def delete_task_note(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: EditorProjectContextDep,
+    service: NoteServiceDep,
 ) -> SuccessResponse:
     return service.delete_task_note(
         project_id=ctx.project_id,
@@ -523,8 +518,8 @@ def delete_task_note(
 )
 def get_chip_notes_summary(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: ProjectContextDep,
+    service: NoteServiceDep,
     cooldown_id: CooldownIdQuery = None,
     start_at: ScopeStartQuery = None,
     end_at: ScopeEndQuery = None,
@@ -549,8 +544,8 @@ def get_chip_notes_summary(
 )
 def list_chip_note_events(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: ProjectContextDep,
+    service: NoteServiceDep,
     skip: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ListNoteEventsResponse:
@@ -566,8 +561,8 @@ def list_chip_note_events(
     response_model=ListNoteEventsResponse,
 )
 def list_target_note_events(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: ProjectContextDep,
+    service: NoteServiceDep,
     scope: Annotated[
         str,
         Query(
@@ -595,8 +590,8 @@ def list_target_note_events(
     response_model=ListNoteEventsResponse,
 )
 def search_note_events(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[NoteService, Depends(get_note_service)],
+    ctx: ProjectContextDep,
+    service: NoteServiceDep,
     q: Annotated[str, Query(min_length=1, description="Free-text search query")],
     skip: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,

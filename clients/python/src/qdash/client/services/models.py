@@ -1843,6 +1843,23 @@ class CloseCalibrationSessionRequest(BaseModel):
     """
 
 
+class ColorRange(BaseModel):
+    """
+    Default heatmap color range for a metric, in raw (unscaled) units.
+    """
+
+    min: Annotated[float, Field(title="Min")]
+    max: Annotated[float, Field(title="Max")]
+
+
+class ColorScaleConfig(BaseModel):
+    """
+    Ordered palette shared by every metric heatmap, low to high.
+    """
+
+    colors: Annotated[list[str], Field(min_length=2, title="Colors")]
+
+
 class DecisionId(RootModel[str]):
     root: Annotated[str, Field(max_length=200, min_length=1, title="Decision Id")]
     """
@@ -2260,6 +2277,14 @@ class DegradationTrendsResponse(BaseModel):
     """
 
 
+class DeleteAgentChatSessionResponse(BaseModel):
+    """
+    Confirms that a chat session was deleted.
+    """
+
+    deleted: Annotated[bool, Field(title="Deleted")]
+
+
 class DeleteScheduleResponse(BaseModel):
     """
     Response for deleting a schedule.
@@ -2346,6 +2371,20 @@ class EvaluationCallModel(BaseModel):
     """
     Diagnosis keys the call's answer lacked
     """
+
+
+class Mode1(StrEnum):
+    maximize = "maximize"
+    minimize = "minimize"
+    none = "none"
+
+
+class EvaluationConfig(BaseModel):
+    """
+    Evaluation configuration for a metric.
+    """
+
+    mode: Annotated[Mode1, Field(title="Mode")]
 
 
 class EvaluationFigureModel(BaseModel):
@@ -2504,7 +2543,7 @@ class Trigger1(StrEnum):
     chat = "chat"
 
 
-class Mode1(StrEnum):
+class Mode2(StrEnum):
     direct = "direct"
     planner = "planner"
 
@@ -3043,6 +3082,20 @@ class FidelityCondition(BaseModel):
     Freshness window for calibrated values; overrides `is_within_24h` when set. Accepts 'all' or 'none' for no time restriction, a relative duration built from w/d/h/m/s units (for example '30m', '6h', '72h', '3d', '1w', '2d12h'), or an ISO 8601 date or datetime cutoff (for example '2026-12-08' or '2026-12-08T09:00:00+09:00'). Naive and date-only values are interpreted as UTC. Values calibrated before the cutoff fall back to defaults.
     """
     metric: Annotated[str | None, Field(title="Metric")] = None
+
+
+class FileContentResponse(BaseModel):
+    """
+    A workspace text file and what its content was at the last commit.
+    """
+
+    content: Annotated[str, Field(title="Content")]
+    base_content: Annotated[str, Field(title="Base Content")]
+    is_saved_change: Annotated[bool, Field(title="Is Saved Change")]
+    path: Annotated[str, Field(title="Path")]
+    name: Annotated[str, Field(title="Name")]
+    size: Annotated[int, Field(title="Size")]
+    modified: Annotated[str, Field(title="Modified")]
 
 
 class FileTreeNode(BaseModel):
@@ -3945,12 +3998,58 @@ class GetFlowResponse(BaseModel):
     """
 
 
+class GitPullResponse(BaseModel):
+    """
+    Result of pulling a workspace from its Git repository.
+    """
+
+    success: Annotated[bool, Field(title="Success")]
+    commit: Annotated[str, Field(title="Commit")]
+    commit_message: Annotated[str, Field(title="Commit Message")]
+    message: Annotated[str, Field(title="Message")]
+
+
 class GitPushRequest(BaseModel):
     """
     Request model for Git push operation.
     """
 
     commit_message: Annotated[str, Field(title="Commit Message")] = "Update files from UI"
+
+
+class GitPushResponse(BaseModel):
+    """
+    Result of opening a pull request with the workspace changes.
+
+    With nothing to commit, ``commit`` is null and the pull request fields are absent.
+    """
+
+    success: Annotated[bool, Field(title="Success")]
+    message: Annotated[str, Field(title="Message")]
+    commit: Annotated[str | None, Field(title="Commit")]
+    commit_message: Annotated[str | None, Field(title="Commit Message")] = None
+    pr_url: Annotated[str | None, Field(title="Pr Url")] = None
+    pr_number: Annotated[int | None, Field(title="Pr Number")] = None
+    branch: Annotated[str | None, Field(title="Branch")] = None
+
+
+class GitStatusResponse(BaseModel):
+    """
+    Git status of a workspace.
+
+    Outside a Git repository only ``is_git_repo`` and ``message`` are present; inside one,
+    every field but ``message``.
+    """
+
+    is_git_repo: Annotated[bool, Field(title="Is Git Repo")]
+    message: Annotated[str | None, Field(title="Message")] = None
+    branch: Annotated[str | None, Field(title="Branch")] = None
+    commit: Annotated[str | None, Field(title="Commit")] = None
+    commit_message: Annotated[str | None, Field(title="Commit Message")] = None
+    is_dirty: Annotated[bool | None, Field(title="Is Dirty")] = None
+    changed_files: Annotated[list[str] | None, Field(title="Changed Files")] = None
+    untracked_files: Annotated[list[str] | None, Field(title="Untracked Files")] = None
+    has_remote_updates: Annotated[bool | None, Field(title="Has Remote Updates")] = None
 
 
 class InputParameterModel(BaseModel):
@@ -4179,6 +4278,14 @@ class ManualParameterUpdateResponse(BaseModel):
     """
     provenance_activity_id: Annotated[str | None, Field(title="Provenance Activity Id")] = None
     github_sync: CalibrationGitHubSync | None = None
+
+
+class MarkNotificationsReadResponse(BaseModel):
+    """
+    Number of notifications that changed to read.
+    """
+
+    updated: Annotated[int, Field(title="Updated")]
 
 
 class MeasError(BaseModel):
@@ -4573,6 +4680,33 @@ class MetricsSummaryResponse(BaseModel):
     chip_id: Annotated[str, Field(title="Chip Id")]
     qubit_count: Annotated[int, Field(title="Qubit Count")]
     averages: Annotated[dict[str, float | None], Field(title="Averages")] = {}
+
+
+class ModelConfig(BaseModel):
+    """
+    One model as the Pi Agent Runtime declares it.
+    """
+
+    provider: Annotated[str, Field(title="Provider")] = "openai"
+    name: Annotated[str, Field(title="Name")] = "gpt-4.1"
+    temperature: Annotated[float | None, Field(title="Temperature")] = 0.7
+    max_output_tokens: Annotated[int, Field(title="Max Output Tokens")] = 16384
+    base_url: Annotated[str | None, Field(title="Base Url")] = None
+    api_key_env: Annotated[str | None, Field(title="Api Key Env")] = None
+    keep_alive: Annotated[str | None, Field(title="Keep Alive")] = None
+    num_ctx: Annotated[int | None, Field(title="Num Ctx")] = None
+    top_p: Annotated[float | None, Field(title="Top P")] = None
+    top_k: Annotated[int | None, Field(title="Top K")] = None
+    sampling_params: Annotated[dict[str, Any] | None, Field(title="Sampling Params")] = None
+    sampling_params_by_thinking_level: Annotated[
+        dict[str, dict[str, Any]] | None,
+        Field(title="Sampling Params By Thinking Level"),
+    ] = None
+    reasoning_effort: Annotated[str | None, Field(title="Reasoning Effort")] = None
+    disable_thinking_instruction: Annotated[bool, Field(title="Disable Thinking Instruction")] = (
+        False
+    )
+    api_style: Annotated[str, Field(title="Api Style")] = "responses"
 
 
 class MoveFlowRequest(BaseModel):
@@ -5268,6 +5402,15 @@ class QubitMetricHistoryResponse(BaseModel):
     metric_name: Annotated[str, Field(title="Metric Name")]
     username: Annotated[str, Field(title="Username")]
     history: Annotated[list[MetricHistoryItem], Field(title="History")]
+
+
+class QubitPosition(BaseModel):
+    """
+    Position of a qubit in the grid.
+    """
+
+    row: Annotated[int, Field(title="Row")]
+    col: Annotated[int, Field(title="Col")]
 
 
 class QubitResponse(BaseModel):
@@ -6017,6 +6160,15 @@ class SaveFileRequest(BaseModel):
     content: Annotated[str, Field(title="Content")]
 
 
+class SaveFileResponse(BaseModel):
+    """
+    Result of saving a workspace file.
+    """
+
+    message: Annotated[str, Field(title="Message")]
+    path: Annotated[str, Field(title="Path")]
+
+
 class SaveFlowRequest(BaseModel):
     """
     Request to save a Flow.
@@ -6185,6 +6337,23 @@ class SeedImportSource(StrEnum):
 
     qubex_params = "qubex_params"
     manual = "manual"
+
+
+class Status15(StrEnum):
+    new = "new"
+    same = "same"
+    different = "different"
+
+
+class SeedQubitComparison(BaseModel):
+    """
+    A seed value next to the value QDash holds for the same qubit.
+    """
+
+    yaml_qid: Annotated[str, Field(title="Yaml Qid")]
+    yaml_value: Annotated[Any, Field(title="Yaml Value")]
+    qdash_value: Annotated[Any, Field(title="Qdash Value")]
+    status: Annotated[Status15, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -6513,6 +6682,15 @@ class TaskCall(BaseModel):
     """
     "stop" skips this target's later calls in the step when this call fails; "continue" runs them. None inherits the step's continue_on_failure.
     """
+
+
+class TaskChatConfig(BaseModel):
+    """
+    How a chat about one task result opens.
+    """
+
+    multimodal: Annotated[bool, Field(title="Multimodal")] = True
+    max_expected_images: Annotated[int | None, Field(title="Max Expected Images")] = None
 
 
 class TaskDocumentation(BaseModel):
@@ -6918,6 +7096,16 @@ class TemplateScriptToCreate(BaseModel):
     """
 
 
+class ThresholdRange(BaseModel):
+    """
+    Range configuration for threshold slider.
+    """
+
+    min: Annotated[float, Field(title="Min")]
+    max: Annotated[float, Field(title="Max")]
+    step: Annotated[float, Field(title="Step")]
+
+
 class TimeSeriesData(BaseModel):
     """
     Response model for time series data.
@@ -6939,6 +7127,27 @@ class TokenResponse(BaseModel):
     username: Annotated[str, Field(title="Username")]
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
+
+
+class MuxesSource(StrEnum):
+    """
+    Derived: canonical 'muxes' or the legacy 'mux' variant it was read from
+    """
+
+    muxes = "muxes"
+    legacy_groups = "legacy_groups"
+    legacy_qid_div_4 = "legacy_qid_div_4"
+    legacy_disabled = "legacy_disabled"
+
+
+class TopologySummary(BaseModel):
+    """
+    One topology template in the list.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    num_qubits: Annotated[int, Field(title="Num Qubits")]
 
 
 class Kind8(StrEnum):
@@ -7111,6 +7320,30 @@ class UITaskFilesSettings(BaseModel):
     default_backend: Annotated[str | None, Field(title="Default Backend")] = None
     default_view_mode: Annotated[str | None, Field(title="Default View Mode")] = None
     sort_order: Annotated[str | None, Field(title="Sort Order")] = None
+
+
+class Unit(StrEnum):
+    """
+    A canonical QDash unit label.
+    """
+
+    Hz = "Hz"
+    kHz = "kHz"
+    MHz = "MHz"
+    GHz = "GHz"
+    s = "s"
+    ms = "ms"
+    us = "μs"
+    ns = "ns"
+    au = "a.u."
+    percent = "%"
+    dB = "dB"
+    rad = "rad"
+    MHz_per_au = "MHz/a.u."
+    ndelay = "ndelay"
+    word = "word"
+    samples = "samples"
+    none = ""
 
 
 class UnreadNotificationCountResponse(BaseModel):
@@ -7385,6 +7618,16 @@ class ValidateFileRequest(BaseModel):
     file_type: Annotated[str, Field(title="File Type")]
 
 
+class ValidateFileResponse(BaseModel):
+    """
+    Whether YAML or JSON content parses; ``error`` is present only when it does not.
+    """
+
+    valid: Annotated[bool, Field(title="Valid")]
+    message: Annotated[str, Field(title="Message")]
+    error: Annotated[str | None, Field(title="Error")] = None
+
+
 class ValidatePipelineRequest(BaseModel):
     """
     A spec to check against the project, chip, and backend.
@@ -7407,6 +7650,21 @@ class ValidationError(BaseModel):
     type: Annotated[str, Field(title="Error Type")]
     input: Annotated[Any | None, Field(title="Input")] = None
     ctx: Annotated[dict[str, Any] | None, Field(title="Context")] = None
+
+
+class VisualizationConfig(BaseModel):
+    """
+    Visualization settings for UI rendering.
+
+    ``show_mux_boundaries`` only controls whether the UI draws MUX outlines;
+    MUX membership itself always comes from ``muxes``.
+    """
+
+    show_mux_boundaries: Annotated[bool, Field(title="Show Mux Boundaries")] = False
+    region_size: Annotated[int, Field(title="Region Size")] = 4
+    """
+    Grid region size for zoom
+    """
 
 
 class QdashApiSchemasAdminProjectListResponse(BaseModel):
@@ -8219,6 +8477,23 @@ class AgentChatShareStatusResponse(BaseModel):
     share: AgentChatShareSummary | None = None
 
 
+class AgentConfigResponse(BaseModel):
+    """
+    The fields of ``AgentConfig``, with only the models the runtime holds a credential for.
+
+    ``model`` is the default chat model, or null when none of ``chat_models`` is available,
+    which ``AgentConfig.model`` cannot express.
+    """
+
+    enabled: Annotated[bool, Field(title="Enabled")]
+    response_language: Annotated[str, Field(title="Response Language")]
+    thinking_language: Annotated[str, Field(title="Thinking Language")]
+    chat_models: Annotated[list[ModelConfig] | None, Field(title="Chat Models")] = None
+    evaluation_models: Annotated[list[ModelConfig] | None, Field(title="Evaluation Models")] = None
+    task_chat: TaskChatConfig
+    model: ModelConfig | None
+
+
 class AgentDecisionResponse(BaseModel):
     """
     One recorded agent decision with QDash's frozen reading of its evidence.
@@ -8761,6 +9036,26 @@ class CalibrationSessionResponse(BaseModel):
     """
     Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates.
     """
+
+
+class CdfGroup(BaseModel):
+    """
+    CDF chart group configuration.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    title: Annotated[str, Field(title="Title")]
+    unit: Unit
+    metrics: Annotated[list[str], Field(title="Metrics")]
+
+
+class CdfGroupsConfig(BaseModel):
+    """
+    CDF groups configuration by metric type.
+    """
+
+    qubit: Annotated[list[CdfGroup], Field(title="Qubit", validate_default=True)] = []
+    coupling: Annotated[list[CdfGroup], Field(title="Coupling", validate_default=True)] = []
 
 
 class CellAssessment(BaseModel):
@@ -9346,7 +9641,7 @@ class EvaluationRunSummary(BaseModel):
     File name of that draft's zip
     """
     trigger: Annotated[Trigger1, Field(title="Trigger")]
-    mode: Annotated[Mode1, Field(title="Mode")]
+    mode: Annotated[Mode2, Field(title="Mode")]
     with_examples: Annotated[bool, Field(title="With Examples")] = False
     planner_model: Annotated[str | None, Field(title="Planner Model")] = None
     evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
@@ -10934,6 +11229,15 @@ class SeedImportResponse(BaseModel):
     """
 
 
+class SeedParameterComparison(BaseModel):
+    """
+    Seed comparison of one parameter, keyed by the QDash qubit ID.
+    """
+
+    unit: Annotated[str, Field(title="Unit")]
+    qubits: Annotated[dict[str, SeedQubitComparison] | None, Field(title="Qubits")] = None
+
+
 class StopAgentSessionResponse(BaseModel):
     """
     What a stop request did, read back from QDash's records.
@@ -11187,6 +11491,73 @@ class TaskResultResponse(BaseModel):
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class ThresholdConfig(BaseModel):
+    """
+    Threshold configuration for a metric.
+    """
+
+    value: Annotated[float, Field(title="Value")]
+    range: ThresholdRange
+
+
+class TopologyDetail(BaseModel):
+    """
+    A topology template with the MUX membership every client renders.
+
+    The fields of :class:`TopologyDefinition` plus the derived ``mux_slots`` and
+    ``standalone_qubits``. It is not a subclass because those two names are methods there.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    description: Annotated[str, Field(title="Description")]
+    grid_size: Annotated[int, Field(title="Grid Size")]
+    num_qubits: Annotated[int, Field(title="Num Qubits")]
+    layout_type: Annotated[str, Field(title="Layout Type")]
+    """
+    Layout type: grid, hex, linear
+    """
+    direction_convention: Annotated[str, Field(title="Direction Convention")]
+    """
+    Coupling direction convention: 'checkerboard_cr' means [control, target] order based on (row+col)%2 parity
+    """
+    qubits: Annotated[dict[str, QubitPosition], Field(title="Qubits")]
+    couplings: Annotated[list[list[int]], Field(title="Couplings")]
+    muxes: Annotated[dict[str, list[int]], Field(title="Muxes")]
+    """
+    MUX ID to member qubit IDs. A member's array index is its local slot; qubits no MUX lists are standalone
+    """
+    muxes_source: Annotated[MuxesSource, Field(title="Muxes Source")]
+    """
+    Derived: canonical 'muxes' or the legacy 'mux' variant it was read from
+    """
+    visualization: VisualizationConfig
+    mux_slots: Annotated[dict[str, int], Field(title="Mux Slots")]
+    """
+    Qubit ID to its hardware slot within its MUX, for every multiplexed qubit
+    """
+    standalone_qubits: Annotated[list[int], Field(title="Standalone Qubits")]
+    """
+    Known qubits that no MUX lists, in ascending order
+    """
+
+
+class TopologyListResponse(BaseModel):
+    """
+    Topology templates, optionally only those of one size.
+    """
+
+    topologies: Annotated[list[TopologySummary], Field(title="Topologies")]
+
+
+class TopologyResponse(BaseModel):
+    """
+    A topology template.
+    """
+
+    data: TopologyDetail
 
 
 class TriageFinding(BaseModel):
@@ -12097,6 +12468,20 @@ class ListMetricScriptsResponse(BaseModel):
     total: Annotated[int, Field(title="Total")]
 
 
+class MetricMetadata(BaseModel):
+    """
+    Metadata for a single metric.
+    """
+
+    title: Annotated[str, Field(title="Title")]
+    unit: Unit
+    scale: Annotated[float, Field(title="Scale")]
+    description: Annotated[str | None, Field(title="Description")] = None
+    evaluation: EvaluationConfig
+    threshold: ThresholdConfig | None = None
+    color_range: ColorRange | None = None
+
+
 class MetricScriptResponse(BaseModel):
     """
     A script with its source, last-good source and revision list.
@@ -12124,6 +12509,17 @@ class MetricScriptResponse(BaseModel):
     active_source: Annotated[str | None, Field(title="Active Source")]
     diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
     revisions: Annotated[list[MetricScriptRevision], Field(title="Revisions")]
+
+
+class MetricsConfig(BaseModel):
+    """
+    Complete metrics configuration.
+    """
+
+    qubit_metrics: Annotated[dict[str, MetricMetadata], Field(title="Qubit Metrics")]
+    coupling_metrics: Annotated[dict[str, MetricMetadata], Field(title="Coupling Metrics")]
+    color_scale: ColorScaleConfig
+    cdf_groups: CdfGroupsConfig | None = None
 
 
 class MuxDetailResponse(BaseModel):
@@ -12269,6 +12665,17 @@ class RunTriageState(BaseModel):
     """
     The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict
     """
+
+
+class SeedCompareResponse(BaseModel):
+    """
+    Seed values of a chip compared with the values QDash holds.
+    """
+
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    parameters: Annotated[dict[str, SeedParameterComparison] | None, Field(title="Parameters")] = (
+        None
+    )
 
 
 class TaskHistoryResponse(BaseModel):

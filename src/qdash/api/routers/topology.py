@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response
 
 from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
+from qdash.api.schemas.topology import (
+    TopologyDetail,
+    TopologyListResponse,
+    TopologyResponse,
+    TopologySummary,
+)
 from qdash.common.config.topology import (
     list_topologies,
     load_topology,
@@ -18,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/list", summary="List available topologies", operation_id="listTopologies")
-def get_topology_list(response: Response, size: int | None = None) -> dict[str, Any]:
+def get_topology_list(response: Response, size: int | None = None) -> TopologyListResponse:
     """List all available topology definitions.
 
     Args:
@@ -27,15 +32,17 @@ def get_topology_list(response: Response, size: int | None = None) -> dict[str, 
 
     Returns:
     -------
-        dict: List of topology summaries with id, name, and num_qubits
+        TopologyListResponse: Topology summaries with id, name, and num_qubits
 
     """
     response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
-    return {"topologies": list_topologies(size=size)}
+    return TopologyListResponse(
+        topologies=[TopologySummary.model_validate(item) for item in list_topologies(size=size)]
+    )
 
 
 @router.get("/{topology_id}", summary="Get topology by ID", operation_id="getTopologyById")
-def get_topology(topology_id: str, response: Response) -> dict[str, Any]:
+def get_topology(topology_id: str, response: Response) -> TopologyResponse:
     """Get a specific topology definition.
 
     Args:
@@ -44,7 +51,7 @@ def get_topology(topology_id: str, response: Response) -> dict[str, Any]:
 
     Returns:
     -------
-        dict: Complete topology definition with qubits, couplings and the
+        TopologyResponse: Complete topology definition with qubits, couplings and the
         normalized ``muxes`` (MUX ID to member qubits in local slot order).
         Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
         normalized too, and ``muxes_source`` says which format the template
@@ -61,8 +68,5 @@ def get_topology(topology_id: str, response: Response) -> dict[str, Any]:
         # Pydantic validation errors subclass ValueError: the template itself is broken.
         logger.warning("Invalid topology %s: %s", topology_id, e)
         raise HTTPException(status_code=422, detail=f"Invalid topology {topology_id}: {e}") from e
-    data = topology.model_dump()
-    data["mux_slots"] = topology.mux_slots()
-    data["standalone_qubits"] = topology.standalone_qubits()
     response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
-    return {"data": data}
+    return TopologyResponse(data=TopologyDetail.from_definition(topology))

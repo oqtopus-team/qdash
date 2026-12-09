@@ -30,11 +30,8 @@ from qdash.datamodel.agent_session import (
 )
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.agent_session import (
-        AgentActionDocument,
-        AgentInterventionDocument,
-        AgentSessionDocument,
-    )
+    from qdash.repository.agent_intervention import AgentInterventionRecord
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 # Order of events that share a timestamp: cause before effect.
 KIND_RANK = {
@@ -53,7 +50,7 @@ KIND_RANK = {
 }
 
 
-def session_events(session: AgentSessionDocument) -> list[AgentAuditEvent]:
+def session_events(session: AgentSessionRecord) -> list[AgentAuditEvent]:
     """The session's approval and, once stopped, its stop."""
     identity: dict[str, Any] = {
         name: getattr(session, name) or None
@@ -111,12 +108,12 @@ def session_events(session: AgentSessionDocument) -> list[AgentAuditEvent]:
     return events
 
 
-def _action_target(action: AgentActionDocument) -> str:
+def _action_target(action: AgentActionRecord) -> str:
     task_name = action.task_name
     return f"{task_name} on {', '.join(action.qids)}" if given(task_name) else ""
 
 
-def _action_summary(action: AgentActionDocument, rejected: bool) -> str:
+def _action_summary(action: AgentActionRecord, rejected: bool) -> str:
     target = _action_target(action)
     if action.action_type == AgentActionType.RUN_TASK:
         return (
@@ -316,7 +313,7 @@ def decision_events(records: SessionAuditRecords) -> list[AgentAuditEvent]:
     return events
 
 
-def _intervention_opened_event(item: AgentInterventionDocument) -> AgentAuditEvent:
+def _intervention_opened_event(item: AgentInterventionRecord) -> AgentAuditEvent:
     return AgentAuditEvent(
         sequence=0,
         event_id=f"intervention_opened:{item.intervention_id}",
@@ -352,7 +349,7 @@ def _intervention_opened_event(item: AgentInterventionDocument) -> AgentAuditEve
     )
 
 
-def _intervention_follow_up_events(item: AgentInterventionDocument) -> list[AgentAuditEvent]:
+def _intervention_follow_up_events(item: AgentInterventionRecord) -> list[AgentAuditEvent]:
     """The expert's response, the runner's resume, and how the resumed run ended."""
     events: list[AgentAuditEvent] = []
     response = item.response

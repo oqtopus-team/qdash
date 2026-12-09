@@ -165,3 +165,26 @@ class ManualEditsResponse(BaseModel):
 
     qid: str
     edits: list[ManualEditItem]
+
+
+class SeedQubitComparison(BaseModel):
+    """A seed value next to the value QDash holds for the same qubit."""
+
+    yaml_qid: str
+    yaml_value: Any
+    qdash_value: Any
+    status: Literal["new", "same", "different"]
+
+
+class SeedParameterComparison(BaseModel):
+    """Seed comparison of one parameter, keyed by the QDash qubit ID."""
+
+    unit: str
+    qubits: dict[str, SeedQubitComparison] = Field(default_factory=dict)
+
+
+class SeedCompareResponse(BaseModel):
+    """Seed values of a chip compared with the values QDash holds."""
+
+    chip_id: str
+    parameters: dict[str, SeedParameterComparison] = Field(default_factory=dict)

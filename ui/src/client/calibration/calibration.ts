@@ -28,12 +28,12 @@ import type {
   CalibrationGitHubSync,
   CalibrationNoteResponse,
   CalibrationParameterDeleteResponse,
-  CompareSeedValues200,
   CompareSeedValuesParams,
   HTTPValidationError,
   ManualEditsResponse,
   ManualParameterUpdateRequest,
   ManualParameterUpdateResponse,
+  SeedCompareResponse,
   SeedImportRequest,
   SeedImportResponse
 } from '../../schemas';
@@ -495,7 +495,7 @@ export const compareSeedValues = (
 ) => {
 
 
-      return customInstance<CompareSeedValues200>(
+      return customInstance<SeedCompareResponse>(
       {url: `/calibrations/seed-compare/${chipId}`, method: 'GET',
         params, signal
     },

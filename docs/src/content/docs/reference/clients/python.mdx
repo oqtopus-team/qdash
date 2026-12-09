@@ -362,6 +362,30 @@ offset-based pages. Execution `total` and `has_next` can be None when the server
 table. The table contains only the loaded page. Read full details with
 `qdash.execution(row.execution_id).get()` or `qdash.task_result(row.task_id)`.
 
+### Read a Parameter Time Series
+
+```python
+from datetime import datetime, timedelta, timezone
+
+end = datetime.now(timezone.utc)
+series = qdash.task_results.timeseries(
+    chip_id="64Qv3", parameter="t1", start_at=end - timedelta(days=7), end_at=end
+)
+frame = series.to_dataframe()
+```
+
+`timeseries()` reads one parameter's values in one request. `start_at` and `end_at` must be
+timezone-aware datetimes, and `start_at` must not be later than `end_at`. Pass `qid` for one
+qubit or coupling and `tag` for tasks with that tag. `series.data` maps each qubit ID to
+`ParameterModel` values; `to_records()` and `to_dataframe()` add a `qid` column to each value.
+
+### Read the Metrics Configuration
+
+`qdash.metrics.config()` returns the dashboard's metric metadata as a `MetricsConfig`.
+`qubit_metrics` and `coupling_metrics` map metric names to display metadata such as title and
+unit; `color_scale` and `cdf_groups` hold the chart settings. A section the server omits is
+empty, and `raw` keeps the whole response.
+
 ## Inspect Execution Results
 
 `WorkflowRun.get()` and `wait()` report the whole workflow. A handle from

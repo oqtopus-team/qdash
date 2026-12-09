@@ -17,8 +17,10 @@ as the Task Workbench does;
 ``QDash.scripts`` and ``QDash.dashboards`` save metric scripts and dashboards defined with
 :mod:`qdash.sdk.dashboard`; ``QDash.run(execution_id)`` follows any dispatched run;
 ``QDash.executions`` and ``QDash.task_results`` list past executions and task results one page
-at a time, and ``QDash.execution(execution_id)`` and ``QDash.task_result(task_id)`` inspect
-one execution or task result and its figures. ``QDash.device_topology`` computes the device
+at a time, ``QDash.task_results.timeseries(...)`` reads one parameter's values over a time
+range, and ``QDash.execution(execution_id)`` and ``QDash.task_result(task_id)`` inspect
+one execution or task result and its figures. ``QDash.metrics.config()`` reads the metrics
+display configuration. ``QDash.device_topology`` computes the device
 topology a device gateway publishes and draws it as a PNG, and ``QDash.qubex`` downloads the
 Qubex configuration tree with the latest calibration note.
 """
@@ -35,7 +37,14 @@ from qdash.sdk._config import QDashConfig
 from qdash.sdk._dashboards import Dashboards, SavedDashboard, SavedScript, Scripts
 from qdash.sdk._device_topology import DeviceTopologies, DeviceTopology, DeviceTopologyPlot
 from qdash.sdk._generated.client import AsyncQDashApi, QDashApi
-from qdash.sdk._history import ExecutionHistory, ExecutionPage, TaskResultHistory, TaskResultPage
+from qdash.sdk._history import (
+    ExecutionHistory,
+    ExecutionPage,
+    TaskResultHistory,
+    TaskResultPage,
+    TaskResultTimeSeries,
+)
+from qdash.sdk._metrics import Metrics, MetricsConfig
 from qdash.sdk._parameters import Parameter, Parameters
 from qdash.sdk._pipelines import PipelineRun, Pipelines
 from qdash.sdk._qubex import Qubex, UnsafeArchiveError
@@ -88,6 +97,8 @@ __all__ = [
     "ExecutionResult",
     "Figure",
     "MetricScriptError",
+    "Metrics",
+    "MetricsConfig",
     "Parameter",
     "Parameters",
     "PipelineRun",
@@ -115,6 +126,7 @@ __all__ = [
     "TaskResult",
     "TaskResultHistory",
     "TaskResultPage",
+    "TaskResultTimeSeries",
     "TaskRun",
     "Tasks",
     "UnsafeArchiveError",

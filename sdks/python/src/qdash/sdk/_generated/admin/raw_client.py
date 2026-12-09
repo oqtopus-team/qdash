@@ -22,6 +22,7 @@ from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
 from ..types.reconcile_execution_lock_response import ReconcileExecutionLockResponse
+from ..types.success_response import SuccessResponse
 from ..types.system_role import SystemRole
 from ..types.user_detail_response import UserDetailResponse
 from ..types.user_list_response import UserListResponse
@@ -319,7 +320,7 @@ class RawAdminClient:
 
     def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Delete a user account (admin only).
 
@@ -332,7 +333,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -343,9 +344,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -528,7 +529,7 @@ class RawAdminClient:
 
     def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Delete a project and all its memberships (admin only).
 
@@ -541,7 +542,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -552,9 +553,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -737,7 +738,7 @@ class RawAdminClient:
 
     def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Remove a member from a project (admin only).
 
@@ -752,7 +753,7 @@ class RawAdminClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -763,9 +764,9 @@ class RawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1350,7 +1351,7 @@ class AsyncRawAdminClient:
 
     async def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Delete a user account (admin only).
 
@@ -1363,7 +1364,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1374,9 +1375,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1559,7 +1560,7 @@ class AsyncRawAdminClient:
 
     async def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Delete a project and all its memberships (admin only).
 
@@ -1572,7 +1573,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1583,9 +1584,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1768,7 +1769,7 @@ class AsyncRawAdminClient:
 
     async def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Remove a member from a project (admin only).
 
@@ -1783,7 +1784,7 @@ class AsyncRawAdminClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1794,9 +1795,9 @@ class AsyncRawAdminClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

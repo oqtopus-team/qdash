@@ -71,9 +71,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -150,9 +148,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -221,9 +217,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             paths,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -302,9 +296,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,

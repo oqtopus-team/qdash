@@ -656,7 +656,7 @@ class AgentInterventionService:
         """Write the intervention records of pauses whose request crashed before writing them."""
         pending = self._sessions.list_with_pending_intervention(limit=limit)
         for session in pending:
-            materialize_pending_intervention(session)
+            materialize_pending_intervention(session, intervention_repository=self._interventions)
 
     def retry_due_notifications(self, *, limit: int = 20) -> int:
         """Attempt every delivery that is due; used by the API's background sweeper."""

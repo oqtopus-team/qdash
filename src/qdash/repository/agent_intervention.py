@@ -22,6 +22,7 @@ from qdash.datamodel.agent_session import (
 )
 from qdash.dbmodel.agent_session import AgentInterventionDocument
 from qdash.dbmodel.odm import SortDirection
+from qdash.repository.agent_session import DuplicateRecordError
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -67,12 +68,20 @@ class MongoAgentInterventionRepository:
             {"project_id": project_id, "session_id": session_id, "idempotency_key": idempotency_key}
         ).run()
 
-    def list_for_session(self, project_id: str, session_id: str) -> list[AgentInterventionDocument]:
-        """Every intervention of the session, newest first."""
+    def list_for_session(
+        self, project_id: str, session_id: str, *, newest_first: bool = True
+    ) -> list[AgentInterventionDocument]:
+        """Every intervention of the session, newest first; in stored order without it."""
         return AgentInterventionDocument.find(
             {"project_id": project_id, "session_id": session_id},
-            sort=[("created_at", SortDirection.DESCENDING)],
+            sort=[("created_at", SortDirection.DESCENDING)] if newest_first else None,
         ).run()
+
+    def count_kept_by_session_id(self, session_id: str) -> int:
+        """How many interventions of the session with this ID were not discarded."""
+        return AgentInterventionDocument.find(
+            {"session_id": session_id, "status": {"$ne": AgentInterventionStatus.DISCARDED.value}}
+        ).count()
 
     def list_in_statuses(
         self, project_id: str, session_id: str, statuses: Collection[str]
@@ -98,6 +107,20 @@ class MongoAgentInterventionRepository:
                 raise
             return existing
         return doc
+
+    def insert_raw_if_absent(self, raw: Mapping[str, Any]) -> None:
+        """Insert a raw intervention (as BSON) unless one with its ``intervention_id`` exists.
+
+        Raises ``DuplicateRecordError`` when another record holds a unique key of it.
+        """
+        try:
+            AgentInterventionDocument.get_collection().update_one(
+                {"intervention_id": raw["intervention_id"]},
+                {"$setOnInsert": dict(raw)},
+                upsert=True,
+            )
+        except DuplicateKeyError as exc:
+            raise DuplicateRecordError(str(exc)) from exc
 
     def append_event(self, intervention_id: str, event: Mapping[str, Any], *, keep: int) -> None:
         """Append one audit event (as BSON), keeping only the latest ``keep`` events."""

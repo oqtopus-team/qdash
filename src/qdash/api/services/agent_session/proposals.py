@@ -10,17 +10,16 @@ from qdash.api.services.agent_parameter_update import downstream_refusal
 from qdash.api.services.agent_session import records
 from qdash.api.services.agent_session.mappers import measurement_key
 from qdash.api.services.agent_session.records import FINISHED_RUN_STATUSES
-from qdash.api.services.agent_session_gate import given
-from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument
+from qdash.api.services.agent_session_gate import action_repo, given
+from qdash.datamodel.agent_session import AgentActionType
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import SubmitAgentActionRequest
     from qdash.api.services.agent_parameter_update import CandidatesOf
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentSessionRecord
 
 
-def policy_rejection(session: AgentSessionDocument, body: SubmitAgentActionRequest) -> str | None:
+def policy_rejection(session: AgentSessionRecord, body: SubmitAgentActionRequest) -> str | None:
     """Why the session policy rejects the proposal, or None when it allows it."""
     if body.action_type not in session.policy.allowed_actions:
         return f"Action '{body.action_type.value}' is not allowed by the session policy"
@@ -56,7 +55,7 @@ def policy_rejection(session: AgentSessionDocument, body: SubmitAgentActionReque
 
 
 def qubit_round_rejection(
-    project_id: str, session: AgentSessionDocument, body: SubmitAgentActionRequest
+    project_id: str, session: AgentSessionRecord, body: SubmitAgentActionRequest
 ) -> str | None:
     """Why a run_task would exceed the session's per-qubit cap, across all its tasks.
 
@@ -67,14 +66,7 @@ def qubit_round_rejection(
     cap = session.policy.max_rounds_per_qubit
     if cap is None or body.action_type != AgentActionType.RUN_TASK:
         return None
-    actions = AgentActionDocument.find(
-        {
-            "project_id": project_id,
-            "session_id": session.session_id,
-            "action_type": AgentActionType.RUN_TASK.value,
-            "decision": AgentActionDecision.AUTHORIZED.value,
-        }
-    ).run()
+    actions = action_repo.list_authorized_run_tasks(project_id, session.session_id)
     for qid in dict.fromkeys(body.qids):
         used = sum(1 for action in actions if qid in action.qids)
         if used >= cap:
@@ -86,7 +78,7 @@ def qubit_round_rejection(
 
 
 def checked_qubit_rounds(
-    project_id: str, session: AgentSessionDocument, body: SubmitAgentActionRequest
+    project_id: str, session: AgentSessionRecord, body: SubmitAgentActionRequest
 ) -> str | None:
     """The per-qubit rejection of a reviewed proposal; an autonomous one over the cap is refused.
 
@@ -100,7 +92,7 @@ def checked_qubit_rounds(
 
 def autonomous_step_refusal(
     project_id: str,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     body: SubmitAgentActionRequest,
     candidates_of: CandidatesOf,
 ) -> None:

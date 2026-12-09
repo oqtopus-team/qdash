@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from qdash.api.app import OPENAPI_EXTRA, create_app, factory
+from qdash.api.app import create_app, factory
 from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
@@ -68,14 +68,15 @@ def test_create_app_applies_api_metadata(
     assert openapi_schema["info"]["license"]["name"] == "Apache 2.0"
     assert "/agent-sessions" in openapi_schema["paths"]
     assert openapi_schema["components"]["schemas"]
-    assert (
-        openapi_schema["components"]["securitySchemes"]["BearerAuth"]
-        == OPENAPI_EXTRA["components"]["securitySchemes"]["BearerAuth"]
-    )
-    assert "HTTPBearer" in openapi_schema["components"]["securitySchemes"]
-    assert openapi_schema["security"] == [{"BearerAuth": []}]
+    assert openapi_schema["components"]["securitySchemes"] == {
+        "BearerAuth": {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "Bearer token authentication. Use the access_token from login response.",
+        }
+    }
+    assert "security" not in openapi_schema
     assert shared_app.openapi() is openapi_schema
-    assert openapi_schema["security"] == [{"BearerAuth": []}]
 
     # Regenerating the schema must preserve security metadata without duplication.
     shared_app.openapi_schema = None
@@ -86,11 +87,14 @@ def test_create_app_applies_api_metadata(
         shared_app.openapi_schema = openapi_schema
 
 
-def test_openapi_extra_defines_bearer_auth() -> None:
-    bearer_auth = OPENAPI_EXTRA["components"]["securitySchemes"]["BearerAuth"]
+def test_only_authenticated_operations_require_the_bearer_token(
+    openapi_schema: dict[str, Any],
+) -> None:
+    paths = openapi_schema["paths"]
 
-    assert bearer_auth["type"] == "http"
-    assert bearer_auth["scheme"] == "bearer"
+    assert "security" not in paths["/auth/login"]["post"]
+    assert paths["/auth/me"]["get"]["security"] == [{"BearerAuth": []}]
+    assert paths["/chips"]["get"]["security"] == [{"BearerAuth": []}]
 
 
 def test_openapi_publishes_the_pipeline_spec_without_changing_routes(
@@ -186,19 +190,21 @@ def test_component_models_refuse_to_replace_another_model() -> None:
 
 
 def test_a_failed_schema_transformation_is_not_cached(monkeypatch: pytest.MonkeyPatch) -> None:
-    # TaskCall is a component of the pipeline spec; publishing another TaskCall conflicts.
-    conflict = {"components": {"schemas": {"TaskCall": {"type": "string"}}}}
-    monkeypatch.setattr(factory, "OPENAPI_EXTRA", conflict)
+    def fail(_schema: dict[str, Any]) -> None:
+        raise RuntimeError("transformation failed")
+
+    normalize = factory._plain_optional_query_arrays
+    monkeypatch.setattr(factory, "_plain_optional_query_arrays", fail)
     app = create_app(settings=_settings())
 
-    with pytest.raises(RuntimeError, match="TaskCall"):
+    with pytest.raises(RuntimeError, match="transformation failed"):
         app.openapi()
     assert app.openapi_schema is None
-    with pytest.raises(RuntimeError, match="TaskCall"):
+    with pytest.raises(RuntimeError, match="transformation failed"):
         app.openapi()
 
-    # Without the conflict the transformed schema is cached as usual.
-    monkeypatch.setattr(factory, "OPENAPI_EXTRA", OPENAPI_EXTRA)
+    # Without the failure the transformed schema is cached as usual.
+    monkeypatch.setattr(factory, "_plain_optional_query_arrays", normalize)
     schema = app.openapi()
     assert "PipelineTargets" in schema["components"]["schemas"]
     assert app.openapi() is schema

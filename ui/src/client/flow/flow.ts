@@ -27,7 +27,6 @@ import type {
 import type {
   ArchiveFlowRequest,
   ArchiveFlowResponse,
-  DeleteFlow200,
   DeleteScheduleResponse,
   Detail,
   ExecuteFlowRequest,
@@ -53,6 +52,7 @@ import type {
   SaveFlowResponse,
   ScheduleFlowRequest,
   ScheduleFlowResponse,
+  SuccessResponse,
   UpdateScheduleRequest,
   UpdateScheduleResponse
 } from '../../schemas';
@@ -1009,7 +1009,7 @@ export const deleteFlow = (
 ) => {
 
 
-      return customInstance<DeleteFlow200>(
+      return customInstance<SuccessResponse>(
       {url: `/flows/${name}`, method: 'DELETE', signal
     },
       options);

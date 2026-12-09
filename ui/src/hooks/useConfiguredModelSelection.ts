@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
 import { modelIdentity, type ModelOption } from "@/lib/agentChat/agentModels";
+import type { AgentConfigResponse } from "@/schemas";
 import type { StoredChoice } from "@/lib/storedChoice";
 
 /** `none`: the config loaded, but no model of the list has its API key set in the agent runtime. */
@@ -20,7 +21,7 @@ export interface ModelSelection {
 
 /** How one model list of the Agent config is read and remembered. */
 export interface ModelListSpec {
-  build: (config: Record<string, unknown> | null) => ModelOption[];
+  build: (config: AgentConfigResponse | null) => ModelOption[];
   resolve: (options: ModelOption[], key: string) => ModelOption;
   identityOfKey: (key: string) => string | null;
   hasNone: (options: ModelOption[]) => boolean;

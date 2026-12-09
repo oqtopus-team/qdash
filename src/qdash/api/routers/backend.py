@@ -6,10 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from qdash.api.dependencies import get_backend_repository
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-)
+from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.backend import BackendResponseModel, ListBackendsResponse
 from qdash.repository.backend import MongoBackendRepository
 
@@ -24,7 +21,7 @@ logger = logging.getLogger(__name__)
     operation_id="listBackends",
 )
 def list_backends(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     backend_repo: Annotated[MongoBackendRepository, Depends(get_backend_repository)],
 ) -> ListBackendsResponse:
     """List all registered backends.

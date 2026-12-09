@@ -8,10 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from qdash.api.dependencies import get_tag_repository
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-)
+from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.tag import ListTagResponse, Tag
 from qdash.repository.tag import MongoTagRepository
 
@@ -27,7 +24,7 @@ logger = logging.getLogger(__name__)
     operation_id="listTags",
 )
 def list_tags(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     tag_repo: Annotated[MongoTagRepository, Depends(get_tag_repository)],
 ) -> ListTagResponse:
     """List all tags for the current project.

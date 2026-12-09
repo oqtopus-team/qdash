@@ -7,15 +7,15 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from qdash.api.dependencies import get_source_access_service
-from qdash.api.lib.auth import get_current_active_user
+from qdash.api.lib.auth import CurrentUserDep
 from qdash.api.schemas.agent_source import (
     ListSourceRootsResponse,
     SearchSourceResponse,
     SourceFileResponse,
     SourceRootResponse,
     SourceSearchMatch,
+    SourceSearchParams,
 )
-from qdash.api.schemas.auth import User
 from qdash.api.services.source_access_service import SourceAccessError, SourceAccessService
 
 router = APIRouter()
@@ -32,7 +32,7 @@ def _source_error(exc: SourceAccessError) -> HTTPException:
     operation_id="listAgentSourceRoots",
 )
 def list_agent_source_roots(
-    _user: Annotated[User, Depends(get_current_active_user)],
+    _user: CurrentUserDep,
     service: Annotated[SourceAccessService, Depends(get_source_access_service)],
 ) -> ListSourceRootsResponse:
     """QDash and allowlisted dependency source served read-only, with known revisions."""
@@ -60,30 +60,25 @@ def list_agent_source_roots(
     operation_id="searchAgentSource",
 )
 def search_agent_source(
-    _user: Annotated[User, Depends(get_current_active_user)],
+    _user: CurrentUserDep,
     service: Annotated[SourceAccessService, Depends(get_source_access_service)],
-    query: Annotated[str, Query(min_length=1, max_length=200)],
-    root: Annotated[str | None, Query(max_length=100)] = None,
-    path_prefix: Annotated[str | None, Query(max_length=300)] = None,
-    mode: Annotated[str, Query(pattern="^(content|path)$")] = "content",
-    case_sensitive: bool = False,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    params: Annotated[SourceSearchParams, Query()],
 ) -> SearchSourceResponse:
     """Literal search in file contents or file paths; read-only and size-limited."""
     try:
         matches, truncated = service.search(
-            query,
-            root_name=root,
-            path_prefix=path_prefix,
-            mode=mode,
-            case_sensitive=case_sensitive,
-            limit=limit,
+            params.query,
+            root_name=params.root,
+            path_prefix=params.path_prefix,
+            mode=params.mode,
+            case_sensitive=params.case_sensitive,
+            limit=params.limit,
         )
     except SourceAccessError as exc:
         raise _source_error(exc) from exc
     return SearchSourceResponse(
-        query=query,
-        mode=mode,
+        query=params.query,
+        mode=params.mode,
         matches=[
             SourceSearchMatch(root=m.root, path=m.path, line=m.line, text=m.text) for m in matches
         ],
@@ -98,7 +93,7 @@ def search_agent_source(
     operation_id="getAgentSourceFile",
 )
 def get_agent_source_file(
-    _user: Annotated[User, Depends(get_current_active_user)],
+    _user: CurrentUserDep,
     service: Annotated[SourceAccessService, Depends(get_source_access_service)],
     path: Annotated[str, Query(min_length=1, max_length=500)],
     root: Annotated[str | None, Query(max_length=100)] = None,

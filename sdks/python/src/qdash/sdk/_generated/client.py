@@ -50,7 +50,7 @@ class QDashApi:
         The base url to use for requests from the client.
 
     project_id : typing.Optional[str]
-    token : typing.Union[str, typing.Callable[[], str]]
+    token : typing.Optional[typing.Union[str, typing.Callable[[], str]]]
     headers : typing.Optional[typing.Dict[str, str]]
         Additional headers to send with every request.
 
@@ -91,7 +91,7 @@ class QDashApi:
         *,
         base_url: str,
         project_id: typing.Optional[str] = None,
-        token: typing.Union[str, typing.Callable[[], str]],
+        token: typing.Optional[typing.Union[str, typing.Callable[[], str]]] = None,
         headers: typing.Optional[typing.Dict[str, str]] = None,
         timeout: typing.Optional[float] = None,
         max_retries: typing.Optional[int] = None,
@@ -123,7 +123,6 @@ class QDashApi:
         self.admin = AdminClient(client_wrapper=self._client_wrapper)
         self.projects = ProjectsClient(client_wrapper=self._client_wrapper)
         self.execution = ExecutionClient(client_wrapper=self._client_wrapper)
-        self.file = FileClient(client_wrapper=self._client_wrapper)
         self.agent_session = AgentSessionClient(client_wrapper=self._client_wrapper)
         self.calibration = CalibrationClient(client_wrapper=self._client_wrapper)
         self.calibration_pipeline = CalibrationPipelineClient(client_wrapper=self._client_wrapper)
@@ -152,6 +151,7 @@ class QDashApi:
         self.config = ConfigClient(client_wrapper=self._client_wrapper)
         self.provenance = ProvenanceClient(client_wrapper=self._client_wrapper)
         self.user_avatar = UserAvatarClient(client_wrapper=self._client_wrapper)
+        self.file = FileClient(client_wrapper=self._client_wrapper)
 
 
 def _make_default_async_client(
@@ -182,7 +182,7 @@ class AsyncQDashApi:
         The base url to use for requests from the client.
 
     project_id : typing.Optional[str]
-    token : typing.Union[str, typing.Callable[[], str]]
+    token : typing.Optional[typing.Union[str, typing.Callable[[], str]]]
     headers : typing.Optional[typing.Dict[str, str]]
         Additional headers to send with every request.
 
@@ -226,7 +226,7 @@ class AsyncQDashApi:
         *,
         base_url: str,
         project_id: typing.Optional[str] = None,
-        token: typing.Union[str, typing.Callable[[], str]],
+        token: typing.Optional[typing.Union[str, typing.Callable[[], str]]] = None,
         headers: typing.Optional[typing.Dict[str, str]] = None,
         async_token: typing.Optional[typing.Callable[[], typing.Awaitable[str]]] = None,
         timeout: typing.Optional[float] = None,
@@ -258,7 +258,6 @@ class AsyncQDashApi:
         self.admin = AsyncAdminClient(client_wrapper=self._client_wrapper)
         self.projects = AsyncProjectsClient(client_wrapper=self._client_wrapper)
         self.execution = AsyncExecutionClient(client_wrapper=self._client_wrapper)
-        self.file = AsyncFileClient(client_wrapper=self._client_wrapper)
         self.agent_session = AsyncAgentSessionClient(client_wrapper=self._client_wrapper)
         self.calibration = AsyncCalibrationClient(client_wrapper=self._client_wrapper)
         self.calibration_pipeline = AsyncCalibrationPipelineClient(client_wrapper=self._client_wrapper)
@@ -287,3 +286,4 @@ class AsyncQDashApi:
         self.config = AsyncConfigClient(client_wrapper=self._client_wrapper)
         self.provenance = AsyncProvenanceClient(client_wrapper=self._client_wrapper)
         self.user_avatar = AsyncUserAvatarClient(client_wrapper=self._client_wrapper)
+        self.file = AsyncFileClient(client_wrapper=self._client_wrapper)
