@@ -5,6 +5,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import EntryPoint, PathDistribution
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -103,6 +104,37 @@ def make_wrong(config: Mapping[str, Any]) -> object:
     return NotABackend(config)
 
 
+def _fake_entry_points(installed: list[EntryPoint]) -> Callable[..., list[EntryPoint]]:
+    def select(*, group: str) -> list[EntryPoint]:
+        return [entry_point for entry_point in installed if entry_point.group == group]
+
+    return select
+
+
+InstallEntryPoints = Callable[..., None]
+FROM_MY_LAB = "from distribution 'my-lab'"
+
+
+@pytest.fixture
+def install_entry_points(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InstallEntryPoints:
+    """Install fake distributions, each given as ``(dist_name, {backend: value})``."""
+
+    def install(*distributions: tuple[str, Mapping[str, str]]) -> None:
+        installed: list[EntryPoint] = []
+        for dist_name, backends in distributions:
+            info = tmp_path / "site" / f"{dist_name}-{uuid.uuid4().hex}.dist-info"
+            info.mkdir(parents=True)
+            (info / "METADATA").write_text(f"Name: {dist_name}\n", encoding="utf-8")
+            lines = [f"[{registry.ENTRY_POINT_GROUP}]"]
+            lines += [f"{name} = {value}" for name, value in backends.items()]
+            lines += ["[qdash.calibtasks]", f"unrelated = {ADAPTERS}"]
+            (info / "entry_points.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            installed.extend(PathDistribution(info).entry_points)
+        monkeypatch.setattr(registry, "entry_points", _fake_entry_points(installed))
+
+    return install
+
+
 WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 
 
@@ -110,6 +142,7 @@ WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
     """Start each test with no registrations and no ``backend.yaml``."""
     monkeypatch.setattr(registry, "_registered", {})
+    monkeypatch.setattr(registry, "entry_points", _fake_entry_points([]))
     (tmp_path / "config").mkdir()
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
     ConfigLoader.clear_cache()
@@ -607,3 +640,168 @@ def test_concurrent_registration_and_discovery_do_not_race(
             future.result()
 
     assert available_backends() == ("qubex", "fake", *sorted([*names, "from_yaml"]))
+
+
+def test_entry_point_group_matches_the_task_entry_point_naming() -> None:
+    assert registry.ENTRY_POINT_GROUP == "qdash.backends"
+
+
+def test_entry_point_backend_is_discovered_and_built(
+    install_entry_points: InstallEntryPoints,
+) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:MuxAwareBackend"}))
+    mapping = MagicMock()
+
+    backend = create_backend("plugin", {"chip_id": "chip-1"}, mux_mapping=mapping)
+
+    assert available_backends() == ("qubex", "fake", "plugin")
+    assert isinstance(backend, MuxAwareBackend)
+    assert backend.mux_mapping is mapping
+    assert registry.backend_class("plugin") is MuxAwareBackend
+
+
+def test_entry_point_factory_reports_base_backend_class(
+    install_entry_points: InstallEntryPoints,
+) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:make_custom"}))
+
+    backend = create_backend("plugin", {})
+
+    assert registry.backend_class("plugin") is BaseBackend
+    assert isinstance(backend, CustomBackend)
+    assert backend.config == {"from_factory": True}
+
+
+def test_entry_point_module_is_imported_only_when_selected(
+    install_entry_points: InstallEntryPoints, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = f"qdash_lazy_entry_point_{uuid.uuid4().hex}"
+    plugin_dir = tmp_path / "plugins"
+    plugin_dir.mkdir()
+    (plugin_dir / f"{module}.py").write_text(
+        "from qdash.workflow.backends.fake import FakeBackend\n\n\n"
+        "class LazyBackend(FakeBackend):\n    pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(plugin_dir))
+    install_entry_points(("my-lab", {"lazy": f"{module}:LazyBackend"}))
+
+    try:
+        assert available_backends() == ("qubex", "fake", "lazy")
+        assert isinstance(create_backend("fake", {}), FakeBackend)
+        assert module not in sys.modules
+
+        assert registry.backend_class("lazy").__name__ == "LazyBackend"
+        assert module in sys.modules
+    finally:
+        sys.modules.pop(module, None)
+
+
+def test_unimportable_entry_point_names_its_origin(
+    install_entry_points: InstallEntryPoints,
+) -> None:
+    install_entry_points(("my-lab", {"broken": "qdash_missing_entry_point:Backend"}))
+
+    assert isinstance(create_backend("fake", {}), FakeBackend)
+    with pytest.raises(ImportError, match="'broken' could not be imported") as exc_info:
+        create_backend("broken", {})
+
+    assert FROM_MY_LAB in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "message"),
+    [
+        ("NotABackend", "is not a BaseBackend subclass"),
+        ("Missing", "has no attribute 'Missing'"),
+        ("make_wrong", "returned NotABackend, not a BaseBackend"),
+    ],
+)
+def test_entry_point_contract_errors_name_the_distribution(
+    install_entry_points: InstallEntryPoints, attribute: str, message: str
+) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:{attribute}"}))
+
+    with pytest.raises(BackendRegistrationError, match=message) as exc_info:
+        create_backend("plugin", {})
+
+    assert FROM_MY_LAB in str(exc_info.value)
+
+
+def test_backend_yaml_adapter_overrides_entry_point(
+    install_entry_points: InstallEntryPoints, write_backend_yaml: WriteBackendYaml
+) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:MuxAwareBackend"}))
+    write_backend_yaml({"plugin": {"adapter": f"{ADAPTERS}:make_custom"}})
+
+    backend = create_backend("plugin", {})
+
+    assert type(backend) is CustomBackend
+    assert backend.config == {"from_factory": True}
+    assert available_backends() == ("qubex", "fake", "plugin")
+
+
+def test_backend_yaml_entry_without_adapter_keeps_entry_point(
+    install_entry_points: InstallEntryPoints, write_backend_yaml: WriteBackendYaml
+) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:CustomBackend"}))
+    write_backend_yaml({"plugin": {"options": {"nshots": 10}}})
+
+    assert isinstance(create_backend("plugin", {}), CustomBackend)
+
+
+def test_register_backend_overrides_entry_point(install_entry_points: InstallEntryPoints) -> None:
+    install_entry_points(("my-lab", {"plugin": f"{ADAPTERS}:MuxAwareBackend"}))
+    sentinel = CustomBackend({"registered": True})
+    register_backend("plugin", lambda config: sentinel)
+
+    assert create_backend("plugin", {}) is sentinel
+
+
+@pytest.mark.parametrize("value", ["my_lab.backend", "my_lab.backend:", "my-lab:Backend"])
+def test_rejects_malformed_entry_point_value(
+    install_entry_points: InstallEntryPoints, value: str
+) -> None:
+    install_entry_points(("my-lab", {"plugin": value}))
+
+    with pytest.raises(BackendRegistrationError, match="is malformed") as exc_info:
+        available_backends()
+
+    assert FROM_MY_LAB in str(exc_info.value)
+
+
+@pytest.mark.parametrize("name", ["Plugin", "my-plugin", "_plugin"])
+def test_rejects_invalid_entry_point_names(
+    install_entry_points: InstallEntryPoints, name: str
+) -> None:
+    install_entry_points(("my-lab", {name: f"{ADAPTERS}:CustomBackend"}))
+
+    with pytest.raises(BackendRegistrationError, match="Invalid backend name") as exc_info:
+        available_backends()
+
+    assert FROM_MY_LAB in str(exc_info.value)
+
+
+@pytest.mark.parametrize("name", ["qubex", "fake"])
+def test_entry_point_cannot_claim_builtin_backend(
+    install_entry_points: InstallEntryPoints, name: str
+) -> None:
+    install_entry_points(("rogue", {name: f"{ADAPTERS}:CustomBackend"}))
+
+    with pytest.raises(
+        BackendRegistrationError, match=f"Backend '{name}' is built in.*distribution 'rogue'"
+    ):
+        available_backends()
+
+
+def test_duplicate_entry_points_are_rejected(install_entry_points: InstallEntryPoints) -> None:
+    install_entry_points(
+        ("lab-a", {"plugin": f"{ADAPTERS}:CustomBackend"}),
+        ("lab-b", {"plugin": f"{ADAPTERS}:make_custom"}),
+    )
+
+    with pytest.raises(BackendRegistrationError, match="claimed by several") as exc_info:
+        create_backend("fake", {})
+
+    assert "from distribution 'lab-a'" in str(exc_info.value)
+    assert "from distribution 'lab-b'" in str(exc_info.value)

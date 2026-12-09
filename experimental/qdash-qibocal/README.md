@@ -44,21 +44,27 @@ the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To ke
 development environment untouched, run the worker for this backend from a separate virtual
 environment.
 
-The package registers the `qdash.calibtasks` entry point `qibocal = "qdash_qibocal.tasks"`, so the
-worker loads the tasks once the package is installed. The API lists them by parsing their source;
-it needs the package on its import path but not Qibocal.
+Installing the package registers both halves of the plugin through entry points, so no
+`adapter` or `task_modules` entry is needed:
+
+| Entry point group | Entry | Registers |
+| --- | --- | --- |
+| `qdash.backends` | `qibocal = "qdash_qibocal.backend:QibocalBackend"` | The `qibocal` backend |
+| `qdash.calibtasks` | `qibocal = "qdash_qibocal.tasks"` | The four tasks |
+
+The worker imports neither module until a run selects the `qibocal` backend. The API lists the
+tasks by parsing their source; it needs the package on its import path but not Qibocal.
 
 ## Configure the backend
 
-Enable the backend in `config/app/backend.yaml` for both the API and the worker:
+Declare the backend in `config/app/backend.yaml` for both the API and the worker, with its
+options and the tasks to enable:
 
 ```yaml
+default_backend: qibocal      # optional; selects qibocal when a run names no backend
 backends:
   qibocal:
     description: "Qibocal on a Qibolab emulator (experimental)"
-    adapter: "qdash_qibocal.backend:QibocalBackend"
-    task_modules:
-      - qdash_qibocal.tasks   # optional when the entry point is installed
     options:
       platform: emulator      # Qibolab platform name; "dummy" is built in
       runcard: /opt/qibolab-platforms
@@ -71,6 +77,11 @@ backends:
         - CheckRabi
         - CheckT1
 ```
+
+An explicit `adapter` under `qibocal` replaces the installed `qdash.backends` entry point, for
+example to point the name at a subclass of `QibocalBackend`. Without the package installed, set
+`adapter: "qdash_qibocal.backend:QibocalBackend"` and list `qdash_qibocal.tasks` under
+`task_modules` to load the plugin from `PYTHONPATH` instead.
 
 QDash passes the backend's `options` to it as `backend_options` in the session config, with a
 run's `CalibConfig.backend_options` overriding them key by key; the backend reads only that

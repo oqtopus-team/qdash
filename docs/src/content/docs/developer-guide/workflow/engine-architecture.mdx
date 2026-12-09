@@ -221,14 +221,18 @@ reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and 
 
 ## Add a backend
 
-QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
-enabled. The contract ships in the `qdash-plugin-sdk` package (`sdks/plugin-python/`) as
-`qdash.plugin_sdk`, with `BaseTask`, the parameter specs, the result types, and `Unit`. It depends
-only on Pydantic, so a plugin imports it without the QDash server. QDash's own backends and tasks
-import the same classes from `qdash.plugin_sdk`. [Plugins](/developer-guide/workflow/plugins/) describes how to write, register, and test a plugin. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
-under its name. To add a backend without changing QDash or packaging a distribution, put its
-implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
-point an `adapter` at it the same way:
+QDash owns the `BaseBackend` contract, and the backend registry decides which implementation
+stands behind each backend name. A backend comes from one of three sources: the built-in `qubex`
+and `fake` adapters, a `qdash.backends` entry point of an installed package, or an `adapter` under
+its name in `config/app/backend.yaml`, which replaces the other two. The contract ships in the
+`qdash-plugin-sdk` package (`sdks/plugin-python/`) as `qdash.plugin_sdk`, with `BaseTask`, the
+parameter specs, the result types, and `Unit`. It depends only on Pydantic, so a plugin imports it
+without the QDash server. QDash's own backends and tasks import the same classes from
+`qdash.plugin_sdk`. [Plugins](/developer-guide/workflow/plugins/) describes how to write, register, and test a plugin.
+
+To add a backend without changing QDash or packaging a distribution, put its implementation in a
+module the workflow worker can import, for example through `PYTHONPATH`, and point an `adapter` at
+it in the same form as the built-in entries:
 
 ```yaml
 backends:
@@ -248,6 +252,17 @@ that declares a `mux_mapping` parameter, as `QubexBackend` does, also receives t
 mapping as `mux_mapping=`; other targets are called with the config alone. Tests and code that
 embed QDash can call `register_backend(name, target)` from `qdash.workflow.backends` instead.
 
+A distributed package can enable its backend on installation instead, with a `qdash.backends`
+entry point named after the backend whose value has the same form as an `adapter`:
+
+```toml
+[project.entry-points."qdash.backends"]
+my_backend = "my_lab.backend:MyBackend"
+```
+
+The deployment still lists the backend in `backend.yaml` for its `options` and `tasks`, but the
+entry can omit `adapter`.
+
 The registry in `backends/registry.py` enforces these rules:
 
 - A backend name is a lowercase identifier, such as `my_backend`.
@@ -257,13 +272,19 @@ The registry in `backends/registry.py` enforces these rules:
   same contract checks.
 - `register_backend` cannot claim `qubex` or `fake`. An `adapter` and a `register_backend` call
   that claim the same name fail every lookup.
+- A `qdash.backends` entry point cannot claim `qubex` or `fake`, and two entry points cannot claim
+  the same name; either case fails every lookup. An `adapter` or a `register_backend` call
+  replaces an entry point of the same name, so a deployment can always override an installed
+  package.
 - When the Qubex adapter cannot import `qubex`, creating the backend raises an `ImportError` that
   asks whether `qubex` is installed.
-- `available_backends()` reads `backend.yaml` without importing any adapter. An adapter module is
+- `available_backends()` reads `backend.yaml` and the `qdash.backends` entry points without
+  importing any adapter. An adapter module is
   imported when its backend is created, so a module that fails to import affects only that
   backend.
-- An entry without an `adapter` that is not built in or registered is not a backend; without
-  `backend.yaml`, only the built-in and registered backends exist.
+- An entry without an `adapter` that is not built in, registered, or provided by an entry point
+  is not a backend; without `backend.yaml`, only the built-in, entry point, and registered
+  backends exist.
 
 An unknown name raises a `ValueError` that lists `available_backends()`. An execution selects the
 backend by its `backend_name`, and looks up tasks registered under the same name. Provide those
@@ -288,7 +309,7 @@ Class-level hooks describe a backend before any instance exists. The workflow re
 | Class hook | Called by | Default |
 | --- | --- | --- |
 | `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before anything is reserved | `False`; any valid mapping is accepted |
-| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`; loading wiring raises `FileNotFoundError` |
+| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`. The schedulers then group qubits by the chip topology's MUXes alone, with no hardware module or cross-MUX conflicts; manual rounds raise `FileNotFoundError`. A declared path that does not exist raises `FileNotFoundError` when the wiring is loaded; scheduling only standalone qubits never loads it |
 | `resource_wiring_path(chip_id)` | Execution locks, through `resource_wiring_path()` in `backends/registry.py` for the default backend. The API's `BackendCapabilities.wiring_path()` must resolve the same file | `None`; a run with MUX targets reserves the whole chip |
 | `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment`, and through `synced_config_layout()` `GitHubIntegration` and the GitHub pull and push tasks | `None` and `False`; GitHub sync is skipped. A backend that declares a layout but returns `False` also skips sync |
 | `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
@@ -336,7 +357,7 @@ never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` 
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
-| `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
+| `backends/registry.py` | Default adapters, `qdash.backends` entry points, `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
 | `backends/calibration_data.py` | `MongoCalibrationDataProvider`, the stored-calibration reader bound to each execution's backend |
 | `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
 | `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |

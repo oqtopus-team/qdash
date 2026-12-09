@@ -9,6 +9,9 @@ name: Publish qdash-client
 # version, publishes qdash-client, then qdash-sdk, then qdash-cli. qdash-sdk is
 # self-contained (it does not depend on qdash-client); all three carry the same version.
 # qdash-cli publishes last, so a failure there never holds back the client or the SDK.
+# qdash-plugin-sdk is built and validated with the same version but not published yet: add
+# a publish job for it once PyPI Trusted Publishing is registered for qdash-plugin-sdk, or
+# develop releases would fail at upload.
 # Pull requests and manual runs only validate.
 on:
   pull_request:
@@ -16,6 +19,7 @@ on:
     paths:
       - "clients/python/**"
       - "sdks/python/**"
+      - "sdks/plugin-python/**"
       - "cli/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -127,15 +131,47 @@ jobs:
           test -n "$CLIENT_VERSION"
           uv build --package qdash-client --out-dir dist
           uv build --package qdash-sdk --out-dir dist
+          uv build --package qdash-plugin-sdk --out-dir dist
           # qdash-cli is a separate uv project outside the workspace.
           uv build --project cli --out-dir dist
           test -f "dist/qdash_client-$CLIENT_VERSION-py3-none-any.whl"
           test -f "dist/qdash_sdk-$CLIENT_VERSION-py3-none-any.whl"
           test -f "dist/qdash_cli-$CLIENT_VERSION-py3-none-any.whl"
+          test -f "dist/qdash_plugin_sdk-$CLIENT_VERSION-py3-none-any.whl"
           unzip -p "dist/qdash_sdk-$CLIENT_VERSION-py3-none-any.whl" "qdash_sdk-$CLIENT_VERSION.dist-info/METADATA" \
             > sdk-metadata.txt
           if grep -i "^Requires-Dist: qdash-client" sdk-metadata.txt; then
             echo "qdash-sdk must not depend on qdash-client" >&2
+            exit 1
+          fi
+          # Plugins install qdash-plugin-sdk without the QDash server, so it must stay free of
+          # the server's dependencies and own only qdash/plugin_sdk in the qdash namespace.
+          plugin_wheel="dist/qdash_plugin_sdk-$CLIENT_VERSION-py3-none-any.whl"
+          unzip -p "$plugin_wheel" "qdash_plugin_sdk-$CLIENT_VERSION.dist-info/METADATA" \
+            > plugin-sdk-metadata.txt
+          # Compare PEP 503 normalized names, so qdash_client or QDash.SDK count as forbidden.
+          python3 -I - plugin-sdk-metadata.txt <<'PY'
+          import re
+          import sys
+
+          forbidden = {
+              "qdash-client", "qdash-sdk", "prefect", "pymongo", "plotly",
+              "qubex", "pint", "pendulum", "numpy",
+          }
+          found = []
+          with open(sys.argv[1], encoding="utf-8") as metadata:
+              for line in metadata:
+                  if not line.lower().startswith("requires-dist:"):
+                      continue
+                  match = re.match(r"\s*([A-Za-z0-9._-]+)", line.split(":", 1)[1])
+                  if match and re.sub(r"[-_.]+", "-", match.group(1)).lower() in forbidden:
+                      found.append(line.strip())
+          if found:
+              print("\n".join(found))
+              sys.exit("qdash-plugin-sdk must not depend on QDash server packages")
+          PY
+          if unzip -Z1 "$plugin_wheel" | grep -x "qdash/__init__.py"; then
+            echo "qdash-plugin-sdk must not ship qdash/__init__.py" >&2
             exit 1
           fi
 
@@ -146,6 +182,7 @@ jobs:
         run: |
           uv run --package qdash-client pytest clients/python/tests -v
           uv run --package qdash-sdk pytest sdks/python/tests -v
+          uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests -v
           uv run --project cli --frozen pytest cli/tests -v
 
       - name: Run lint and type checks
@@ -160,7 +197,8 @@ jobs:
           uv run --project cli --frozen ty check cli/src cli/tests
           sh -n cli/install.sh
 
-      # One artifact per package, so each publish job uploads only its own files.
+      # One artifact per package, so each publish job uploads only its own files. The
+      # qdash-plugin-sdk files in dist/ match none of these globs and are not uploaded.
       - name: Upload qdash-client artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
