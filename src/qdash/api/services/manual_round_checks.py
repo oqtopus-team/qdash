@@ -3,8 +3,8 @@
 The API reuses the checks the worker runs before any target measures
 (:mod:`qdash.common.manual_rounds`) with the same inputs: the chip topology's
 MUX mapping (resolved as the worker session resolves it), the chip's
-``wiring.yaml`` and its directed coupling IDs. Everything here only reads
-configuration files and the database.
+``wiring.yaml`` when the backend has a configuration tree, and its directed
+coupling IDs. Everything here only reads configuration files and the database.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
-from qdash.backends.qubex.paths import resolve_qubex_config_dir
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
@@ -23,8 +23,10 @@ from qdash.common.manual_rounds import (
     needs_wiring,
     pair_candidate_issues,
     pair_round_issues,
+    pair_topology_issues,
     qubit_candidate_issues,
     qubit_round_issues,
+    qubit_topology_issues,
 )
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
@@ -43,6 +45,11 @@ class ChipRoundModel:
     ``mapping_error`` means the legacy convention of a chip without a topology;
     with ``mapping_error`` the topology is unusable and every round is refused,
     as the worker refuses to run.
+
+    ``wiring_applicable`` is ``False`` when the backend has no ``wiring.yaml``
+    (a database-only backend): ``wiring`` is then empty and the round checks
+    keep the topology and coupling checks but skip those that need the wiring,
+    instead of reporting every MUX qubit as unwired.
     """
 
     wiring: list[dict[str, Any]] | None
@@ -50,6 +57,7 @@ class ChipRoundModel:
     coupling_ids: frozenset[str] | None = None
     mux_mapping: MuxMapping | None = None
     mapping_error: str | None = None
+    wiring_applicable: bool = True
 
 
 def load_chip_round_model(
@@ -77,10 +85,14 @@ def load_chip_round_model(
         mapping, mapping_error = None, f"the MUX mapping of chip {chip_id!r} is unusable: {exc}"
     wiring: list[dict[str, Any]] | None
     error: str | None = None
+    wiring_applicable = True
     if mapping is not None and not needs_wiring(mapping):
         wiring = []
+    elif (path := get_backend_capabilities().wiring_path(chip_id)) is None:
+        # A database-only backend has no configuration tree, so the API has no
+        # wiring.yaml to check rounds against; the worker checks them again at start.
+        wiring, wiring_applicable = [], False
     else:
-        path = resolve_qubex_config_dir() / chip_id / "config" / "wiring.yaml"
         try:
             wiring = load_wiring_entries(path, chip_id)
         except (OSError, ValueError, yaml.YAMLError) as exc:
@@ -92,6 +104,7 @@ def load_chip_round_model(
         coupling_ids=couplings,
         mux_mapping=mapping,
         mapping_error=mapping_error,
+        wiring_applicable=wiring_applicable,
     )
 
 
@@ -120,24 +133,27 @@ def check_rounds(
         # The worker resolves the same topology and refuses to start the step.
         return RoundCheck(issues=(RoundIssue(model.mapping_error),))
     mapping = model.mux_mapping
-    if model.wiring is None:
+    wiring = model.wiring
+    if wiring is None:
         unchecked.append(model.wiring_error or "the chip's wiring is unavailable")
     if scope == "qubit":
         # The scope decides the round shape; the caller parsed them together.
         qubit_rounds = cast("QubitRounds", rounds)
-        if model.wiring is not None:
-            issues.extend(qubit_round_issues(qubit_rounds, model.wiring, mapping))
+        if not model.wiring_applicable:
+            issues.extend(qubit_topology_issues(qubit_rounds, mapping))
+        elif wiring is not None:
+            issues.extend(qubit_round_issues(qubit_rounds, wiring, mapping))
         if candidates is not None:
             issues.extend(qubit_candidate_issues(qubit_rounds, candidates))
     else:
         pair_rounds = cast("PairRounds", rounds)
-        if model.wiring is not None:
+        if wiring is not None:
             if model.coupling_ids is None:
                 unchecked.append("the chip's coupling IDs are unavailable")
+            elif not model.wiring_applicable:
+                issues.extend(pair_topology_issues(pair_rounds, model.coupling_ids, mapping))
             else:
-                issues.extend(
-                    pair_round_issues(pair_rounds, model.wiring, model.coupling_ids, mapping)
-                )
+                issues.extend(pair_round_issues(pair_rounds, wiring, model.coupling_ids, mapping))
         if candidates is not None:
             issues.extend(pair_candidate_issues(pair_rounds, candidates))
     if candidates is None:
