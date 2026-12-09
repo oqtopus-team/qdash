@@ -8740,7 +8740,7 @@ class BackendConfigResponse(BaseModel):
     Response model for backend configuration.
     """
 
-    default_backend: Annotated[str, Field(title="Default Backend")] = "qubex"
+    default_backend: Annotated[str, Field(title="Default Backend")]
     backends: Annotated[
         dict[str, BackendDefinitionResponse],
         Field(title="Backends", validate_default=True),

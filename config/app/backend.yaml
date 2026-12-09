@@ -23,6 +23,8 @@ default_backend: qubex
 # The module is imported only when the backend is selected. A target that
 # declares a `mux_mapping` parameter also receives the chip's MUX mapping.
 # When qubex or fake omits `adapter`, it uses the adapter shown below.
+# `task_modules` lists modules imported to register the backend's calibration
+# tasks, before any CALIB_TASKS_EXTRA_PATHS directory of the same backend.
 #
 # Optional `options` holds deployment-level defaults that reach the backend as
 # `backend_options` in its session config. A run's own `backend_options`
@@ -34,6 +36,10 @@ default_backend: qubex
 #     options:
 #       rack: "B"
 #       shots_cap: 1024
+
+#     task_modules:
+#       - my_lab.tasks
+
 #     tasks:
 #       One Qubit:
 #         - CheckRabi

@@ -117,6 +117,62 @@ def test_get_task_names_uses_effective_default_backend_and_resolved_calibtasks_p
     _get_task_names_cached.cache_clear()
 
 
+def test_backend_config_reports_db_only_default_backend_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+    clear_backend_config_cache()
+
+    assert TaskFileService().get_backend_config().default_backend == "custom_sim"
+
+
+def test_backend_config_fallback_keeps_default_backend_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken_config() -> None:
+        raise ValueError("Invalid backend configuration")
+
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+    monkeypatch.setattr("qdash.api.services.task_file_service.load_backend_config", broken_config)
+
+    response = TaskFileService().get_backend_config()
+
+    assert (response.default_backend, response.backends) == ("custom_sim", {})
+
+
+def test_get_task_names_lists_db_only_default_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    requested: list[str] = []
+
+    class _TaskFiles:
+        def task_names(self, backend: str) -> list[str]:
+            requested.append(backend)
+            return ["CustomSimTask"]
+
+    monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
+    monkeypatch.setattr("qdash.api.dependencies.get_task_file_service", _TaskFiles)
+    _get_task_names_cached.cache_clear()
+
+    try:
+        assert (get_task_names(), requested) == (["CustomSimTask"], ["custom_sim"])
+    finally:
+        _get_task_names_cached.cache_clear()
+
+
+def test_get_task_names_is_empty_when_default_backend_cannot_be_resolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken_default() -> str:
+        raise ValueError("Invalid backend configuration")
+
+    monkeypatch.setattr("qdash.common.config.backend.get_default_backend", broken_default)
+    _get_task_names_cached.cache_clear()
+
+    try:
+        assert get_task_names() == []
+    finally:
+        _get_task_names_cached.cache_clear()
+
+
 def test_list_task_info_uses_configured_category_and_task_order() -> None:
     clear_backend_config_cache()
 

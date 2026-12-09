@@ -114,9 +114,9 @@ mirrors the built-in layout, `<backend>/**/<module>.py`, and needs no `__init__.
 Importing `qdash.workflow.calibtasks` registers no task. Before the engine reads the task registry
 of a backend, it calls `ensure_backend_tasks_loaded(backend)` in `calibtasks/loader.py` once per
 process. For `qubex`, that imports the built-in Qubex tasks and then calls `load_custom_tasks` in
-`calibtasks/extensions.py` for the `qubex` directories. For `fake`, it also imports the built-in fake
-tasks, loads the `qubex` and `fake` directories, and then routes the fake backend's borrowed tasks
-to the current qubex classes. Any other backend loads only its own directories, so a process that
+`calibtasks/extensions.py` for the `qubex` directories. For `fake`, it first loads `qubex` the same
+way, then imports the built-in fake tasks, loads the `fake` directories, and routes the fake
+backend's borrowed tasks to the current qubex classes. Any other backend loads only its own directories, so a process that
 runs a custom backend never imports `qubex`. The loader follows these rules:
 
 - Directories load in the listed order, and the modules of a backend directory in relative path
@@ -139,6 +139,70 @@ of its `backend`. Add the task name to `config/app/backend.yaml` to enable it.
 `CALIB_TASKS_PATH` remains the legacy mode that replaces the whole task package.
 The loader is tested in `tests/qdash/workflow/calibtasks/test_extensions.py` and the catalog
 overlay in `tests/qdash/api/services/test_task_file_service_extra_paths.py`.
+
+## Load tasks from an installed package
+
+An installed Python package can register a backend's tasks without a mounted directory, the same
+way an `adapter` provides its backend. List the modules under the backend's `task_modules` in
+`config/app/backend.yaml`, or declare a `qdash.calibtasks` entry point named after the backend in
+the package metadata:
+
+```yaml
+backends:
+  my_backend:
+    adapter: "my_lab.backend:MyBackend"
+    task_modules:
+      - my_lab.tasks
+```
+
+```toml
+[project.entry-points."qdash.calibtasks"]
+my_backend = "my_lab.tasks"
+```
+
+Importing a module registers the `BaseTask` subclasses it defines. `ensure_backend_tasks_loaded`
+in `calibtasks/loader.py` registers a backend's tasks in this order, and a later source replaces a
+task of the same backend and name from an earlier one:
+
+1. The built-in task packages of `qubex` and `fake`.
+2. The `task_modules` entries, in the listed order.
+3. The `qdash.calibtasks` entry points named after the backend. Entry points of other backends are
+   not loaded.
+4. The backend's `CALIB_TASKS_EXTRA_PATHS` directories, so a site's local task always wins.
+
+`fake` first loads `qubex` through the same function, which does nothing when `qubex` is already
+loaded, then loads its own sources in this order and routes its borrowed tasks. The registry is
+therefore the same whichever backend loads first, and a local `qubex` task wins in both. After
+importing each module, the loader registers again the task
+classes defined in that module and its loaded submodules, so the declared order holds even when an
+earlier module imports a later one. Within a package, the package's own classes register after
+those of its submodules.
+
+A `task_modules` entry must be a dotted Python module path, such as `my_lab.tasks`. A
+`qdash.calibtasks` entry point must also reference a module whose import registers tasks, such as
+`my_lab.tasks`. An entry point that names an attribute, such as `my_lab.tasks:register`, is
+rejected. A malformed entry raises a `ValueError` before any module is imported. When a module
+fails to import, the loader rolls back every task the `task_modules` and entry point modules
+registered and raises the error, so a partly run module leaves no task behind. It also forgets the
+plugin packages and modules that the attempt imported, so the next attempt runs each package's
+`__init__.py` again. An `ImportError`
+names the backend and the module. Either error leaves the backend unloaded, so the next call tries
+again. Enable a packaged task under the backend's `tasks` like any other task. The loader is
+tested in `tests/qdash/workflow/calibtasks/test_loader.py`.
+
+The API task catalog lists these tasks by parsing their source, so the API process needs none of
+the plugin's dependencies. It looks up only the top-level package with
+`importlib.util.find_spec`, which runs no module code, and finds the rest of a dotted name on the
+file system. It then parses a package's whole directory, including its `__init__.py` files, or a
+module's single file. The catalog layers the plugin tasks between the built-in manifest and the
+`CALIB_TASKS_EXTRA_PATHS` directories in the loader's order, and the `fake` backend follows a
+`qubex` plugin task it borrows. A backend with a readable plugin module appears in the catalog's
+backend list. A module the catalog cannot find as Python source, a malformed entry, or an entry
+point that names an attribute is logged and skipped, without failing other backends. A task the
+catalog lists is attributed to the backend whose `task_modules` or entry point names its module,
+and a submodule a package's `__init__.py` adds at run time is not found. The catalog side is
+tested in `tests/qdash/api/lib/test_task_catalog_plugins.py` and
+`tests/qdash/api/services/test_task_file_service_plugins.py`.
 
 ## Document a calibration task
 
@@ -201,7 +265,7 @@ The registry in `backends/registry.py` enforces these rules:
 An unknown name raises a `ValueError` that lists `available_backends()`. An execution selects the
 backend by its `backend_name`, and looks up tasks registered under the same name. Provide those
 tasks with a [custom task directory](#add-a-custom-task-outside-the-package) named after the
-backend, and enable them under the backend's `tasks` in `config/app/backend.yaml`.
+backend or from an [installed package](#load-tasks-from-an-installed-package), and enable them under the backend's `tasks` in `config/app/backend.yaml`.
 
 Express backend-specific behavior through the `BaseBackend` hooks instead of backend-name
 branches in the engine:

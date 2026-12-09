@@ -9580,7 +9580,7 @@
           "task"
         ],
         "summary": "Get task knowledge for LLM analysis",
-        "description": "Get structured domain knowledge for a calibration task.\n\nReturns LLM-oriented knowledge including physical principles,\nexpected behavior, evaluation criteria, and failure modes.\n\nParameters\n----------\ntask_name : str\n    The task name (e.g. \"CheckT1\", \"CheckRabi\").\nservice : TaskService\n    The task service instance.\nbackend : str\n    The backend name (default \"qubex\").\n\nReturns\n-------\nTaskKnowledgeResponse\n    Structured task knowledge.",
+        "description": "Get structured domain knowledge for a calibration task.\n\nReturns LLM-oriented knowledge including physical principles,\nexpected behavior, evaluation criteria, and failure modes.\n\nParameters\n----------\ntask_name : str\n    The task name (e.g. \"CheckT1\", \"CheckRabi\").\nservice : TaskService\n    The task service instance.\nbackend : str | None\n    The backend name. Omitted means the configured default backend\n    (``DEFAULT_BACKEND`` or ``backend.yaml``). Task knowledge is not\n    backend-specific, so the value does not change the response.\n\nReturns\n-------\nTaskKnowledgeResponse\n    Structured task knowledge.",
         "operationId": "getTaskKnowledge",
         "security": [
           {
@@ -9602,12 +9602,18 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string",
-              "description": "Backend name",
-              "default": "qubex",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend name; omit to use the configured default backend",
               "title": "Backend"
             },
-            "description": "Backend name"
+            "description": "Backend name; omit to use the configured default backend"
           }
         ],
         "responses": {
@@ -27934,8 +27940,7 @@
         "properties": {
           "default_backend": {
             "type": "string",
-            "title": "Default Backend",
-            "default": "qubex"
+            "title": "Default Backend"
           },
           "backends": {
             "additionalProperties": {
@@ -27958,6 +27963,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "default_backend"
+        ],
         "title": "BackendConfigResponse",
         "description": "Response model for backend configuration."
       },

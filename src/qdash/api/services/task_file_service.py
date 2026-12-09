@@ -6,6 +6,11 @@ when an operator configures them, each through its ``task_catalog.json`` if pres
 its sources, parsed statically and never imported:
 
 - ``CALIB_TASKS_PATH`` (or an explicit ``calibtasks_base_path``) replaces the built-in tasks.
+- The backend's plugin task modules, the ``task_modules`` of its ``backend.yaml`` entry and then
+  its ``qdash.calibtasks`` entry points, are overlaid on the base tasks in that order. Their
+  sources are located with ``qdash.api.lib.task_catalog.plugins`` without importing them, so
+  the API needs none of a plugin's dependencies. A plugin source that cannot be found is
+  logged and skipped.
 - Each ``CALIB_TASKS_EXTRA_PATHS`` directory (or explicit ``extra_paths``) is overlaid on the
   base tasks in order, as the workflow registers them: a task replaces the base task of the
   same name, and a backend directory the base lacks adds a backend. These directories are
@@ -25,6 +30,7 @@ from fastapi import HTTPException
 
 from qdash.api.lib.task_catalog import (
     TASK_CATALOG_FILENAME,
+    PluginTaskSource,
     TaskCatalog,
     TaskCatalogFormatError,
     borrow_overlay_tasks,
@@ -35,6 +41,8 @@ from qdash.api.lib.task_catalog import (
     merge_overlay_layers,
     overlay_tasks,
     parse_task_catalog,
+    plugin_backends,
+    plugin_task_sources,
 )
 from qdash.api.lib.task_catalog.catalog import INHERITED_BACKEND, INHERITING_BACKEND
 from qdash.api.schemas.task_file import (
@@ -46,6 +54,7 @@ from qdash.api.schemas.task_file import (
     TaskInfo,
 )
 from qdash.common.config.backend import (
+    BackendConfig,
     get_default_backend,
     get_task_category,
     get_task_groups,
@@ -64,11 +73,24 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-TASK_METADATA_CACHE_VERSION: Final = 5
+TASK_METADATA_CACHE_VERSION: Final = 6
 
 
 class CatalogUnavailableError(ValueError):
     """The generated catalog is missing, unreadable, or lacks the requested backend."""
+
+
+def _fallback_default_backend() -> str:
+    """The default backend when ``backend.yaml`` cannot be loaded.
+
+    ``DEFAULT_BACKEND`` still wins because ``get_default_backend`` reads it
+    before the file; only when the file is the failing source does the
+    built-in ``BackendConfig`` default apply.
+    """
+    try:
+        return get_default_backend()
+    except Exception:
+        return BackendConfig().default_backend
 
 
 def _catalog_backend_tasks(catalog: TaskCatalog, backend: str) -> list[TaskInfo]:
@@ -105,6 +127,8 @@ def _validate_backend_name(backend: str) -> None:
 
 # A custom task directory and one of its backend directories.
 ExtraLayer = tuple[Path, Path]
+# The summed source mtimes and the plugin sources a cached task list was built from.
+_CacheFingerprint = tuple[float, tuple[PluginTaskSource, ...]]
 
 
 class TaskFileService:
@@ -135,7 +159,7 @@ class TaskFileService:
                 logger.debug("Custom calibration task directory %s does not exist", path)
             elif path not in self._extra_paths and path != self._base_path:
                 self._extra_paths = (*self._extra_paths, path)
-        self._task_cache: dict[str, tuple[float, list[TaskInfo]]] = {}
+        self._task_cache: dict[str, tuple[_CacheFingerprint, list[TaskInfo]]] = {}
         # Task documentation declarations that could not be read statically, as
         # "<file>:<class>: <reason>". The catalog generator refuses to publish them.
         self.documentation_errors: list[str] = []
@@ -170,8 +194,9 @@ class TaskFileService:
         -------
         ListTaskFileBackendsResponse
             The backends of the built-in catalog manifest, or the backend directories
-            of the configured task directory, plus the backend directories of each
-            ``CALIB_TASKS_EXTRA_PATHS`` directory.
+            of the configured task directory, plus the backends with a plugin task
+            source and the backend directories of each ``CALIB_TASKS_EXTRA_PATHS``
+            directory.
 
         Raises
         ------
@@ -191,6 +216,8 @@ class TaskFileService:
                 for item in self._list_directories(self._base_path)
                 if not item.name.startswith(".") and item.name != "__pycache__"
             }
+
+        names.update(plugin_backends())
 
         for root in self._extra_paths:
             names.update(
@@ -225,7 +252,7 @@ class TaskFileService:
             )
         except Exception as e:
             logger.warning("Failed to load backend config: %s", e)
-            return BackendConfigResponse()
+            return BackendConfigResponse(default_backend=_fallback_default_backend())
 
     def list_task_info(
         self,
@@ -252,35 +279,44 @@ class TaskFileService:
         """
         _validate_backend_name(backend)
         extra_layers = self._extra_backend_layers(backend)
+        plugin_sources = plugin_task_sources(backend)
+        required = not extra_layers and not plugin_sources
         backend_path: Path | None = None
         # The packaged manifest does not change while the process runs.
         current_mtime = 0.0
         if self._base_path is not None:
             backend_path = self._find_source_backend_path(
-                self._base_path, backend, required=not extra_layers
+                self._base_path, backend, required=required
             )
             if backend_path is not None:
                 current_mtime = self._get_directory_mtime_sum(self._base_path, backend_path)
         mtime_layers = list(extra_layers)
+        mtime_sources = list(plugin_sources)
         if backend == INHERITING_BACKEND:
             mtime_layers += self._extra_backend_layers(INHERITED_BACKEND)
+            mtime_sources += plugin_task_sources(INHERITED_BACKEND)
         current_mtime += sum(
             self._get_directory_mtime_sum(root, path, is_extension_task_entry)
             for root, path in mtime_layers
         )
+        current_mtime += sum(
+            self._get_directory_mtime_sum(source.directory, source.directory, source.include)
+            for source in mtime_sources
+        )
+        fingerprint: _CacheFingerprint = (current_mtime, tuple(mtime_sources))
 
         cache_key = (
             f"v{TASK_METADATA_CACHE_VERSION}:{backend}:{sort_order or 'default'}:{enabled_only}"
         )
         cached = self._task_cache.get(cache_key)
         if cached is not None:
-            cached_mtime, cached_tasks = cached
-            if cached_mtime == current_mtime:
+            cached_fingerprint, cached_tasks = cached
+            if cached_fingerprint == fingerprint:
                 logger.debug("Using cached task list for backend: %s", backend)
                 return ListTaskInfoResponse(tasks=cached_tasks)
 
-        base_tasks = self._base_tasks(backend, backend_path, required=not extra_layers)
-        tasks = self._overlay_extra_tasks(backend, base_tasks, extra_layers)
+        base_tasks = self._base_tasks(backend, backend_path, required=required)
+        tasks = self._overlay_layered_tasks(backend, base_tasks, extra_layers, plugin_sources)
 
         available_tasks = set(get_tasks(backend))
         enriched_tasks = []
@@ -304,7 +340,7 @@ class TaskFileService:
         else:
             enriched_tasks.sort(key=lambda t: (t.task_type or "", t.name))
 
-        self._task_cache[cache_key] = (current_mtime, enriched_tasks)
+        self._task_cache[cache_key] = (fingerprint, enriched_tasks)
 
         return ListTaskInfoResponse(tasks=enriched_tasks)
 
@@ -312,27 +348,31 @@ class TaskFileService:
         """Return the task names of ``backend`` in source file order.
 
         Built-in tasks come from the catalog manifest. For a configured task directory,
-        the backend directory's sources are parsed; a missing backend has no tasks. Tasks
-        of ``CALIB_TASKS_EXTRA_PATHS`` replace base tasks in place or follow them.
+        the backend directory's sources are parsed; a missing backend has no tasks. Plugin
+        tasks, then tasks of ``CALIB_TASKS_EXTRA_PATHS``, replace base tasks in place or
+        follow them.
         """
         _validate_backend_name(backend)
         extra_layers = self._extra_backend_layers(backend)
+        plugin_sources = plugin_task_sources(backend)
+        layered = bool(extra_layers or plugin_sources)
         tasks: list[TaskInfo] = []
         if self._base_path is None:
             try:
                 tasks = self._builtin_tasks(backend)
             except HTTPException as exc:
-                if exc.status_code != 404 or not extra_layers:
+                if exc.status_code != 404 or not layered:
                     raise
             tasks.sort(key=lambda task: (task.file_path, task.name))
         else:
             backend_path = self._base_path / backend
             if backend_path.is_dir():
                 tasks = self._discover_source_tasks(self._base_path, backend_path)
-            elif not extra_layers:
+            elif not layered:
                 logger.warning("Backend directory not found: %s", backend_path)
                 return []
-        return [task.name for task in self._overlay_extra_tasks(backend, tasks, extra_layers)]
+        overlaid = self._overlay_layered_tasks(backend, tasks, extra_layers, plugin_sources)
+        return [task.name for task in overlaid]
 
     # --- Private helpers ---
 
@@ -382,24 +422,31 @@ class TaskFileService:
             return []
         return self._source_tasks(self._base_path, backend, backend_path)
 
-    def _overlay_extra_tasks(
-        self, backend: str, tasks: list[TaskInfo], extra_layers: list[ExtraLayer]
+    def _overlay_layered_tasks(
+        self,
+        backend: str,
+        tasks: list[TaskInfo],
+        extra_layers: list[ExtraLayer],
+        plugin_sources: list[PluginTaskSource],
     ) -> list[TaskInfo]:
-        """Overlay the ``CALIB_TASKS_EXTRA_PATHS`` tasks of ``backend`` on ``tasks``.
+        """Overlay the plugin, then the ``CALIB_TASKS_EXTRA_PATHS``, tasks of ``backend``.
 
-        The fake backend also follows custom qubex tasks it borrows, as the workflow
-        routes configured fake tasks to the current qubex classes.
+        The fake backend also follows plugin and custom qubex tasks it borrows, as the
+        workflow routes configured fake tasks to the current qubex classes.
         """
-        if not self._extra_paths:
-            return tasks
-        own_overlay = merge_overlay_layers(
+        plugin_overlay = self._plugin_tasks(plugin_sources)
+        extra_overlay = merge_overlay_layers(
             self._extension_tasks(root, path) for root, path in extra_layers
         )
-        tasks = overlay_tasks(tasks, own_overlay)
+        if plugin_overlay:
+            tasks = overlay_tasks(tasks, plugin_overlay)
+        if extra_overlay:
+            tasks = overlay_tasks(tasks, extra_overlay)
         if backend != INHERITING_BACKEND:
             return tasks
+        lender_sources = plugin_task_sources(INHERITED_BACKEND)
         lender_layers = self._extra_backend_layers(INHERITED_BACKEND)
-        if not lender_layers:
+        if not lender_sources and not lender_layers:
             return tasks
         lender_path = (
             None
@@ -415,9 +462,12 @@ class TaskFileService:
             configured=get_tasks(INHERITING_BACKEND),
             lender_base=lender_base,
             lender_overlay=merge_overlay_layers(
-                self._extension_tasks(root, path) for root, path in lender_layers
+                [
+                    self._plugin_tasks(lender_sources).values(),
+                    *(self._extension_tasks(root, path) for root, path in lender_layers),
+                ]
             ),
-            own_overlay=own_overlay.keys(),
+            own_overlay=plugin_overlay.keys() | extra_overlay.keys(),
         )
 
     def _discover_source_tasks(
@@ -425,14 +475,18 @@ class TaskFileService:
         base_path: Path,
         backend_path: Path,
         include: Callable[[str, bool], bool] | None = None,
+        *,
+        include_package_init: bool = False,
     ) -> list[TaskInfo]:
         """Parse the task sources of a backend directory inside ``base_path``.
 
         Sources are read statically and never imported; rejected documentation
-        declarations are recorded in ``documentation_errors``. ``include`` filters
-        walked entries, as in ``discover_tasks``.
+        declarations are recorded in ``documentation_errors``. ``include`` and
+        ``include_package_init`` are passed to ``discover_tasks``.
         """
-        discovery = discover_tasks(base_path, backend_path, include=include)
+        discovery = discover_tasks(
+            base_path, backend_path, include=include, include_package_init=include_package_init
+        )
         for error in discovery.documentation_errors:
             if error not in self.documentation_errors:
                 self.documentation_errors.append(error)
@@ -455,6 +509,22 @@ class TaskFileService:
             raise HTTPException(
                 status_code=404, detail=f"Backend directory not found: {backend}"
             ) from exc
+
+    def _plugin_tasks(self, sources: Sequence[PluginTaskSource]) -> dict[str, TaskInfo]:
+        """Parse plugin task sources in load order; the last declaration of a name wins.
+
+        A package is parsed whole, each ``__init__.py`` after its submodules, since the
+        workflow registers a module's classes again after the submodules it imports.
+        """
+        return merge_overlay_layers(
+            self._discover_source_tasks(
+                source.directory,
+                source.directory,
+                source.include,
+                include_package_init=source.is_package,
+            )
+            for source in sources
+        )
 
     def _extension_tasks(self, root: Path, backend_path: Path) -> list[TaskInfo]:
         """Parse a ``CALIB_TASKS_EXTRA_PATHS`` backend directory as the workflow loads it.
