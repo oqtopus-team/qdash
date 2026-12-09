@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import type { TraceStep } from "@/types/agentChat";
 import { CodeBlock } from "@/components/ui/CodeBlock";
+import { asRecord, asString, CLASSIFY_TOOL, CODEMODE_TOOL } from "@/features/chat/traceActivity";
 
 /**
  * What a tool step shows under its row: the workspace tools (bash, read,
@@ -25,12 +26,6 @@ import { CodeBlock } from "@/components/ui/CodeBlock";
 type ToolStep = Extract<TraceStep, { kind: "tool" }>;
 
 const WORKSPACE_TOOLS = new Set(["bash", "read", "write", "edit"]);
-
-/** The tool that asks the configured classifier model (agent-runtime classify-tool.ts). */
-const CLASSIFY_TOOL = "classify";
-
-/** The tool that runs a JavaScript script calling read-only QDash tools (agent-runtime codemode.ts). */
-const CODEMODE_TOOL = "codemode";
 
 /** Language of a tool call's `code` argument. */
 function codeLanguage(tool: string): string {
@@ -77,47 +72,9 @@ function languageForPath(path: string | undefined): string | undefined {
   return extension ? LANGUAGE_BY_EXTENSION[extension] : undefined;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 function firstLine(value: string): string {
   const line = value.split("\n").find((l) => l.trim()) ?? "";
   return line.length > 90 ? `${line.slice(0, 90)}…` : line;
-}
-
-/** Words that only set up the command that follows them. */
-const COMMAND_PREFIXES = new Set(["sudo", "env", "time", "nohup", "exec", "command"]);
-
-/**
- * The program a shell command runs, for a short row title: `bun` for
- * `cd ui && bun run test`. It reads only the first line and skips a leading
- * `cd`, environment assignments and wrapper words; anything it does not
- * recognise as a plain program name gives null, so the caller falls back to a
- * generic title instead of showing a fragment of the command.
- */
-export function commandName(command: string | undefined): string | null {
-  if (!command) return null;
-  const line = command.split("\n").find((l) => l.trim()) ?? "";
-  // This is a display hint, not a shell parser. Quoting, escapes and expansion
-  // can hide whitespace or separators inside values; never display their fragments.
-  if (/["'`\\$]/.test(line)) return null;
-  for (const segment of line.split(/&&|\|\||;|\|/)) {
-    const words = segment.trim().split(/\s+/).filter(Boolean);
-    while (words.length > 0 && (/^\w+=/.test(words[0]) || COMMAND_PREFIXES.has(words[0]))) {
-      words.shift();
-    }
-    const program = words[0]?.split("/").pop();
-    if (!program || program === "cd") continue;
-    return /^[\w][\w.+-]{0,31}$/.test(program) ? program : null;
-  }
-  return null;
 }
 
 /**
@@ -125,7 +82,7 @@ export function commandName(command: string | undefined): string | null {
  * flow name. Raw commands, code and arguments stay in the details.
  */
 export function stepPreview(step: ToolStep): string | null {
-  const args = record(step.status === "drafting" ? step.draft : step.args);
+  const args = asRecord(step.status === "drafting" ? step.draft : step.args);
   if (!args || step.tool === "bash") return null;
   if (isWorkspaceTool(step.tool)) {
     // The path is in the title; only an edit count adds anything.
@@ -133,11 +90,11 @@ export function stepPreview(step: ToolStep): string | null {
     return edits > 0 ? `${edits} edit${edits === 1 ? "" : "s"}` : null;
   }
   if (step.tool === "qdash_save_flow" || step.tool === "qdash_execute_flow") {
-    const name = text(args.name);
+    const name = asString(args.name);
     return name ? `flow ${name}` : null;
   }
   if (step.tool === CLASSIFY_TOOL) {
-    const question = text(args.question);
+    const question = asString(args.question);
     return question ? firstLine(question) : null;
   }
   return null;
@@ -206,75 +163,6 @@ function LiveCode({
       </CodeBlock>
     </div>
   );
-}
-
-/** The row's title: what the step is doing to what, in the user's terms. */
-export function stepTitle(step: ToolStep): string {
-  const args = record(step.status === "drafting" ? step.draft : step.args);
-  const path = text(args?.path);
-  const name = text(args?.name);
-  const drafting = step.status === "drafting";
-  if (step.status === "cancelled") {
-    // The turn ended while the call was being written; nothing was made or run.
-    switch (step.tool) {
-      case "bash":
-        return "Command not run";
-      case "write":
-        return `Not written${path ? ` ${path}` : ""}`;
-      case "edit":
-        return `Not edited${path ? ` ${path}` : ""}`;
-      case "read":
-        return `Not read${path ? ` ${path}` : ""}`;
-      default:
-        return `${step.label} (not called)`;
-    }
-  }
-  switch (step.tool) {
-    case "bash": {
-      if (drafting) return "Writing a command";
-      const program = commandName(text(args?.command));
-      const verb = step.status === "running" ? "Running" : "Ran";
-      return `${verb} ${program ?? "a command"}`;
-    }
-    case "write":
-      return `${drafting || step.status === "running" ? "Writing" : "Wrote"}${path ? ` ${path}` : ""}`;
-    case "edit":
-      return `${drafting || step.status === "running" ? "Editing" : "Edited"}${path ? ` ${path}` : ""}`;
-    case "read":
-      return `${step.status === "done" || step.status === "error" ? "Read" : "Reading"}${path ? ` ${path}` : ""}`;
-    case CODEMODE_TOOL:
-      return drafting
-        ? "Writing a script"
-        : step.status === "running"
-          ? "Running a script"
-          : "Ran a script";
-    case "qdash_save_flow":
-      return drafting ? `Writing flow${name ? ` ${name}` : ""}` : step.label;
-    case CLASSIFY_TOOL: {
-      if (drafting) return "Writing a classification question";
-      if (step.status === "running") return "Classifying";
-      if (step.status === "error") return "Classification failed";
-      const outcome = step.classification?.outcome;
-      const category = step.classification?.category;
-      if (step.status === "done" && outcome === "classified" && category) {
-        return `Classified as ${category}`;
-      }
-      if (step.status === "done" && outcome === "ambiguous") return "Classification unclear";
-      return step.status === "done" ? "Classified" : step.label;
-    }
-    // The waiting tools: while running, the turn is parked on QDash, not working.
-    case "qdash_wait_agent_intervention":
-      if (step.status === "running") return "Waiting for the expert's answer";
-      return step.status === "done" ? "Expert answer received" : step.label;
-    case "qdash_wait_agent_action":
-      if (step.status === "running") return "Waiting for the calibration step to finish";
-      return step.status === "done" ? "Calibration step ended" : step.label;
-    case "qdash_wait_execution":
-      if (step.status === "running") return "Waiting for the execution to finish";
-      return step.status === "done" ? "Execution ended" : step.label;
-    default:
-      return drafting ? `Writing a ${step.label.toLowerCase()} call` : step.label;
-  }
 }
 
 /** The arguments the model has written so far: code as live code, the rest as lines. */
@@ -365,14 +253,14 @@ function EditsView({ edits }: { edits: unknown[] }) {
   return (
     <div className="space-y-1.5">
       {edits.map((edit, i) => {
-        const pair = record(edit);
+        const pair = asRecord(edit);
         return (
           <div key={i} className="overflow-hidden rounded-md border border-base-300/60 text-xs">
             <pre className="m-0 whitespace-pre-wrap break-words bg-error/5 px-2 py-1 font-mono text-base-content/70">
-              {`- ${text(pair?.oldText) ?? ""}`}
+              {`- ${asString(pair?.oldText) ?? ""}`}
             </pre>
             <pre className="m-0 whitespace-pre-wrap break-words bg-success/5 px-2 py-1 font-mono text-base-content/70">
-              {`+ ${text(pair?.newText) ?? ""}`}
+              {`+ ${asString(pair?.newText) ?? ""}`}
             </pre>
           </div>
         );
@@ -385,7 +273,7 @@ function EditsView({ edits }: { edits: unknown[] }) {
 function ArgsView({ tool, args }: { tool: string; args: unknown }) {
   if (args === undefined || args === null) return null;
   if (typeof args === "string") return <BoundedCode language="json">{args}</BoundedCode>;
-  const values = record(args) ?? {};
+  const values = asRecord(args) ?? {};
   const source =
     typeof values.command === "string"
       ? { key: "command", language: "bash" }
@@ -406,12 +294,12 @@ function ArgsView({ tool, args }: { tool: string; args: unknown }) {
 
 /** What the assistant asked the classifier: the question, the candidates and the context. */
 function ClassifyArgsView({ args }: { args: Record<string, unknown> }) {
-  const question = text(args.question);
-  const context = text(args.context);
+  const question = asString(args.question);
+  const context = asString(args.context);
   const categories = (Array.isArray(args.categories) ? args.categories : []).flatMap((entry) => {
-    const category = record(entry);
-    const name = text(category?.name);
-    return name ? [{ name, description: text(category?.description) }] : [];
+    const category = asRecord(entry);
+    const name = asString(category?.name);
+    return name ? [{ name, description: asString(category?.description) }] : [];
   });
   return (
     <div className="space-y-1.5 text-xs">
@@ -443,9 +331,9 @@ export function hasDetails(step: ToolStep): boolean {
 
 export function ToolDetails({ step }: { step: ToolStep }) {
   if (step.status === "drafting") return <DraftView step={step} />;
-  const args = record(step.args);
+  const args = asRecord(step.args);
   if (step.tool === "bash") {
-    const command = text(args?.command);
+    const command = asString(args?.command);
     return (
       <div>
         {command && <BoundedCode language="bash">{command}</BoundedCode>}
@@ -454,8 +342,8 @@ export function ToolDetails({ step }: { step: ToolStep }) {
     );
   }
   if (step.tool === "write") {
-    const path = text(args?.path);
-    const content = text(args?.content);
+    const path = asString(args?.path);
+    const content = asString(args?.content);
     return (
       <div>
         {content === undefined && <PathLine path={path} />}
@@ -472,7 +360,7 @@ export function ToolDetails({ step }: { step: ToolStep }) {
     const edits = Array.isArray(args?.edits) ? args.edits : [];
     return (
       <div>
-        <PathLine path={text(args?.path)} />
+        <PathLine path={asString(args?.path)} />
         {edits.length > 0 && <EditsView edits={edits} />}
         <OutputPanel step={step} />
       </div>
@@ -483,7 +371,7 @@ export function ToolDetails({ step }: { step: ToolStep }) {
   }
   if (step.tool === CODEMODE_TOOL) {
     // The script, then what it printed and one line per tool call it made.
-    const code = text(args?.code);
+    const code = asString(args?.code);
     return (
       <div>
         {code && <BoundedCode language="javascript">{code}</BoundedCode>}
@@ -500,7 +388,7 @@ export function ToolDetails({ step }: { step: ToolStep }) {
         : undefined;
     return (
       <div>
-        <PathLine path={text(args?.path)} detail={range} />
+        <PathLine path={asString(args?.path)} detail={range} />
         <OutputPanel step={step} />
       </div>
     );

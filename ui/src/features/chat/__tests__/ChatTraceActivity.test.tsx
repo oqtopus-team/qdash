@@ -5,8 +5,8 @@ import { appendArgsDelta, endTool, startDraft, startTool } from "@/lib/agentChat
 
 import type { TraceStep } from "@/types/agentChat";
 
-import { ChatTraceSummary, LiveTrace, TurnActivity, currentActivity } from "../ChatTrace";
-import { commandName } from "../ToolStepDetails";
+import { ChatTraceSummary, LiveTrace, TurnActivity } from "../ChatTrace";
+import { commandName, currentActivity } from "../traceActivity";
 
 afterEach(cleanup);
 

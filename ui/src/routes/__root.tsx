@@ -1,12 +1,18 @@
 import { Navigate, Outlet, createRootRouteWithContext } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 
-import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { NotFoundPage } from "@/components/layout/NotFoundPage";
 import { RouteErrorPage } from "@/components/layout/RouteErrorPage";
 import { TopProgressBar } from "@/components/layout/TopProgressBar";
 import { getAccessToken } from "@/lib/auth/session";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { Providers } from "@/providers";
+
+// The app chrome is shared with the code-split `_auth` layout; loading it on demand keeps it,
+// and the chat and navigation code it mounts, out of the entry chunk the login page loads.
+const AuthenticatedShell = lazyComponent(async () => ({
+  default: (await import("@/components/layout/AuthenticatedShell")).AuthenticatedShell,
+}));
 
 interface RouterContext {
   queryClient: QueryClient;
