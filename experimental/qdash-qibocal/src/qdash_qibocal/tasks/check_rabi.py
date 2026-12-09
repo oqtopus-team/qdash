@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, ClassVar
+
+from typing_extensions import override
+
+from qdash.common.units import Unit
+from qdash.datamodel.parameter_spec import inputs, outputs
+from qdash.datamodel.task import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    RunParameterSpec,
+    TaskDocumentation,
+)
+from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
+from qdash_qibocal import params
+from qdash_qibocal.backend import finite_or_none
+from qdash_qibocal.tasks.base import QibocalTask, iq_magnitude, qubit_entry, signal_figure
+
+if TYPE_CHECKING:
+    from qdash.workflow.backends.base import BaseBackend
+
+
+class CheckRabi(QibocalTask):
+    """Calibrate the pi pulse amplitude with Qibocal ``rabi_amplitude_signal``."""
+
+    name: str = "CheckRabi"
+    task_type: str = "qubit"
+    protocol: ClassVar[str] = "rabi_amplitude_signal"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Sweeps the drive amplitude of a fixed-length pulse at the stored "
+            "qubit_frequency with Qibocal rabi_amplitude_signal, fits the Rabi oscillation, "
+            "and writes the pi pulse amplitude and duration."
+        ),
+        when_to_use=(
+            "Run it after CheckQubitSpectroscopy to calibrate the pi pulse that CheckT1 and "
+            "later measurements use."
+        ),
+        prerequisites=(
+            "qubit_frequency stored by CheckQubitSpectroscopy.",
+            "readout_frequency stored by CheckResonatorSpectroscopy.",
+        ),
+    )
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.qubit_frequency,
+        params.readout_frequency,
+    )
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "amplitude_range": RunParameterSpec(
+            unit=Unit.au,
+            value_type="np.arange",
+            default=(0.0, 0.5, 0.01),
+            description="Drive amplitude sweep as [start, stop, step] in a.u.",
+        ),
+        "pulse_duration": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=40.0,
+            description="Drive pulse duration held fixed during the sweep",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Number of shots per amplitude point",
+        ),
+    }
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.pi_amplitude.with_description("Pi pulse amplitude fitted from the Rabi sweep"),
+        params.pi_duration.with_description("Pi pulse duration used in the Rabi sweep"),
+    )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        start, stop, step = (float(v) for v in self.run_value("amplitude_range"))
+        return self.run_protocol(
+            backend,
+            qid,
+            {
+                "min_amp": start,
+                "max_amp": stop,
+                "step_amp": step,
+                "pulse_length": self.run_value("pulse_duration"),
+                "nshots": self.run_value("shots"),
+            },
+        )
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        output = self.protocol_output(run_result)
+        target = self.qibocal_backend(backend).target(qid)
+        trace = qubit_entry(output.data.data, target)
+        try:
+            amplitude = finite_or_none(qubit_entry(output.results.amplitude, target))
+            duration = finite_or_none(qubit_entry(output.results.length, target))
+        except KeyError:
+            amplitude = duration = None
+        figure = signal_figure(
+            title=f"Rabi amplitude Q{qid}",
+            x=trace.amp,
+            y=iq_magnitude(trace.i, trace.q),
+            x_title="Drive amplitude (a.u.)",
+            y_title="Signal (a.u.)",
+            marker_x=amplitude,
+            marker_label="pi_amplitude",
+        )
+        if amplitude is None or amplitude <= 0 or duration is None or duration <= 0:
+            return PostProcessResult(
+                output_parameters={},
+                figures=[figure],
+                validation_error=f"Rabi fit failed for qid={qid}",
+            )
+        self.output_parameters["pi_amplitude"].value = amplitude
+        self.output_parameters["pi_duration"].value = duration
+        return PostProcessResult(
+            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        )
