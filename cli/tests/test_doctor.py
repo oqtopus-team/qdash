@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from conftest import compose_ls
+
+from qdash_cli.env import update_env_text
+from qdash_cli.runner import CommandResult
+
+
+def _set(installed, **values):
+    path = installed / ".env"
+    path.write_text(update_env_text(path.read_text(), values))
+
+
+def _checks(harness, *argv):
+    code = harness("doctor", "--json", *argv)
+    return code, {check["name"]: check for check in json.loads(harness.out)["checks"]}
+
+
+def test_doctor_passes_on_fresh_local_install(harness, installed):
+    harness.runner.results[("docker", "info")] = CommandResult(0, "29.0.0\n")
+    harness.runner.results[("docker", "compose", "version")] = CommandResult(0, "2.40.0\n")
+    code, checks = _checks(harness, str(installed))
+    assert code == 0
+    assert {c["status"] for c in checks.values()} == {"ok"}
+    assert checks["docker daemon"]["detail"] == "server 29.0.0"
+    assert checks["MONGO_VERSION"]["detail"] == "9.0.8"
+    assert "CONFIG_PATH" not in checks
+
+
+def test_doctor_table_output(harness, installed):
+    assert harness("doctor", str(installed)) == 0
+    assert "OK    secrets" in harness.out
+    assert "All checks passed." in harness.out
+
+
+def test_doctor_fails_on_change_me_without_leaking_secrets(harness, installed):
+    _set(installed, POSTGRES_PASSWORD="change-me")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["secrets"]["status"] == "fail"
+    assert "POSTGRES_PASSWORD" in checks["secrets"]["detail"]
+    admin = [
+        line
+        for line in (installed / ".env").read_text().splitlines()
+        if line.startswith("QDASH_ADMIN_PASSWORD=")
+    ]
+    assert admin[0].split("=", 1)[1] not in harness.out
+
+
+def test_doctor_requires_tunnel_token(harness, installed):
+    _set(installed, COMPOSE_PROFILES="tunnel")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["tunnel profile"]["status"] == "fail"
+
+
+def test_doctor_requires_ai_setting_for_agent(harness, installed):
+    _set(installed, COMPOSE_PROFILES="agent")
+    assert _checks(harness, str(installed))[1]["agent profile"]["status"] == "fail"
+
+
+def test_doctor_accepts_ai_setting_for_agent(harness, installed):
+    _set(installed, COMPOSE_PROFILES="agent", ANTHROPIC_API_KEY="sk-test")
+    assert _checks(harness, str(installed))[1]["agent profile"]["status"] == "ok"
+
+
+def test_doctor_reports_missing_mongo_version_and_bad_port(harness, installed):
+    _set(installed, MONGO_VERSION="", UI_PORT="http")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["MONGO_VERSION"]["status"] == "fail"
+    assert checks["UI_PORT"]["status"] == "fail"
+
+
+def test_doctor_busy_port_without_docker_daemon_warns_and_strict_fails(harness, installed):
+    harness.runner.results[("docker", "info")] = CommandResult(1)
+    harness.ctx.port_in_use = lambda port: port == 5714
+    checks = _checks(harness, str(installed))[1]
+    assert checks["UI_PORT"]["status"] == "warn"
+    assert "owner is unknown" in checks["UI_PORT"]["detail"]
+    assert ["docker", "compose", "ls", "--all", "--format", "json"] not in harness.runner.argvs()
+    harness.stdout.seek(0)
+    harness.stdout.truncate()
+    harness.runner.results[("docker", "info")] = CommandResult(0, "29\n")
+    harness.runner.results[("docker", "compose", "ls")] = CommandResult(1)
+    code, checks = _checks(harness, "--strict", str(installed))
+    assert checks["UI_PORT"]["status"] == "warn"
+    assert code == 1
+
+
+def test_doctor_warns_on_readable_env(harness, installed):
+    (installed / ".env").chmod(0o644)
+    assert _checks(harness, str(installed))[1][".env permissions"]["status"] == "warn"
+
+
+def test_doctor_checks_qubex_config(harness, installed):
+    _set(installed, DEFAULT_BACKEND="qubex")
+    assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "warn"
+    (installed / "qubex-config" / "system.yaml").write_text("{}")
+    harness.stdout.seek(0)
+    harness.stdout.truncate()
+    assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "ok"
+    _set(installed, CONFIG_PATH="./missing")
+    harness.stdout.seek(0)
+    harness.stdout.truncate()
+    assert _checks(harness, str(installed))[1]["CONFIG_PATH"]["status"] == "fail"
+
+
+def test_doctor_without_docker(harness, tmp_path):
+    harness.runner.programs.clear()
+    code, checks = _checks(harness, str(tmp_path))
+    assert code == 1
+    assert checks["docker"]["status"] == "fail"
+    assert checks["compose.yaml"]["status"] == "fail"
+    assert checks[".env"]["status"] == "fail"
+    assert harness.runner.calls == []
+
+
+def test_doctor_reports_unreachable_daemon(harness, installed):
+    harness.runner.results[("docker", "info")] = CommandResult(1, stderr="Cannot connect")
+    assert _checks(harness, str(installed))[1]["docker daemon"]["status"] == "fail"
+
+
+def test_doctor_runs_compose_config(harness, installed):
+    harness.runner.results[("docker", "compose", "config")] = CommandResult(
+        1, stderr="WARN x\nrequired variable MONGO_VERSION is missing a value\n"
+    )
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert (
+        checks["compose config"]["detail"] == "required variable MONGO_VERSION is missing a value"
+    )
+    assert ["docker", "compose", "config", "--quiet"] in harness.runner.argvs()
+
+
+def test_doctor_env_name_ok(harness, installed):
+    checks = _checks(harness, str(installed))[1]
+    assert checks["ENV"] == {"name": "ENV", "status": "ok", "detail": "Compose project 'site'"}
+
+
+def test_doctor_rejects_invalid_env_name(harness, installed):
+    _set(installed, ENV="My Lab")
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["ENV"]["status"] == "fail"
+    assert "not a valid Compose project name" in checks["ENV"]["detail"]
+
+
+def test_doctor_empty_env_uses_compose_default(harness, installed):
+    _set(installed, ENV="")
+    assert _checks(harness, str(installed))[1]["ENV"]["detail"] == "Compose project 'qdash'"
+
+
+def test_doctor_fails_when_env_name_is_registered_elsewhere(harness, installed, tmp_path):
+    other = tmp_path / "other" / "compose.yaml"
+    harness.runner.results[("docker", "compose", "ls")] = compose_ls(("site", "exited(3)", other))
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["ENV"]["detail"] == (
+        f"Compose project 'site' is already registered at {other.parent}; set a unique ENV in .env"
+    )
+
+
+def test_doctor_accepts_own_registered_project(harness, installed):
+    harness.runner.results[("docker", "compose", "ls")] = compose_ls(
+        ("site", "running(9)", installed / "compose.yaml")
+    )
+    assert _checks(harness, str(installed))[1]["ENV"]["status"] == "ok"
+
+
+def _running_here(harness, installed, port_output=None):
+    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runner.results[("docker", "compose", "ls")] = compose_ls(
+        ("site", "running(9)", installed / "compose.yaml")
+    )
+    if port_output is not None:
+        harness.runner.results[("docker", "compose", "port")] = port_output
+
+
+@pytest.mark.parametrize(
+    "published", ["0.0.0.0:5714\n", "[::]:5714\n", "0.0.0.0:5714\n[::]:5714\n"]
+)
+def test_doctor_port_used_by_this_running_installation(harness, installed, published):
+    _running_here(harness, installed, CommandResult(0, published))
+    code, checks = _checks(harness, "--strict", str(installed))
+    assert code == 0
+    assert checks["UI_PORT"] == {
+        "name": "UI_PORT",
+        "status": "ok",
+        "detail": "port 5714 is in use by this installation",
+    }
+    assert ["docker", "compose", "port", "caddy", "80"] in harness.runner.argvs()
+
+
+def test_doctor_port_used_by_something_else(harness, installed, tmp_path):
+    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runner.results[("docker", "compose", "ls")] = compose_ls(
+        ("site", "exited(9)", installed / "compose.yaml"),
+        ("other", "running(9)", tmp_path / "other" / "compose.yaml"),
+    )
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["UI_PORT"]["status"] == "fail"
+    assert "in use by another process or installation" in checks["UI_PORT"]["detail"]
+
+
+@pytest.mark.parametrize("published", ["0.0.0.0:8080\n", "", "\n"])
+def test_doctor_running_installation_publishing_another_port_fails(harness, installed, published):
+    _running_here(harness, installed, CommandResult(0, published))
+    code, checks = _checks(harness, str(installed))
+    assert code == 1
+    assert checks["UI_PORT"]["status"] == "fail"
+    assert "in use by another process or installation" in checks["UI_PORT"]["detail"]
+
+
+def test_doctor_running_installation_port_unconfirmed_warns(harness, installed):
+    _running_here(harness, installed, CommandResult(1, stderr="no container found"))
+    checks = _checks(harness, str(installed))[1]
+    assert checks["UI_PORT"]["status"] == "warn"
+    assert "could not confirm" in checks["UI_PORT"]["detail"]
+
+
+def test_doctor_env_registered_without_config_files_warns(harness, installed):
+    harness.runner.results[("docker", "compose", "ls")] = CommandResult(
+        0, json.dumps([{"Name": "site", "Status": "running(1)", "ConfigFiles": ""}])
+    )
+    code, checks = _checks(harness, str(installed))
+    assert code == 0
+    assert checks["ENV"]["status"] == "warn"
+    assert "cannot tell whether it is this installation" in checks["ENV"]["detail"]
+
+
+def test_doctor_malformed_compose_ls_does_not_claim_ownership(harness, installed):
+    harness.ctx.port_in_use = lambda port: port == 5714
+    harness.runner.results[("docker", "compose", "ls")] = CommandResult(0, "not json")
+    checks = _checks(harness, str(installed))[1]
+    assert checks["ENV"]["status"] == "ok"
+    assert checks["UI_PORT"]["status"] == "warn"

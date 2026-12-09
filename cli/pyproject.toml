@@ -1,0 +1,30 @@
+[project]
+name = "qdash-cli"
+version = "0.1.0"
+description = "Set up and operate a QDash installation from prebuilt images"
+readme = "README.md"
+license = "Apache-2.0"
+authors = [
+    {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
+]
+requires-python = ">=3.11"
+# Standard library only, so `uvx` and `uv tool install` need nothing beyond this wheel.
+dependencies = []
+
+[project.scripts]
+qdash = "qdash_cli.main:entrypoint"
+qdash-cli = "qdash_cli.main:entrypoint"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_cli"]
+
+# Ruff and ty read the repository-root configuration. pytest reads this section when the
+# tests run as `uv run pytest cli/tests` from the repository root.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
