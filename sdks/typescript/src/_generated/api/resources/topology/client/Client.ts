@@ -30,7 +30,7 @@ export class TopologyClient {
      *
      * Returns:
      * -------
-     *     dict: List of topology summaries with id, name, and num_qubits
+     *     TopologyListResponse: Topology summaries with id, name, and num_qubits
      *
      * @param {QDashApi.ListTopologiesRequest} request
      * @param {TopologyClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -45,14 +45,14 @@ export class TopologyClient {
     public listTopologies(
         request: QDashApi.ListTopologiesRequest = {},
         requestOptions?: TopologyClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.TopologyListResponse> {
         return core.HttpResponsePromise.fromPromise(this.__listTopologies(request, requestOptions));
     }
 
     private async __listTopologies(
         request: QDashApi.ListTopologiesRequest = {},
         requestOptions?: TopologyClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.TopologyListResponse>> {
         const { size } = request;
         const _queryParams: Record<string, unknown> = {
             size,
@@ -84,7 +84,7 @@ export class TopologyClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.TopologyListResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -112,7 +112,7 @@ export class TopologyClient {
      *
      * Returns:
      * -------
-     *     dict: Complete topology definition with qubits, couplings and the
+     *     TopologyResponse: Complete topology definition with qubits, couplings and the
      *     normalized ``muxes`` (MUX ID to member qubits in local slot order).
      *     Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
      *     normalized too, and ``muxes_source`` says which format the template
@@ -135,14 +135,14 @@ export class TopologyClient {
     public getTopologyById(
         request: QDashApi.GetTopologyByIdRequest,
         requestOptions?: TopologyClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.TopologyResponse> {
         return core.HttpResponsePromise.fromPromise(this.__getTopologyById(request, requestOptions));
     }
 
     private async __getTopologyById(
         request: QDashApi.GetTopologyByIdRequest,
         requestOptions?: TopologyClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.TopologyResponse>> {
         const { topology_id: topologyId } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -167,7 +167,7 @@ export class TopologyClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.TopologyResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

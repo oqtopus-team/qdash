@@ -7,17 +7,9 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from qdash.api.dependencies import (
-    get_calibration_pipeline_service,
-    get_calibration_session_service,
-    get_flow_service,
-    get_pipeline_plan_service,
-)
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies import get_calibration_pipeline_service, get_pipeline_plan_service
+from qdash.api.dependencies.aliases import CalibrationSessionServiceDep, FlowServiceDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration_pipeline import (
     CreatePipelinePlanRequest,
     ExecutePipelinePlanRequest,
@@ -35,7 +27,6 @@ from qdash.api.services.calibration_pipeline_plan_service import (
     ValidatedPlan,
 )
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
-from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.flow import FlowService
 from qdash.api.services.pipeline_launch import record_pipeline_launch
 from qdash.api.services.run_ledger import (
@@ -68,7 +59,7 @@ _PLAN_UNPROCESSABLE: dict[int | str, dict[str, Any]] = {
     operation_id="getCalibrationPipelineCatalog",
 )
 def get_catalog(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[CalibrationPipelineService, Depends(get_calibration_pipeline_service)],
     backend_name: Annotated[str | None, Query()] = None,
 ) -> PipelineCatalogResponse:
@@ -86,7 +77,7 @@ def get_catalog(
 )
 def validate_pipeline(
     request: ValidatePipelineRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[CalibrationPipelineService, Depends(get_calibration_pipeline_service)],
 ) -> ValidatePipelineResponse:
     """Dry run: reports every problem with a path into the spec, and the
@@ -108,10 +99,10 @@ def validate_pipeline(
 )
 async def execute_pipeline(
     request: ExecutePipelineRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[CalibrationPipelineService, Depends(get_calibration_pipeline_service)],
-    flows: Annotated[FlowService, Depends(get_flow_service)],
-    sessions: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    flows: FlowServiceDep,
+    sessions: CalibrationSessionServiceDep,
 ) -> ExecutePipelineResponse:
     """Dispatch one pipeline run. Each step the worker reaches creates an execution.
 
@@ -221,7 +212,7 @@ async def execute_pipeline(
 )
 def create_plan(
     request: CreatePipelinePlanRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     plans: Annotated[PipelinePlanService, Depends(get_pipeline_plan_service)],
 ) -> PipelinePlanResponse:
     """Validate the spec and store it, with its review content and review digest.
@@ -256,7 +247,7 @@ def create_plan(
 )
 def get_plan(
     plan_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     plans: Annotated[PipelinePlanService, Depends(get_pipeline_plan_service)],
 ) -> PipelinePlanResponse:
     """The plan with its review content; ``expired`` says whether it can still run. Only
@@ -280,10 +271,10 @@ async def _require_plan_deployment(flows: FlowService) -> None:
 async def execute_plan(
     plan_id: str,
     request: ExecutePipelinePlanRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     plans: Annotated[PipelinePlanService, Depends(get_pipeline_plan_service)],
-    flows: Annotated[FlowService, Depends(get_flow_service)],
-    sessions: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    flows: FlowServiceDep,
+    sessions: CalibrationSessionServiceDep,
 ) -> ExecutePipelineResponse:
     """Dispatch the plan's spec as one pipeline run, recorded like /execute.
 

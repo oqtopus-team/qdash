@@ -19,6 +19,7 @@ from ..types.move_flow_response import MoveFlowResponse
 from ..types.run_triage_config import RunTriageConfig
 from ..types.save_flow_response import SaveFlowResponse
 from ..types.schedule_flow_response import ScheduleFlowResponse
+from ..types.success_response import SuccessResponse
 from ..types.update_schedule_response import UpdateScheduleResponse
 from .raw_client import AsyncRawFlowClient, RawFlowClient
 
@@ -503,9 +504,7 @@ class FlowClient:
         _response = self._raw_client.get_flow(name, request_options=request_options)
         return _response.data
 
-    def delete_flow(
-        self, name: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    def delete_flow(self, name: str, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Delete a Flow.
 
@@ -518,7 +517,7 @@ class FlowClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -1427,7 +1426,7 @@ class AsyncFlowClient:
 
     async def delete_flow(
         self, name: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a Flow.
 
@@ -1440,7 +1439,7 @@ class AsyncFlowClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples

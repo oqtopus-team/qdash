@@ -26,12 +26,10 @@ import type {
 
 import type {
   AddMemberRequest,
-  AdminDeleteProject200,
   AdminExecutionLockListResponse,
   BodyBulkImportUsers,
   BulkUserImportResponse,
   ConfigReloadResponse,
-  DeleteUser200,
   ForceReleaseExecutionLockRequest,
   ForceReleaseExecutionLockResponse,
   HTTPValidationError,
@@ -41,7 +39,7 @@ import type {
   QdashApiSchemasAdminMemberListResponse,
   QdashApiSchemasAdminProjectListResponse,
   ReconcileExecutionLockResponse,
-  RemoveProjectMemberAdmin200,
+  SuccessResponse,
   UpdateUserRequest,
   UserDetailResponse,
   UserListResponse
@@ -395,7 +393,7 @@ export const deleteUser = (
 ) => {
 
 
-      return customInstance<DeleteUser200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/users/${username}`, method: 'DELETE', signal
     },
       options);
@@ -619,7 +617,7 @@ export const adminDeleteProject = (
 ) => {
 
 
-      return customInstance<AdminDeleteProject200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/projects/${projectId}`, method: 'DELETE', signal
     },
       options);
@@ -842,7 +840,7 @@ export const removeProjectMemberAdmin = (
 ) => {
 
 
-      return customInstance<RemoveProjectMemberAdmin200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/projects/${projectId}/members/${username}`, method: 'DELETE', signal
     },
       options);

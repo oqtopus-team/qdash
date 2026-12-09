@@ -28,7 +28,7 @@ import type {
   HTTPValidationError,
   ListNotificationsParams,
   ListNotificationsResponse,
-  MarkAllNotificationsRead200,
+  MarkNotificationsReadResponse,
   NotificationResponse,
   UnreadNotificationCountResponse
 } from '../../schemas';
@@ -315,7 +315,7 @@ export const markAllNotificationsRead = (
 ) => {
 
 
-      return customInstance<MarkAllNotificationsRead200>(
+      return customInstance<MarkNotificationsReadResponse>(
       {url: `/notifications/read-all`, method: 'PATCH', signal
     },
       options);

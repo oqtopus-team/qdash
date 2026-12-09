@@ -490,7 +490,7 @@ async def test_delete_flow_drops_the_deployment_and_the_stored_flow(tmp_path: Pa
 
     assert coordinator.deleted_deployments == ["deployment-1"]
     assert repo.deleted == [("project-1", "my_flow")]
-    assert response["message"] == "Flow 'my_flow' deleted successfully"
+    assert response.message == "Flow 'my_flow' deleted successfully"
 
 
 @pytest.mark.asyncio
@@ -530,7 +530,7 @@ async def test_delete_flow_skips_an_absent_deployment(tmp_path: Path) -> None:
 
     assert coordinator.deleted_deployments == []
     assert repo.deleted == [("project-1", "my_flow")]
-    assert response["message"] == "Flow 'my_flow' deleted successfully"
+    assert response.message == "Flow 'my_flow' deleted successfully"
 
 
 @pytest.mark.asyncio

@@ -278,3 +278,9 @@ class AgentChatShareResponse(BaseModel):
     can_revoke: bool = Field(
         ..., description="The caller may stop sharing: the chat's owner or a project owner"
     )
+
+
+class DeleteAgentChatSessionResponse(BaseModel):
+    """Confirms that a chat session was deleted."""
+
+    deleted: bool

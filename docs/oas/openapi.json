@@ -105,7 +105,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -135,7 +135,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       },
@@ -183,7 +183,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -194,7 +194,7 @@
           "auth"
         ],
         "summary": "Logout user",
-        "description": "Logout the current user.\n\nReturns\n-------\ndict[str, str]\n    Success message confirming logout",
+        "description": "Logout the current user.\n\nReturns\n-------\nSuccessResponse\n    Success message confirming logout",
         "operationId": "logout",
         "responses": {
           "200": {
@@ -202,11 +202,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object",
-                  "title": "Response Logout"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -223,7 +219,7 @@
           "auth"
         ],
         "summary": "Change user password",
-        "description": "Change the current user's password.\n\nParameters\n----------\npassword_data : PasswordChange\n    Contains current_password and new_password\ncurrent_user : User\n    Current authenticated user injected via dependency\nauth_service : AuthService\n    The auth service instance\n\nReturns\n-------\ndict[str, str]\n    Success message confirming password change",
+        "description": "Change the current user's password.\n\nParameters\n----------\npassword_data : PasswordChange\n    Contains current_password and new_password\ncurrent_user : User\n    Current authenticated user injected via dependency\nauth_service : AuthService\n    The auth service instance\n\nReturns\n-------\nSuccessResponse\n    Success message confirming password change",
         "operationId": "changePassword",
         "requestBody": {
           "content": {
@@ -241,11 +237,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object",
-                  "title": "Response Changepassword"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -266,7 +258,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -316,7 +308,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -346,7 +338,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -361,7 +353,7 @@
         "operationId": "listAllUsers",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -423,7 +415,7 @@
         "operationId": "getUserDetails",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -472,7 +464,7 @@
         "operationId": "updateUserSettings",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -531,7 +523,7 @@
         "operationId": "deleteUser",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -551,11 +543,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Deleteuser"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -621,7 +609,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -636,7 +624,7 @@
         "operationId": "listAllProjects",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -698,7 +686,7 @@
         "operationId": "adminDeleteProject",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -718,11 +706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Admindeleteproject"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -753,7 +737,7 @@
         "operationId": "listProjectMembersAdmin",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -802,7 +786,7 @@
         "operationId": "addProjectMemberAdmin",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -863,7 +847,7 @@
         "operationId": "removeProjectMemberAdmin",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -892,11 +876,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Removeprojectmemberadmin"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -927,7 +907,7 @@
         "operationId": "createProjectForUser",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -993,7 +973,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -1008,7 +988,7 @@
         "operationId": "reconcileAdminExecutionLock",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1059,7 +1039,7 @@
         "operationId": "forceReleaseAdminExecutionLock",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1136,7 +1116,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       },
@@ -1185,7 +1165,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -1201,7 +1181,7 @@
         "operationId": "getProject",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1253,7 +1233,7 @@
         "operationId": "updateProject",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1315,7 +1295,7 @@
         "operationId": "deleteProject",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1362,7 +1342,7 @@
         "operationId": "listProjectMembers",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1414,7 +1394,7 @@
         "operationId": "inviteProjectMember",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1478,7 +1458,7 @@
         "operationId": "updateProjectMember",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1549,7 +1529,7 @@
         "operationId": "removeProjectMember",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1605,7 +1585,7 @@
         "operationId": "transferProjectOwnership",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1880,7 +1860,7 @@
         "operationId": "getExecutionLockStatus",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1935,7 +1915,7 @@
         "operationId": "checkExecutionAvailability",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2020,7 +2000,7 @@
         "operationId": "listExecutions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2144,7 +2124,7 @@
         "operationId": "listExecutionGroups",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2268,7 +2248,7 @@
         "operationId": "getAgentSessionGraph",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2342,7 +2322,7 @@
         "operationId": "getExecutionActivity",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2457,7 +2437,7 @@
         "operationId": "getExecution",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2521,7 +2501,7 @@
         "operationId": "triageExecution",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2650,7 +2630,7 @@
         "operationId": "getExecutionTriage",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2724,7 +2704,7 @@
         "operationId": "cancelExecution",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -2788,555 +2768,6 @@
         }
       }
     },
-    "/files/raw-data": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Download file",
-        "description": "Download a raw data file from the server.\n\nParameters\n----------\npath : str\n    Absolute file path to the file to download\n\nReturns\n-------\nFileResponse\n    The file as a downloadable response",
-        "operationId": "downloadFile",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Path"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/files/zip": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Download file or directory as zip",
-        "description": "Download a file or directory as a ZIP archive.\n\nParameters\n----------\npath : str\n    Absolute path to the file or directory to archive\n\nReturns\n-------\nFileResponse\n    ZIP archive as a downloadable response",
-        "operationId": "downloadZipFile",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Path"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "description": "The path is outside the config directory",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The path is not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The ZIP archive could not be created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/config/files/tree": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Get file tree of the config directory",
-        "operationId": "getFileTree",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FileTreeNode"
-                  },
-                  "type": "array",
-                  "title": "Response Getfiletree"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/config/files/content": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Get config file content for editing",
-        "operationId": "getFileContent",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Path"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Getfilecontent"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The path is invalid or not a text file",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The file is not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The file could not be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Save config file content",
-        "operationId": "saveFileContent",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveFileRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Savefilecontent"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The path is outside the workspace",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The file could not be saved or applying the save failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/config/files/image": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Get an image from the config directory",
-        "operationId": "getFileImage",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "path",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Path"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "image/*": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/config/files/validate": {
-      "post": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Validate file content (YAML/JSON)",
-        "operationId": "validateFileContent",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ValidateFileRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Validatefilecontent"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The file type is not supported",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The content could not be checked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/config/files/git/status": {
-      "get": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Get Git status of the config directory",
-        "operationId": "getGitStatus",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Getgitstatus"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The workspace directory is not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Detail"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The Git status could not be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/config/files/git/pull": {
-      "post": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Pull the latest config from its Git repository",
-        "operationId": "gitPullConfig",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Gitpullconfig"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The repository is not configured or could not be pulled",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
-    "/config/files/git/push": {
-      "post": {
-        "tags": [
-          "file"
-        ],
-        "summary": "Open a pull request with the config changes",
-        "operationId": "gitPushConfig",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GitPushRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Gitpushconfig"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "The repository is not configured, or the changes could not be pushed or opened as a pull request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OperationErrorDetail"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ]
-      }
-    },
     "/agent-sessions": {
       "post": {
         "tags": [
@@ -3347,7 +2778,7 @@
         "operationId": "createAgentSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3410,7 +2841,7 @@
         "operationId": "listAgentSessions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3520,7 +2951,7 @@
         "operationId": "getAgentSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3584,7 +3015,7 @@
         "operationId": "evaluateAgentCandidateGate",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3658,7 +3089,7 @@
         "operationId": "submitAgentAction",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3730,7 +3161,7 @@
         "operationId": "listAgentActions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3794,7 +3225,7 @@
         "operationId": "stopAgentSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3868,7 +3299,7 @@
         "operationId": "listAgentActionCandidates",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -3941,7 +3372,7 @@
         "operationId": "commitAgentActionCandidate",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4033,7 +3464,7 @@
         "operationId": "commitAgentCandidateSet",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4107,7 +3538,7 @@
         "operationId": "getAgentCandidateSetCommit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4180,7 +3611,7 @@
         "operationId": "getAgentCandidateCommit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4253,7 +3684,7 @@
         "operationId": "applyAgentCandidateCommit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4336,7 +3767,7 @@
         "operationId": "getAgentAction",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4409,7 +3840,7 @@
         "operationId": "executeAgentAction",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4492,7 +3923,7 @@
         "operationId": "createAgentIntervention",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4564,7 +3995,7 @@
         "operationId": "listAgentInterventions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4628,7 +4059,7 @@
         "operationId": "getAgentIntervention",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4701,7 +4132,7 @@
         "operationId": "respondAgentIntervention",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4784,7 +4215,7 @@
         "operationId": "claimAgentInterventionResume",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4867,7 +4298,7 @@
         "operationId": "recordAgentResumeOutcome",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -4950,7 +4381,7 @@
         "operationId": "retryAgentInterventionNotification",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5023,7 +4454,7 @@
         "operationId": "recordAgentDecision",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5095,7 +4526,7 @@
         "operationId": "listAgentDecisions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5159,7 +4590,7 @@
         "operationId": "getAgentSessionAudit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5252,7 +4683,7 @@
         "operationId": "exportAgentSessionAudit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5316,7 +4747,7 @@
         "operationId": "retryCalibrationGitHubSync",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5380,7 +4811,7 @@
         "operationId": "getCalibrationNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5435,7 +4866,7 @@
         "operationId": "importSeedParameters",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5500,7 +4931,7 @@
         "operationId": "getAvailableSeedParameters",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5568,7 +4999,7 @@
         "operationId": "compareSeedValues",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5620,9 +5051,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Compareseedvalues"
+                  "$ref": "#/components/schemas/SeedCompareResponse"
                 }
               }
             }
@@ -5650,7 +5079,7 @@
         "operationId": "updateCalibrationParameters",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5715,7 +5144,7 @@
         "operationId": "deleteCalibrationParameter",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5797,7 +5226,7 @@
         "operationId": "getManualEdits",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5861,7 +5290,7 @@
         "operationId": "getCalibrationPipelineCatalog",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5932,7 +5361,7 @@
         "operationId": "validateCalibrationPipeline",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -5997,7 +5426,7 @@
         "operationId": "executeCalibrationPipeline",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6062,7 +5491,7 @@
         "operationId": "createCalibrationPipelinePlan",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6127,7 +5556,7 @@
         "operationId": "getCalibrationPipelinePlan",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6191,7 +5620,7 @@
         "operationId": "executeCalibrationPipelinePlan",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6265,7 +5694,7 @@
         "operationId": "createCalibrationSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6328,7 +5757,7 @@
         "operationId": "listCalibrationSessions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6464,7 +5893,7 @@
         "operationId": "getCalibrationSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6528,7 +5957,7 @@
         "operationId": "getCalibrationSessionRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6601,7 +6030,7 @@
         "operationId": "triageCalibrationSessionRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6721,7 +6150,7 @@
         "operationId": "closeCalibrationSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6795,7 +6224,7 @@
         "operationId": "recordCalibrationDecision",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6867,7 +6296,7 @@
         "operationId": "listCalibrationDecisions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -6931,7 +6360,7 @@
         "operationId": "getCalibrationSessionAudit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7024,7 +6453,7 @@
         "operationId": "exportCalibrationSessionAudit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7084,7 +6513,7 @@
           "agent"
         ],
         "summary": "Get Agent configuration",
-        "description": "Get Agent configuration for the metrics assistant.\n\nRetrieves the Agent configuration from YAML, including:\n- enabled: Whether Agent is enabled\n- chat_models: The planner models the UI offers\n- evaluation_models: The calibration evaluation models the UI offers\n\nReturns\n-------\ndict[str, Any]\n    Agent configuration dictionary",
+        "description": "Get Agent configuration for the metrics assistant.\n\nRetrieves the Agent configuration from YAML, including:\n- enabled: Whether Agent is enabled\n- chat_models: The planner models the UI offers\n- evaluation_models: The calibration evaluation models the UI offers\n\nReturns\n-------\nAgentConfigResponse\n    Agent configuration",
         "operationId": "getAgentConfig",
         "responses": {
           "200": {
@@ -7092,9 +6521,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Getagentconfig"
+                  "$ref": "#/components/schemas/AgentConfigResponse"
                 }
               }
             }
@@ -7102,7 +6529,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -7129,7 +6556,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       },
@@ -7174,7 +6601,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -7189,7 +6616,7 @@
         "operationId": "getAgentChatSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7251,7 +6678,7 @@
         "operationId": "updateAgentChatSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7307,7 +6734,7 @@
         "operationId": "deleteAgentChatSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7327,11 +6754,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Deleteagentchatsession"
+                  "$ref": "#/components/schemas/DeleteAgentChatSessionResponse"
                 }
               }
             }
@@ -7359,7 +6782,7 @@
         "operationId": "branchAgentChatSession",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7433,7 +6856,7 @@
         "operationId": "getAgentChatShareStatus",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7495,7 +6918,7 @@
         "operationId": "publishAgentChatShare",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7559,7 +6982,7 @@
         "operationId": "getAgentChatShare",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7621,7 +7044,7 @@
         "operationId": "revokeAgentChatShare",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7697,7 +7120,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -7712,7 +7135,7 @@
         "operationId": "searchAgentSource",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7829,7 +7252,7 @@
         "operationId": "getAgentSourceFile",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -7936,7 +7359,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       },
@@ -7981,7 +7404,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -8008,7 +7431,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -8035,7 +7458,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -8062,7 +7485,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -8077,7 +7500,7 @@
         "operationId": "listChips",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8130,7 +7553,7 @@
         "operationId": "createChip",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8205,7 +7628,7 @@
         "operationId": "listChipConfigSources",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8259,7 +7682,7 @@
         "operationId": "updateChip",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8330,7 +7753,7 @@
         "operationId": "deleteChip",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8404,7 +7827,7 @@
         "operationId": "getChip",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8467,7 +7890,7 @@
         "operationId": "getChipDeletionImpact",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8531,7 +7954,7 @@
         "operationId": "getChipDates",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8595,7 +8018,7 @@
         "operationId": "getChipMux",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8668,7 +8091,7 @@
         "operationId": "listChipMuxes",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8731,7 +8154,7 @@
         "operationId": "getChipNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8842,7 +8265,7 @@
         "operationId": "upsertChipNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -8963,7 +8386,7 @@
         "operationId": "deleteChipNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9077,7 +8500,7 @@
         "operationId": "listChipQubits",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9176,7 +8599,7 @@
         "operationId": "getChipQubit",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9249,7 +8672,7 @@
         "operationId": "reanalyzeResonatorSpectroscopy",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9342,7 +8765,7 @@
         "operationId": "reanalyzeQubitSpectroscopy",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9435,7 +8858,7 @@
         "operationId": "listChipCouplings",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9522,7 +8945,7 @@
         "operationId": "getChipCoupling",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9595,7 +9018,7 @@
         "operationId": "getChipMetricsSummary",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9659,7 +9082,7 @@
         "operationId": "getChipMetricHeatmap",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9732,7 +9155,7 @@
         "operationId": "listTasks",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9805,7 +9228,7 @@
         "operationId": "quickRunTask",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9879,7 +9302,7 @@
         "operationId": "getTaskResult",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -9955,7 +9378,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -9970,7 +9393,7 @@
         "operationId": "getTaskKnowledgeMarkdown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10018,7 +9441,7 @@
         "operationId": "downloadTaskKnowledgeArchive",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10067,7 +9490,7 @@
         "operationId": "getTaskEvaluationPrompts",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10161,7 +9584,7 @@
         "operationId": "getTaskKnowledge",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10233,7 +9656,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -10260,7 +9683,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -10287,7 +9710,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -10302,7 +9725,7 @@
         "operationId": "listTaskInfo",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10376,7 +9799,7 @@
         "operationId": "listTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10658,7 +10081,7 @@
         "operationId": "getLatestQubitTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10735,7 +10158,7 @@
         "operationId": "getHistoricalQubitTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10861,7 +10284,7 @@
         "operationId": "getQubitTaskHistory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -10947,7 +10370,7 @@
         "operationId": "getLatestCouplingTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11024,7 +10447,7 @@
         "operationId": "getHistoricalCouplingTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11150,7 +10573,7 @@
         "operationId": "getCouplingTaskHistory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11236,7 +10659,7 @@
         "operationId": "getTimeseriesTaskResults",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11371,7 +10794,7 @@
         "operationId": "reExecuteTaskResult",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11444,7 +10867,7 @@
         "operationId": "setTaskResultExcluded",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11518,7 +10941,7 @@
         "operationId": "downloadFiguresAsZip",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11584,7 +11007,7 @@
         "operationId": "createEvaluationRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11647,7 +11070,7 @@
         "operationId": "listEvaluationRuns",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11765,7 +11188,7 @@
         "operationId": "getEvaluationRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11829,7 +11252,7 @@
         "operationId": "retryEvaluationRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11893,7 +11316,7 @@
         "operationId": "cancelEvaluationRun",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -11957,7 +11380,7 @@
         "operationId": "listExecutionTriages",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12093,7 +11516,7 @@
         "operationId": "getExecutionDiagnosis",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12167,7 +11590,7 @@
         "operationId": "getExecutionDiagnosisBundle",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12241,7 +11664,7 @@
         "operationId": "listEvaluations",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12307,7 +11730,7 @@
         "operationId": "setEvaluationVerdict",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12381,7 +11804,7 @@
         "operationId": "getEvaluationFigure",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12447,7 +11870,7 @@
         "operationId": "createKnowledgeDraft",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12515,7 +11938,7 @@
         "operationId": "getKnowledgeDraft",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12579,7 +12002,7 @@
         "operationId": "getKnowledgeDraftKnowledge",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12643,7 +12066,7 @@
         "operationId": "downloadKnowledgeDraftArchive",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12708,7 +12131,7 @@
         "operationId": "listForumCategories",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12773,7 +12196,7 @@
         "operationId": "createForumCategory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12838,7 +12261,7 @@
         "operationId": "updateForumCategory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12910,7 +12333,7 @@
         "operationId": "deleteForumCategory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -12974,7 +12397,7 @@
         "operationId": "listForumLabels",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13027,7 +12450,7 @@
         "operationId": "createForumLabel",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13092,7 +12515,7 @@
         "operationId": "updateForumLabel",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13164,7 +12587,7 @@
         "operationId": "deleteForumLabel",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13228,7 +12651,7 @@
         "operationId": "listForumPosts",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13503,7 +12926,7 @@
         "operationId": "createForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13568,7 +12991,7 @@
         "operationId": "getForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13630,7 +13053,7 @@
         "operationId": "updateForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13702,7 +13125,7 @@
         "operationId": "deleteForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13766,7 +13189,7 @@
         "operationId": "getForumPostReplies",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13861,7 +13284,7 @@
         "operationId": "uploadForumImage",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13929,7 +13352,7 @@
         "operationId": "closeForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -13993,7 +13416,7 @@
         "operationId": "reopenForumPost",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14057,7 +13480,7 @@
         "operationId": "listTags",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14112,7 +13535,7 @@
         "operationId": "getDeviceTopology",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14177,7 +13600,7 @@
         "operationId": "getDeviceTopologyPlot",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14235,7 +13658,7 @@
         "operationId": "listBackends",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14290,7 +13713,7 @@
         "operationId": "saveFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14373,7 +13796,7 @@
         "operationId": "listFlows",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14450,7 +13873,7 @@
         "operationId": "formatFlowSource",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14535,7 +13958,7 @@
         "operationId": "listFlowTemplates",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14606,7 +14029,7 @@
         "operationId": "getFlowTemplate",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14700,7 +14123,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -14715,7 +14138,7 @@
         "operationId": "getFlowHelperFile",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14794,7 +14217,7 @@
         "operationId": "listAllFlowSchedules",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14869,7 +14292,7 @@
         "operationId": "deleteFlowSchedule",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -14951,7 +14374,7 @@
         "operationId": "updateFlowSchedule",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15065,7 +14488,7 @@
         "operationId": "getFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15147,7 +14570,7 @@
         "operationId": "deleteFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15183,11 +14606,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Deleteflow"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -15235,7 +14654,7 @@
         "operationId": "getFlowExecutionPlan",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15347,7 +14766,7 @@
         "operationId": "executeFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15441,7 +14860,7 @@
         "operationId": "moveFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15515,7 +14934,7 @@
         "operationId": "archiveFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15609,7 +15028,7 @@
         "operationId": "scheduleFlow",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15733,7 +15152,7 @@
         "operationId": "listFlowSchedules",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -15823,7 +15242,7 @@
           "metrics"
         ],
         "summary": "Get metrics configuration",
-        "description": "Get metrics metadata configuration for visualization.\n\nRetrieves the metrics configuration loaded from YAML, including display\nmetadata for all qubit and coupling metrics used in the dashboard.\n\nReturns\n-------\ndict[str, Any]\n    Dictionary with metrics configuration including:\n    - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)\n    - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)\n    - color_scale: Color scale configuration for heatmap visualization",
+        "description": "Get metrics metadata configuration for visualization.\n\nRetrieves the metrics configuration loaded from YAML, including display\nmetadata for all qubit and coupling metrics used in the dashboard.\n\nReturns\n-------\nMetricsConfig\n    Metrics configuration including:\n    - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)\n    - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)\n    - color_scale: Color scale configuration for heatmap visualization",
         "operationId": "getMetricsConfig",
         "responses": {
           "200": {
@@ -15831,9 +15250,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Getmetricsconfig"
+                  "$ref": "#/components/schemas/MetricsConfig"
                 }
               }
             }
@@ -15841,7 +15258,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -15856,7 +15273,7 @@
         "operationId": "getChipMetrics",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16021,7 +15438,7 @@
         "operationId": "getQubitMetricHistory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16144,7 +15561,7 @@
         "operationId": "getCouplingMetricHistory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16267,7 +15684,7 @@
         "operationId": "downloadMetricsPdf",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16430,7 +15847,7 @@
         "operationId": "upsertQubitNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16566,7 +15983,7 @@
         "operationId": "deleteQubitNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16694,7 +16111,7 @@
         "operationId": "createQubitNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16832,7 +16249,7 @@
         "operationId": "updateQubitNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -16977,7 +16394,7 @@
         "operationId": "deleteQubitNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17114,7 +16531,7 @@
         "operationId": "upsertQubitMetricNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17259,7 +16676,7 @@
         "operationId": "deleteQubitMetricNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17396,7 +16813,7 @@
         "operationId": "upsertCouplingNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17532,7 +16949,7 @@
         "operationId": "deleteCouplingNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17660,7 +17077,7 @@
         "operationId": "createCouplingNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17798,7 +17215,7 @@
         "operationId": "updateCouplingNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -17943,7 +17360,7 @@
         "operationId": "deleteCouplingNoteComment",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18080,7 +17497,7 @@
         "operationId": "upsertCouplingMetricNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18225,7 +17642,7 @@
         "operationId": "deleteCouplingMetricNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18362,7 +17779,7 @@
         "operationId": "getTaskNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18423,7 +17840,7 @@
         "operationId": "upsertTaskNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18494,7 +17911,7 @@
         "operationId": "deleteTaskNote",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18557,7 +17974,7 @@
         "operationId": "getChipNotesSummary",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18676,7 +18093,7 @@
         "operationId": "listChipNoteEvents",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18762,7 +18179,7 @@
         "operationId": "listTargetNoteEvents",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18862,7 +18279,7 @@
         "operationId": "searchNoteEvents",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -18952,7 +18369,7 @@
         "operationId": "listNotifications",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19042,7 +18459,7 @@
         "operationId": "getUnreadNotificationCount",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19097,7 +18514,7 @@
         "operationId": "markNotificationRead",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19145,7 +18562,7 @@
         "operationId": "markAllNotificationsRead",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19172,11 +18589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "integer"
-                  },
-                  "title": "Response Markallnotificationsread"
+                  "$ref": "#/components/schemas/MarkNotificationsReadResponse"
                 }
               }
             }
@@ -19203,7 +18616,7 @@
         "operationId": "listCryostats",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19255,7 +18668,7 @@
         "operationId": "createCryostat",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19319,7 +18732,7 @@
         "operationId": "getCryostat",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19380,7 +18793,7 @@
         "operationId": "updateCryostat",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19451,7 +18864,7 @@
         "operationId": "deleteCryostat",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19514,7 +18927,7 @@
         "operationId": "listCooldowns",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19602,7 +19015,7 @@
         "operationId": "createCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19666,7 +19079,7 @@
         "operationId": "getCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19727,7 +19140,7 @@
         "operationId": "updateCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19798,7 +19211,7 @@
         "operationId": "deleteCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19861,7 +19274,7 @@
         "operationId": "assignChipToCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -19931,7 +19344,7 @@
         "operationId": "unassignChipFromCooldown",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20003,7 +19416,7 @@
         "operationId": "createCooldownWiringCheckpoint",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20076,7 +19489,7 @@
         "operationId": "listCooldownWiringEvents",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20163,7 +19576,7 @@
         "operationId": "listDashboards",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20216,7 +19629,7 @@
         "operationId": "createDashboard",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20281,7 +19694,7 @@
         "operationId": "listDashboardTemplates",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20336,7 +19749,7 @@
         "operationId": "previewDashboardTemplate",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20400,7 +19813,7 @@
         "operationId": "getDashboard",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20462,7 +19875,7 @@
         "operationId": "updateDashboard",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20534,7 +19947,7 @@
         "operationId": "deleteDashboard",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20598,7 +20011,7 @@
         "operationId": "duplicateDashboard",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20662,7 +20075,7 @@
         "operationId": "listMetricScripts",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20715,7 +20128,7 @@
         "operationId": "createMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20780,7 +20193,7 @@
         "operationId": "listMetricScriptTemplates",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20835,7 +20248,7 @@
         "operationId": "getMetricScriptCatalog",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20890,7 +20303,7 @@
         "operationId": "validateMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -20955,7 +20368,7 @@
         "operationId": "formatMetricScriptSource",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21040,7 +20453,7 @@
         "operationId": "evaluateMetricScriptDraft",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21105,7 +20518,7 @@
         "operationId": "getMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21167,7 +20580,7 @@
         "operationId": "updateMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21239,7 +20652,7 @@
         "operationId": "deleteMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21303,7 +20716,7 @@
         "operationId": "copyMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21367,7 +20780,7 @@
         "operationId": "evaluateMetricScript",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21437,11 +20850,11 @@
           "topology"
         ],
         "summary": "List available topologies",
-        "description": "List all available topology definitions.\n\nArgs:\n----\n    size: Optional filter by number of qubits\n\nReturns:\n-------\n    dict: List of topology summaries with id, name, and num_qubits",
+        "description": "List all available topology definitions.\n\nArgs:\n----\n    size: Optional filter by number of qubits\n\nReturns:\n-------\n    TopologyListResponse: Topology summaries with id, name, and num_qubits",
         "operationId": "listTopologies",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21468,9 +20881,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Listtopologies"
+                  "$ref": "#/components/schemas/TopologyListResponse"
                 }
               }
             }
@@ -21494,11 +20905,11 @@
           "topology"
         ],
         "summary": "Get topology by ID",
-        "description": "Get a specific topology definition.\n\nArgs:\n----\n    topology_id: Topology identifier (e.g., \"square-lattice-mux-64\")\n\nReturns:\n-------\n    dict: Complete topology definition with qubits, couplings and the\n    normalized ``muxes`` (MUX ID to member qubits in local slot order).\n    Qubits that no MUX lists are standalone. Legacy ``mux`` templates are\n    normalized too, and ``muxes_source`` says which format the template\n    used, so every client renders the same membership the schedulers use.\n    ``mux_slots`` maps each multiplexed qubit to its hardware slot; legacy\n    slot gaps are preserved and can differ from normalized array indices.",
+        "description": "Get a specific topology definition.\n\nArgs:\n----\n    topology_id: Topology identifier (e.g., \"square-lattice-mux-64\")\n\nReturns:\n-------\n    TopologyResponse: Complete topology definition with qubits, couplings and the\n    normalized ``muxes`` (MUX ID to member qubits in local slot order).\n    Qubits that no MUX lists are standalone. Legacy ``mux`` templates are\n    normalized too, and ``muxes_source`` says which format the template\n    used, so every client renders the same membership the schedulers use.\n    ``mux_slots`` maps each multiplexed qubit to its hardware slot; legacy\n    slot gaps are preserved and can differ from normalized array indices.",
         "operationId": "getTopologyById",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21518,9 +20929,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Gettopologybyid"
+                  "$ref": "#/components/schemas/TopologyResponse"
                 }
               }
             }
@@ -21561,7 +20970,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -21576,7 +20985,7 @@
         "operationId": "getProvenanceEntity",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21642,7 +21051,7 @@
         "operationId": "getProvenanceLineage",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21722,7 +21131,7 @@
         "operationId": "getProvenanceActivityLineage",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21813,7 +21222,7 @@
         "operationId": "getProvenanceImpact",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21893,7 +21302,7 @@
         "operationId": "compareExecutions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -21970,7 +21379,7 @@
         "operationId": "getParameterHistory",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22079,7 +21488,7 @@
         "operationId": "getProvenanceStats",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22134,7 +21543,7 @@
         "operationId": "getRecentExecutions",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22203,7 +21612,7 @@
         "operationId": "getRecentChanges",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22300,7 +21709,7 @@
         "operationId": "getDegradationTrends",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22397,7 +21806,7 @@
         "operationId": "getRecalibrationRecommendations",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22499,7 +21908,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       },
@@ -22554,7 +21963,7 @@
         },
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ]
       }
@@ -22569,7 +21978,7 @@
         "operationId": "listUserAvatars",
         "security": [
           {
-            "HTTPBearer": []
+            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -22612,6 +22021,541 @@
             }
           }
         }
+      }
+    },
+    "/files/raw-data": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Download file",
+        "description": "Download a raw data file from the server.\n\nParameters\n----------\npath : str\n    Absolute file path to the file to download\n\nReturns\n-------\nFileResponse\n    The file as a downloadable response",
+        "operationId": "downloadFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/zip": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Download file or directory as zip",
+        "description": "Download a file or directory as a ZIP archive.\n\nParameters\n----------\npath : str\n    Absolute path to the file or directory to archive\n\nReturns\n-------\nFileResponse\n    ZIP archive as a downloadable response",
+        "operationId": "downloadZipFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The path is outside the config directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The path is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The ZIP archive could not be created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config/files/tree": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Get file tree of the config directory",
+        "operationId": "getFileTree",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FileTreeNode"
+                  },
+                  "type": "array",
+                  "title": "Response Getfiletree"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/config/files/content": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Get config file content for editing",
+        "operationId": "getFileContent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileContentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The path is invalid or not a text file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The file is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The file could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Save config file content",
+        "operationId": "saveFileContent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveFileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The path is outside the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The file could not be saved or applying the save failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config/files/image": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Get an image from the config directory",
+        "operationId": "getFileImage",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config/files/validate": {
+      "post": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Validate file content (YAML/JSON)",
+        "operationId": "validateFileContent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateFileResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The file type is not supported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The content could not be checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/config/files/git/status": {
+      "get": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Get Git status of the config directory",
+        "operationId": "getGitStatus",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitStatusResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace directory is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The Git status could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/config/files/git/pull": {
+      "post": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Pull the latest config from its Git repository",
+        "operationId": "gitPullConfig",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitPullResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The repository is not configured or could not be pulled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/config/files/git/push": {
+      "post": {
+        "tags": [
+          "file"
+        ],
+        "summary": "Open a pull request with the config changes",
+        "operationId": "gitPushConfig",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitPushResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The repository is not configured, or the changes could not be pushed or opened as a pull request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationErrorDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     }
   },
@@ -24816,6 +24760,59 @@
         ],
         "title": "AgentCheckpointCandidate",
         "description": "An accepted candidate the plan carries; the runner re-reads its value from QDash."
+      },
+      "AgentConfigResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "response_language": {
+            "type": "string",
+            "title": "Response Language"
+          },
+          "thinking_language": {
+            "type": "string",
+            "title": "Thinking Language"
+          },
+          "chat_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelConfig"
+            },
+            "type": "array",
+            "title": "Chat Models"
+          },
+          "evaluation_models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelConfig"
+            },
+            "type": "array",
+            "title": "Evaluation Models"
+          },
+          "task_chat": {
+            "$ref": "#/components/schemas/TaskChatConfig"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "response_language",
+          "thinking_language",
+          "task_chat",
+          "model"
+        ],
+        "title": "AgentConfigResponse",
+        "description": "The fields of ``AgentConfig``, with only the models the runtime holds a credential for.\n\n``model`` is the default chat model, or null when none of ``chat_models`` is available,\nwhich ``AgentConfig.model`` cannot express."
       },
       "AgentDecisionAssessment": {
         "type": "string",
@@ -30603,6 +30600,60 @@
         "title": "CandidateGateResponse",
         "description": "Side-effect-free deterministic decision for one candidate value."
       },
+      "CdfGroup": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "metrics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Metrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "unit",
+          "metrics"
+        ],
+        "title": "CdfGroup",
+        "description": "CDF chart group configuration."
+      },
+      "CdfGroupsConfig": {
+        "properties": {
+          "qubit": {
+            "items": {
+              "$ref": "#/components/schemas/CdfGroup"
+            },
+            "type": "array",
+            "title": "Qubit",
+            "default": []
+          },
+          "coupling": {
+            "items": {
+              "$ref": "#/components/schemas/CdfGroup"
+            },
+            "type": "array",
+            "title": "Coupling",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "CdfGroupsConfig",
+        "description": "CDF groups configuration by metric type."
+      },
       "CellAssessment": {
         "properties": {
           "checks": {
@@ -31184,6 +31235,43 @@
         "type": "object",
         "title": "CloseCalibrationSessionRequest",
         "description": "End work on a calibration session's objective."
+      },
+      "ColorRange": {
+        "properties": {
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "ColorRange",
+        "description": "Default heatmap color range for a metric, in raw (unscaled) units."
+      },
+      "ColorScaleConfig": {
+        "properties": {
+          "colors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Colors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "colors"
+        ],
+        "title": "ColorScaleConfig",
+        "description": "Ordered palette shared by every metric heatmap, low to high."
       },
       "CommitAgentCandidateRequest": {
         "properties": {
@@ -33208,6 +33296,20 @@
         "title": "DegradationTrendsResponse",
         "description": "Response model for degradation trends."
       },
+      "DeleteAgentChatSessionResponse": {
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteAgentChatSessionResponse",
+        "description": "Confirms that a chat session was deleted."
+      },
       "DeleteScheduleResponse": {
         "properties": {
           "message": {
@@ -33452,6 +33554,25 @@
         ],
         "title": "EvaluationCallModel",
         "description": "One model call made for an answer: how long it took and how it ended."
+      },
+      "EvaluationConfig": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "maximize",
+              "minimize",
+              "none"
+            ],
+            "title": "Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "EvaluationConfig",
+        "description": "Evaluation configuration for a metric."
       },
       "EvaluationExampleModel": {
         "properties": {
@@ -37329,6 +37450,50 @@
         "title": "FidelityCondition",
         "description": "Condition for fidelity filtering."
       },
+      "FileContentResponse": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "base_content": {
+            "type": "string",
+            "title": "Base Content"
+          },
+          "is_saved_change": {
+            "type": "boolean",
+            "title": "Is Saved Change"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "modified": {
+            "type": "string",
+            "title": "Modified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "base_content",
+          "is_saved_change",
+          "path",
+          "name",
+          "size",
+          "modified"
+        ],
+        "title": "FileContentResponse",
+        "description": "A workspace text file and what its content was at the last commit."
+      },
       "FileTreeNode": {
         "properties": {
           "name": {
@@ -39046,6 +39211,35 @@
         "title": "GetFlowResponse",
         "description": "Response for getting flow details."
       },
+      "GitPullResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          },
+          "commit_message": {
+            "type": "string",
+            "title": "Commit Message"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "commit",
+          "commit_message",
+          "message"
+        ],
+        "title": "GitPullResponse",
+        "description": "Result of pulling a workspace from its Git repository."
+      },
       "GitPushRequest": {
         "properties": {
           "commit_message": {
@@ -39057,6 +39251,189 @@
         "type": "object",
         "title": "GitPushRequest",
         "description": "Request model for Git push operation."
+      },
+      "GitPushResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "commit_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Message"
+          },
+          "pr_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Url"
+          },
+          "pr_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pr Number"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "message",
+          "commit"
+        ],
+        "title": "GitPushResponse",
+        "description": "Result of opening a pull request with the workspace changes.\n\nWith nothing to commit, ``commit`` is null and the pull request fields are absent."
+      },
+      "GitStatusResponse": {
+        "properties": {
+          "is_git_repo": {
+            "type": "boolean",
+            "title": "Is Git Repo"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "commit_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Message"
+          },
+          "is_dirty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Dirty"
+          },
+          "changed_files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed Files"
+          },
+          "untracked_files": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Untracked Files"
+          },
+          "has_remote_updates": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Remote Updates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "is_git_repo"
+        ],
+        "title": "GitStatusResponse",
+        "description": "Git status of a workspace.\n\nOutside a Git repository only ``is_git_repo`` and ``message`` are present; inside one,\nevery field but ``message``."
       },
       "HTTPValidationError": {
         "properties": {
@@ -40667,6 +41044,20 @@
         "title": "ManualParameterUpdateResponse",
         "description": "Response from manual parameter update."
       },
+      "MarkNotificationsReadResponse": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "title": "MarkNotificationsReadResponse",
+        "description": "Number of notifications that changed to read."
+      },
       "MeasError": {
         "properties": {
           "prob_meas1_prep0": {
@@ -41614,6 +42005,64 @@
         ],
         "title": "MetricLegend",
         "description": "Legend declared by a metric."
+      },
+      "MetricMetadata": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "scale": {
+            "type": "number",
+            "title": "Scale"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "evaluation": {
+            "$ref": "#/components/schemas/EvaluationConfig"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThresholdConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "color_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ColorRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "unit",
+          "scale",
+          "evaluation"
+        ],
+        "title": "MetricMetadata",
+        "description": "Metadata for a single metric."
       },
       "MetricParameterInfo": {
         "properties": {
@@ -42670,6 +43119,38 @@
         "title": "MetricValue",
         "description": "Single metric value with metadata."
       },
+      "MetricsConfig": {
+        "properties": {
+          "qubit_metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricMetadata"
+            },
+            "type": "object",
+            "title": "Qubit Metrics"
+          },
+          "coupling_metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricMetadata"
+            },
+            "type": "object",
+            "title": "Coupling Metrics"
+          },
+          "color_scale": {
+            "$ref": "#/components/schemas/ColorScaleConfig"
+          },
+          "cdf_groups": {
+            "$ref": "#/components/schemas/CdfGroupsConfig"
+          }
+        },
+        "type": "object",
+        "required": [
+          "qubit_metrics",
+          "coupling_metrics",
+          "color_scale"
+        ],
+        "title": "MetricsConfig",
+        "description": "Complete metrics configuration."
+      },
       "MetricsSummaryResponse": {
         "properties": {
           "chip_id": {
@@ -42703,6 +43184,140 @@
         ],
         "title": "MetricsSummaryResponse",
         "description": "Response model for aggregated metrics summary.\n\nReturns statistical summary computed by the database.\nMinimal data transfer (~0.1KB).\nMetrics are loaded dynamically from metrics.yaml config."
+      },
+      "ModelConfig": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "default": "openai"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": "gpt-4.1"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature",
+            "default": 0.7
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "title": "Max Output Tokens",
+            "default": 16384
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "api_key_env": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Env"
+          },
+          "keep_alive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Alive"
+          },
+          "num_ctx": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Ctx"
+          },
+          "top_p": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top P"
+          },
+          "top_k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top K"
+          },
+          "sampling_params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sampling Params"
+          },
+          "sampling_params_by_thinking_level": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Sampling Params By Thinking Level"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort"
+          },
+          "disable_thinking_instruction": {
+            "type": "boolean",
+            "title": "Disable Thinking Instruction",
+            "default": false
+          },
+          "api_style": {
+            "type": "string",
+            "title": "Api Style",
+            "default": "responses"
+          }
+        },
+        "type": "object",
+        "title": "ModelConfig",
+        "description": "One model as the Pi Agent Runtime declares it."
       },
       "MoveFlowRequest": {
         "properties": {
@@ -45090,6 +45705,25 @@
         "title": "QubitMetricHistoryResponse",
         "description": "Historical metric data for a single qubit."
       },
+      "QubitPosition": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row"
+          },
+          "col": {
+            "type": "integer",
+            "title": "Col"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "col"
+        ],
+        "title": "QubitPosition",
+        "description": "Position of a qubit in the grid."
+      },
       "QubitResponse": {
         "properties": {
           "qid": {
@@ -46986,6 +47620,25 @@
         "title": "SaveFileRequest",
         "description": "Request model for saving file content."
       },
+      "SaveFileResponse": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "path"
+        ],
+        "title": "SaveFileResponse",
+        "description": "Result of saving a workspace file."
+      },
       "SaveFlowRequest": {
         "properties": {
           "name": {
@@ -47343,6 +47996,27 @@
         "title": "SearchSourceResponse",
         "description": "Matches of a literal source search."
       },
+      "SeedCompareResponse": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SeedParameterComparison"
+            },
+            "type": "object",
+            "title": "Parameters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id"
+        ],
+        "title": "SeedCompareResponse",
+        "description": "Seed values of a chip compared with the values QDash holds."
+      },
       "SeedImportRequest": {
         "properties": {
           "chip_id": {
@@ -47541,6 +48215,59 @@
         ],
         "title": "SeedImportSource",
         "description": "Source of seed parameters."
+      },
+      "SeedParameterComparison": {
+        "properties": {
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "qubits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SeedQubitComparison"
+            },
+            "type": "object",
+            "title": "Qubits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unit"
+        ],
+        "title": "SeedParameterComparison",
+        "description": "Seed comparison of one parameter, keyed by the QDash qubit ID."
+      },
+      "SeedQubitComparison": {
+        "properties": {
+          "yaml_qid": {
+            "type": "string",
+            "title": "Yaml Qid"
+          },
+          "yaml_value": {
+            "title": "Yaml Value"
+          },
+          "qdash_value": {
+            "title": "Qdash Value"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "same",
+              "different"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "yaml_qid",
+          "yaml_value",
+          "qdash_value",
+          "status"
+        ],
+        "title": "SeedQubitComparison",
+        "description": "A seed value next to the value QDash holds for the same qubit."
       },
       "SetEvaluationVerdictRequest": {
         "properties": {
@@ -48673,6 +49400,29 @@
         ],
         "title": "TaskCall",
         "description": "One call of a task in a step, with its own settings and identity."
+      },
+      "TaskChatConfig": {
+        "properties": {
+          "multimodal": {
+            "type": "boolean",
+            "title": "Multimodal",
+            "default": true
+          },
+          "max_expected_images": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Expected Images"
+          }
+        },
+        "type": "object",
+        "title": "TaskChatConfig",
+        "description": "How a chat about one task result opens."
       },
       "TaskDocumentation": {
         "properties": {
@@ -50505,6 +51255,48 @@
         "title": "TemplateScriptToCreate",
         "description": "A shared metric script that creating a dashboard from the template adds."
       },
+      "ThresholdConfig": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "range": {
+            "$ref": "#/components/schemas/ThresholdRange"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "range"
+        ],
+        "title": "ThresholdConfig",
+        "description": "Threshold configuration for a metric."
+      },
+      "ThresholdRange": {
+        "properties": {
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          },
+          "step": {
+            "type": "number",
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max",
+          "step"
+        ],
+        "title": "ThresholdRange",
+        "description": "Range configuration for threshold slider."
+      },
       "TimeSeriesData": {
         "properties": {
           "data": {
@@ -50567,6 +51359,171 @@
         ],
         "title": "TokenResponse",
         "description": "Token response model for login."
+      },
+      "TopologyDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "grid_size": {
+            "type": "integer",
+            "title": "Grid Size"
+          },
+          "num_qubits": {
+            "type": "integer",
+            "title": "Num Qubits"
+          },
+          "layout_type": {
+            "type": "string",
+            "title": "Layout Type",
+            "description": "Layout type: grid, hex, linear"
+          },
+          "direction_convention": {
+            "type": "string",
+            "title": "Direction Convention",
+            "description": "Coupling direction convention: 'checkerboard_cr' means [control, target] order based on (row+col)%2 parity"
+          },
+          "qubits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/QubitPosition"
+            },
+            "type": "object",
+            "title": "Qubits"
+          },
+          "couplings": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Couplings"
+          },
+          "muxes": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Muxes",
+            "description": "MUX ID to member qubit IDs. A member's array index is its local slot; qubits no MUX lists are standalone"
+          },
+          "muxes_source": {
+            "type": "string",
+            "enum": [
+              "muxes",
+              "legacy_groups",
+              "legacy_qid_div_4",
+              "legacy_disabled"
+            ],
+            "title": "Muxes Source",
+            "description": "Derived: canonical 'muxes' or the legacy 'mux' variant it was read from"
+          },
+          "visualization": {
+            "$ref": "#/components/schemas/VisualizationConfig"
+          },
+          "mux_slots": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Mux Slots",
+            "description": "Qubit ID to its hardware slot within its MUX, for every multiplexed qubit"
+          },
+          "standalone_qubits": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Standalone Qubits",
+            "description": "Known qubits that no MUX lists, in ascending order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "grid_size",
+          "num_qubits",
+          "layout_type",
+          "direction_convention",
+          "qubits",
+          "couplings",
+          "muxes",
+          "muxes_source",
+          "visualization",
+          "mux_slots",
+          "standalone_qubits"
+        ],
+        "title": "TopologyDetail",
+        "description": "A topology template with the MUX membership every client renders.\n\nThe fields of :class:`TopologyDefinition` plus the derived ``mux_slots`` and\n``standalone_qubits``. It is not a subclass because those two names are methods there."
+      },
+      "TopologyListResponse": {
+        "properties": {
+          "topologies": {
+            "items": {
+              "$ref": "#/components/schemas/TopologySummary"
+            },
+            "type": "array",
+            "title": "Topologies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "topologies"
+        ],
+        "title": "TopologyListResponse",
+        "description": "Topology templates, optionally only those of one size."
+      },
+      "TopologyResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TopologyDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "TopologyResponse",
+        "description": "A topology template."
+      },
+      "TopologySummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "num_qubits": {
+            "type": "integer",
+            "title": "Num Qubits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "num_qubits"
+        ],
+        "title": "TopologySummary",
+        "description": "One topology template in the list."
       },
       "TransformStepRecord": {
         "properties": {
@@ -51058,6 +52015,102 @@
         "type": "object",
         "title": "UITaskFilesSettings",
         "description": "Task files editor settings."
+      },
+      "Unit": {
+        "type": "string",
+        "enum": [
+          "Hz",
+          "kHz",
+          "MHz",
+          "GHz",
+          "s",
+          "ms",
+          "μs",
+          "ns",
+          "a.u.",
+          "%",
+          "dB",
+          "rad",
+          "MHz/a.u.",
+          "ndelay",
+          "word",
+          "samples",
+          ""
+        ],
+        "title": "Unit",
+        "description": "A canonical QDash unit label.",
+        "x-enum-varnames": [
+          "Hz",
+          "kHz",
+          "MHz",
+          "GHz",
+          "s",
+          "ms",
+          "us",
+          "ns",
+          "au",
+          "percent",
+          "dB",
+          "rad",
+          "MHz_per_au",
+          "ndelay",
+          "word",
+          "samples",
+          "none"
+        ],
+        "x-fern-enum": {
+          "": {
+            "name": "none"
+          },
+          "%": {
+            "name": "percent"
+          },
+          "GHz": {
+            "name": "GHz"
+          },
+          "Hz": {
+            "name": "Hz"
+          },
+          "MHz": {
+            "name": "MHz"
+          },
+          "MHz/a.u.": {
+            "name": "MHz_per_au"
+          },
+          "a.u.": {
+            "name": "au"
+          },
+          "dB": {
+            "name": "dB"
+          },
+          "kHz": {
+            "name": "kHz"
+          },
+          "ms": {
+            "name": "ms"
+          },
+          "ndelay": {
+            "name": "ndelay"
+          },
+          "ns": {
+            "name": "ns"
+          },
+          "rad": {
+            "name": "rad"
+          },
+          "s": {
+            "name": "s"
+          },
+          "samples": {
+            "name": "samples"
+          },
+          "word": {
+            "name": "word"
+          },
+          "μs": {
+            "name": "us"
+          }
+        }
       },
       "UnreadNotificationCountResponse": {
         "properties": {
@@ -51883,6 +52936,36 @@
         "title": "ValidateFileRequest",
         "description": "Request model for validating file content."
       },
+      "ValidateFileResponse": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "message"
+        ],
+        "title": "ValidateFileResponse",
+        "description": "Whether YAML or JSON content parses; ``error`` is present only when it does not."
+      },
       "ValidatePipelineRequest": {
         "properties": {
           "chip_id": {
@@ -52131,6 +53214,24 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisualizationConfig": {
+        "properties": {
+          "show_mux_boundaries": {
+            "type": "boolean",
+            "title": "Show Mux Boundaries",
+            "default": false
+          },
+          "region_size": {
+            "type": "integer",
+            "title": "Region Size",
+            "description": "Grid region size for zoom",
+            "default": 4
+          }
+        },
+        "type": "object",
+        "title": "VisualizationConfig",
+        "description": "Visualization settings for UI rendering.\n\n``show_mux_boundaries`` only controls whether the UI draws MUX outlines;\nMUX membership itself always comes from ``muxes``."
       },
       "qdash__api__schemas__admin__MemberListResponse": {
         "properties": {
@@ -52951,20 +54052,11 @@
       }
     },
     "securitySchemes": {
-      "HTTPBearer": {
-        "type": "http",
-        "scheme": "bearer"
-      },
       "BearerAuth": {
         "type": "http",
-        "scheme": "bearer",
-        "description": "Bearer token authentication. Use the access_token from login response."
+        "description": "Bearer token authentication. Use the access_token from login response.",
+        "scheme": "bearer"
       }
     }
-  },
-  "security": [
-    {
-      "BearerAuth": []
-    }
-  ]
+  }
 }

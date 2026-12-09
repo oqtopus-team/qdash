@@ -3,31 +3,29 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.responses import StreamingResponse
 
 from qdash.api.dependencies import get_metrics_service
+from qdash.api.dependencies.concurrency import HeavyRenderSlot
 from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-)
+from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
     QubitMetricHistoryResponse,
 )
 from qdash.api.services.metrics_service import MetricsService
-from qdash.common.config.metrics import load_metrics_config
+from qdash.common.config.metrics import MetricsConfig, load_metrics_config
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
 @router.get("/config", summary="Get metrics configuration", operation_id="getMetricsConfig")
-def get_metrics_config(response: Response) -> dict[str, Any]:
+def get_metrics_config(response: Response) -> MetricsConfig:
     """Get metrics metadata configuration for visualization.
 
     Retrieves the metrics configuration loaded from YAML, including display
@@ -35,16 +33,15 @@ def get_metrics_config(response: Response) -> dict[str, Any]:
 
     Returns
     -------
-    dict[str, Any]
-        Dictionary with metrics configuration including:
+    MetricsConfig
+        Metrics configuration including:
         - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
         - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
         - color_scale: Color scale configuration for heatmap visualization
 
     """
     response.headers["Cache-Control"] = STATIC_CONFIG_CACHE_CONTROL
-    config = load_metrics_config()
-    return dict(config.model_dump())
+    return load_metrics_config()
 
 
 @router.get(
@@ -59,7 +56,7 @@ def get_metrics_config(response: Response) -> dict[str, Any]:
 )
 def get_chip_metrics(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
     within_hours: Annotated[
         int | None, Query(description="Filter to data within N hours (e.g., 24)")
@@ -128,7 +125,7 @@ def get_chip_metrics(
 def get_qubit_metric_history(
     chip_id: str,
     qid: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
     metric: Annotated[str, Query(description="Metric name (e.g., t1, qubit_frequency)")],
     limit: Annotated[
@@ -177,7 +174,7 @@ def get_qubit_metric_history(
 def get_coupling_metric_history(
     chip_id: str,
     coupling_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
     metric: Annotated[
         str, Query(description="Metric name (e.g., zx90_gate_fidelity, bell_state_fidelity)")
@@ -240,8 +237,9 @@ def get_coupling_metric_history(
 )
 def download_metrics_pdf(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
+    _render_slot: HeavyRenderSlot,
     within_hours: Annotated[int | None, Query(description="Filter to data within N hours")] = None,
     selection_mode: Annotated[
         Literal["latest", "best", "average"],

@@ -738,3 +738,22 @@ class CalibrationSessionDetailResponse(CalibrationSessionResponse):
             "without a run. Not the current or last written hardware state"
         ),
     )
+
+
+class CalibrationSessionListParams(BaseModel):
+    """Query parameters of the calibration session list."""
+
+    chip_id: str | None = Field(default=None, max_length=200)
+    status: list[CalibrationSessionStatus] | None = Field(
+        default=None, description="Only sessions in these statuses"
+    )
+    origin: list[CalibrationSessionOrigin] | None = Field(
+        default=None,
+        description=(
+            "Only sessions of these origins: manual (created for an objective) or "
+            "automatic (created by QDash for a run started without a session ID)"
+        ),
+    )
+    mine: bool = Field(default=False, description="Only sessions the signed-in user created")
+    limit: int = Field(default=20, ge=1, le=100)
+    skip: int = Field(default=0, ge=0, le=10_000)

@@ -5,19 +5,16 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Body, HTTPException, Query, Response, status
 
-from qdash.api.dependencies import get_calibration_session_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies.aliases import CalibrationSessionServiceDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration_session import (
     CalibrationDecisionResponse,
     CalibrationRunStateResponse,
     CalibrationSessionAuditResponse,
     CalibrationSessionDetailResponse,
+    CalibrationSessionListParams,
     CalibrationSessionResponse,
     CloseCalibrationSessionRequest,
     CreateCalibrationSessionRequest,
@@ -28,9 +25,7 @@ from qdash.api.schemas.calibration_session import (
 from qdash.api.schemas.error import Detail
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
 from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
-from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.run_triage_service import RunTriageService
-from qdash.datamodel.calibration_session import CalibrationSessionOrigin, CalibrationSessionStatus
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState
 
 router = APIRouter(prefix="/calibration-sessions")
@@ -46,8 +41,8 @@ logger = logging.getLogger("uvicorn.app")
 )
 def create_calibration_session(
     body: CreateCalibrationSessionRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: EditorProjectContextDep,
+    service: CalibrationSessionServiceDep,
 ) -> CalibrationSessionResponse:
     """Record one calibration objective on a chip.
 
@@ -65,35 +60,19 @@ def create_calibration_session(
     operation_id="listCalibrationSessions",
 )
 def list_calibration_sessions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
-    chip_id: Annotated[str | None, Query(max_length=200)] = None,
-    status_filter: Annotated[
-        list[CalibrationSessionStatus] | None,
-        Query(alias="status", description="Only sessions in these statuses"),
-    ] = None,
-    origin: Annotated[
-        list[CalibrationSessionOrigin] | None,
-        Query(
-            description=(
-                "Only sessions of these origins: manual (created for an objective) or "
-                "automatic (created by QDash for a run started without a session ID)"
-            )
-        ),
-    ] = None,
-    mine: Annotated[bool, Query(description="Only sessions the signed-in user created")] = False,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    skip: Annotated[int, Query(ge=0, le=10_000)] = 0,
+    ctx: ProjectContextDep,
+    service: CalibrationSessionServiceDep,
+    params: Annotated[CalibrationSessionListParams, Query()],
 ) -> ListCalibrationSessionsResponse:
     """List the project's calibration sessions, newest first."""
     return service.list_sessions(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        created_by=ctx.user.username if mine else None,
-        statuses=status_filter,
-        origins=origin,
-        limit=limit,
-        skip=skip,
+        chip_id=params.chip_id,
+        created_by=ctx.user.username if params.mine else None,
+        statuses=params.status,
+        origins=params.origin,
+        limit=params.limit,
+        skip=params.skip,
     )
 
 
@@ -105,8 +84,8 @@ def list_calibration_sessions(
 )
 def get_calibration_session(
     calibration_session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: ProjectContextDep,
+    service: CalibrationSessionServiceDep,
 ) -> CalibrationSessionDetailResponse:
     """The session, its pipeline runs with every step execution, and its agent sessions with
     the executions their actions dispatched."""
@@ -122,8 +101,8 @@ def get_calibration_session(
 def get_calibration_session_run(
     calibration_session_id: str,
     run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: ProjectContextDep,
+    service: CalibrationSessionServiceDep,
 ) -> CalibrationRunStateResponse:
     """The run with every step execution, found by its ID however many runs the session has.
 
@@ -160,7 +139,7 @@ def get_calibration_session_run(
 async def triage_calibration_session_run(
     calibration_session_id: str,
     run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     body: Annotated[RunTriageConfig | None, Body()] = None,
 ) -> RunTriageState:
     """Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
@@ -198,8 +177,8 @@ async def triage_calibration_session_run(
 def close_calibration_session(
     calibration_session_id: str,
     body: CloseCalibrationSessionRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: EditorProjectContextDep,
+    service: CalibrationSessionServiceDep,
 ) -> CalibrationSessionDetailResponse:
     """End work on the objective; no new run can start in it.
 
@@ -224,7 +203,7 @@ def close_calibration_session(
 def record_calibration_decision(
     calibration_session_id: str,
     body: RecordCalibrationDecisionRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
 ) -> CalibrationDecisionResponse:
     """Append a decision, as an agent session decision is appended to its audit.
 
@@ -251,7 +230,7 @@ def record_calibration_decision(
 )
 def list_calibration_decisions(
     calibration_session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
 ) -> ListCalibrationDecisionsResponse:
     """The session's decisions, oldest first, with the runs that carried each out."""
     return CalibrationSessionAuditService().list_decisions(
@@ -267,7 +246,7 @@ def list_calibration_decisions(
 )
 def get_calibration_session_audit(
     calibration_session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     cursor: Annotated[str | None, Query(max_length=1000)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> CalibrationSessionAuditResponse:
@@ -290,7 +269,7 @@ def get_calibration_session_audit(
 def export_calibration_session_audit(
     calibration_session_id: str,
     response: Response,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
 ) -> CalibrationSessionAuditResponse:
     """The whole audit as versioned JSON; refused rather than cut short when too long."""
     audit = CalibrationSessionAuditService().export_audit(

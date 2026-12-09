@@ -27,6 +27,7 @@ from qdash.api.schemas.admin import (
     UserListItem,
     UserListResponse,
 )
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import generate_temporary_password
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
@@ -324,7 +325,7 @@ class AdminService:
         invalidate_user_auth_cache(user.user_id)
         return self._user_to_detail(user)
 
-    def delete_user(self, username: str, admin_username: str) -> dict[str, str]:
+    def delete_user(self, username: str, admin_username: str) -> SuccessResponse:
         """Delete a user with safety checks."""
         if username == admin_username:
             raise HTTPException(
@@ -365,7 +366,7 @@ class AdminService:
         self._user_repo.delete(user)
         invalidate_user_auth_cache()
         invalidate_membership_cache(user_id=user.user_id)
-        return {"message": f"User '{username}' deleted successfully"}
+        return SuccessResponse(message=f"User '{username}' deleted successfully")
 
     # --- Project Management ---
 
@@ -394,7 +395,7 @@ class AdminService:
 
         return ProjectListResponse(projects=project_list, total=total)
 
-    def delete_project(self, project_id: str, admin_username: str) -> dict[str, str]:
+    def delete_project(self, project_id: str, admin_username: str) -> SuccessResponse:
         """Delete a project with cascade cleanup."""
         project = self._project_repo.find_by_id(project_id)
         if not project:
@@ -421,7 +422,7 @@ class AdminService:
         invalidate_user_auth_cache()
 
         logger.info("Deleted project %s (%s)", project_id, project.name)
-        return {"message": f"Project '{project.name}' deleted successfully"}
+        return SuccessResponse(message=f"Project '{project.name}' deleted successfully")
 
     # --- Member Management ---
 
@@ -526,7 +527,7 @@ class AdminService:
             status=membership.status,
         )
 
-    def remove_project_member(self, project_id: str, username: str) -> dict[str, str]:
+    def remove_project_member(self, project_id: str, username: str) -> SuccessResponse:
         """Remove a member from a project."""
         project = self._project_repo.find_by_id(project_id)
         if not project:
@@ -566,7 +567,7 @@ class AdminService:
         self._membership_repo.save(membership)
         invalidate_membership_cache(project_id)
 
-        return {"message": f"Member '{username}' removed from project"}
+        return SuccessResponse(message=f"Member '{username}' removed from project")
 
     def create_project_for_user(self, username: str) -> UserDetailResponse:
         """Create a default project for a user."""

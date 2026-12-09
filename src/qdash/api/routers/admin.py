@@ -1,13 +1,16 @@
 """Admin router for user and system management."""
 
+import asyncio
 import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 
 from qdash.agent.config import clear_agent_config_cache
-from qdash.api.dependencies import get_admin_execution_lock_service, get_admin_service
-from qdash.api.lib.auth import get_admin_user
+from qdash.api.dependencies import get_admin_execution_lock_service
+from qdash.api.dependencies.aliases import AdminServiceDep
+from qdash.api.lib.auth import AdminUserDep
+from qdash.api.lib.request_limits import BULK_USER_IMPORT_MAX_BODY_BYTES
 from qdash.api.schemas.admin import (
     AddMemberRequest,
     AdminExecutionLockListResponse,
@@ -23,9 +26,8 @@ from qdash.api.schemas.admin import (
     UserDetailResponse,
     UserListResponse,
 )
-from qdash.api.schemas.auth import User
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
-from qdash.api.services.admin_service import AdminService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import clear_metrics_config_cache
 
@@ -43,7 +45,7 @@ router = APIRouter(
     operation_id="reloadConfigCaches",
 )
 def reload_config_caches(
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
 ) -> ConfigReloadResponse:
     """Reload cached YAML configuration (admin only)."""
     logger.debug("Admin %s reloading config caches", admin.username)
@@ -69,8 +71,8 @@ def reload_config_caches(
     operation_id="listAllUsers",
 )
 def list_all_users(
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
     skip: int = 0,
     limit: int = 100,
 ) -> UserListResponse:
@@ -86,8 +88,8 @@ def list_all_users(
 )
 def get_user_details(
     username: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
 ) -> UserDetailResponse:
     """Get detailed information about a specific user (admin only)."""
     logger.debug("Admin %s getting details for user %s", admin.username, username)
@@ -102,8 +104,8 @@ def get_user_details(
 def update_user_settings(
     username: str,
     request: UpdateUserRequest,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
 ) -> UserDetailResponse:
     """Update user settings (admin only)."""
     logger.debug("Admin %s updating user %s", admin.username, username)
@@ -125,9 +127,9 @@ def update_user_settings(
 )
 def delete_user(
     username: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
-) -> dict[str, str]:
+    admin: AdminUserDep,
+    service: AdminServiceDep,
+) -> SuccessResponse:
     """Delete a user account (admin only)."""
     logger.debug("Admin %s deleting user %s", admin.username, username)
     return service.delete_user(username=username, admin_username=admin.username)
@@ -137,16 +139,18 @@ def delete_user(
     "/users/bulk-import",
     summary="Bulk import users from CSV",
     operation_id="bulkImportUsers",
+    max_body_size=BULK_USER_IMPORT_MAX_BODY_BYTES,
 )
 async def bulk_import_users(
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
     file: Annotated[UploadFile, File()],
 ) -> BulkUserImportResponse:
     """Create users from a CSV file and return generated temporary passwords."""
     logger.debug("Admin %s bulk importing users from %s", admin.username, file.filename)
     content = await file.read()
-    return service.bulk_import_users(content.decode("utf-8-sig"))
+    # Password hashing and the inserts are blocking; keep them off the event loop.
+    return await asyncio.to_thread(service.bulk_import_users, content.decode("utf-8-sig"))
 
 
 # --- Project Management ---
@@ -158,8 +162,8 @@ async def bulk_import_users(
     operation_id="listAllProjects",
 )
 def list_all_projects(
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
     skip: int = 0,
     limit: int = 100,
 ) -> ProjectListResponse:
@@ -175,9 +179,9 @@ def list_all_projects(
 )
 def admin_delete_project(
     project_id: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
-) -> dict[str, str]:
+    admin: AdminUserDep,
+    service: AdminServiceDep,
+) -> SuccessResponse:
     """Delete a project and all its memberships (admin only)."""
     logger.debug("Admin %s deleting project %s", admin.username, project_id)
     return service.delete_project(project_id=project_id, admin_username=admin.username)
@@ -193,8 +197,8 @@ def admin_delete_project(
 )
 def list_project_members_admin(
     project_id: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
 ) -> MemberListResponse:
     """List all members of a project (admin only)."""
     logger.debug("Admin %s listing members for project %s", admin.username, project_id)
@@ -210,8 +214,8 @@ def list_project_members_admin(
 def add_project_member_admin(
     project_id: str,
     request: AddMemberRequest,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
 ) -> MemberItem:
     """Add a member to a project (admin only)."""
     logger.debug("Admin %s adding %s to project %s", admin.username, request.username, project_id)
@@ -231,9 +235,9 @@ def add_project_member_admin(
 def remove_project_member_admin(
     project_id: str,
     username: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
-) -> dict[str, str]:
+    admin: AdminUserDep,
+    service: AdminServiceDep,
+) -> SuccessResponse:
     """Remove a member from a project (admin only)."""
     logger.debug("Admin %s removing %s from project %s", admin.username, username, project_id)
     return service.remove_project_member(project_id=project_id, username=username)
@@ -247,8 +251,8 @@ def remove_project_member_admin(
 )
 def create_project_for_user(
     username: str,
-    admin: Annotated[User, Depends(get_admin_user)],
-    service: Annotated[AdminService, Depends(get_admin_service)],
+    admin: AdminUserDep,
+    service: AdminServiceDep,
 ) -> UserDetailResponse:
     """Create a default project for a user who doesn't have one (admin only)."""
     logger.debug("Admin %s creating project for user %s", admin.username, username)
@@ -264,7 +268,7 @@ def create_project_for_user(
     operation_id="listAdminExecutionLocks",
 )
 def list_admin_execution_locks(
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
     service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
 ) -> AdminExecutionLockListResponse:
     """List every project whose execution lock is held, with its claims and open executions."""
@@ -280,7 +284,7 @@ def list_admin_execution_locks(
 )
 def reconcile_admin_execution_lock(
     project_id: str,
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
     service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
 ) -> ReconcileExecutionLockResponse:
     """Release claims whose flow runs Prefect reports as ended; running claims are kept."""
@@ -297,7 +301,7 @@ def reconcile_admin_execution_lock(
 def force_release_admin_execution_lock(
     project_id: str,
     request: ForceReleaseExecutionLockRequest,
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
     service: Annotated[AdminExecutionLockService, Depends(get_admin_execution_lock_service)],
 ) -> ForceReleaseExecutionLockResponse:
     """Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.

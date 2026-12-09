@@ -14,16 +14,7 @@ import {
   standaloneQids,
   type MuxGroupBox,
 } from "@/lib/utils/mux-groups";
-
-// Type definitions matching backend Pydantic models
-
-interface QubitPosition {
-  row: number;
-  col: number;
-}
-
-/** Which template format the normalized `muxes` came from. */
-type MuxesSource = "muxes" | "legacy_groups" | "legacy_qid_div_4" | "legacy_disabled";
+import type { QubitPosition } from "@/schemas";
 
 /**
  * Qubit position fallback for chips without topology positions: the legacy
@@ -31,34 +22,9 @@ type MuxesSource = "muxes" | "legacy_groups" | "legacy_qid_div_4" | "legacy_disa
  */
 const LEGACY_MUX_BLOCK_SIZE = 2;
 
-interface VisualizationConfig {
-  show_mux_boundaries: boolean;
-  region_size: number;
-}
-
 type LayoutType = "grid" | "linear" | "hex" | "custom";
 
 type DirectionConvention = "checkerboard_cr" | "unspecified";
-
-interface TopologyDefinition {
-  id: string;
-  name: string;
-  description: string;
-  grid_size: number;
-  num_qubits: number;
-  layout_type: LayoutType;
-  direction_convention: DirectionConvention;
-  /**
-   * MUX ID -> member qubit IDs; the array index is the local slot. Qubits no
-   * MUX lists are standalone (not multiplexed).
-   */
-  muxes: Record<string, number[]>;
-  muxes_source?: MuxesSource;
-  standalone_qubits?: number[];
-  qubits: Record<number, QubitPosition>;
-  couplings: [number, number][];
-  visualization: VisualizationConfig;
-}
 
 /**
  * The topology a chip is drawn with: its own, or the square MUX lattice of its size. Empty
@@ -107,9 +73,7 @@ export function useTopologyConfig(topologyId: string) {
 
   // Parse and transform topology data
   const parsedData = useMemo(() => {
-    const axiosResponse = data as { data?: { data?: TopologyDefinition } };
-    const apiResponse = axiosResponse?.data as { data?: TopologyDefinition } | undefined;
-    const topology = apiResponse?.data;
+    const topology = data?.data.data;
 
     if (!topology) {
       return null;
@@ -133,14 +97,14 @@ export function useTopologyConfig(topologyId: string) {
     return {
       topology,
       qubits: topology.qubits,
-      couplings: topology.couplings,
+      couplings: topology.couplings.filter((pair): pair is [number, number] => pair.length === 2),
       gridSize: topology.grid_size,
       numQubits: topology.num_qubits,
       muxSize: LEGACY_MUX_BLOCK_SIZE,
       muxGroups,
       qidToMux: buildQidToMux(muxGroups),
       standaloneQids: topology.standalone_qubits ?? standaloneQids(topology.muxes, topology.qubits),
-      muxesSource: (topology.muxes_source ?? "muxes") as MuxesSource,
+      muxesSource: topology.muxes_source,
       regionSize: topology.visualization?.region_size ?? 4,
       hasMux: muxGroups.length > 0,
       showMuxBoundaries: topology.visualization?.show_mux_boundaries ?? false,

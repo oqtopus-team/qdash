@@ -11,15 +11,18 @@ import logging
 import pathlib
 import re
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
 from qdash.api.schemas.calibration import (
+    SeedCompareResponse,
     SeedImportRequest,
     SeedImportResponse,
     SeedImportResultItem,
     SeedImportSource,
+    SeedParameterComparison,
+    SeedQubitComparison,
 )
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.paths import QUBEX_CONFIG_BASE
@@ -647,7 +650,7 @@ class SeedImportService:
         project_id: str,
         username: str,
         parameters: list[str] | None = None,
-    ) -> dict[str, Any]:
+    ) -> SeedCompareResponse:
         """Compare YAML seed values with current QDash values.
 
         Parameters
@@ -663,7 +666,7 @@ class SeedImportService:
 
         Returns
         -------
-        dict
+        SeedCompareResponse
             Comparison data with structure:
             {
                 "chip_id": str,
@@ -705,10 +708,7 @@ class SeedImportService:
                     qdash_values[stored_qid][param_name] = param_data["value"]
 
         # Build comparison data
-        result: dict[str, Any] = {
-            "chip_id": chip_id,
-            "parameters": {},
-        }
+        result = SeedCompareResponse(chip_id=chip_id)
 
         for param_name in param_list:
             yaml_path = params_dir / f"{param_name}.yaml"
@@ -721,10 +721,7 @@ class SeedImportService:
                 data = param_data.get("data", {})
                 unit = meta.get("unit", "")
 
-                param_comparison: dict[str, Any] = {
-                    "unit": unit,
-                    "qubits": {},
-                }
+                param_comparison = SeedParameterComparison(unit=unit)
 
                 for qid, yaml_value in data.items():
                     if yaml_value is None:
@@ -735,6 +732,7 @@ class SeedImportService:
                     qdash_value = qdash_values.get(normalized_qid, {}).get(param_name)
 
                     # Determine status
+                    status: Literal["new", "same", "different"]
                     if qdash_value is None:
                         status = "new"
                     elif self._values_equal(yaml_value, qdash_value):
@@ -742,14 +740,14 @@ class SeedImportService:
                     else:
                         status = "different"
 
-                    param_comparison["qubits"][normalized_qid] = {
-                        "yaml_qid": str(qid),
-                        "yaml_value": yaml_value,
-                        "qdash_value": qdash_value,
-                        "status": status,
-                    }
+                    param_comparison.qubits[normalized_qid] = SeedQubitComparison(
+                        yaml_qid=str(qid),
+                        yaml_value=yaml_value,
+                        qdash_value=qdash_value,
+                        status=status,
+                    )
 
-                result["parameters"][param_name] = param_comparison
+                result.parameters[param_name] = param_comparison
 
             except Exception:
                 logger.exception("Failed to load %s", yaml_path)

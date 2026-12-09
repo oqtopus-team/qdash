@@ -941,14 +941,14 @@ export class FlowClient {
     public deleteFlow(
         request: QDashApi.DeleteFlowRequest,
         requestOptions?: FlowClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteFlow(request, requestOptions));
     }
 
     private async __deleteFlow(
         request: QDashApi.DeleteFlowRequest,
         requestOptions?: FlowClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { name } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -973,7 +973,7 @@ export class FlowClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

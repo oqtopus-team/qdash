@@ -239,3 +239,10 @@ def test_a_missing_topology_is_not_cached(test_client, test_project, auth_header
 
     assert response.status_code == 404
     assert "cache-control" not in response.headers
+
+
+def test_topology_detail_publishes_every_definition_field() -> None:
+    from qdash.api.schemas.topology import TopologyDetail
+    from qdash.common.config.topology import TopologyDefinition
+
+    assert set(TopologyDefinition.model_fields) <= set(TopologyDetail.model_fields)

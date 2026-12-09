@@ -35,6 +35,7 @@ from ..types.operation_error_detail import OperationErrorDetail
 from ..types.run_triage_config import RunTriageConfig
 from ..types.save_flow_response import SaveFlowResponse
 from ..types.schedule_flow_response import ScheduleFlowResponse
+from ..types.success_response import SuccessResponse
 from ..types.update_schedule_response import UpdateScheduleResponse
 from pydantic import ValidationError
 
@@ -956,7 +957,7 @@ class RawFlowClient:
 
     def delete_flow(
         self, name: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Delete a Flow.
 
@@ -969,7 +970,7 @@ class RawFlowClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -980,9 +981,9 @@ class RawFlowClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -2539,7 +2540,7 @@ class AsyncRawFlowClient:
 
     async def delete_flow(
         self, name: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Delete a Flow.
 
@@ -2552,7 +2553,7 @@ class AsyncRawFlowClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -2563,9 +2564,9 @@ class AsyncRawFlowClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

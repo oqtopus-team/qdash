@@ -28,7 +28,6 @@ import {
   type CooldownResponse,
   type CouplingTaskHistoryOptions,
   type GetSourceFileOptions,
-  type JsonObject,
   type ListTaskResultsOptions,
   type PaginationOptions,
   type QubitTaskHistoryOptions,
@@ -105,7 +104,7 @@ export class QDashConnectionCore {
     return this.read((o) => this.api.metrics.getChipMetrics({ chip_id: chipId }, o));
   }
 
-  getMetricsConfig(): Promise<JsonObject> {
+  getMetricsConfig(): Promise<QDashApi.MetricsConfig> {
     return this.read((o) => this.api.metrics.getMetricsConfig(o));
   }
 
@@ -311,12 +310,12 @@ export class QDashConnectionCore {
   }
 
   /** One config file (`GET /config/files/content`). */
-  getFileContent(path: string): Promise<JsonObject> {
+  getFileContent(path: string): Promise<QDashApi.FileContentResponse> {
     return this.read((o) => this.api.file.getFileContent({ path }, o));
   }
 
   /** The config repository's git status (`GET /config/files/git/status`). */
-  getGitStatus(): Promise<JsonObject> {
+  getGitStatus(): Promise<QDashApi.GitStatusResponse> {
     return this.read((o) => this.api.file.getGitStatus(o));
   }
 

@@ -14,6 +14,7 @@ from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
 from ..types.reconcile_execution_lock_response import ReconcileExecutionLockResponse
+from ..types.success_response import SuccessResponse
 from ..types.system_role import SystemRole
 from ..types.user_detail_response import UserDetailResponse
 from ..types.user_list_response import UserListResponse
@@ -198,9 +199,7 @@ class AdminClient:
         )
         return _response.data
 
-    def delete_user(
-        self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    def delete_user(self, username: str, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Delete a user account (admin only).
 
@@ -213,7 +212,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -305,7 +304,7 @@ class AdminClient:
 
     def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a project and all its memberships (admin only).
 
@@ -318,7 +317,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -419,7 +418,7 @@ class AdminClient:
 
     def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Remove a member from a project (admin only).
 
@@ -434,7 +433,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -810,7 +809,7 @@ class AsyncAdminClient:
 
     async def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a user account (admin only).
 
@@ -823,7 +822,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -939,7 +938,7 @@ class AsyncAdminClient:
 
     async def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a project and all its memberships (admin only).
 
@@ -952,7 +951,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -1077,7 +1076,7 @@ class AsyncAdminClient:
 
     async def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Remove a member from a project (admin only).
 
@@ -1092,7 +1091,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
