@@ -14,11 +14,11 @@ The measurement mirrors ``CharacterizationService.scan_qubit_frequencies`` and
 ``qubit_spectroscopy`` in Qubex (``qubex/experiment/services/characterization_service.py``),
 with the readout side widened from one resonator to a readout-band group.
 
-The sibling shim module ``_multiplexed_chevron`` builds
+The sibling shim module ``chevron`` builds
 ``multiplexed_adaptive_chevron`` on the grouping and centering helpers here: it
 measures the adaptive chevron of ``qubex.contrib.experiment.chevron_matched_transform``
 for the qubits of one readout-band group at once. The sibling shim module
-``_multiplexed_cw`` (with ``_multiplexed_cw_results``) builds
+``cw`` (with ``cw_results``) builds
 ``multiplexed_scan_qubit_frequencies``, ``multiplexed_multi_qubit_spectroscopy``
 and ``multiplexed_measure_qubit_resonance`` on the same helpers: it scans the
 qubits of one readout-band group at once.

@@ -2,7 +2,7 @@
 
 ``MappingSweep`` measures every (qubit, candidate) pair of a MUX, one pair at a
 time through the task's ``measure_pair`` or, with readout groups, through the
-temporary QDash-side multiplexed sweep shim in ``_multiplexed_sweep``.
+temporary QDash-side multiplexed sweep shim in ``_multiplexed/sweep.py``.
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ from qdash.analysis.spectroscopy import (
     ResonatorQubitMappingResult,
     solve_resonator_qubit_mapping_multi_power,
 )
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import multiplexed_qubit_spectroscopy
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import multiplexed_qubit_spectroscopy
+from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
     ReadoutGroups,
     assign_readout_groups,
 )
 from qdash.workflow.calibtasks.qubex.cw._mapping.traces import extract_phase_traces
-from qdash.workflow.calibtasks.qubex.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

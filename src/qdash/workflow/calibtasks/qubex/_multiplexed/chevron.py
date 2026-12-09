@@ -40,7 +40,7 @@ from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOT
 from qubex.experiment.models.result import Result
 from qxpulse import Rect
 
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import (
     DEFAULT_MAX_READOUT_SPAN_GHZ,
     centered_readout_group,
     group_qubits_by_readout_band,

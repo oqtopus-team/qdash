@@ -16,7 +16,7 @@ from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.common.config.backend import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import MultiplexedReadout
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import MultiplexedReadout
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
 from qdash.workflow.calibtasks.qubex.cw._mapping import measurement as mapping_measurement

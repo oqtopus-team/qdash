@@ -12,7 +12,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import RunParameterModel
-from qdash.workflow.calibtasks.qubex import batch_inputs
+from qdash.workflow.calibtasks.qubex._runtime import batch_inputs
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude import batch as control_amplitude_batch
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude import fit as control_amplitude_fit
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude.batch import run_retry_rounds

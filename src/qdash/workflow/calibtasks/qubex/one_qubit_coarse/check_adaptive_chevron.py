@@ -21,11 +21,11 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex._multiplexed_chevron import (
+from qdash.workflow.calibtasks.qubex._multiplexed.chevron import (
     multiplexed_adaptive_chevron,
     temporary_readout_amplitudes,
 )
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,

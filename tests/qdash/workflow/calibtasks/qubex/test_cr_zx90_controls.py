@@ -22,7 +22,7 @@ from qubex.experiment.models.result import Result
 from typing_extensions import override
 
 from qdash.datamodel.task import InputParameterModel
-from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
+from qdash.workflow.calibtasks.qubex._runtime.input_units import stored_input_in_declared_unit
 from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
 )

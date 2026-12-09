@@ -19,6 +19,11 @@ from qdash.datamodel.task import (
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.validation import (
+    finite_value_error,
+    first_validation_error,
+    require_fh_configuration,
+)
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
     fit_fh_harmonics,
@@ -26,11 +31,6 @@ from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
     order_chevron_figures,
     resolve_fh_seed_frequency,
     restore_fh_harmonic_fit_limit,
-)
-from qdash.workflow.calibtasks.qubex.validation import (
-    finite_value_error,
-    first_validation_error,
-    require_fh_configuration,
 )
 
 if TYPE_CHECKING:

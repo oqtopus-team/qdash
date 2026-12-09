@@ -9,7 +9,7 @@ from typing import Any
 
 from qdash.common.units import Unit
 from qdash.datamodel.task import InputParameterModel, InputParameterSpec, ParameterModel
-from qdash.workflow.calibtasks.qubex.input_units import stored_input_in_declared_unit
+from qdash.workflow.calibtasks.qubex._runtime.input_units import stored_input_in_declared_unit
 
 RoleDataSources = dict[str, list[dict[str, Any]]]
 InputDeclaration = InputParameterSpec | ParameterModel | None

@@ -16,7 +16,7 @@ from typing import Any
 
 from qdash.analysis.spectroscopy import ResonatorCandidate
 from qdash.common.mux_mapping import canonical_qid
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import (
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,
 )

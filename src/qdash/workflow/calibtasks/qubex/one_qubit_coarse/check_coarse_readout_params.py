@@ -21,14 +21,14 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex.base import (
-    QubexTask,
-    readout_duration_run_parameter,
-)
-from qdash.workflow.calibtasks.qubex.validation import (
+from qdash.workflow.calibtasks.qubex._runtime.validation import (
     DEFAULT_RABI_R2_THRESHOLD,
     finite_value_error,
     first_validation_error,
+)
+from qdash.workflow.calibtasks.qubex.base import (
+    QubexTask,
+    readout_duration_run_parameter,
 )
 from qdash.workflow.engine.progress import ProgressPlan
 

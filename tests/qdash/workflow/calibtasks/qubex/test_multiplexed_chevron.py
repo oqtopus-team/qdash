@@ -12,8 +12,8 @@ import pytest
 from qubex.contrib.experiment import chevron_matched_transform
 from qubex.experiment.models.result import Result
 
-from qdash.workflow.calibtasks.qubex import _multiplexed_chevron
-from qdash.workflow.calibtasks.qubex._multiplexed_chevron import (
+from qdash.workflow.calibtasks.qubex._multiplexed import chevron as multiplexed_chevron
+from qdash.workflow.calibtasks.qubex._multiplexed.chevron import (
     AdaptiveChevronSettings,
     multiplexed_adaptive_chevron,
     temporary_readout_amplitudes,
@@ -156,7 +156,7 @@ def _stub_analysis(
             figure=go.Figure(),
         )
 
-    monkeypatch.setattr(_multiplexed_chevron, "analyze_chevron_matched_transform", analyze)
+    monkeypatch.setattr(multiplexed_chevron, "analyze_chevron_matched_transform", analyze)
     return seen
 
 
@@ -346,24 +346,24 @@ class TestCappedScaleBounds:
     def test_caps_upper_bound_at_full_scale(
         self, amplitude: float, expected: tuple[float, float]
     ) -> None:
-        bounds = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+        bounds = multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
 
         assert bounds == expected
 
     @pytest.mark.parametrize("amplitude", [1e-4, 0.07, 0.29, 0.3, 0.7, 0.95, 0.9999999, 1.0])
     def test_rescaled_amplitude_never_exceeds_full_scale(self, amplitude: float) -> None:
-        min_scale, max_scale = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+        min_scale, max_scale = multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
 
         assert amplitude * max_scale <= 1.0
         assert 0.0 < min_scale <= max_scale
 
     def test_lower_bound_follows_a_capped_upper_bound(self) -> None:
-        assert _multiplexed_chevron._capped_scale_bounds((2.0, 10.0), 1.0) == (1.0, 1.0)
+        assert multiplexed_chevron._capped_scale_bounds((2.0, 10.0), 1.0) == (1.0, 1.0)
 
     @pytest.mark.parametrize("amplitude", [0.0, -0.1, float("nan")])
     def test_rejects_non_positive_amplitude(self, amplitude: float) -> None:
         with pytest.raises(ValueError, match="control amplitude must be positive"):
-            _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
+            multiplexed_chevron._capped_scale_bounds((0.1, 10.0), amplitude)
 
 
 # Rabi frequency in GHz per unit amplitude: Q00 is weak and scales 10x from 0.05;
@@ -419,7 +419,7 @@ def _qubex_single_target(label: str, bounds: tuple[float, float]) -> dict[str, A
 
 
 def test_heterogeneous_seeds_get_per_qubit_capped_rescale_matching_qubex(monkeypatch) -> None:
-    monkeypatch.setattr(_multiplexed_chevron, "analyze_chevron_matched_transform", _rabi_analysis)
+    monkeypatch.setattr(multiplexed_chevron, "analyze_chevron_matched_transform", _rabi_analysis)
     monkeypatch.setattr(
         chevron_matched_transform, "analyze_chevron_matched_transform", _rabi_analysis
     )
@@ -448,7 +448,7 @@ def test_heterogeneous_seeds_get_per_qubit_capped_rescale_matching_qubex(monkeyp
     assert result["target_amplitudes"] == pytest.approx({"Q00": 0.5, "Q03": 1.0})
 
     for label, seed in _HETEROGENEOUS_SEEDS.items():
-        bounds = _multiplexed_chevron._capped_scale_bounds((0.1, 10.0), seed)
+        bounds = multiplexed_chevron._capped_scale_bounds((0.1, 10.0), seed)
         expected = _qubex_single_target(label, bounds)
         search = result["search_results"][label]
         assert search["scale"] == pytest.approx(expected["search_results"][label]["scale"])

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from qdash.common.units import Unit
-from qdash.workflow.calibtasks.qubex.output_units import from_ghz, to_ghz
+from qdash.workflow.calibtasks.qubex._runtime.output_units import from_ghz, to_ghz
 
 
 @pytest.mark.parametrize(

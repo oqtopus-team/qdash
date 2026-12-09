@@ -11,8 +11,8 @@ import numpy as np
 import plotly.graph_objects as go
 import pytest
 
-from qdash.workflow.calibtasks.qubex import _multiplexed_cw_results
-from qdash.workflow.calibtasks.qubex._multiplexed_cw import (
+from qdash.workflow.calibtasks.qubex._multiplexed import cw_results as multiplexed_cw_results
+from qdash.workflow.calibtasks.qubex._multiplexed.cw import (
     multiplexed_measure_qubit_resonance,
     multiplexed_multi_qubit_spectroscopy,
     multiplexed_scan_qubit_frequencies,
@@ -421,7 +421,7 @@ def test_resonance_fits_unwrapped_phases_and_rescales_amplitude(monkeypatch) -> 
         omega = 0.025 if kwargs["target"] == "Q00" else None
         return FakeFit({} if omega is None else {"Omega": omega, "f0": 4.06, "r2": 0.9})
 
-    monkeypatch.setattr(_multiplexed_cw_results, "fit_sqrt_lorentzian", fit)
+    monkeypatch.setattr(multiplexed_cw_results, "fit_sqrt_lorentzian", fit)
     exp = _experiment()
 
     results = multiplexed_measure_qubit_resonance(

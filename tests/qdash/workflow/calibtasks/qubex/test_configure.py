@@ -9,9 +9,9 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.qubex._runtime.validation import require_ef_configuration
 from qdash.workflow.calibtasks.qubex.box_setup.configure import Configure, ConfigureEF
 from qdash.workflow.calibtasks.qubex.box_setup.configure_all import ConfigureAll
-from qdash.workflow.calibtasks.qubex.validation import require_ef_configuration
 
 
 class ConfigurationExperiment:

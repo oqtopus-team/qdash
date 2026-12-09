@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from qdash.workflow.calibtasks.qubex.validation import finite_value_error
+from qdash.workflow.calibtasks.qubex._runtime.validation import finite_value_error
 
 
 @pytest.mark.parametrize("value", [True, False, np.True_])

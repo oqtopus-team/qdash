@@ -12,7 +12,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import QubitTaskModel, RunParameterModel, TaskStatusModel
-from qdash.workflow.calibtasks.qubex import batch_inputs
+from qdash.workflow.calibtasks.qubex._runtime import batch_inputs
 from qdash.workflow.calibtasks.qubex.cw import check_qubit_spectroscopy
 from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy import (
     analysis as qubit_spectroscopy_analysis,

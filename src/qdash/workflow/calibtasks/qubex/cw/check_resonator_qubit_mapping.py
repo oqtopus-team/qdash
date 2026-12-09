@@ -29,7 +29,7 @@ from qdash.datamodel.task import (
 )
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
-from qdash.workflow.calibtasks.qubex._multiplexed_sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
+from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash.workflow.calibtasks.qubex.base import QubexTask
 from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
     StoredReadout,
@@ -100,7 +100,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
     With ``multiplex_readout`` (Beta), the candidates of each readout-band group
     are read out together while a qubit is driven, through the temporary
-    QDash-side sweep shim in ``_multiplexed_sweep``; the traces, solver and
+    QDash-side sweep shim in ``_multiplexed/sweep.py``; the traces, solver and
     outputs are the same as with one pair at a time.
 
     Note: task_type remains "qubit" for frontend compatibility, but

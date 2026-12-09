@@ -23,6 +23,10 @@ from qdash.workflow.calibtasks.base import (
     RunResult,
 )
 from qdash.workflow.calibtasks.qubex import params
+from qdash.workflow.calibtasks.qubex._runtime.validation import (
+    finite_value_error,
+    first_validation_error,
+)
 from qdash.workflow.calibtasks.qubex.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -40,7 +44,6 @@ from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import (
     resolve_bound,
     validate_ramptime,
 )
-from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
 
 # Rough scan the task runs for a fixed duration without an explicit amplitude_range. It
 # mirrors the Qubex rough stage (20 points from 0 to twice the input CR amplitude, then
