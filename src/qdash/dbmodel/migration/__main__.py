@@ -9,6 +9,7 @@ from qdash.dbmodel.migration import (
     migrate_backfill_user_id,
     migrate_fix_invalid_fidelity,
     migrate_forum_status,
+    migrate_import_user_flows,
     migrate_legacy_target_notes_to_comments,
     migrate_metric_notes_to_latest_cooldown_target_notes,
     migrate_metric_notes_to_target_notes,
@@ -212,6 +213,16 @@ def main() -> None:
         ),
     )
 
+    import_user_flows_parser = subparsers.add_parser(
+        "import-user-flows",
+        help="Store the source of flows saved as files in their flow documents",
+    )
+    import_user_flows_parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="Actually execute the migration (default is dry-run)",
+    )
+
     project_calibration_parser = subparsers.add_parser(
         "project-scoped-calibration",
         help="Consolidate user-owned calibration data into project-shared state",
@@ -321,6 +332,15 @@ def main() -> None:
 
         initialize()
         stats = migrate_forum_status(dry_run=not args.execute)
+        logger.info("Migration complete: %s", stats)
+    elif args.command == "import-user-flows":
+        client = _get_mongo_client()
+        try:
+            stats = migrate_import_user_flows(
+                client[os.getenv("MONGO_DB_NAME", "qdash")], dry_run=not args.execute
+            )
+        finally:
+            client.close()
         logger.info("Migration complete: %s", stats)
     elif args.command == "project-scoped-calibration":
         from qdash.dbmodel.project_calibration_migration import run_from_environment

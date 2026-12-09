@@ -9,9 +9,7 @@ runs the saved entrypoint in-process as the worker would.
 
 from __future__ import annotations
 
-import importlib.util
 import sys
-import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,6 +21,7 @@ from qdash.dbmodel.calibration_session import (
     CalibrationSessionDocument,
 )
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_fake_e2e import (
     _claim_in_memory,
     _steps_of,
@@ -124,10 +123,7 @@ def _run_as_worker(
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
-    spec = importlib.util.spec_from_file_location(f"user_flow_{uuid.uuid4().hex}", flow.file_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_saved_flow_module(flow.project_id, FLOW_NAME)
     entrypoint = getattr(module, FLOW_NAME)
 
     flow_run = SimpleNamespace(

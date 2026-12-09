@@ -1,10 +1,9 @@
-"""Saved project flows: their sources, Prefect deployments, and stored metadata."""
+"""Saved project flows: their stored sources, Prefect deployments, and metadata."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pymongo.errors import DuplicateKeyError
@@ -35,11 +34,14 @@ from qdash.api.services.flow.validation import (
     validate_flow_code,
     validate_flow_name,
 )
-from qdash.api.services.orchestration import SchedulePauseError
+from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
+from qdash.common.user_flows import user_flow_logical_path
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from qdash.api.services.flow.execution import ExecutionCoordinator
-    from qdash.api.services.flow.source_store import FlowSourceStore
+    from qdash.api.services.flow.save_lock import FlowSaveLock
     from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.dbmodel.flow import FlowDocument
     from qdash.repository import MongoFlowRepository
@@ -59,12 +61,12 @@ class FlowLibrary:
     def __init__(
         self,
         flow_repository: MongoFlowRepository,
-        sources: FlowSourceStore,
+        save_lock: FlowSaveLock,
         deployment: DeploymentRegistrar,
         coordinator: ExecutionCoordinator,
     ) -> None:
         self._flow_repo = flow_repository
-        self._sources = sources
+        self._save_lock = save_lock
         self._deployment = deployment
         self._coordinator = coordinator
 
@@ -74,11 +76,16 @@ class FlowLibrary:
         username: str,
         project_id: str,
     ) -> SaveFlowResponse:
-        """Validate, store and deploy a flow, then upsert its metadata.
+        """Validate a flow, store its source, deploy it, then record the deployment.
 
-        On an update with an existing file, a failed registration or metadata
-        write puts the previous source back; otherwise it removes the file it
-        just wrote. The previous deployment may already have been replaced.
+        The source is stored before the deployment is registered, so a new deployment never
+        pulls a source other than the one it was registered for. A registration that certainly
+        created nothing puts the previous source back (or removes a flow this save created);
+        one whose outcome is unknown keeps the new source, which a deployment it may have
+        created would pull. A failed final write
+        leaves a deployment that pulls its own source; saving again records it. While the
+        save runs, the previous deployment may pull the new source, and the previous
+        deployment may already have been replaced when registration fails.
         """
         validate_flow_name(request.name)
         # None keeps the stored folder, so a client that does not know about
@@ -94,60 +101,77 @@ class FlowLibrary:
 
         validate_flow_code(request.code, request.flow_function_name)
 
-        file_path = self._sources.path_for(project_id, request.name)
-        # Saves of one flow run one at a time, also across API processes, so a
-        # create-only save cannot race another save of the same name.
-        async with self._sources.lock(file_path):
-            return await self._save_flow_locked(request, username, project_id, file_path, folder)
+        # Saves of one flow run one at a time, also across API processes, so two saves
+        # never replace the same deployment at once.
+        async with self._save_lock.hold(project_id, request.name):
+            return await self._save_flow_locked(request, username, project_id, folder)
 
     async def _save_flow_locked(
         self,
         request: SaveFlowRequest,
         username: str,
         project_id: str,
-        file_path: Path,
         folder: str | None,
     ) -> SaveFlowResponse:
         """Save a flow while holding its save lock."""
         flow_function_name = request.flow_function_name or request.name
-        file_path_str = str(file_path)
+        file_path = user_flow_logical_path(project_id, request.name)
         existing_flow = self._flow_repo.find_by_project_and_name(project_id, request.name)
         if request.create_only and existing_flow is not None:
             raise _flow_exists(request.name)
         if existing_flow is not None and existing_flow.is_archived:
             raise _flow_archived(request.name)
-        old_deployment_id = existing_flow.deployment_id if existing_flow is not None else None
-
-        # Read the old source on an update path, so we can restore it if the
-        # registration or the metadata write fails later.
-        old_source: str | None = None
-        if existing_flow is not None and self._sources.exists(file_path):
-            old_source = self._sources.read(file_path)
-
-        if request.create_only:
-            try:
-                self._sources.create(file_path, request.code)
-            except FileExistsError:
-                # A source without metadata still belongs to someone; never replace it.
-                raise _flow_exists(request.name) from None
-        else:
-            self._sources.write(file_path, request.code)
-
         deployment_name = f"{project_id}-{request.name}"
+
+        if existing_flow is None:
+            flow = self._create_flow(request, username, project_id, folder, file_path)
+
+            def undo() -> None:
+                self._flow_repo.delete_by_project_and_name(project_id, request.name)
+
+            old_deployment_id = None
+        else:
+            flow = existing_flow
+            old_deployment_id = existing_flow.deployment_id
+            previous_code = existing_flow.code
+            previous_function = existing_flow.flow_function_name
+            previous_path = existing_flow.file_path
+            self._store_source(
+                existing_flow,
+                code=request.code,
+                flow_function_name=flow_function_name,
+                file_path=file_path,
+            )
+
+            def undo() -> None:
+                self._flow_repo.update_flow(
+                    flow=existing_flow,
+                    code=previous_code,
+                    flow_function_name=previous_function,
+                    file_path=previous_path,
+                )
+
         try:
             deployment_id = await self._deployment.register(
-                source_path=file_path,
-                file_path=str(self._sources.to_deployment_path(file_path)),
+                project_id=project_id,
+                flow_name=request.name,
+                code=request.code,
                 flow_function_name=flow_function_name,
                 deployment_name=deployment_name,
                 old_deployment_id=old_deployment_id,
             )
             logger.info("Registered deployment: %s", deployment_id)
         except Exception as exc:
-            if existing_flow is not None and old_source is not None:
-                self._sources.write(file_path, old_source)
+            if _registration_may_have_succeeded(exc):
+                # A deployment may exist that pulls the source stored above; keep it, so
+                # that deployment never runs a source it was not built from.
+                logger.warning(
+                    "The deployment of flow '%s' may have been created although its "
+                    "registration failed; keeping the stored source. Save the flow again.",
+                    request.name,
+                )
             else:
-                self._discard_file(file_path)
+                _undo_quietly(undo, request.name)
             raise OperationFailedError(
                 code=FLOW_DEPLOYMENT_REGISTER_FAILED,
                 message=f"Failed to register the deployment of flow '{request.name}'",
@@ -159,75 +183,79 @@ class FlowLibrary:
                     "[TRACE] save_flow default_run_parameters=%s", request.default_run_parameters
                 )
                 self._flow_repo.update_flow(
-                    flow=existing_flow,
+                    flow=flow,
                     description=request.description,
                     chip_id=request.chip_id,
-                    flow_function_name=flow_function_name,
                     default_parameters=request.default_parameters,
                     default_run_parameters=request.default_run_parameters,
-                    file_path=file_path_str,
                     deployment_id=deployment_id,
                     tags=request.tags,
                     folder=folder,
                 )
-                logger.info(
-                    "Updated flow '%s' in project '%s' by user '%s'",
-                    request.name,
-                    project_id,
-                    username,
-                )
-                message = f"Flow '{request.name}' updated successfully"
             else:
-                self._flow_repo.create_flow(
-                    project_id=project_id,
-                    name=request.name,
-                    username=username,
-                    chip_id=request.chip_id,
-                    description=request.description,
-                    flow_function_name=flow_function_name,
-                    default_parameters=request.default_parameters,
-                    file_path=file_path_str,
-                    deployment_id=deployment_id,
-                    tags=request.tags,
-                    default_run_parameters=request.default_run_parameters,
-                    folder=folder or "",
-                )
-                logger.info(
-                    "Created new flow '%s' in project '%s' by user '%s'",
-                    request.name,
-                    project_id,
-                    username,
-                )
-                message = f"Flow '{request.name}' created successfully"
-        except DuplicateKeyError as exc:
-            # Another writer created the flow after the lookup above.
-            logger.exception("Flow '%s' was created concurrently", request.name)
-            if existing_flow is not None and old_source is not None:
-                self._sources.write(file_path, old_source)
-            else:
-                self._discard_file(file_path)
-            raise _flow_exists(request.name) from exc
+                self._flow_repo.update_flow(flow=flow, deployment_id=deployment_id)
         except Exception as exc:
-            # On an update, restore the previous source rather than deleting
-            # the new file. The deployment was already registered against the
-            # new path, so removing it would leave a dangling registration.
-            # On a create, discard the file so a half-saved flow never keeps
-            # a source that is not registered.
-            if existing_flow is not None and old_source is not None:
-                self._sources.write(file_path, old_source)
-            else:
-                self._discard_file(file_path)
+            # The new deployment pulls the source stored above, so it runs what it was
+            # registered for; only its ID is not recorded until the flow is saved again.
             raise OperationFailedError(
                 code=FLOW_METADATA_SAVE_FAILED,
                 message=f"Failed to save the metadata of flow '{request.name}'",
             ) from exc
 
+        action = "Created new" if existing_flow is None else "Updated"
+        logger.info(
+            "%s flow '%s' in project '%s' by user '%s'", action, request.name, project_id, username
+        )
+        outcome = "created" if existing_flow is None else "updated"
         return SaveFlowResponse(
             name=request.name,
-            file_path=file_path_str,
-            message=message,
+            file_path=file_path,
+            message=f"Flow '{request.name}' {outcome} successfully",
             code=request.code,
         )
+
+    def _create_flow(
+        self,
+        request: SaveFlowRequest,
+        username: str,
+        project_id: str,
+        folder: str | None,
+        file_path: str,
+    ) -> FlowDocument:
+        """Store a new flow with its source and no deployment yet; the name is claimed here."""
+        try:
+            return self._flow_repo.create_flow(
+                project_id=project_id,
+                name=request.name,
+                username=username,
+                chip_id=request.chip_id,
+                description=request.description,
+                flow_function_name=request.flow_function_name or request.name,
+                default_parameters=request.default_parameters,
+                file_path=file_path,
+                deployment_id=None,
+                tags=request.tags,
+                default_run_parameters=request.default_run_parameters,
+                folder=folder or "",
+                code=request.code,
+            )
+        except DuplicateKeyError as exc:
+            # Another writer created the flow after the lookup.
+            logger.exception("Flow '%s' was created concurrently", request.name)
+            raise _flow_exists(request.name) from exc
+        except Exception as exc:
+            raise _metadata_save_failed(request.name) from exc
+
+    def _store_source(
+        self, flow: FlowDocument, *, code: str, flow_function_name: str, file_path: str
+    ) -> None:
+        """Store the source a replacement deployment will pull, before it is registered."""
+        try:
+            self._flow_repo.update_flow(
+                flow=flow, code=code, flow_function_name=flow_function_name, file_path=file_path
+            )
+        except Exception as exc:
+            raise _metadata_save_failed(flow.name) from exc
 
     def list_flows(
         self, username: str, project_id: str, *, include_archived: bool = False
@@ -250,7 +278,7 @@ class FlowLibrary:
                     updated_at=flow.updated_at,
                     tags=flow.tags,
                     folder=flow.folder,
-                    file_exists=self._sources.exists(Path(flow.file_path)),
+                    file_exists=flow.code != "",
                     is_archived=flow.is_archived,
                     archived_at=flow.archived_at,
                 )
@@ -269,12 +297,11 @@ class FlowLibrary:
         if flow is None:
             raise NotFoundError(f"Flow '{name}' not found")
 
-        file_path = Path(flow.file_path)
-        if not self._sources.exists(file_path):
-            logger.error("Flow file not found: %s", file_path)
-            raise NotFoundError(f"Flow file not found: {file_path}")
+        code = flow.code
+        if code == "":
+            logger.error("Flow '%s' in project '%s' has no stored source", name, project_id)
+            raise NotFoundError(missing_source_message(name))
 
-        code = self._sources.read(file_path)
         logger.info("[TRACE] get_flow default_run_parameters=%s", flow.default_run_parameters)
         return GetFlowResponse(
             name=flow.name,
@@ -404,17 +431,13 @@ class FlowLibrary:
         return True
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
-        """Delete a flow's deployment, source file and metadata."""
+        """Delete a flow's deployment and its stored source and metadata."""
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
             raise NotFoundError(f"Flow '{name}' not found")
 
         if flow.deployment_id is not None and flow.deployment_id != "":
             await self._coordinator.delete_deployment(str(flow.deployment_id))
-
-        file_path = Path(flow.file_path)
-        if self._sources.exists(file_path):
-            self._sources.delete(file_path)
 
         try:
             self._flow_repo.delete_by_project_and_name(project_id, name)
@@ -429,11 +452,39 @@ class FlowLibrary:
 
         return {"message": f"Flow '{name}' deleted successfully"}
 
-    @staticmethod
-    def _discard_file(file_path: Path) -> None:
-        """Remove a file written for a save that could not be completed."""
-        if file_path.exists():
-            file_path.unlink()
+
+def _registration_may_have_succeeded(error: Exception) -> bool:
+    """Whether a failed registration may still have created the deployment.
+
+    Only a ``DeploymentRegistrationError`` that does not flag an unknown outcome is known to
+    have created nothing; any other error is treated as unknown.
+    """
+    if isinstance(error, DeploymentRegistrationError):
+        return error.outcome_unknown
+    return True
+
+
+def _undo_quietly(undo: Callable[[], None], name: str) -> None:
+    """Undo the source write of a save whose registration failed; log a failed undo."""
+    try:
+        undo()
+    except Exception:
+        logger.exception("Failed to undo the source write of flow '%s'", name)
+
+
+def _metadata_save_failed(name: str) -> OperationFailedError:
+    """The error a save reports when the flow document cannot be written."""
+    return OperationFailedError(
+        code=FLOW_METADATA_SAVE_FAILED, message=f"Failed to save the metadata of flow '{name}'"
+    )
+
+
+def missing_source_message(name: str) -> str:
+    """The 404 detail for a flow whose metadata exists but whose source was never imported."""
+    return (
+        f"Flow '{name}' has no stored source. If it was saved before sources moved to the "
+        "database, its file was not found when the database was migrated."
+    )
 
 
 def _flow_exists(name: str) -> ConflictError:

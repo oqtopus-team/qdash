@@ -3,7 +3,6 @@
 import logging
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -137,12 +136,8 @@ class TestFlowRouter:
         assert data["flows"][0]["folder"] == "daily/t1"
         assert data["flows"][0]["file_exists"] is False
 
-    def test_list_flows_marks_existing_files(
-        self, test_client, test_project, auth_headers, tmp_path
-    ):
-        """Test listing flows reports whether the source file still exists."""
-        flow_path = tmp_path / "existing_flow.py"
-        flow_path.write_text("from prefect import flow\n", encoding="utf-8")
+    def test_list_flows_marks_stored_sources(self, test_client, test_project, auth_headers):
+        """Test listing flows reports whether the flow's source is stored."""
         flow = FlowDocument(
             project_id="test_project",
             name="existing_flow",
@@ -150,7 +145,8 @@ class TestFlowRouter:
             chip_id="test_chip",
             description="An existing flow",
             flow_function_name="run_existing_flow",
-            file_path=str(flow_path),
+            file_path="test_project/existing_flow.py",
+            code="from prefect import flow\n",
             created_at=datetime.now(UTC),
             updated_at=datetime.now(UTC),
             tags=[],
@@ -786,8 +782,9 @@ class _RecordingDeploymentClient(PrefectDeploymentClient):
     async def register(
         self,
         *,
-        source_path: Path,
-        file_path: str,
+        project_id: str,
+        flow_name: str,
+        code: str,
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
@@ -795,7 +792,8 @@ class _RecordingDeploymentClient(PrefectDeploymentClient):
         """Record the registration."""
         self.calls.append(
             {
-                "file_path": file_path,
+                "project_id": project_id,
+                "flow_name": flow_name,
                 "flow_function_name": flow_function_name,
                 "deployment_name": deployment_name,
                 "old_deployment_id": old_deployment_id,
@@ -806,22 +804,21 @@ class _RecordingDeploymentClient(PrefectDeploymentClient):
 
 @pytest.fixture
 def flow_service_on_tmp(tmp_path, monkeypatch):
-    """Route /flows saves to a real flow service on a temporary flow tree."""
+    """Route /flows saves to a real flow service with a temporary save lock directory."""
     from qdash.api.dependencies import get_flow_repository, get_flow_service
     from qdash.api.main import app
+    from qdash.api.services.flow.save_lock import FlowSaveLock
     from qdash.api.services.flow.service import FlowService
-    from qdash.api.services.flow.source_store import FlowSourceStore
 
     deployment = _RecordingDeploymentClient()
-    store = FlowSourceStore(tmp_path / "user_flows")
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_flow_service] = lambda: FlowService(
         flow_repository=get_flow_repository(),
-        source_store=store,
+        save_lock=FlowSaveLock(tmp_path / "locks"),
         deployment_client=deployment,
     )
     try:
-        yield SimpleNamespace(deployment=deployment, store=store)
+        yield SimpleNamespace(deployment=deployment)
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous_overrides)
@@ -851,7 +848,10 @@ class TestFlowCreateOnly:
         assert first.status_code == 200
         stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
-        file_path = Path(stored.file_path)
+        assert stored.code == FLOW_SOURCE
+        assert stored.file_path == "test_project/first_calibration.py"
+        assert flow_service_on_tmp.deployment.calls[0]["project_id"] == "test_project"
+        assert flow_service_on_tmp.deployment.calls[0]["flow_name"] == "first_calibration"
 
         second = test_client.post(
             "/flows",
@@ -867,7 +867,7 @@ class TestFlowCreateOnly:
         assert after is not None
         assert after.chip_id == "chip-1"
         assert after.deployment_id == stored.deployment_id
-        assert file_path.read_text(encoding="utf-8") == FLOW_SOURCE
+        assert after.code == FLOW_SOURCE
         assert len(flow_service_on_tmp.deployment.calls) == 1
 
     def test_save_without_create_only_overwrites_as_before(
@@ -887,7 +887,7 @@ class TestFlowCreateOnly:
         after = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert after is not None
         assert after.chip_id == "chip-2"
-        assert Path(after.file_path).read_text(encoding="utf-8").endswith("# edited\n")
+        assert after.code.endswith("# edited\n")
 
 
 UNFORMATTED_FLOW = "from prefect import flow\n@flow\ndef first_calibration( ):\n  pass\n"
@@ -906,9 +906,6 @@ class TestFlowFormat:
         assert response.status_code == 200
         assert response.json() == {"status": "formatted", "source": FLOW_SOURCE, "diagnostic": None}
         assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
-        assert not flow_service_on_tmp.store.exists(
-            flow_service_on_tmp.store.path_for("test_project", "first_calibration")
-        )
         assert flow_service_on_tmp.deployment.calls == []
 
     def test_format_reports_a_syntax_error_with_the_input(
@@ -963,7 +960,7 @@ class TestFlowFormat:
         assert response.json()["code"] == FLOW_SOURCE
         stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
-        assert Path(stored.file_path).read_text(encoding="utf-8") == FLOW_SOURCE
+        assert stored.code == FLOW_SOURCE
 
     def test_save_still_rejects_a_syntax_error(
         self, test_client, test_project, auth_headers, flow_service_on_tmp
@@ -1000,12 +997,10 @@ def run_manual(username, chip_id):
 
 
 @pytest.fixture
-def manual_flow(test_project, tmp_path):
-    """A saved flow with manual rounds, its source file and its chip."""
+def manual_flow(test_project):
+    """A saved flow with manual rounds, its stored source and its chip."""
     from qdash.dbmodel.chip import ChipDocument
 
-    path = tmp_path / "manual_flow.py"
-    path.write_text(MANUAL_FLOW, encoding="utf-8")
     ChipDocument(
         chip_id="test_chip",
         username="test_user",
@@ -1019,7 +1014,8 @@ def manual_flow(test_project, tmp_path):
         username="test_user",
         chip_id="test_chip",
         flow_function_name="run_manual",
-        file_path=str(path),
+        file_path="test_project/manual_flow.py",
+        code=MANUAL_FLOW,
         deployment_id="manual-deployment",
     )
     flow.insert()
@@ -1081,41 +1077,41 @@ class TestFlowExecutionPlan:
 
 
 class TestFlowSourceFailures:
-    """Unexpected flow file failures return a safe message and the ID of the logged cause."""
+    """Unexpected flow storage failures return a safe message and the ID of the logged cause."""
 
     def _save(self, test_client, auth_headers):
         body = {"name": "first_calibration", "code": FLOW_SOURCE, "chip_id": "chip-1"}
         return test_client.post("/flows", json=body, headers=auth_headers)
 
-    def test_read_failure_returns_code_message_and_logged_error_id(
-        self, test_client, test_project, auth_headers, flow_service_on_tmp, caplog
+    def test_a_flow_without_stored_source_answers_404(
+        self, test_client, test_project, auth_headers
     ):
-        """A flow file that cannot be read answers 500 without the path or exception text."""
-        assert self._save(test_client, auth_headers).status_code == 200
-        stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
-        assert stored is not None
-        file_path = Path(stored.file_path)
-        file_path.unlink()
-        file_path.mkdir()  # exists, but reading it raises IsADirectoryError
+        """A flow whose source was never imported is reported as not found, with guidance."""
+        FlowDocument(
+            project_id="test_project",
+            name="first_calibration",
+            username="test_user",
+            chip_id="chip-1",
+            flow_function_name="first_calibration",
+            file_path="/app/qdash/workflow/user_flows/test_project/first_calibration.py",
+        ).insert()
 
-        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
-            response = test_client.get("/flows/first_calibration", headers=auth_headers)
+        response = test_client.get("/flows/first_calibration", headers=auth_headers)
 
-        assert_operation_failure(
-            response,
-            caplog,
-            code="flow_source_read_failed",
-            message="Failed to read the flow file",
-            cause=IsADirectoryError,
-            hidden=(str(file_path), str(flow_service_on_tmp.store.base_dir), "Errno"),
-        )
+        assert response.status_code == 404
+        assert "has no stored source" in response.json()["detail"]
+        assert "/app/qdash" not in response.json()["detail"]
 
-    def test_write_failure_returns_code_message_and_logged_error_id(
-        self, test_client, test_project, auth_headers, flow_service_on_tmp, caplog
+    def test_metadata_write_failure_returns_code_message_and_logged_error_id(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp, monkeypatch, caplog
     ):
-        """A flow file that cannot be written answers 500 and registers no deployment."""
-        file_path = flow_service_on_tmp.store.path_for("test_project", "first_calibration")
-        file_path.mkdir()
+        """A flow document that cannot be written answers 500 without the database error."""
+        from qdash.repository import MongoFlowRepository
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("mongo at mongodb://internal:27017 is down")
+
+        monkeypatch.setattr(MongoFlowRepository, "create_flow", refuse)
 
         with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
             response = self._save(test_client, auth_headers)
@@ -1123,12 +1119,11 @@ class TestFlowSourceFailures:
         assert_operation_failure(
             response,
             caplog,
-            code="flow_source_write_failed",
-            message="Failed to save the flow file",
-            cause=IsADirectoryError,
-            hidden=(str(file_path), "Errno"),
+            code="flow_metadata_save_failed",
+            message="Failed to save the metadata of flow 'first_calibration'",
+            cause=RuntimeError,
+            hidden=("mongodb://internal", "is down"),
         )
-        assert flow_service_on_tmp.deployment.calls == []
         assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
 
     def test_expected_errors_and_success_keep_their_payloads(
@@ -1180,8 +1175,8 @@ class TestFlowSourceFailures:
 
         from qdash.api.dependencies import get_flow_repository, get_flow_service
         from qdash.api.main import app
+        from qdash.api.services.flow.save_lock import FlowSaveLock
         from qdash.api.services.flow.service import FlowService
-        from qdash.api.services.flow.source_store import FlowSourceStore
 
         request = httpx.Request("POST", "http://prefect-server/api/deployments/")
         refused = httpx.HTTPStatusError(
@@ -1196,11 +1191,11 @@ class TestFlowSourceFailures:
             create_flow_from_name=AsyncMock(return_value=uuid.uuid4()),
             create_deployment=AsyncMock(side_effect=refused),
         )
-        client = PrefectDeploymentClient(lambda: _PrefectClientCtx(prefect), workflow_dir=tmp_path)
+        client = PrefectDeploymentClient(lambda: _PrefectClientCtx(prefect))
         previous = app.dependency_overrides.copy()
         app.dependency_overrides[get_flow_service] = lambda: FlowService(
             flow_repository=get_flow_repository(),
-            source_store=FlowSourceStore(tmp_path / "user_flows"),
+            save_lock=FlowSaveLock(tmp_path / "locks"),
             deployment_client=client,
         )
         try:

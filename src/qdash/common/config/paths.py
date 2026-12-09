@@ -16,9 +16,6 @@ WORKFLOW_DIR: Path = Path("/app/qdash/workflow")
 CALIBTASKS_DIR: Path = WORKFLOW_DIR / "calibtasks"
 """Directory containing calibration task definitions."""
 
-USER_FLOWS_DIR: Path = WORKFLOW_DIR / "user_flows"
-"""Directory for user-created flow definitions."""
-
 TEMPLATES_DIR: Path = WORKFLOW_DIR / "templates"
 """Directory for flow templates."""
 

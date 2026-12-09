@@ -22,6 +22,10 @@ from qdash.dbmodel.migration.renames import (
     migrate_rename_check_chevron,
     migrate_rename_check_ef_chevron,
 )
+from qdash.dbmodel.migration.user_flows import (
+    IMPORT_USER_FLOWS_MIGRATION_ID,
+    migrate_import_user_flows,
+)
 
 
 def _ensure_migration_ledger_index(database: Database[Any]) -> None:
@@ -117,6 +121,7 @@ DATABASE_MIGRATIONS: tuple[tuple[str, DatabaseMigration], ...] = (
     (RENAME_CHECK_CHEVRON_MIGRATION_ID, migrate_rename_check_chevron),
     (RENAME_CHECK_EF_CHEVRON_MIGRATION_ID, migrate_rename_check_ef_chevron),
     (RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID, migrate_rename_agent_candidate_set_commits),
+    (IMPORT_USER_FLOWS_MIGRATION_ID, migrate_import_user_flows),
 )
 
 

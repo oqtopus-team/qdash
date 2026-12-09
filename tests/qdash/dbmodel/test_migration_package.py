@@ -13,6 +13,7 @@ _LEGACY_PUBLIC_NAMES = (
     "AGENT_CANDIDATE_SET_COMMITS_COLLECTION",
     "BATCH_SIZE",
     "DATABASE_MIGRATIONS",
+    "IMPORT_USER_FLOWS_MIGRATION_ID",
     "MIGRATED_METRIC_NOTES_MARKER",
     "MIGRATED_METRIC_NOTES_TO_LATEST_CD_MARKER",
     "MIGRATION_LOCK_LEASE",
@@ -26,6 +27,7 @@ _LEGACY_PUBLIC_NAMES = (
     "migrate_backfill_user_id",
     "migrate_fix_invalid_fidelity",
     "migrate_forum_status",
+    "migrate_import_user_flows",
     "migrate_legacy_target_notes_to_comments",
     "migrate_metric_notes_to_latest_cooldown_target_notes",
     "migrate_metric_notes_to_target_notes",
@@ -55,6 +57,7 @@ def test_versioned_migrations_keep_their_declared_order() -> None:
         migration.RENAME_CHECK_CHEVRON_MIGRATION_ID,
         migration.RENAME_CHECK_EF_CHEVRON_MIGRATION_ID,
         migration.RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID,
+        migration.IMPORT_USER_FLOWS_MIGRATION_ID,
     ]
 
 
@@ -81,6 +84,7 @@ def test_submodules_share_one_migration_error() -> None:
         "legacy-target-notes-to-comments",
         "backfill-forum-thread-numbers",
         "migrate-forum-status",
+        "import-user-flows",
         "project-scoped-calibration",
     ],
 )

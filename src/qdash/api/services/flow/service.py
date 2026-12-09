@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.lib.errors import NotFoundError, OperationFailedError, ValidationError
@@ -20,9 +19,9 @@ from qdash.api.services.flow.dispatch import (
 from qdash.api.services.flow.execution import ExecutionCoordinator, FlowDispatchError
 from qdash.api.services.flow.execution_plan import uses_manual_rounds
 from qdash.api.services.flow.flow_metadata import declared_session_name
-from qdash.api.services.flow.library import FlowLibrary
+from qdash.api.services.flow.library import FlowLibrary, missing_source_message
 from qdash.api.services.flow.plan_preview import build_execution_plan
-from qdash.api.services.flow.source_store import FlowSourceStore
+from qdash.api.services.flow.save_lock import FlowSaveLock
 from qdash.api.services.flow.system_flows import SystemFlowLauncher
 from qdash.api.services.flow.target_defaults import (
     flow_parameter_names,
@@ -74,7 +73,7 @@ class FlowService:
         execution_lock_repository: MongoExecutionLockRepository | None = None,
         *,
         coordinator: ExecutionCoordinator | None = None,
-        source_store: FlowSourceStore | None = None,
+        save_lock: FlowSaveLock | None = None,
         deployment_client: DeploymentRegistrar | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
@@ -87,11 +86,10 @@ class FlowService:
             lock_repository=execution_lock_repository,
             reconcile_locks=reconcile_locks,
         )
-        self._sources = source_store or FlowSourceStore()
         self._deployment = deployment_client or default_deployment_registrar()
         self._templates = templates or TemplateCatalog()
         self._library = FlowLibrary(
-            flow_repository, self._sources, self._deployment, self._coordinator
+            flow_repository, save_lock or FlowSaveLock(), self._deployment, self._coordinator
         )
         self._system_flows = SystemFlowLauncher(self._coordinator)
 
@@ -101,7 +99,7 @@ class FlowService:
         username: str,
         project_id: str,
     ) -> SaveFlowResponse:
-        """Validate, store and deploy a flow, then upsert its metadata."""
+        """Validate and deploy a flow, then upsert its source and metadata."""
         return await self._library.save_flow(request, username, project_id)
 
     def list_flows(
@@ -125,7 +123,7 @@ class FlowService:
         return await self._library.archive_flow(name, username, project_id, archived=archived)
 
     async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
-        """Delete a flow's deployment, source file and metadata."""
+        """Delete a flow's deployment and its stored source and metadata."""
         return await self._library.delete_flow(name, username, project_id)
 
     async def execute_flow(
@@ -177,9 +175,9 @@ class FlowService:
 
         chip_id = str(parameters.get("chip_id") or flow.chip_id or "").strip()
         run_context: FlowRunContext = {}
-        session_name = self._declared_session_name(flow.file_path, flow.flow_function_name)
+        code = flow.code
+        session_name = declared_session_name(code, flow.flow_function_name)
         if request.target_override is not None:
-            code = self._sources.read(Path(flow.file_path))
             if uses_manual_rounds(code):
                 raise ValidationError(MANUAL_TARGET_OVERRIDE_REASON)
             mode = request.target_override.mode
@@ -210,19 +208,6 @@ class FlowService:
             context=run_context,
             session_name=session_name,
         )
-
-    def _declared_session_name(self, file_path: str, function_name: str) -> str | None:
-        """The session name the saved source declares; None when it declares none.
-
-        Parsed, never imported. An unreadable source only loses the name: the launch then
-        names its automatic session as a flow without one does.
-        """
-        try:
-            code = self._sources.read(Path(file_path))
-        except Exception:
-            logger.warning("Could not read flow source %s for its session name", file_path)
-            return None
-        return declared_session_name(code, function_name)
 
     async def dispatch_flow_run(
         self,
@@ -281,9 +266,8 @@ class FlowService:
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
             raise NotFoundError(f"Flow '{name}' not found")
-        file_path = Path(flow.file_path)
-        if not self._sources.exists(file_path):
-            raise NotFoundError(f"Flow file not found: {file_path}")
+        if flow.code == "":
+            raise NotFoundError(missing_source_message(name))
         chip = (chip_id or flow.chip_id or "").strip()
         if not chip:
             raise ValidationError("Select a chip to preview the execution")
@@ -305,7 +289,7 @@ class FlowService:
             flow_name=name,
             chip_id=chip,
             updated_at=flow.updated_at,
-            code=self._sources.read(file_path),
+            code=flow.code,
             function_name=flow.flow_function_name,
             parameters=parameters,
             chip_model=lambda: load_chip_round_model(

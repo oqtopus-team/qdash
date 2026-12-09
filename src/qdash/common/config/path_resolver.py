@@ -11,7 +11,6 @@ from qdash.common.config.paths import (
     QUBEX_CONFIG_BASE,
     SERVICE_DIR,
     TEMPLATES_DIR,
-    USER_FLOWS_DIR,
 )
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
@@ -116,19 +115,6 @@ def resolve_workflow_templates_dir() -> Path:
 def resolve_workflow_service_dir() -> Path:
     """Resolve the workflow service helpers directory."""
     return resolve_workflow_path(SERVICE_DIR, "service")
-
-
-def resolve_user_flows_dir() -> Path:
-    """Resolve the user flows directory used by the current runtime."""
-    return resolve_workflow_path(USER_FLOWS_DIR, "user_flows")
-
-
-def to_container_user_flow_path(file_path: Path, *, runtime_user_flows_dir: Path) -> Path:
-    """Map a runtime-local user flow path to the workflow worker container path."""
-    try:
-        return USER_FLOWS_DIR / file_path.relative_to(runtime_user_flows_dir)
-    except ValueError:
-        return file_path
 
 
 def resolve_calib_data_path(path: str | Path) -> Path:

@@ -78,5 +78,9 @@ docker compose up -d
 
 The `api` service applies pending database migrations when it starts, before it accepts
 requests, and `user-flow-worker` waits until `api` is healthy. A failed migration stops `api`;
-`docker compose logs api` shows the cause. Back up `mongo_data/` before upgrading. Keep `MONGO_VERSION` at the release
+`docker compose logs api` shows the cause. Back up `mongo_data/` before upgrading.
+
+Saved flows, including their source, are stored in MongoDB, so backing up `mongo_data/` backs
+them up too. No volume holds flow files; the worker reads each flow's source from MongoDB before
+it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
