@@ -4,6 +4,7 @@ This module provides data access abstractions for both API and workflow componen
 """
 
 # MongoDB implementations
+from qdash.repository.agent_context import MongoAgentContextRepository
 from qdash.repository.backend import MongoBackendRepository
 from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.chip import MongoChipRepository
@@ -28,6 +29,7 @@ from qdash.repository.note_event import MongoNoteEventRepository
 from qdash.repository.project import MongoProjectRepository
 from qdash.repository.project_membership import MongoProjectMembershipRepository
 from qdash.repository.protocols import (
+    AgentContextRepository,
     CalibDataSaver,
     CalibrationNoteRepository,
     ChipHistoryRepository,
@@ -58,6 +60,7 @@ from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 __all__ = [
     # Protocols
+    "AgentContextRepository",
     "CalibDataSaver",
     "CalibrationNoteRepository",
     "ChipHistoryRepository",
@@ -71,6 +74,7 @@ __all__ = [
     # Provenance implementations
     "MongoActivityRepository",
     # MongoDB implementations
+    "MongoAgentContextRepository",
     "MongoBackendRepository",
     "MongoCalibrationNoteRepository",
     "MongoChipHistoryRepository",

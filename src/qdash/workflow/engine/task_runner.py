@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger, task
 
-from qdash.dbmodel.initialize import initialize
+from qdash.repository.initialize import initialize_repository
 
 CACHE_POLICY_NO_CACHE: Any = None
 try:
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskContext
 
 
-initialize()
+initialize_repository()
 
 
 def _require_execution_record(returned: ExecutionRecord | None) -> ExecutionRecord:

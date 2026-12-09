@@ -23,16 +23,13 @@ from prefect import flow, get_run_logger
 
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.params_updater import ParamsApplyRecord, resolve_param_yaml_file_names
-from qdash.dbmodel.agent_parameter_state import (
+from qdash.repository.agent_candidate_apply import (
+    AgentCandidateCommitRecord,
+    MongoAgentCandidateApplyRepository,
     StoredParameter,
-    acquire_backend_apply_lock,
-    holds_backend_apply_lock,
     parameter_matches,
-    read_parameter,
-    release_backend_apply_lock,
 )
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument, AgentSessionDocument
-from qdash.dbmodel.initialize import initialize
+from qdash.repository.initialize import initialize_repository
 from qdash.workflow.engine.backend import create_backend
 from qdash.workflow.service._internal.runtime import read_flow_run_id_from_context
 
@@ -44,6 +41,9 @@ if TYPE_CHECKING:
 
 
 _UNSETTLED_BACKEND_STATUSES = ("dispatching", "queued", "applying")
+
+# Stateless; a module attribute so tests can replace the persistence of one apply.
+_repository = MongoAgentCandidateApplyRepository()
 
 
 class AgentCandidateApplyResult(TypedDict):
@@ -71,7 +71,7 @@ class _FlowRunLike(Protocol):
 class _ApplyAttempt:
     """A claimed apply attempt; ``fence`` matches only this attempt's commit record."""
 
-    commit: AgentCandidateCommitDocument
+    commit: AgentCandidateCommitRecord
     token: str | None
 
     @property
@@ -91,10 +91,7 @@ class _ApplyAttempt:
 
     def update_applying(self, fields: Mapping[str, Any]) -> int:
         """Set ``fields`` on the commit while this attempt still holds it ``applying``."""
-        result = AgentCandidateCommitDocument.get_collection().update_one(
-            {**self.fence(), "backend_status": "applying"}, {"$set": dict(fields)}
-        )
-        return int(result.modified_count)
+        return _repository.update_commit({**self.fence(), "backend_status": "applying"}, fields)
 
 
 @dataclass
@@ -154,15 +151,12 @@ def _is_uuid(value: str) -> bool:
 
 
 def _commit_chip_id(
-    project_id: str, session_id: str | None, commit: AgentCandidateCommitDocument
+    project_id: str, session_id: str | None, commit: AgentCandidateCommitRecord
 ) -> str:
     """The commit's chip, falling back to its session's chip for commits that lack one."""
     if commit.chip_id or session_id is None or session_id == "":
         return commit.chip_id
-    session = AgentSessionDocument.find_one(
-        {"project_id": project_id, "session_id": session_id}
-    ).run()
-    return session.chip_id if session is not None else ""
+    return _repository.find_session_chip_id(project_id, session_id) or ""
 
 
 def _claim_apply_attempt(
@@ -172,14 +166,14 @@ def _claim_apply_attempt(
 
     A run of an older deployment, sent no token, takes the attempt it finds reserved.
     """
-    commit = AgentCandidateCommitDocument.find_one(
+    commit = _repository.find_commit(
         {
             "project_id": project_id,
             "session_id": session_id,
             "commit_id": commit_id,
             "status": "committed",
         }
-    ).run()
+    )
     if commit is None:
         raise ValueError(f"Committed agent candidate '{commit_id}' not found")
 
@@ -190,26 +184,26 @@ def _claim_apply_attempt(
     if flow_run_id is not None and _is_uuid(flow_run_id):
         # A dispatch that timed out never recorded the run; reconciliation follows it by this.
         applying["backend_operation_id"] = flow_run_id
-    transition = AgentCandidateCommitDocument.get_collection().update_one(
+    transition = _repository.update_commit(
         {**attempt.fence(), "backend_status": {"$in": ["dispatching", "queued"]}},
-        {"$set": applying},
+        applying,
     )
-    if transition.modified_count != 1:
+    if transition != 1:
         raise RuntimeError(
             f"Agent candidate '{commit_id}' is no longer queued for backend application"
         )
     return attempt
 
 
-def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitDocument) -> str:
+def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitRecord) -> str:
     """The chip whose apply lease this apply holds; raises when another apply holds it."""
     chip_id = _commit_chip_id(project_id, session_id, commit)
     token = commit.backend_dispatch_token
     if not chip_id or token is None or token == "":
         raise RuntimeError("The apply has no chip or dispatch reservation to hold a lease with")
-    if holds_backend_apply_lock(chip_id, commit.commit_id, token):
+    if _repository.holds_apply_lock(chip_id, commit.commit_id, token):
         return chip_id
-    holder = acquire_backend_apply_lock(
+    holder = _repository.acquire_apply_lock(
         project_id=project_id,
         chip_id=chip_id,
         session_id=session_id,
@@ -224,11 +218,13 @@ def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitDo
     return chip_id
 
 
-def _require_stored(commit: AgentCandidateCommitDocument, chip_id: str, when: str) -> None:
+def _require_stored(commit: AgentCandidateCommitRecord, chip_id: str, when: str) -> None:
     """Refuse a session-granted apply whose value is no longer the stored one."""
     if commit.backend_authority != "session_policy" or commit.after_snapshot is None:
         return
-    stored = read_parameter(commit.project_id, chip_id, commit.qid, commit.parameter_name)
+    stored = _repository.read_parameter(
+        commit.project_id, chip_id, commit.qid, commit.parameter_name
+    )
     if not parameter_matches(stored, StoredParameter(present=True, value=commit.after_snapshot)):
         raise RuntimeError(
             f"The stored {commit.parameter_name} of {commit.qid} is no longer the value commit "
@@ -237,7 +233,7 @@ def _require_stored(commit: AgentCandidateCommitDocument, chip_id: str, when: st
 
 
 def _github_preflight(
-    commit: AgentCandidateCommitDocument, project_id: str
+    commit: AgentCandidateCommitRecord, project_id: str
 ) -> tuple[GitHubIntegration, str]:
     """Check credentials and pull the latest backend config before any file is written."""
     from qdash.workflow.service.github import GitHubIntegration
@@ -257,7 +253,7 @@ def _github_preflight(
 
 
 def _create_params_updater(
-    commit: AgentCandidateCommitDocument, project_id: str, backend_name: str
+    commit: AgentCandidateCommitRecord, project_id: str, backend_name: str
 ) -> ParamsUpdater:
     backend = create_backend(
         backend=backend_name,
@@ -277,7 +273,7 @@ def _create_params_updater(
 
 
 def _write_backend_files(
-    commit: AgentCandidateCommitDocument,
+    commit: AgentCandidateCommitRecord,
     after_snapshot: dict[str, Any],
     updater: ParamsUpdater,
     params_record: ParamsApplyRecord,
@@ -304,7 +300,7 @@ def _write_backend_files(
 
 
 def _push_to_github(
-    integration: GitHubIntegration, commit: AgentCandidateCommitDocument, target_files: list[str]
+    integration: GitHubIntegration, commit: AgentCandidateCommitRecord, target_files: list[str]
 ) -> str:
     """Push the written params files and return the resulting commit or version."""
     from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
@@ -392,7 +388,7 @@ def _owns_rollback(attempt: _ApplyAttempt, logger: Any) -> bool:
     the record says is applied. Reconciliation failing this same attempt leaves the
     rollback to this run.
     """
-    current = AgentCandidateCommitDocument.find_one(attempt.fence()).run()
+    current = _repository.find_commit(attempt.fence())
     if current is None:
         logger.warning(
             "Agent candidate %s was retried under another dispatch; its files stay as written",
@@ -445,7 +441,7 @@ def _settle_failed(
         }
     )
     if progress.lease_chip is not None:
-        release_backend_apply_lock(progress.lease_chip, attempt.commit_id, attempt.token)
+        _repository.release_apply_lock(progress.lease_chip, attempt.commit_id, attempt.token)
 
 
 def _finalize_agent_candidate_apply_hook(
@@ -475,20 +471,20 @@ def _finalize_agent_candidate_apply_hook(
 
         from qdash.common.utils.datetime import now
 
-        initialize()
+        initialize_repository()
         flow_run_id = str(flow_run.id)
         attempt: dict[str, Any] = (
             {"backend_dispatch_token": dispatch_token}
             if dispatch_token is not None
             else {"backend_operation_id": flow_run_id}
         )
-        commit = AgentCandidateCommitDocument.find_one(
+        commit = _repository.find_commit(
             {"project_id": project_id, "commit_id": commit_id, **attempt}
-        ).run()
+        )
         if commit is None:
             _logger.info("%s: commit %s belongs to another attempt", hook_name, commit_id)
             return
-        failed = AgentCandidateCommitDocument.get_collection().update_one(
+        failed = _repository.update_commit(
             {
                 "project_id": project_id,
                 "commit_id": commit_id,
@@ -497,21 +493,19 @@ def _finalize_agent_candidate_apply_hook(
                 **attempt,
             },
             {
-                "$set": {
-                    "backend_status": "failed",
-                    "backend_verified": False,
-                    "backend_error": message,
-                    "backend_applied_at": now(),
-                }
+                "backend_status": "failed",
+                "backend_verified": False,
+                "backend_error": message,
+                "backend_applied_at": now(),
             },
         )
-        if failed.modified_count != 1 and commit.backend_operation_id != flow_run_id:
+        if failed != 1 and commit.backend_operation_id != flow_run_id:
             _logger.info("%s: commit %s is owned by another flow run", hook_name, commit_id)
             return
         chip_id = _commit_chip_id(project_id, session_id, commit)
         if chip_id:
             # The lease is keyed by this attempt's token, so a newer retry's lease stays.
-            release_backend_apply_lock(chip_id, commit_id, commit.backend_dispatch_token)
+            _repository.release_apply_lock(chip_id, commit_id, commit.backend_dispatch_token)
     except Exception:
         _logger.exception("%s failed", hook_name)
 
@@ -560,7 +554,7 @@ def agent_candidate_apply(
     commit is fenced by that token, so a run whose attempt was superseded (its dispatch
     timed out and the apply was retried with a new token) writes nothing.
     """
-    initialize()
+    initialize_repository()
     logger = get_run_logger()
     attempt = _claim_apply_attempt(project_id, session_id, commit_id, dispatch_token)
 
@@ -577,7 +571,7 @@ def agent_candidate_apply(
         raise
 
     if progress.lease_chip is not None:
-        release_backend_apply_lock(progress.lease_chip, commit_id, attempt.token)
+        _repository.release_apply_lock(progress.lease_chip, commit_id, attempt.token)
     logger.info(
         "Applied agent candidate commit=%s files=%s git=%s",
         commit_id,

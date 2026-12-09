@@ -7,6 +7,7 @@ import pytest
 import qdash.repository.protocols as protocols
 
 EXPECTED_PROTOCOLS = {
+    "AgentContextRepository",
     "CalibDataSaver",
     "CalibrationNoteRepository",
     "ChipHistoryRepository",

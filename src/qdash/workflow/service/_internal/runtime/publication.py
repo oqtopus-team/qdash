@@ -115,7 +115,7 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
     """Reload completed task outputs into the owner's calib_data before GitHub push.
 
     Parallel strategies run isolated child sessions. Those sessions persist
-    TaskResultHistoryDocument rows, but their in-memory calib_data does not
+    task result history rows, but their in-memory calib_data does not
     flow back to the parent process. Rebuild the parent in-memory calib_data
     from completed task results before deciding which params YAML files changed.
     """
@@ -131,19 +131,13 @@ def merge_task_result_calib_data_before_push(context: PublicationContext, logger
             TaskResultOutputParameterModel,
             TaskTypes,
         )
-        from qdash.dbmodel.odm import SortDirection
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+        from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
-        docs = (
-            TaskResultHistoryDocument.find(
-                {
-                    "project_id": context.project_id,
-                    "execution_id": execution_id,
-                    "status": "completed",
-                }
-            )
-            .sort([("end_at", SortDirection.ASCENDING)])
-            .run()
+        docs = MongoTaskResultHistoryRepository().list_by_execution(
+            project_id=context.project_id,
+            execution_id=execution_id,
+            order_by="end_at",
+            completed_only=True,
         )
 
         calib_data = CalibDataModel()

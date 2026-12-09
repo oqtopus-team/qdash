@@ -10,8 +10,12 @@ Key features:
 - Activity records (:mod:`.activity`)
 """
 
+from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.repository.provenance.activity import MongoActivityRepository
-from qdash.repository.provenance.parameter_version import MongoParameterVersionRepository
+from qdash.repository.provenance.parameter_version import (
+    MongoParameterVersionRepository,
+    parameter_version_entity_id,
+)
 from qdash.repository.provenance.relation import MongoProvenanceRelationRepository
 from qdash.repository.provenance_types import (
     LineageEdge,
@@ -28,4 +32,6 @@ __all__ = [
     "MongoParameterVersionRepository",
     "MongoProvenanceRelationRepository",
     "ParameterDiff",
+    "ProvenanceRelationType",
+    "parameter_version_entity_id",
 ]
