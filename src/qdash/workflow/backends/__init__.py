@@ -36,10 +36,12 @@ create_backend
     Factory function to create backends by name.
 
 register_backend / available_backends / backend_class (``backends/registry.py``)
-    Contract-validated registry. Every backend, built in or not, is loaded
-    from an ``adapter`` in ``config/app/backend.yaml``; ``qubex`` and ``fake``
-    fall back to their QDash adapters when the entry omits one. In process,
-    ``register_backend()`` enables a backend under any other name.
+    Contract-validated registry. A backend comes from the built-in ``qubex``
+    and ``fake`` adapters, a ``qdash.backends`` entry point of an installed
+    package, or an ``adapter`` in ``config/app/backend.yaml``. An explicit
+    ``adapter`` replaces the other two; a ``backend.yaml`` entry for a backend
+    an entry point already provides may omit it. In process,
+    ``register_backend()`` enables a backend under any non-built-in name.
     ``backend_class()`` returns the class whose class-level hooks describe a
     backend name without building it.
 
@@ -101,6 +103,13 @@ Adding a New Backend
            adapter: "qdash.workflow.backends.qubex:QubexBackend"
          my_backend:
            adapter: "my_lab.backend:MyBackend"
+
+   A distributed package can declare the same reference as a
+   ``qdash.backends`` entry point instead, so installing it enables the
+   backend::
+
+       [project.entry-points."qdash.backends"]
+       my_backend = "my_lab.backend:MyBackend"
 
    Names are lowercase identifiers. A target that declares a ``mux_mapping``
    parameter also receives the chip's MUX mapping.

@@ -1,8 +1,10 @@
-"""QDash finds the plugin through ``backend.yaml``, as a deployment enables it."""
+"""QDash finds the plugin through its entry points and ``backend.yaml``."""
 
 from __future__ import annotations
 
 import textwrap
+import tomllib
+from importlib.metadata import EntryPoint
 from pathlib import Path
 
 import pytest
@@ -12,12 +14,14 @@ from qdash.api.lib.task_catalog import plugins
 from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
 from qdash.plugin_sdk import BaseTask
+from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
 from qdash_qibocal.backend import QibocalBackend
 
-TASKS_DIR = Path(__file__).resolve().parents[1] / "src" / "qdash_qibocal" / "tasks"
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+TASKS_DIR = PLUGIN_ROOT / "src" / "qdash_qibocal" / "tasks"
 TASK_NAMES = {"CheckResonatorSpectroscopy", "CheckQubitSpectroscopy", "CheckRabi", "CheckT1"}
 
 
@@ -97,3 +101,48 @@ def test_the_api_treats_the_backend_as_database_only():
     assert not capabilities.config_tree
     assert not capabilities.parameter_yaml_sync
     assert capabilities.wiring_path("emu") is None
+
+
+def _declared_entry_points():
+    pyproject = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    return pyproject["project"]["entry-points"]
+
+
+def test_the_package_declares_backend_and_task_entry_points():
+    declared = _declared_entry_points()
+    assert declared[registry.ENTRY_POINT_GROUP] == {
+        "qibocal": "qdash_qibocal.backend:QibocalBackend"
+    }
+    assert declared[loader.ENTRY_POINT_GROUP] == {"qibocal": "qdash_qibocal.tasks"}
+
+
+def test_the_backend_entry_point_builds_the_backend_without_an_adapter(tmp_path, monkeypatch):
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "backend.yaml").write_text(
+        textwrap.dedent(
+            """
+            default_backend: qibocal
+            backends:
+              qibocal:
+                options:
+                  platform: dummy
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    installed = [
+        EntryPoint(name=name, value=value, group=registry.ENTRY_POINT_GROUP)
+        for name, value in _declared_entry_points()[registry.ENTRY_POINT_GROUP].items()
+    ]
+    monkeypatch.setattr(registry, "entry_points", lambda *, group: installed)
+    clear_cache()
+    try:
+        assert "qibocal" in available_backends()
+        assert backend_class("qibocal") is QibocalBackend
+        backend = create_backend("qibocal", {"backend_options": {"platform": "dummy"}})
+        assert isinstance(backend, QibocalBackend)
+        assert backend.options.platform == "dummy"
+    finally:
+        clear_cache()
