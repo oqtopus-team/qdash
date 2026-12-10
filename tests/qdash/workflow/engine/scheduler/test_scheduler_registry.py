@@ -24,7 +24,7 @@ from qdash.plugin_sdk import (
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
     SchedulePlan,
-    SchedulerContribution,
+    SchedulerSpec,
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
@@ -144,7 +144,7 @@ def install_plugins() -> InstallPlugins:
                     version="1",
                     sdk_api_version=PLUGIN_SDK_API_VERSION,
                     schedulers=tuple(
-                        SchedulerContribution(name=name, target=target)
+                        SchedulerSpec(name=name, target=target)
                         for name, target in schedulers.items()
                     ),
                 )
@@ -167,7 +167,7 @@ def test_built_in_plugins_are_the_generic_ir_schedulers() -> None:
     )
 
 
-def test_contributions_are_listed_without_importing_them(
+def test_scheduler_specs_are_listed_without_importing_them(
     install_plugins: InstallPlugins,
 ) -> None:
     install_plugins(("my-lab", {"lazy-1q": "qdash_missing_scheduler_module:Plugin"}))
@@ -182,7 +182,7 @@ def test_contributions_are_listed_without_importing_them(
         get_scheduler_plugin("lazy-1q")
 
 
-def test_contributions_load_classes_and_instances(install_plugins: InstallPlugins) -> None:
+def test_scheduler_specs_load_classes_and_instances(install_plugins: InstallPlugins) -> None:
     install_plugins(
         ("my-lab", {"lab-1q": f"{PLUGINS}:LabOneQubit", "lab-2q": f"{PLUGINS}:lab_two_qubit"})
     )
@@ -211,7 +211,7 @@ def test_two_plugins_cannot_claim_one_name(install_plugins: InstallPlugins) -> N
     assert "'lab-b'" in str(excinfo.value)
 
 
-def test_contribution_targets_are_validated_when_loaded(
+def test_scheduler_spec_targets_are_validated_when_loaded(
     install_plugins: InstallPlugins,
 ) -> None:
     install_plugins(
@@ -227,7 +227,7 @@ def test_contribution_targets_are_validated_when_loaded(
         get_scheduler_plugin("missing")
 
 
-def test_registration_replaces_a_contribution(install_plugins: InstallPlugins) -> None:
+def test_registration_replaces_a_scheduler_spec(install_plugins: InstallPlugins) -> None:
     install_plugins(("my-lab", {"lab-1q": f"{PLUGINS}:LabOneQubit"}))
     replacement = LabOneQubit()
 
@@ -343,7 +343,7 @@ def test_an_unannotated_override_keeps_the_kind_of_its_base(
         resolve_one_qubit_scheduler_plugin("any", "unannotated-2q")
 
 
-def test_a_wrong_kind_contribution_names_its_plugin(
+def test_a_wrong_kind_scheduler_spec_names_its_plugin(
     monkeypatch: pytest.MonkeyPatch, install_plugins: InstallPlugins
 ) -> None:
     _use_backend(monkeypatch, BaseBackend)

@@ -5,12 +5,12 @@ non-Qubex backend never imports ``qubex``. Every runtime entry point that reads
 ``BaseTask.registry[backend]`` calls ``ensure_backend_tasks_loaded(backend)`` first, which
 registers the tasks of the backend's task sources in this order:
 
-1. The backend's own tasks: the ``task_modules`` of the ``BackendContribution`` of the
+1. The backend's own tasks: the ``task_modules`` of the ``BackendSpec`` of the
    ``qdash.plugins`` plugin that provides the backend. QDash core builds in no task package;
    the workspace plugins ``qdash-qubex`` and ``qdash-qubex-emulator`` provide the ``qubex``
    and ``qubex_emulator`` backends and their tasks this way.
 2. The ``task_modules`` of the backend's ``plugins.yaml`` entry, in the listed order.
-3. The ``modules`` of every ``TaskContribution`` of other ``qdash.plugins`` plugins for the
+3. The ``modules`` of every ``TaskSpec`` of other ``qdash.plugins`` plugins for the
    backend, in plugin id order, so an installed plugin adds tasks without a ``plugins.yaml``
    change. A module that is also one of the backend's own is skipped here.
 4. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories.
@@ -44,8 +44,8 @@ from typing import TYPE_CHECKING, Final
 
 from qdash.common.config.plugins import load_plugins_config
 from qdash.common.plugins import (
-    iter_backend_contributions,
-    iter_task_contributions,
+    iter_backend_specs,
+    iter_task_specs,
     plugin_origin,
 )
 from qdash.plugin_sdk import BaseTask
@@ -93,24 +93,24 @@ def _configured_task_modules(backend: str) -> list[_TaskModule]:
 def _plugin_task_modules(backend: str) -> tuple[list[_TaskModule], list[_TaskModule]]:
     """Return the ``qdash.plugins`` task modules of ``backend``: its own, then the others.
 
-    The first list holds the ``task_modules`` of the backend's ``BackendContribution``; the
-    second the ``modules`` of the ``TaskContribution`` entries for the backend. A module is
+    The first list holds the ``task_modules`` of the backend's ``BackendSpec``; the
+    second the ``modules`` of the ``TaskSpec`` entries for the backend. A module is
     kept once, at its first position, and a module in the first list is dropped from the
     second.
     """
     own = _deduplicated(
         [
             _TaskModule(backend, module, f"{plugin_origin(spec)} task module")
-            for spec, contribution in iter_backend_contributions()
-            if contribution.name == backend
-            for module in contribution.task_modules
+            for spec, backend_spec in iter_backend_specs()
+            if backend_spec.name == backend
+            for module in backend_spec.task_modules
         ]
     )
     others = [
-        _TaskModule(backend, module, f"{plugin_origin(spec)} task contribution")
-        for spec, contribution in iter_task_contributions()
-        if contribution.backend == backend
-        for module in contribution.modules
+        _TaskModule(backend, module, f"{plugin_origin(spec)} task spec")
+        for spec, task_spec in iter_task_specs()
+        if task_spec.backend == backend
+        for module in task_spec.modules
     ]
     own_names = {item.module for item in own}
     # A module that is also the backend's own must not load again after plugins.yaml's

@@ -20,7 +20,7 @@ from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
 from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec, TaskContribution
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec, TaskSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -85,7 +85,7 @@ class PluginEnv:
                 name=f"{backend} extra tasks",
                 version="1",
                 sdk_api_version=PLUGIN_SDK_API_VERSION,
-                tasks=(TaskContribution(backend=backend, modules=modules),),
+                tasks=(TaskSpec(backend=backend, modules=modules),),
             )
         )
 
@@ -179,7 +179,7 @@ def test_single_task_module_is_parsed_without_running_plugin_code(plugin_env: Pl
     assert "qibo" not in sys.modules
 
 
-def test_contributed_task_modules_are_listed(plugin_env: PluginEnv) -> None:
+def test_task_spec_modules_are_listed(plugin_env: PluginEnv) -> None:
     plugin_env.module(
         f"{PREFIX}.entry", task_source("LabEntry", "Entry.", prelude=IMPORT_TRAP), package=True
     )
@@ -195,7 +195,7 @@ def test_contributed_task_modules_are_listed(plugin_env: PluginEnv) -> None:
     assert not [name for name in sys.modules if name.startswith(PREFIX)]
 
 
-def test_local_paths_win_over_contributions_over_task_modules_over_built_ins(
+def test_local_paths_win_over_task_specs_over_task_modules_over_built_ins(
     plugin_env: PluginEnv, tmp_path: Path
 ) -> None:
     builtin_order = TaskFileService(extra_paths=[]).task_names("qubex")

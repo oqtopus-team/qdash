@@ -345,12 +345,12 @@ Decorate `batch_run` with `batch_run_stub` until the task supports batch executi
 
 ## Register the plugin
 
-A plugin declares all of its contributions in one `PluginSpec` in a module that imports nothing
+A plugin declares everything it adds to QDash in one `PluginSpec` in a module that imports nothing
 but `qdash.plugin_sdk` and its manifest, and publishes it through a single `qdash.plugins` entry
 point named after the spec's `id`. `qdash.plugins` is the only entry point group QDash reads.
 
 ```python title="my_lab/plugin.py"
-from qdash.plugin_sdk import BackendContribution, PluginSpec, SchedulerContribution
+from qdash.plugin_sdk import BackendSpec, PluginSpec, SchedulerSpec
 
 from my_lab.manifest import MANIFEST
 
@@ -360,14 +360,14 @@ PLUGIN = PluginSpec(
     version="0.3.0",
     sdk_api_version="1.12.0",
     backends=(
-        BackendContribution(
+        BackendSpec(
             name="my_backend",
             adapter="my_lab.backend:MyBackend",
             manifest=MANIFEST,
             task_modules=("my_lab.tasks",),
         ),
     ),
-    schedulers=(SchedulerContribution(name="my-lab-1q", target="my_lab.scheduling:MyScheduler"),),
+    schedulers=(SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyScheduler"),),
 )
 ```
 
@@ -378,38 +378,38 @@ my-lab = "my_lab.plugin:PLUGIN"
 
 The entry point names a `PluginSpec` or a callable that returns one without arguments. Loading
 the spec imports only the module that defines it: QDash imports an adapter, task module, or
-scheduler only when it uses that contribution. `sdk_api_version` is required on a `PluginSpec`,
+scheduler only when it uses that spec. `sdk_api_version` is required on a `PluginSpec`,
 and QDash refuses a spec whose version it cannot honor with `PluginCompatibilityError`.
 
-| Contribution | Field | Meaning |
+| Spec | Field | Meaning |
 | --- | --- | --- |
-| `BackendContribution` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks |
-| `TaskContribution` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendContribution.task_modules` instead |
-| `SchedulerContribution` | `schedulers` | A scheduler plugin: its `name` and the `target` class or instance |
-| `HookContribution` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
+| `BackendSpec` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks |
+| `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendSpec.task_modules` instead |
+| `SchedulerSpec` | `schedulers` | A scheduler plugin: its `name` and the `target` class or instance |
+| `HookSpec` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
 
 Each task module is a dotted module path whose import registers the tasks, such as a `tasks`
 package whose `__init__.py` imports every task module; `my_lab.tasks:register` is rejected when
 the spec is constructed. The worker loads the backend's own modules, then the `plugins.yaml`
-`task_modules`, then the `TaskContribution` modules, then the custom task directories, so a later
-source overrides a task of the same name. Modules contributed to other backends are not loaded.
+`task_modules`, then the `TaskSpec` modules, then the custom task directories, so a later
+source overrides a task of the same name. Task specs for other backends are not loaded.
 
 ```python title="my_lab_extras/plugin.py"
-from qdash.plugin_sdk import PluginSpec, TaskContribution
+from qdash.plugin_sdk import PluginSpec, TaskSpec
 
 PLUGIN = PluginSpec(
     id="my-lab-extras",
     name="My Lab extra tasks",
     version="0.1.0",
     sdk_api_version="1.12.0",
-    tasks=(TaskContribution(backend="qubex", modules=("my_lab_extras.tasks",)),),
+    tasks=(TaskSpec(backend="qubex", modules=("my_lab_extras.tasks",)),),
 )
 ```
 
 A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails
-when QDash lists that kind of contribution, and a plugin cannot claim a built-in scheduler. A
+when QDash lists that kind of spec, and a plugin cannot claim a built-in scheduler. A
 `plugins.yaml` `adapter` and the in-process `register_backend()`, `register_backend_manifest()`,
-`register_scheduler_plugin()`, and `register_plugin()` replace a plugin's contribution.
+`register_scheduler_plugin()`, and `register_plugin()` replace a plugin's spec.
 
 Enable the backend for both the API and the worker in `config/app/plugins.yaml`:
 
@@ -432,7 +432,7 @@ backends:
 | --- | --- |
 | `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used |
 | `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
-| `task_modules` | Dotted module paths imported to register tasks, after the backend's own plugin task modules and before `TaskContribution` modules; use it where the package metadata is not installed |
+| `task_modules` | Dotted module paths imported to register tasks, after the backend's own plugin task modules and before `TaskSpec` modules; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
 | `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
 
@@ -445,8 +445,8 @@ the rename; once `plugins.yaml` exists, QDash ignores a leftover `backend.yaml`.
 
 The API never imports the backend, so it treats an unknown backend as database-only: no
 configuration tree, no parameter YAML write-back, no session-wide `readout_duration`, and no MUX
-layout rule. To change that, set the `manifest` of the backend's `BackendContribution` to a
-`BackendManifest` whose `name` equals the contribution's `name`, a lowercase identifier such as
+layout rule. To change that, set the `manifest` of the backend's `BackendSpec` to a
+`BackendManifest` whose `name` equals the `BackendSpec`'s `name`, a lowercase identifier such as
 `my_backend`.
 
 ```python title="my_lab/manifest.py"
@@ -490,14 +490,14 @@ Install the plugin in the API's environment so the API finds its spec.
 
 ### Subscribe to lifecycle events
 
-A `HookContribution` subscribes the plugin to lifecycle events,
+A `HookSpec` subscribes the plugin to lifecycle events,
 such as to notify a chat service or write an audit log. Its `target` names a callable that takes
 one event, or a class or object with an `on_event(event)` method; QDash instantiates a class
 without arguments. `events` lists the `event_type` values the hook receives; leave it empty or
 use `"*"` to receive every event.
 
 ```python title="my_lab/plugin.py"
-from qdash.plugin_sdk import HookContribution, PluginSpec
+from qdash.plugin_sdk import HookSpec, PluginSpec
 
 PLUGIN = PluginSpec(
     id="my-lab-notify",
@@ -505,7 +505,7 @@ PLUGIN = PluginSpec(
     version="0.1.0",
     sdk_api_version="1.12.0",
     hooks=(
-        HookContribution(
+        HookSpec(
             name="failed-tasks",
             target="my_lab.hooks:on_task_failed",
             events=("task.failed",),
@@ -542,7 +542,7 @@ built-in Slack notifications are separate and work without it.
 Run the plugin diagnostics in the environment of the API or the worker, from the repository
 root or the container's working directory, so they read the same `config/app/plugins.yaml` and
 installed packages. `list` prints the plugin contract version, the backends `plugins.yaml`
-configures, and each `qdash.plugins` plugin with its contributions:
+configures, and each `qdash.plugins` plugin with its specs:
 
 ```bash
 uv run python -m qdash.common.plugins list
@@ -563,10 +563,10 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, is not a `PluginSpec`, or pins an incompatible `sdk_api_version` |
 | `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
 | `invalid_reference` | error | With `--check-modules`, an adapter, scheduler, or hook is not `<module.path>:<attribute>`, or a task module is not a dotted module path |
-| `module_not_found` | error | With `--check-modules`, a named module cannot be found, including a `TaskContribution` module or a submodule inside a zip archive on `sys.path` |
+| `module_not_found` | error | With `--check-modules`, a named module cannot be found, including a `TaskSpec` module or a submodule inside a zip archive on `sys.path` |
 | `default_backend_unconfigured` | warning | The default backend is not configured under `backends` |
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
-| `task_backend_missing` | warning | A `TaskContribution` names a backend that no plugin provides and `plugins.yaml` does not configure |
+| `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure |
 
 Both commands accept `--json` for scripts and CI.
 

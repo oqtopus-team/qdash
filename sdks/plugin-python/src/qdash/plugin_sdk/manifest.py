@@ -2,7 +2,7 @@
 
 The API does not import workflow backends, so a backend package states its API-side
 behavior with a :class:`BackendManifest` value. A plugin publishes it as the ``manifest``
-of the backend's ``BackendContribution`` in its ``PluginSpec``.
+of the backend's ``BackendSpec`` in its ``PluginSpec``.
 """
 
 from __future__ import annotations

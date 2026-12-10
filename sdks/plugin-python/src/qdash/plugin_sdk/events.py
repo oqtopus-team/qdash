@@ -1,6 +1,6 @@
 """Lifecycle events QDash emits to plugin hooks.
 
-A plugin subscribes with a ``HookContribution`` on its ``PluginSpec``: the hook's target is a
+A plugin subscribes with a ``HookSpec`` on its ``PluginSpec``: the hook's target is a
 callable that takes one :class:`PluginEvent`, or an object with an ``on_event(event)``
 method, and its ``events`` filter lists the ``event_type`` values it receives. QDash calls
 hooks after the action they describe has happened, and a hook that raises is logged and

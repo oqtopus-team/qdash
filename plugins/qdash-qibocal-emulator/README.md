@@ -49,7 +49,7 @@ point `qibocal_emulator = "qdash_qibocal_emulator.plugin:PLUGIN"`, so no `adapte
 `task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK, and
 its `PluginSpec` contributes one backend without a manifest:
 
-| `BackendContribution` field | Value | Registers |
+| `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
 | `adapter` | `qdash_qibocal_emulator.backend:QibocalEmulatorBackend` | The `qibocal_emulator` backend |
 | `task_modules` | `qdash_qibocal_emulator.tasks` | The four tasks |

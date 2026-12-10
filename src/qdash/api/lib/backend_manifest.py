@@ -11,7 +11,7 @@ can drive, and which installed packages the Agent may read.
 QDash core builds in no manifest. Manifests come from these sources in increasing
 precedence:
 
-1. The ``manifest`` of each ``BackendContribution`` of an installed ``qdash.plugins``
+1. The ``manifest`` of each ``BackendSpec`` of an installed ``qdash.plugins``
    plugin (see ``qdash.common.plugins``). The workspace plugins ``qdash-qubex`` and
    ``qdash-qubex-emulator`` publish the ``qubex`` and ``qubex_emulator`` manifests this
    way. A backend whose manifest two plugins publish is rejected.
@@ -29,7 +29,7 @@ import threading
 from typing import Final
 
 from qdash.common.config.plugins import get_default_backend
-from qdash.common.plugins import iter_backend_contributions, plugin_origin
+from qdash.common.plugins import iter_backend_specs, plugin_origin
 from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
 
 __all__ = [
@@ -61,7 +61,7 @@ def _check_backend_name(name: object) -> str:
 
 
 def _plugin_manifests() -> dict[str, BackendManifest]:
-    """Return the manifest each ``qdash.plugins`` backend contribution publishes, by name.
+    """Return the manifest each ``qdash.plugins`` backend spec publishes, by name.
 
     The plugin registry caches the loaded specs, so this does not import plugins again.
 
@@ -72,11 +72,11 @@ def _plugin_manifests() -> dict[str, BackendManifest]:
     """
     found: dict[str, BackendManifest] = {}
     origins: dict[str, str] = {}
-    for spec, contribution in iter_backend_contributions():
-        manifest = contribution.manifest
+    for spec, backend in iter_backend_specs():
+        manifest = backend.manifest
         if manifest is None:
             continue
-        name = contribution.name
+        name = backend.name
         origin = plugin_origin(spec)
         if name in found:
             msg = f"Backend manifest {name!r} is published by the {origins[name]} and the {origin}"
@@ -90,7 +90,7 @@ def _plugin_manifests() -> dict[str, BackendManifest]:
 def register_backend_manifest(manifest: BackendManifest) -> None:
     """Register ``manifest`` for this process, replacing any other source of its name.
 
-    Deployments publish manifests from the ``BackendContribution`` of a ``qdash.plugins``
+    Deployments publish manifests from the ``BackendSpec`` of a ``qdash.plugins``
     plugin; this is for tests and code that embeds QDash.
 
     Raises:

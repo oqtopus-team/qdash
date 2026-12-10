@@ -5,7 +5,7 @@ implementations may stand behind a backend name. Every backend is loaded from
 an ``"<module>:<attribute>"`` adapter reference; QDash core builds in no backend.
 The sources, in increasing precedence, are:
 
-1. The ``BackendContribution`` entries of installed ``qdash.plugins`` plugins (see
+1. The ``BackendSpec`` entries of installed ``qdash.plugins`` plugins (see
    ``qdash.common.plugins``). The workspace plugins shipped with QDash provide their
    backends this way. Two plugins may not claim the same name.
 2. An explicit ``adapter`` under ``backends.<name>`` in
@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
-from qdash.common.plugins import iter_backend_contributions, plugin_origin
+from qdash.common.plugins import iter_backend_specs, plugin_origin
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
 
 if TYPE_CHECKING:
@@ -213,17 +213,13 @@ def _plugin_sources() -> dict[str, _BackendSource]:
     Adapters are parsed but not imported. A name two plugins claim is rejected.
     """
     sources: dict[str, _BackendSource] = {}
-    for spec, contribution in iter_backend_contributions():
-        origin = f"{plugin_origin(spec)} backend contribution"
-        claimed = sources.get(contribution.name)
+    for spec, backend in iter_backend_specs():
+        origin = f"{plugin_origin(spec)} backend spec"
+        claimed = sources.get(backend.name)
         if claimed is not None:
-            msg = (
-                f"Backend {contribution.name!r} is claimed by the {claimed.origin} and the {origin}"
-            )
+            msg = f"Backend {backend.name!r} is claimed by the {claimed.origin} and the {origin}"
             raise BackendRegistrationError(msg)
-        sources[contribution.name] = _adapter_source(
-            contribution.name, contribution.adapter, origin
-        )
+        sources[backend.name] = _adapter_source(backend.name, backend.adapter, origin)
     return sources
 
 

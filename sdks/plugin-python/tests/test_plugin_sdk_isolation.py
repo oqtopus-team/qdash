@@ -138,15 +138,15 @@ print(json.dumps({
         version="0.1.0",
         sdk_api_version=sdk.PLUGIN_SDK_API_VERSION,
         backends=(
-            sdk.BackendContribution(
+            sdk.BackendSpec(
                 name="isolated",
                 adapter="isolated.backend:Backend",
                 manifest=sdk.BackendManifest(name="isolated"),
                 task_modules=("isolated.tasks",),
             ),
         ),
-        schedulers=(sdk.SchedulerContribution(name="isolated-1q", target="isolated.s:S"),),
-        hooks=(sdk.HookContribution(name="isolated-hook", target="isolated.h:hook"),),
+        schedulers=(sdk.SchedulerSpec(name="isolated-1q", target="isolated.s:S"),),
+        hooks=(sdk.HookSpec(name="isolated-hook", target="isolated.h:hook"),),
     ).id,
     "event": sdk.TaskFailedEvent(task_name="CheckT1", qid="0", error="boom").event_type,
     "sdk_api_version": sdk.PLUGIN_SDK_API_VERSION,

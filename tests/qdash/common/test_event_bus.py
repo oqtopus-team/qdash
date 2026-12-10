@@ -27,7 +27,7 @@ from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     ForumPostCreatedEvent,
-    HookContribution,
+    HookSpec,
     PluginEvent,
     PluginSpec,
     TaskCompletedEvent,
@@ -94,14 +94,14 @@ _SOURCES = {
             raise RuntimeError("hook exploded")
     """,
     "specs": """
-        from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, HookContribution, PluginSpec
+        from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, HookSpec, PluginSpec
 
         HEALTHY = PluginSpec(
             id="healthy-ep",
             name="Healthy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            hooks=(HookContribution(name="all", target="qdash_test_event_hooks.record:everything"),),
+            hooks=(HookSpec(name="all", target="qdash_test_event_hooks.record:everything"),),
         )
     """,
     "slow": """
@@ -128,7 +128,7 @@ def _hooks_module(name: str = "record") -> Any:
     return importlib.import_module(f"{PACKAGE}.{name}")
 
 
-def _plugin(plugin_id: str, *hooks: HookContribution) -> PluginSpec:
+def _plugin(plugin_id: str, *hooks: HookSpec) -> PluginSpec:
     return PluginSpec(
         id=plugin_id,
         name=plugin_id,
@@ -138,8 +138,8 @@ def _plugin(plugin_id: str, *hooks: HookContribution) -> PluginSpec:
     )
 
 
-def _hook(name: str, attribute: str, *events: str, module: str = "record") -> HookContribution:
-    return HookContribution(name=name, target=f"{PACKAGE}.{module}:{attribute}", events=events)
+def _hook(name: str, attribute: str, *events: str, module: str = "record") -> HookSpec:
+    return HookSpec(name=name, target=f"{PACKAGE}.{module}:{attribute}", events=events)
 
 
 @pytest.fixture(autouse=True)

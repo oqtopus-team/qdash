@@ -26,23 +26,23 @@ from qdash.common.plugins import (
     clear_plugin_registry_cache,
     discover_plugins,
     get_plugin,
-    iter_backend_contributions,
-    iter_hook_contributions,
-    iter_scheduler_contributions,
-    iter_task_contributions,
+    iter_backend_specs,
+    iter_hook_specs,
+    iter_scheduler_specs,
+    iter_task_specs,
     register_plugin,
     unregister_plugin,
 )
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
     BackendManifest,
+    BackendSpec,
     BaseTask,
     PluginCompatibilityError,
     PluginSpec,
-    SchedulerContribution,
-    TaskContribution,
+    SchedulerSpec,
+    TaskSpec,
     parse_semver,
 )
 from qdash.workflow.backends import registry as backend_registry
@@ -160,12 +160,12 @@ _SOURCES = {
     """,
     "plugin": """
         from qdash.plugin_sdk import (
-            BackendContribution,
+            BackendSpec,
             BackendManifest,
             PLUGIN_SDK_API_VERSION,
-            HookContribution,
+            HookSpec,
             PluginSpec,
-            SchedulerContribution,
+            SchedulerSpec,
         )
 
         PLUGIN = PluginSpec(
@@ -174,7 +174,7 @@ _SOURCES = {
             version="0.1.0",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(
-                BackendContribution(
+                BackendSpec(
                     name="unified_lab",
                     adapter="qdash_test_unified_plugin.backend:UnifiedBackend",
                     manifest=BackendManifest(name="unified_lab", label="Unified Lab"),
@@ -185,13 +185,13 @@ _SOURCES = {
                 ),
             ),
             schedulers=(
-                SchedulerContribution(
+                SchedulerSpec(
                     name="unified-lab-1q",
                     target="qdash_test_unified_plugin.scheduling:UnifiedScheduler",
                 ),
             ),
             hooks=(
-                HookContribution(
+                HookSpec(
                     name="notify",
                     target="qdash_test_unified_plugin.hooks:notify",
                     events=("run.completed",),
@@ -278,7 +278,7 @@ def published(request: pytest.FixtureRequest, install: Callable[..., None]) -> P
     return _plugin_spec()
 
 
-def test_discovery_lists_the_plugin_without_importing_its_contributions(
+def test_discovery_lists_the_plugin_without_importing_its_targets(
     published: PluginSpec,
 ) -> None:
     assert discover_plugins() == (published,)
@@ -288,8 +288,8 @@ def test_discovery_lists_the_plugin_without_importing_its_contributions(
         assert f"{PACKAGE}.{module}" not in sys.modules
 
 
-def test_backend_contribution_resolves_in_the_worker(published: PluginSpec) -> None:
-    assert iter_backend_contributions() == ((published, published.backends[0]),)
+def test_backend_spec_resolves_in_the_worker(published: PluginSpec) -> None:
+    assert iter_backend_specs() == ((published, published.backends[0]),)
     assert available_backends() == (BACKEND,)
 
     backend = build_backend(BACKEND, {"chip_id": "64Q"})
@@ -298,7 +298,7 @@ def test_backend_contribution_resolves_in_the_worker(published: PluginSpec) -> N
     assert vars(backend)["config"] == {"chip_id": "64Q"}
 
 
-def test_manifest_contribution_resolves_in_the_api(published: PluginSpec) -> None:
+def test_backend_manifest_resolves_in_the_api(published: PluginSpec) -> None:
     manifest = published.backends[0].manifest
 
     assert get_backend_manifest(BACKEND) is manifest
@@ -325,8 +325,8 @@ def test_task_catalog_finds_the_task_module_sources(published: PluginSpec) -> No
     assert BACKEND in plugin_backends()
 
 
-def test_scheduler_contribution_resolves(published: PluginSpec) -> None:
-    assert iter_scheduler_contributions() == ((published, published.schedulers[0]),)
+def test_scheduler_spec_resolves(published: PluginSpec) -> None:
+    assert iter_scheduler_specs() == ((published, published.schedulers[0]),)
     assert available_scheduler_plugins()[-1] == SCHEDULER
 
     plugin = get_scheduler_plugin(SCHEDULER)
@@ -334,20 +334,20 @@ def test_scheduler_contribution_resolves(published: PluginSpec) -> None:
     assert type(plugin).__name__ == "UnifiedScheduler"
 
 
-def test_hook_contribution_is_listed(published: PluginSpec) -> None:
-    assert iter_hook_contributions() == ((published, published.hooks[0]),)
+def test_hook_spec_is_listed(published: PluginSpec) -> None:
+    assert iter_hook_specs() == ((published, published.hooks[0]),)
     assert published.hooks[0].events == ("run.completed",)
 
 
 @pytest.mark.usefixtures("install")
-def test_a_scheduler_contribution_cannot_claim_a_built_in_name() -> None:
+def test_a_scheduler_spec_cannot_claim_a_built_in_name() -> None:
     register_plugin(
         PluginSpec(
             id="greedy",
             name="Greedy",
             version="1",
-            sdk_api_version="1.0.0",
-            schedulers=(SchedulerContribution(name="resource-conflict-1q", target="a.b:C"),),
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            schedulers=(SchedulerSpec(name="resource-conflict-1q", target="a.b:C"),),
         )
     )
 
@@ -363,11 +363,9 @@ def test_two_plugins_claiming_one_backend_fail() -> None:
             id="copycat",
             name="Copycat",
             version="1",
-            sdk_api_version="1.0.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(
-                BackendContribution(
-                    name=BACKEND, adapter="a.b:C", manifest=BackendManifest(name=BACKEND)
-                ),
+                BackendSpec(name=BACKEND, adapter="a.b:C", manifest=BackendManifest(name=BACKEND)),
             ),
         )
     )
@@ -409,7 +407,7 @@ def test_an_incompatible_entry_point_fails_discovery(
 
 
 @pytest.mark.usefixtures("install")
-def test_an_incompatible_contributed_manifest_fails_the_manifest_lookup() -> None:
+def test_an_incompatible_plugin_manifest_fails_the_manifest_lookup() -> None:
     register_plugin(
         PluginSpec(
             id="mixed",
@@ -417,7 +415,7 @@ def test_an_incompatible_contributed_manifest_fails_the_manifest_lookup() -> Non
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(
-                BackendContribution(
+                BackendSpec(
                     name="mixed_lab",
                     adapter="a.b:C",
                     manifest=BackendManifest(name="mixed_lab", sdk_api_version=NEWER),
@@ -495,7 +493,7 @@ def test_a_task_catalog_skips_a_broken_plugin(caplog: pytest.LogCaptureFixture) 
         raise ImportError("broken plugin")
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(task_catalog_plugins, "iter_backend_contributions", broken)
+        patch.setattr(task_catalog_plugins, "iter_backend_specs", broken)
         assert plugin_task_sources(BACKEND) == []
     assert "Cannot load qdash.plugins plugins" in caplog.text
 
@@ -541,7 +539,7 @@ def _extension_spec(*modules: str) -> PluginSpec:
         name="Unified Extra",
         version="1",
         sdk_api_version=PLUGIN_SDK_API_VERSION,
-        tasks=(TaskContribution(backend=BACKEND, modules=modules),),
+        tasks=(TaskSpec(backend=BACKEND, modules=modules),),
     )
 
 
@@ -572,12 +570,12 @@ def overridden_tasks(install: Callable[..., None], tmp_path: Path) -> PluginSpec
     return extension
 
 
-def test_task_contributions_are_listed(overridden_tasks: PluginSpec) -> None:
-    assert iter_task_contributions() == ((overridden_tasks, overridden_tasks.tasks[0]),)
+def test_task_specs_are_listed(overridden_tasks: PluginSpec) -> None:
+    assert iter_task_specs() == ((overridden_tasks, overridden_tasks.tasks[0]),)
 
 
 @pytest.mark.usefixtures("overridden_tasks")
-def test_contributed_tasks_load_after_plugins_yaml_without_repeating_own_modules() -> None:
+def test_task_spec_modules_load_after_plugins_yaml_without_repeating_own_modules() -> None:
     own, others = loader._plugin_task_modules(BACKEND)
     assert [item.module for item in own] == [f"{PACKAGE}.tasks"]
     assert [item.module for item in others] == [f"{PACKAGE}.extra"]
@@ -590,18 +588,18 @@ def test_contributed_tasks_load_after_plugins_yaml_without_repeating_own_modules
 
 
 @pytest.mark.usefixtures("overridden_tasks")
-def test_the_task_catalog_lists_own_then_plugins_yaml_then_contributed_modules() -> None:
+def test_the_task_catalog_lists_own_then_plugins_yaml_then_task_spec_modules() -> None:
     sources = plugin_task_sources(BACKEND)
 
     assert [(source.module, source.source) for source in sources] == [
         (f"{PACKAGE}.tasks", task_catalog_plugins.PLUGIN_TASK_MODULE_SOURCE),
         (f"{PACKAGE}.override", task_catalog_plugins.TASK_MODULE_SOURCE),
-        (f"{PACKAGE}.extra", task_catalog_plugins.TASK_CONTRIBUTION_SOURCE),
+        (f"{PACKAGE}.extra", task_catalog_plugins.TASK_SPEC_SOURCE),
     ]
 
 
 @pytest.mark.usefixtures("install")
-def test_a_task_contribution_alone_lists_its_backend_in_the_catalog() -> None:
+def test_a_task_spec_alone_lists_its_backend_in_the_catalog() -> None:
     register_plugin(_extension_spec(f"{PACKAGE}.extra"))
 
     assert BACKEND in plugin_backends()

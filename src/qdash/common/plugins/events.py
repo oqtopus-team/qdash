@@ -3,7 +3,7 @@
 QDash emits a :class:`~qdash.plugin_sdk.PluginEvent` after the action it describes has
 happened. The bus delivers it to two kinds of hook, in this order:
 
-1. The ``HookContribution`` entries of ``qdash.plugins`` plugins, sorted by plugin id and
+1. The ``HookSpec`` entries of ``qdash.plugins`` plugins, sorted by plugin id and
    hook name. A hook's ``"<module>:<attribute>"`` target is imported the first time an event
    it subscribes to is emitted, so a hook that never matches is never imported. A target that
    is a class is instantiated without arguments, once even when events are emitted from
@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Final
 from qdash.common.plugins.registry import discover_plugins_with_errors, plugin_origin
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import EventHookHandler, HookContribution, PluginEvent, PluginSpec
+    from qdash.plugin_sdk import EventHookHandler, HookSpec, PluginEvent, PluginSpec
 
 __all__ = [
     "ALL_EVENTS",
@@ -195,7 +195,7 @@ class EventBus:
 
     def _plugin_hooks(
         self, event_type: str, errors: list[HookError]
-    ) -> list[tuple[PluginSpec, HookContribution]]:
+    ) -> list[tuple[PluginSpec, HookSpec]]:
         """Return the subscribed hooks of every plugin that loads; record the others."""
         try:
             specs, load_errors = discover_plugins_with_errors()
@@ -213,7 +213,7 @@ class EventBus:
         ]
         return sorted(subscribed, key=lambda item: (item[0].id, item[1].name))
 
-    def _load(self, spec: PluginSpec, hook: HookContribution) -> object:
+    def _load(self, spec: PluginSpec, hook: HookSpec) -> object:
         """Return the hook's handler, importing and building it at most once per generation.
 
         Concurrent callers for one hook wait for the first one's load instead of building the

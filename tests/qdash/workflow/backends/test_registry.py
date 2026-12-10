@@ -21,7 +21,7 @@ from qdash.common.plugins import clear_plugin_registry_cache, discover_plugins, 
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
+    BackendSpec,
     BaseBackend,
     ExecutionConfigProtocol,
     PluginSpec,
@@ -129,7 +129,7 @@ def install_plugins() -> InstallPlugins:
                     version="1",
                     sdk_api_version=PLUGIN_SDK_API_VERSION,
                     backends=tuple(
-                        BackendContribution(name=name, adapter=adapter)
+                        BackendSpec(name=name, adapter=adapter)
                         for name, adapter in backends.items()
                     ),
                 )
@@ -290,12 +290,12 @@ def test_repository_backend_yaml_names_no_adapter_for_plugin_backends() -> None:
 
 
 def test_workspace_plugins_provide_the_qubex_backends() -> None:
-    contributions = sorted(
+    backends = sorted(
         (spec.id, backend.name, backend.adapter)
         for spec in discover_plugins()
         for backend in spec.backends
     )
-    assert contributions == [
+    assert backends == [
         ("qubex", "qubex", "qdash_qubex.backend:QubexBackend"),
         (
             "qubex_emulator",

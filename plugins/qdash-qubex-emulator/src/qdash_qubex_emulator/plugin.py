@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendContribution, PluginSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec
 from qdash_qubex_emulator.manifest import MANIFEST
 
 __all__ = ["PLUGIN"]
@@ -21,7 +21,7 @@ PLUGIN: Final = PluginSpec(
     sdk_api_version=PLUGIN_SDK_API_VERSION,
     description="Runs the Qubex calibration tasks on a Qubex-compatible simulator.",
     backends=(
-        BackendContribution(
+        BackendSpec(
             name="qubex_emulator",
             adapter="qdash_qubex_emulator.backend:QubexEmulatorBackend",
             manifest=MANIFEST,

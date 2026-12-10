@@ -21,10 +21,10 @@ from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
+    BackendSpec,
     BaseTask,
     PluginSpec,
-    TaskContribution,
+    TaskSpec,
 )
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, loader
 from qdash.workflow.calibtasks.extensions import EXTENSION_PACKAGE_PREFIX
@@ -299,7 +299,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         del sys.modules[name]
 
 
-def _contribute_tasks(plugin_id: str, backend: str, *modules: str) -> None:
+def _add_tasks(plugin_id: str, backend: str, *modules: str) -> None:
     """Register a plugin adding ``modules`` to the tasks of ``backend``."""
     register_plugin(
         PluginSpec(
@@ -307,7 +307,7 @@ def _contribute_tasks(plugin_id: str, backend: str, *modules: str) -> None:
             name=plugin_id,
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            tasks=(TaskContribution(backend=backend, modules=modules),),
+            tasks=(TaskSpec(backend=backend, modules=modules),),
         )
     )
 
@@ -340,7 +340,7 @@ def test_task_modules_register_the_backend_tasks(plugin_env: types.SimpleNamespa
     assert "lab" in loader._loaded_backends
 
 
-def test_local_directories_override_contributions_which_override_task_modules(
+def test_local_directories_override_task_specs_which_override_task_modules(
     plugin_env: types.SimpleNamespace,
 ) -> None:
     plugin_env.write_module(
@@ -350,9 +350,9 @@ def test_local_directories_override_contributions_which_override_task_modules(
         + _task_source("ModuleLocal", "Local", "lab", "module"),
     )
     plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.contributed_tasks",
-        _task_source("ContributedShared", "Shared", "lab", "contribution")
-        + _task_source("ContributedLocal", "Local", "lab", "contribution"),
+        f"{_PLUGIN_PREFIX}.extra_tasks",
+        _task_source("ExtraShared", "Shared", "lab", "task_spec")
+        + _task_source("ExtraLocal", "Local", "lab", "task_spec"),
     )
     local = plugin_env.extra_root / "lab" / "local.py"
     local.parent.mkdir()
@@ -365,30 +365,30 @@ def test_local_directories_override_contributions_which_override_task_modules(
               - {_PLUGIN_PREFIX}.module_tasks
         """
     )
-    _contribute_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.contributed_tasks")
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.extra_tasks")
 
     ensure_backend_tasks_loaded("lab")
 
     assert _origin("lab", "ModuleOnly") == "module"
-    assert _origin("lab", "Shared") == "contribution"
+    assert _origin("lab", "Shared") == "task_spec"
     assert _origin("lab", "Local") == "local"
 
 
-def test_contributions_load_only_for_the_requested_backend(
+def test_task_specs_load_only_for_the_requested_backend(
     plugin_env: types.SimpleNamespace,
 ) -> None:
     plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.lab_tasks", _task_source("LabProbe", "LabProbe", "lab", "contribution")
+        f"{_PLUGIN_PREFIX}.lab_tasks", _task_source("LabProbe", "LabProbe", "lab", "task_spec")
     )
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.other_tasks", "raise RuntimeError('wrong backend')\n"
     )
-    _contribute_tasks("other-extra", "other", f"{_PLUGIN_PREFIX}.other_tasks")
-    _contribute_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.lab_tasks")
+    _add_tasks("other-extra", "other", f"{_PLUGIN_PREFIX}.other_tasks")
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.lab_tasks")
 
     ensure_backend_tasks_loaded("lab")
 
-    assert _origin("lab", "LabProbe") == "contribution"
+    assert _origin("lab", "LabProbe") == "task_spec"
     assert f"{_PLUGIN_PREFIX}.other_tasks" not in sys.modules
 
 
@@ -477,7 +477,7 @@ def test_own_task_module_hook_runs_once_after_every_task_source(
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(
-                BackendContribution(
+                BackendSpec(
                     name="lab",
                     adapter="lab_backend:LabBackend",
                     task_modules=(f"{_PLUGIN_PREFIX}.own_tasks",),
@@ -485,7 +485,7 @@ def test_own_task_module_hook_runs_once_after_every_task_source(
             ),
         )
     )
-    _contribute_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.other_tasks")
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.other_tasks")
 
     ensure_backend_tasks_loaded("lab")
     ensure_backend_tasks_loaded("lab")

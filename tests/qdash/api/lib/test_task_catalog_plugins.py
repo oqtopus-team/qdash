@@ -14,8 +14,8 @@ import pytest
 from qdash.api.lib.task_catalog import discover_tasks, plugins
 from qdash.api.lib.task_catalog.plugins import (
     PLUGIN_TASK_MODULE_SOURCE,
-    TASK_CONTRIBUTION_SOURCE,
     TASK_MODULE_SOURCE,
+    TASK_SPEC_SOURCE,
     PluginTaskSource,
     bundled_task_directories,
     bundled_task_modules,
@@ -29,10 +29,10 @@ from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
     BackendManifest,
+    BackendSpec,
     PluginSpec,
-    TaskContribution,
+    TaskSpec,
 )
 
 if TYPE_CHECKING:
@@ -63,22 +63,22 @@ class PluginEnv:
 
     def backend_plugin(self, backend: str, *task_modules: str) -> None:
         """Register a plugin contributing ``backend`` with its own ``task_modules``."""
-        contribution = BackendContribution(
+        backend_spec = BackendSpec(
             name=backend, adapter=f"{PREFIX}.backend:Backend", task_modules=task_modules
         )
-        self._register(f"{backend}-backend", backends=(contribution,))
+        self._register(f"{backend}-backend", backends=(backend_spec,))
 
     def task_plugin(self, backend: str, *modules: str) -> None:
         """Register a plugin adding ``modules`` to the tasks of ``backend``."""
-        contribution = TaskContribution(backend=backend, modules=modules)
-        self._register(f"{backend}-extra", tasks=(contribution,))
+        task_spec = TaskSpec(backend=backend, modules=modules)
+        self._register(f"{backend}-extra", tasks=(task_spec,))
 
     @staticmethod
     def _register(
         plugin_id: str,
         *,
-        backends: tuple[BackendContribution, ...] = (),
-        tasks: tuple[TaskContribution, ...] = (),
+        backends: tuple[BackendSpec, ...] = (),
+        tasks: tuple[TaskSpec, ...] = (),
     ) -> None:
         register_plugin(
             PluginSpec(
@@ -177,7 +177,7 @@ def test_module_without_a_python_source_does_not_resolve(
     assert resolve_module_source(module) == []
 
 
-def test_sources_follow_own_modules_then_task_modules_then_contributions(
+def test_sources_follow_own_modules_then_task_modules_then_task_specs(
     plugin_env: PluginEnv,
 ) -> None:
     plugin_env.write(f"{PREFIX}/__init__.py")
@@ -209,7 +209,7 @@ def test_sources_follow_own_modules_then_task_modules_then_contributions(
             "configured.py",
         ),
         PluginTaskSource(
-            "lab", f"{PREFIX}.entry", TASK_CONTRIBUTION_SOURCE, plugin_env.root / PREFIX / "entry"
+            "lab", f"{PREFIX}.entry", TASK_SPEC_SOURCE, plugin_env.root / PREFIX / "entry"
         ),
     ]
     assert plugin_backends() == {"lab", "other"}
@@ -261,7 +261,7 @@ def test_a_broken_plugin_is_skipped_without_failing_discovery(
     def broken() -> tuple[object, ...]:
         raise ImportError("broken plugin")
 
-    monkeypatch.setattr(plugins, "iter_task_contributions", broken)
+    monkeypatch.setattr(plugins, "iter_task_specs", broken)
 
     with caplog.at_level(logging.WARNING, logger=plugins.__name__):
         backends = plugin_backends()

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, HookContribution, PluginSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, HookSpec, PluginSpec
 
 SUBSCRIBED_EVENTS: Final = (
     "task.completed",
@@ -26,7 +26,7 @@ PLUGIN: Final = PluginSpec(
     sdk_api_version=PLUGIN_SDK_API_VERSION,
     description="Posts task, parameter, and Forum events to a Slack channel.",
     hooks=(
-        HookContribution(
+        HookSpec(
             name="slack-events",
             target="qdash_slack.hook:SlackEventHook",
             events=SUBSCRIBED_EVENTS,

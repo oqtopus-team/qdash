@@ -25,7 +25,7 @@ Installing the package registers the plugin through the `qdash.plugins` entry po
 `adapter` or `task_modules` entry for `qubex_emulator`. `qdash_qubex_emulator.plugin` imports only
 the plugin SDK and the manifest, and its `PluginSpec` contributes one backend:
 
-| `BackendContribution` field | Value | Registers |
+| `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
 | `manifest` | `qdash_qubex_emulator.manifest.MANIFEST` | The backend manifest the API reads: the Qubex configuration tree, without parameter YAML sync |
 | `adapter` | `qdash_qubex_emulator.backend:QubexEmulatorBackend` | The `qubex_emulator` backend of the worker |

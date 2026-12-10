@@ -23,11 +23,11 @@ from qdash.common.plugins import registry as plugin_registry
 from qdash.common.plugins.__main__ import main
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
     BackendManifest,
+    BackendSpec,
     PluginSpec,
-    SchedulerContribution,
-    TaskContribution,
+    SchedulerSpec,
+    TaskSpec,
 )
 
 if TYPE_CHECKING:
@@ -39,11 +39,11 @@ PACKAGE = "qdash_test_diagnostics_plugin"
 _SPECS = """
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
+    BackendSpec,
     BackendManifest,
-    HookContribution,
+    HookSpec,
     PluginSpec,
-    SchedulerContribution,
+    SchedulerSpec,
 )
 
 HEALTHY = PluginSpec(
@@ -52,7 +52,7 @@ HEALTHY = PluginSpec(
     version="0.1.0",
     sdk_api_version=PLUGIN_SDK_API_VERSION,
     backends=(
-        BackendContribution(
+        BackendSpec(
             name="lab_one",
             adapter="qdash_test_diagnostics_plugin.backend:LabBackend",
             manifest=BackendManifest(name="lab_one"),
@@ -60,11 +60,11 @@ HEALTHY = PluginSpec(
         ),
     ),
     schedulers=(
-        SchedulerContribution(
+        SchedulerSpec(
             name="lab-one-1q", target="qdash_test_diagnostics_plugin.scheduling:Scheduler"
         ),
     ),
-    hooks=(HookContribution(name="notify", target="qdash_test_diagnostics_plugin.hooks:notify"),),
+    hooks=(HookSpec(name="notify", target="qdash_test_diagnostics_plugin.hooks:notify"),),
 )
 """
 
@@ -121,7 +121,7 @@ def _task_plugin(plugin_id: str, backend: str, *modules: str) -> PluginSpec:
         name=plugin_id,
         version="1",
         sdk_api_version=PLUGIN_SDK_API_VERSION,
-        tasks=(TaskContribution(backend=backend, modules=modules),),
+        tasks=(TaskSpec(backend=backend, modules=modules),),
     )
 
 
@@ -153,7 +153,7 @@ def test_list_prints_the_plugin_setup(capsys: pytest.CaptureFixture[str]) -> Non
 
 
 @pytest.mark.usefixtures("setup")
-def test_list_json_reports_the_plugins_and_their_task_contributions(
+def test_list_json_reports_the_plugins_and_their_task_specs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     register_plugin(_task_plugin("lab-extra", "lab_one", "lab_extra.tasks"))
@@ -218,8 +218,8 @@ def test_doctor_reports_names_two_plugins_share(capsys: pytest.CaptureFixture[st
             name="Copycat",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            backends=(BackendContribution(name="lab_one", adapter="a.b:C"),),
-            schedulers=(SchedulerContribution(name="lab-one-1q", target="a.b:S"),),
+            backends=(BackendSpec(name="lab_one", adapter="a.b:C"),),
+            schedulers=(SchedulerSpec(name="lab-one-1q", target="a.b:S"),),
         )
     )
 
@@ -241,7 +241,7 @@ def test_doctor_reports_a_plugin_claiming_a_built_in_scheduler(
             name="Greedy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            schedulers=(SchedulerContribution(name="resource-conflict-1q", target="a.b:S"),),
+            schedulers=(SchedulerSpec(name="resource-conflict-1q", target="a.b:S"),),
         )
     )
 
@@ -315,7 +315,7 @@ def test_check_modules_reports_paths_that_cannot_be_found(
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(
-                BackendContribution(
+                BackendSpec(
                     name="sloppy_lab",
                     adapter="no_such_package.backend:B",
                     manifest=BackendManifest(name="sloppy_lab"),
@@ -376,7 +376,7 @@ def test_check_modules_rejects_malformed_module_paths_and_references(
 
 
 @pytest.mark.usefixtures("setup")
-def test_check_modules_covers_task_contributions(capsys: pytest.CaptureFixture[str]) -> None:
+def test_check_modules_covers_task_specs(capsys: pytest.CaptureFixture[str]) -> None:
     register_plugin(_task_plugin("lab-extra", "lab_one", f"{PACKAGE}.tasks", f"{PACKAGE}.absent"))
 
     assert _doctor_json(capsys)[0] == 0

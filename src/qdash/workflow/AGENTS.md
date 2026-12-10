@@ -38,7 +38,7 @@ the engine.
   (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`
-  `BackendContribution`; `qubex` and `qubex_emulator` come from their workspace plugins. A backend that borrows
+  `BackendSpec`; `qubex` and `qubex_emulator` come from their workspace plugins. A backend that borrows
   another backend's tasks does it in an `on_tasks_loaded(backend)` hook of its own task module,
   never in `calibtasks/loader.py`.
 

@@ -18,7 +18,7 @@ from qdash.common.plugins import clear_plugin_registry_cache, discover_plugins, 
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    BackendContribution,
+    BackendSpec,
     ConfigTreeSpec,
     PluginCompatibilityError,
     PluginSpec,
@@ -147,7 +147,7 @@ def _publish(monkeypatch: pytest.MonkeyPatch, *manifests: BackendManifest) -> No
                 version="1",
                 sdk_api_version=PLUGIN_SDK_API_VERSION,
                 backends=(
-                    BackendContribution(
+                    BackendSpec(
                         name=manifest.name, adapter="my_lab.backend:Backend", manifest=manifest
                     ),
                 ),

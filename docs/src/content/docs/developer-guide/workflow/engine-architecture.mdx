@@ -151,7 +151,7 @@ overlay in `tests/qdash/api/services/test_task_file_service_extra_paths.py`.
 An installed Python package can register a backend's tasks without a mounted directory, the same
 way an `adapter` provides its backend. To write such a package, see [Plugins](/developer-guide/workflow/plugins/). List the modules under the backend's `task_modules` in
 `config/app/plugins.yaml`, or declare them in the package's `qdash.plugins` `PluginSpec`: in the
-`task_modules` of the `BackendContribution` that provides the backend, or in a `TaskContribution`
+`task_modules` of the `BackendSpec` that provides the backend, or in a `TaskSpec`
 that adds tasks to another plugin's backend:
 
 ```yaml
@@ -163,22 +163,22 @@ backends:
 ```
 
 ```python
-BackendContribution(
+BackendSpec(
     name="my_backend", adapter="my_lab.backend:MyBackend", task_modules=("my_lab.tasks",)
 )
-TaskContribution(backend="qubex", modules=("my_lab.qubex_tasks",))
+TaskSpec(backend="qubex", modules=("my_lab.qubex_tasks",))
 ```
 
 Importing a module registers the `BaseTask` subclasses it defines. `ensure_backend_tasks_loaded`
 in `calibtasks/loader.py` registers a backend's tasks in this order, and a later source replaces a
 task of the same backend and name from an earlier one:
 
-1. The backend's own tasks: the `task_modules` of the `BackendContribution` that provides the
+1. The backend's own tasks: the `task_modules` of the `BackendSpec` that provides the
    backend. QDash core builds in no task package; the `qdash-qubex` and `qdash-qubex-emulator`
    plugins provide the `qubex` and `qubex_emulator` tasks this way.
 2. The `plugins.yaml` `task_modules` entries, in the listed order.
-3. The `modules` of each `TaskContribution` for the backend, without the backend's own modules.
-   Contributions to other backends are not loaded.
+3. The `modules` of each `TaskSpec` for the backend, without the backend's own modules.
+   Task specs for other backends are not loaded.
 4. The backend's `CALIB_TASKS_EXTRA_PATHS` directories, so a site's local task always wins.
 
 After every source has loaded, the loader calls `on_tasks_loaded(backend)` on each of the
@@ -214,7 +214,7 @@ other plugin tasks between the built-in manifest and the
 follows a `qubex` plugin task it borrows. A backend with a readable plugin module appears in the catalog's
 backend list. A module the catalog cannot find as Python source, a malformed entry, or a plugin
 that cannot be loaded is logged and skipped, without failing other backends. A task the catalog
-lists is attributed to the backend whose `task_modules` or `TaskContribution` names its module,
+lists is attributed to the backend whose `task_modules` or `TaskSpec` names its module,
 and a submodule a package's `__init__.py` adds at run time is not found. The catalog side is
 tested in `tests/qdash/api/lib/test_task_catalog_plugins.py` and
 `tests/qdash/api/services/test_task_file_service_plugins.py`.
@@ -239,7 +239,7 @@ of the workspace plugins whose backend manifests set `bundled_task_module`, `qda
 
 QDash owns the `BaseBackend` contract, and the backend registry decides which implementation
 stands behind each backend name. QDash core builds in no backend. A backend comes from one of two
-sources: a `BackendContribution` of an installed package's `qdash.plugins` plugin, such as `qubex`
+sources: a `BackendSpec` of an installed package's `qdash.plugins` plugin, such as `qubex`
 from the `qdash-qubex` plugin and `qubex_emulator` from the `qdash-qubex-emulator` plugin, or an
 `adapter` under its name in `config/app/plugins.yaml`, which replaces the plugin's adapter. The contract ships in the
 `qdash-plugin-sdk` package (`sdks/plugin-python/`) as `qdash.plugin_sdk`, with `BaseTask`, the
@@ -266,7 +266,7 @@ mapping as `mux_mapping=`; other targets are called with the config alone. Tests
 embed QDash can call `register_backend(name, target)` from `qdash.workflow.backends` instead.
 
 A distributed package can enable its backend on installation instead, with a
-`BackendContribution` in its `qdash.plugins` `PluginSpec` whose `adapter` has the same form; see
+`BackendSpec` in its `qdash.plugins` `PluginSpec` whose `adapter` has the same form; see
 [Register the plugin](/developer-guide/workflow/plugins/#register-the-plugin).
 
 The deployment still lists the backend in `plugins.yaml` for its `options` and `tasks`, but the
@@ -393,7 +393,7 @@ never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` 
 | `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
 | `engine/execution/record.py` | `ExecutionRecord` |
 | `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
-| `backends/registry.py` | `qdash.plugins` backend contributions, `plugins.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
+| `backends/registry.py` | `qdash.plugins` backend specs, `plugins.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
 | `backends/calibration_data.py` | `MongoCalibrationDataProvider`, the stored-calibration and task-result reader bound to each execution's backend |
 | `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
 | `engine/progress.py` | Task progress plans and backend progress capture |

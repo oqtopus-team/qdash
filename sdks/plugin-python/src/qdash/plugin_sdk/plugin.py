@@ -2,13 +2,14 @@
 
 A plugin publishes a :class:`PluginSpec` through a ``qdash.plugins`` entry point named after
 its ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The spec lists what the plugin
-contributes to QDash: backends with their adapters, manifests and task modules, scheduler
-plugins, and hooks. Adapters, schedulers and hooks are ``"<module>:<attribute>"`` strings that
+adds to QDash, each as its own spec: backends with their adapters, manifests and task modules
+(:class:`BackendSpec`), task modules for other backends (:class:`TaskSpec`), scheduler plugins
+(:class:`SchedulerSpec`), and hooks (:class:`HookSpec`). Adapters, schedulers and hooks are ``"<module>:<attribute>"`` strings that
 QDash imports only when it uses them, so loading a spec imports nothing but the module that
 defines it.
 
 Every value is checked when it is constructed, so a malformed spec fails where the plugin
-defines it rather than when QDash first uses one of its contributions.
+defines it rather than when QDash first uses one of its specs.
 """
 
 from __future__ import annotations
@@ -22,11 +23,11 @@ from qdash.plugin_sdk.compatibility import parse_semver
 from qdash.plugin_sdk.manifest import BackendManifest
 
 __all__ = [
-    "BackendContribution",
-    "HookContribution",
+    "BackendSpec",
+    "HookSpec",
     "PluginSpec",
-    "SchedulerContribution",
-    "TaskContribution",
+    "SchedulerSpec",
+    "TaskSpec",
 ]
 
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -66,7 +67,7 @@ def _check_unique(plugin_id: str, kind: str, names: list[str]) -> None:
 
 
 @dataclass(frozen=True)
-class BackendContribution:
+class BackendSpec:
     """A backend a plugin adds.
 
     Attributes:
@@ -120,7 +121,7 @@ class BackendContribution:
 
 
 @dataclass(frozen=True)
-class SchedulerContribution:
+class SchedulerSpec:
     """A scheduler plugin a plugin adds.
 
     Attributes:
@@ -143,13 +144,13 @@ class SchedulerContribution:
 
 
 @dataclass(frozen=True)
-class TaskContribution:
+class TaskSpec:
     """Calibration task modules a plugin adds to a backend another plugin or QDash provides.
 
     QDash imports the modules when it loads the tasks of ``backend``, after the backend's own
     task modules; a module that is also one of the backend's own is loaded only once, as its
     own. A plugin adds tasks to a backend it contributes itself with
-    ``BackendContribution.task_modules`` instead.
+    ``BackendSpec.task_modules`` instead.
 
     Attributes:
         backend: Name of the backend the tasks run on, such as ``"qubex"``.
@@ -188,7 +189,7 @@ class TaskContribution:
 
 
 @dataclass(frozen=True)
-class HookContribution:
+class HookSpec:
     """A hook a plugin adds.
 
     Attributes:
@@ -244,17 +245,17 @@ class PluginSpec:
     version: str
     sdk_api_version: str
     description: str = ""
-    backends: tuple[BackendContribution, ...] = ()
-    tasks: tuple[TaskContribution, ...] = ()
-    schedulers: tuple[SchedulerContribution, ...] = ()
-    hooks: tuple[HookContribution, ...] = ()
+    backends: tuple[BackendSpec, ...] = ()
+    tasks: tuple[TaskSpec, ...] = ()
+    schedulers: tuple[SchedulerSpec, ...] = ()
+    hooks: tuple[HookSpec, ...] = ()
 
     def __post_init__(self) -> None:
-        """Reject malformed metadata and duplicate or mistyped contributions.
+        """Reject malformed metadata and duplicate or mistyped specs.
 
         Raises:
-            ValueError: A value is malformed, or two contributions of a kind share a name.
-            TypeError: A contribution list is not a tuple of its contribution type.
+            ValueError: A value is malformed, or two specs of a kind share a name.
+            TypeError: A spec list is not a tuple of its spec type.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
         """
         _check_pattern("plugin id", self.id, _SLUG_PATTERN, "my-lab")
@@ -266,13 +267,13 @@ class PluginSpec:
             msg = f"Plugin {self.id!r} description must be a string"
             raise TypeError(msg)
         parse_semver(self.sdk_api_version)
-        contributions: tuple[tuple[str, tuple[object, ...], type], ...] = (
-            ("backend", self.backends, BackendContribution),
-            ("task", self.tasks, TaskContribution),
-            ("scheduler plugin", self.schedulers, SchedulerContribution),
-            ("hook", self.hooks, HookContribution),
+        spec_lists: tuple[tuple[str, tuple[object, ...], type], ...] = (
+            ("backend", self.backends, BackendSpec),
+            ("task", self.tasks, TaskSpec),
+            ("scheduler plugin", self.schedulers, SchedulerSpec),
+            ("hook", self.hooks, HookSpec),
         )
-        for kind, items, item_type in contributions:
+        for kind, items, item_type in spec_lists:
             if not isinstance(items, tuple) or not all(isinstance(i, item_type) for i in items):
                 msg = f"Plugin {self.id!r} {kind}s must be a tuple of {item_type.__name__}"
                 raise TypeError(msg)
@@ -283,7 +284,7 @@ class PluginSpec:
             if tasks.backend in own:
                 msg = (
                     f"Plugin {self.id!r} contributes backend {tasks.backend!r} and tasks for it; "
-                    "list the modules in its BackendContribution.task_modules instead"
+                    "list the modules in its BackendSpec.task_modules instead"
                 )
                 raise ValueError(msg)
         _check_unique(

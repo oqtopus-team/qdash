@@ -6,7 +6,7 @@ entry point names a ``PluginSpec`` instance or a callable that returns one witho
 arguments. An in-process :func:`register_plugin` call replaces an entry point of the same id.
 
 ``qdash.plugins`` is the only entry point group QDash reads. The subsystem registries read the
-contributions from here: backends (``qdash.workflow.backends.registry``), manifests
+backend, task, scheduler, and hook specs from here: backends (``qdash.workflow.backends.registry``), manifests
 (``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
 ``qdash.api.lib.task_catalog.plugins``), and schedulers
 (``qdash.workflow.engine.scheduler.registry``).
@@ -27,11 +27,11 @@ from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
 from qdash.plugin_sdk import (
-    BackendContribution,
-    HookContribution,
+    BackendSpec,
+    HookSpec,
     PluginSpec,
-    SchedulerContribution,
-    TaskContribution,
+    SchedulerSpec,
+    TaskSpec,
     check_sdk_api_compatibility,
 )
 
@@ -43,10 +43,10 @@ __all__ = [
     "discover_plugins",
     "discover_plugins_with_errors",
     "get_plugin",
-    "iter_backend_contributions",
-    "iter_hook_contributions",
-    "iter_scheduler_contributions",
-    "iter_task_contributions",
+    "iter_backend_specs",
+    "iter_hook_specs",
+    "iter_scheduler_specs",
+    "iter_task_specs",
     "plugin_origin",
     "plugin_source",
     "register_plugin",
@@ -262,21 +262,21 @@ def get_plugin(plugin_id: str) -> PluginSpec | None:
     return _entry_point_plugin(plugin_id)
 
 
-def iter_backend_contributions() -> tuple[tuple[PluginSpec, BackendContribution], ...]:
-    """Return each backend contribution with its plugin, in plugin id order."""
+def iter_backend_specs() -> tuple[tuple[PluginSpec, BackendSpec], ...]:
+    """Return each backend spec with its plugin, in plugin id order."""
     return tuple((spec, backend) for spec in discover_plugins() for backend in spec.backends)
 
 
-def iter_task_contributions() -> tuple[tuple[PluginSpec, TaskContribution], ...]:
-    """Return each contribution of tasks to another backend with its plugin, in plugin id order."""
+def iter_task_specs() -> tuple[tuple[PluginSpec, TaskSpec], ...]:
+    """Return each task spec for another backend with its plugin, in plugin id order."""
     return tuple((spec, tasks) for spec in discover_plugins() for tasks in spec.tasks)
 
 
-def iter_scheduler_contributions() -> tuple[tuple[PluginSpec, SchedulerContribution], ...]:
-    """Return each scheduler contribution with its plugin, in plugin id order."""
+def iter_scheduler_specs() -> tuple[tuple[PluginSpec, SchedulerSpec], ...]:
+    """Return each scheduler spec with its plugin, in plugin id order."""
     return tuple((spec, scheduler) for spec in discover_plugins() for scheduler in spec.schedulers)
 
 
-def iter_hook_contributions() -> tuple[tuple[PluginSpec, HookContribution], ...]:
-    """Return each hook contribution with its plugin, in plugin id order."""
+def iter_hook_specs() -> tuple[tuple[PluginSpec, HookSpec], ...]:
+    """Return each hook spec with its plugin, in plugin id order."""
     return tuple((spec, hook) for spec in discover_plugins() for hook in spec.hooks)

@@ -38,7 +38,7 @@ create_backend
 
 register_backend / available_backends / backend_class (``backends/registry.py``)
     Contract-validated registry; QDash core builds in no backend. A backend comes
-    from a ``qdash.plugins`` backend contribution of an installed package (such as
+    from a ``qdash.plugins`` backend spec of an installed package (such as
     ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/plugins.yaml``.
     An explicit ``adapter`` replaces a plugin's adapter; a ``plugins.yaml`` entry for a
     backend a plugin already provides may omit it. In process,
@@ -111,7 +111,7 @@ Adding a New Backend
            id="my-lab",
            ...,
            backends=(
-               BackendContribution(name="my_backend", adapter="my_lab.backend:MyBackend"),
+               BackendSpec(name="my_backend", adapter="my_lab.backend:MyBackend"),
            ),
        )
 

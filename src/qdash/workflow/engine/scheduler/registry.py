@@ -5,13 +5,13 @@ from ``qdash.plugin_sdk``. Plugins come from these sources in increasing precede
 
 1. The built-in generic plugins ``resource-conflict-1q`` and ``resource-conflict-2q``,
    which plan from the backend's ``WiringIR``.
-2. The ``SchedulerContribution`` entries of installed ``qdash.plugins`` plugins (see
+2. The ``SchedulerSpec`` entries of installed ``qdash.plugins`` plugins (see
    ``qdash.common.plugins``). None may claim a built-in name, and no two may claim the
    same name.
 3. An in-process :func:`register_scheduler_plugin` call, which replaces a plugin's
    scheduler of the same name.
 
-A contribution's target names a plugin instance, a class that builds one without
+A ``SchedulerSpec`` target names a plugin instance, a class that builds one without
 arguments, or such a factory. Listing the plugins imports no target module; a module is
 imported only when its plugin is requested.
 """
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, cast
 
-from qdash.common.plugins import iter_scheduler_contributions, plugin_origin
+from qdash.common.plugins import iter_scheduler_specs, plugin_origin
 from qdash.plugin_sdk import (
     OneQubitScheduleInput,
     OneQubitSchedulerPlugin,
@@ -152,15 +152,15 @@ def register_scheduler_plugin(
         _registered[name] = target
 
 
-def _contributed_sources() -> dict[str, _PluginSource]:
+def _spec_sources() -> dict[str, _PluginSource]:
     """Return a source for each scheduler a ``qdash.plugins`` plugin contributes.
 
     No target is imported. A built-in name, or a name two plugins claim, is rejected.
     """
     sources: dict[str, _PluginSource] = {}
-    for plugin, contribution in iter_scheduler_contributions():
-        name = contribution.name
-        origin = f"{plugin_origin(plugin)} scheduler contribution"
+    for plugin, scheduler in iter_scheduler_specs():
+        name = scheduler.name
+        origin = f"{plugin_origin(plugin)} scheduler spec"
         if name in _BUILTIN_PLUGINS:
             msg = f"Scheduler plugin {name!r} is built in; the {origin} cannot claim it"
             raise SchedulerRegistrationError(msg)
@@ -168,7 +168,7 @@ def _contributed_sources() -> dict[str, _PluginSource]:
         if claimed is not None:
             msg = f"Scheduler plugin {name!r} is claimed by the {claimed.origin} and the {origin}"
             raise SchedulerRegistrationError(msg)
-        module, _, attribute = contribution.target.partition(":")
+        module, _, attribute = scheduler.target.partition(":")
         target = AdapterSpec(module=module, attribute=attribute)
         sources[name] = _PluginSource(name=name, origin=origin, load=target.load)
     return sources
@@ -179,7 +179,7 @@ def _plugin_sources() -> dict[str, _PluginSource]:
         name: _PluginSource(name=name, origin="built-in plugin", load=lambda f=factory: f)
         for name, factory in _BUILTIN_PLUGINS.items()
     }
-    sources.update(_contributed_sources())
+    sources.update(_spec_sources())
     with _registry_lock:
         registered = dict(_registered)
     for name, target in registered.items():

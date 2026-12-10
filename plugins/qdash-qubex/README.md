@@ -28,7 +28,7 @@ Installing the package registers the plugin through the `qdash.plugins` entry po
 `task_modules` entry for `qubex`. `qdash_qubex.plugin` imports only the plugin SDK and the
 manifest, and its `PluginSpec` contributes one backend:
 
-| `BackendContribution` field | Value | Registers |
+| `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
 | `manifest` | `qdash_qubex.manifest.MANIFEST` | The backend manifest the API reads: configuration tree, parameter YAML sync, MUX layout check |
 | `adapter` | `qdash_qubex.backend:QubexBackend` | The `qubex` backend of the worker |

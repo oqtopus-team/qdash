@@ -1,8 +1,8 @@
 """Locate the sources of plugin task modules without importing them.
 
 The workflow loader imports the ``task_modules`` of the backend's ``qdash.plugins``
-``BackendContribution``, then the ``task_modules`` the backend's ``plugins.yaml`` entry lists,
-then the ``modules`` of other plugins' ``TaskContribution`` entries for the backend, and
+``BackendSpec``, then the ``task_modules`` the backend's ``plugins.yaml`` entry lists,
+then the ``modules`` of other plugins' ``TaskSpec`` entries for the backend, and
 registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The catalog lists
 the same tasks by parsing those modules' sources, so it must find the files without running
 any plugin code.
@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Final
 from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
-from qdash.common.plugins import iter_backend_contributions, iter_task_contributions
+from qdash.common.plugins import iter_backend_specs, iter_task_specs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -44,9 +44,9 @@ logger = logging.getLogger(__name__)
 TASK_MODULE_SOURCE: Final = "task module"
 """Source label of a ``plugins.yaml`` ``task_modules`` entry."""
 PLUGIN_TASK_MODULE_SOURCE: Final = "qdash.plugins task module"
-"""Source label of a ``BackendContribution.task_modules`` entry."""
-TASK_CONTRIBUTION_SOURCE: Final = "qdash.plugins task contribution"
-"""Source label of a ``TaskContribution.modules`` entry."""
+"""Source label of a ``BackendSpec.task_modules`` entry."""
+TASK_SPEC_SOURCE: Final = "qdash.plugins task spec"
+"""Source label of a ``TaskSpec.modules`` entry."""
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ def plugin_task_sources(backend: str) -> list[PluginTaskSource]:
     """Return the resolvable plugin task sources of ``backend`` in the workflow's load order.
 
     The ``task_modules`` of the plugin that provides ``backend`` come first, then the
-    configured ``task_modules`` in the listed order, then the ``TaskContribution`` modules of
+    configured ``task_modules`` in the listed order, then the ``TaskSpec`` modules of
     other plugins. The bundled task package of a
     default workspace plugin is served from the built-in catalog and is never listed.
     """
@@ -195,23 +195,23 @@ def bundled_task_directories() -> dict[str, Path]:
 def _plugin_task_modules() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Return the ``qdash.plugins`` task modules by backend: the own ones, then the others.
 
-    The own modules are the ``task_modules`` of each ``BackendContribution``; the others the
-    ``modules`` of each ``TaskContribution``. Plugins that cannot be loaded are logged and
+    The own modules are the ``task_modules`` of each ``BackendSpec``; the others the
+    ``modules`` of each ``TaskSpec``. Plugins that cannot be loaded are logged and
     leave nothing, so one broken plugin does not hide the other tasks.
     """
     try:
-        backends = iter_backend_contributions()
-        tasks = iter_task_contributions()
+        backends = iter_backend_specs()
+        tasks = iter_task_specs()
     except (ImportError, RuntimeError, TypeError, ValueError) as exc:
         logger.warning("Cannot load qdash.plugins plugins to find their task modules: %s", exc)
         return {}, {}
     own: dict[str, list[str]] = {}
-    for _, contribution in backends:
-        if contribution.task_modules:
-            own.setdefault(contribution.name, []).extend(contribution.task_modules)
+    for _, backend in backends:
+        if backend.task_modules:
+            own.setdefault(backend.name, []).extend(backend.task_modules)
     others: dict[str, list[str]] = {}
-    for _, contribution in tasks:
-        others.setdefault(contribution.backend, []).extend(contribution.modules)
+    for _, task_spec in tasks:
+        others.setdefault(task_spec.backend, []).extend(task_spec.modules)
     return own, others
 
 
@@ -246,7 +246,7 @@ def _declared_modules(backend: str) -> Iterator[tuple[str, str]]:
         else:
             logger.warning("Skipping malformed backend %r task module %r", backend, module)
     for module in others:
-        yield module, TASK_CONTRIBUTION_SOURCE
+        yield module, TASK_SPEC_SOURCE
 
 
 def _backend_definitions() -> dict[str, BackendDefinition]:

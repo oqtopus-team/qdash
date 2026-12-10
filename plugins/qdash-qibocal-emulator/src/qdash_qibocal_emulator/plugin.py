@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendContribution, PluginSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec
 
 __all__ = ["PLUGIN"]
 
@@ -20,7 +20,7 @@ PLUGIN: Final = PluginSpec(
     sdk_api_version=PLUGIN_SDK_API_VERSION,
     description="Runs Qibocal protocols on a Qibolab emulator (experimental).",
     backends=(
-        BackendContribution(
+        BackendSpec(
             name="qibocal_emulator",
             adapter="qdash_qibocal_emulator.backend:QibocalEmulatorBackend",
             manifest=None,
