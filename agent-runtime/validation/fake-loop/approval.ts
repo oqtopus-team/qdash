@@ -217,7 +217,7 @@ export const REVIEW_DIGEST_PATTERN = /^sha256:v[0-9]+:[0-9a-f]{64}$/;
 
 /**
  * Whether the pipeline the model proposes stays inside the scenario's bounds: the validation
- * chip, the fake (default) backend, exactly the selected qubit, only explicitly named tasks
+ * chip, the Qubex emulator (default) backend, exactly the selected qubit, only explicitly named tasks
  * from the plan, a bounded number of task calls, and recorded in this scenario's calibration
  * session. A step that relies on its default tasks is declined: the harness cannot tell from
  * the spec alone what it would run.
@@ -235,8 +235,8 @@ export function reviewPipelineRun(
   if (!bounds) return decline("this scenario approves no pipeline run");
   if (args.chipId !== context.target.chipId)
     return decline("the pipeline must run on the disposable chip");
-  if (args.backendName !== undefined && args.backendName !== "fake")
-    return decline("the pipeline must run on the fake backend");
+  if (args.backendName !== undefined && args.backendName !== "qubex_emulator")
+    return decline("the pipeline must run on the Qubex emulator backend");
   if (args.profile !== undefined || args.configPath !== undefined)
     return decline("the pipeline must use the validation connection");
   if ((context.approvedCounts?.qdash_run_pipeline ?? 0) >= bounds.maxRuns)
@@ -281,7 +281,7 @@ export function reviewPipelineRun(
 /**
  * Whether a stored plan the call names stays inside the scenario's bounds, judged from the
  * plan the harness read from QDash itself: the call's plan, unexpired, with a review digest,
- * on the validation chip and the fake backend, starting on exactly the selected qubit, and
+ * on the validation chip and the Qubex emulator backend, starting on exactly the selected qubit, and
  * resolving to at most `maxTaskCalls` calls of the scenario's tasks. The dialog must show the
  * same plan and digest, so what the harness checked is what pi asked the user to approve (the
  * host fetched it independently; plans are immutable, so the two agree only on the same plan).
@@ -314,7 +314,8 @@ function reviewStoredPlan(
     return decline("the stored plan has expired");
   if (plan.chip_id !== context.target.chipId)
     return decline("the stored plan must be for the disposable chip");
-  if (plan.backend_name !== "fake") return decline("the stored plan must run on the fake backend");
+  if (plan.backend_name !== "qubex_emulator")
+    return decline("the stored plan must run on the Qubex emulator backend");
   const shown = dialogShowsPlan(request.dialogMessage ?? "", plan, args);
   if (shown) return decline(shown);
   const spec = record(plan.spec);
@@ -455,7 +456,7 @@ export function decideApproval(
         "commits run under the update authority approved with the session, not per call",
       );
     case "qdash_apply_agent_candidate_commit":
-      // The fake tasks read committed values from QDash; no scenario writes backend files.
+      // The emulator tasks read committed values from QDash; no scenario writes backend files.
       return decline("no scenario applies candidates to backend files");
     default:
       return decline("this write is outside every validation scenario");

@@ -128,7 +128,7 @@ def list_flow_templates(
     service: FlowServiceDep,
     backend: Annotated[
         str | None,
-        Query(description="Only templates written for this backend, e.g. qubex or fake"),
+        Query(description="Only templates written for this backend, e.g. qubex or qubex_emulator"),
     ] = None,
 ) -> list[FlowTemplate]:
     """List the flow templates, optionally filtered to one backend."""

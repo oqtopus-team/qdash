@@ -1,5 +1,5 @@
 /**
- * The purpose-pipeline scenario of the fake-backend agent loop validation: the harness's
+ * The purpose-pipeline scenario of the Qubex emulator agent loop validation: the harness's
  * bounded approvals for a calibration session and one pipeline run, the evidence checks that
  * every step execution links back to its calibration session with the pi-qdash tool's reported
  * origin and no agent attribution, and the manual baseline that must stay unassociated. No
@@ -636,7 +636,7 @@ const storedPlan = ({
 } = {}) => ({
   plan_id: PLAN,
   chip_id: target.chipId,
-  backend_name: "fake",
+  backend_name: "qubex_emulator",
   created_by: "alice",
   created_at: at(0),
   expires_at: at(86_400),
@@ -747,7 +747,7 @@ const REFUSAL_REASONS = {
   "another session":
     "the pipeline must be recorded in the calibration session this scenario created",
   "another chip in the call": "the pipeline must run on the disposable chip",
-  "qubex backend in the call": "the pipeline must run on the fake backend",
+  "qubex backend in the call": "the pipeline must run on the Qubex emulator backend",
   "an unreadable plan": "the stored plan could not be read from QDash",
   "QDash answers another plan": "QDash answered for another plan than the call names",
   "no digest": "the stored plan has no review digest",
@@ -755,7 +755,7 @@ const REFUSAL_REASONS = {
   "an expired plan": "the stored plan has expired",
   "past its expiry": "the stored plan has expired",
   "another chip": "the stored plan must be for the disposable chip",
-  "another backend": "the stored plan must run on the fake backend",
+  "another backend": "the stored plan must run on the Qubex emulator backend",
   "another target qubit": "the pipeline must target exactly the selected qubit",
   "another starting qubit": "the stored plan must start on exactly the selected qubit",
   "two target qubits": "the pipeline must target exactly the selected qubit",
@@ -902,11 +902,11 @@ test("the dialog must show exactly the plan the harness read, by whole lines, no
   );
   // 3. The markers only inside arbitrary text, never as the review itself.
   await declines(
-    `Please approve. Stored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend fake). Review digest ${DIGEST}; fine.`,
+    `Please approve. Stored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator). Review digest ${DIGEST}; fine.`,
     "markers in one note",
   );
   await declines(
-    `Note:\nStored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend fake).\nReview digest ${DIGEST}; expires ${at(86_400)}. The approval covers exactly this content.`,
+    `Note:\nStored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator).\nReview digest ${DIGEST}; expires ${at(86_400)}. The approval covers exactly this content.`,
     "marker lines without the review",
   );
   await declines(

@@ -162,13 +162,13 @@
     "function_name": "two_qubit_manual_rounds"
   },
   {
-    "id": "fake_calibration",
-    "name": "Fake Backend Calibration",
-    "description": "Short calibration on the fake backend: FakeBringUp seeds the simulator's device parameters, then the qubex CheckChevron, CheckRabi, pulse and coherence tasks run on the simulator. Customize the tasks list to rerun a subset.",
+    "id": "qubex_emulator_calibration",
+    "name": "Qubex Emulator Calibration",
+    "description": "Short calibration on the Qubex emulator backend: QubexEmulatorBringUp seeds the simulator's device parameters, then the qubex CheckChevron, CheckRabi, pulse and coherence tasks run on the simulator. Customize the tasks list to rerun a subset.",
     "category": "testing",
-    "backend": "fake",
-    "filename": "fake_backend.py",
-    "function_name": "fake_calibration"
+    "backend": "qubex_emulator",
+    "filename": "qubex_emulator.py",
+    "function_name": "qubex_emulator_calibration"
   },
   {
     "id": "coherence_limit",

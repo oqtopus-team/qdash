@@ -15,7 +15,7 @@ Copy the closest template rather than writing a flow from scratch. On a deployme
 **Workflow**, create a flow from a template, and save it under a new name:
 https://oqtopus-team.github.io/qdash/user-guide/creating-workflows/
 
-Try changes on a Fake backend deployment first; it needs no hardware.
+Try changes on a Qubex emulator deployment first; it needs no hardware.
 
 ## Shape of a flow
 

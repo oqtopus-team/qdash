@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-# Import fake tasks to trigger registration in BaseTask.registry
-import qdash.workflow.calibtasks.fake  # noqa: F401
+# Import the emulator tasks to trigger registration in BaseTask.registry
+import qdash_qubex_emulator.tasks  # noqa: F401
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
@@ -23,11 +23,11 @@ from qdash.workflow.engine.task_parameters import (
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskContext
 
-# The fake backend routes "CheckRabi" to the qubex implementation
+# The Qubex emulator backend routes "CheckRabi" to the qubex implementation
 TASK_NAME = "CheckRabi"
 # CheckRabi also declares calibration inputs.
 INPUT_TASK_NAME = "CheckRabi"
-BACKEND = "fake"
+BACKEND = "qubex_emulator"
 
 
 def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) -> None:
@@ -37,7 +37,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
         qids=["0"],
         execution_id="exec-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         default_run_parameters={"readout_duration": 2048},
     )
     runner = ExecutionRunner(config)
@@ -65,7 +65,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
         qids=["0"],
         execution_id="exec-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         default_run_parameters={"shots": 1024},
     )
     runner = ExecutionRunner(config)
@@ -85,7 +85,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
         qids=["32-33"],
         execution_id="exec-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
@@ -109,7 +109,7 @@ def test_invalid_shared_readout_duration_is_rejected_before_backend_creation(
         qids=["0"],
         execution_id="exec-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         default_run_parameters={
             "readout_duration": {"value": readout_duration, "value_type": "float"}
         },

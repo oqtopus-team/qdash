@@ -159,7 +159,7 @@ def _session() -> ExecutionRuntime:
             username="alice",
             chip_id="chip-x",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             github=GitHubPolicy.disabled(),
         )
     )

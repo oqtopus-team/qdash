@@ -30,6 +30,8 @@ COPY sdks/plugin-python/pyproject.toml sdks/plugin-python/pyproject.toml
 COPY sdks/plugin-python/README.md sdks/plugin-python/README.md
 COPY plugins/qdash-qubex/pyproject.toml plugins/qdash-qubex/pyproject.toml
 COPY plugins/qdash-qubex/README.md plugins/qdash-qubex/README.md
+COPY plugins/qdash-qubex-emulator/pyproject.toml plugins/qdash-qubex-emulator/pyproject.toml
+COPY plugins/qdash-qubex-emulator/README.md plugins/qdash-qubex-emulator/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package qdash-api --no-dev
@@ -51,14 +53,15 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # The image carries the source, the SDK's qdash/calibration and the plugin SDK's
 # qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), the
-# qdash-qubex plugin, and the default config, so it runs without the repository. The development compose.yaml
-# bind-mounts the same paths over these copies.
+# qdash-qubex and qdash-qubex-emulator plugins, and the default config, so it runs without the
+# repository. The development compose.yaml bind-mounts the same paths over these copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
-# The default qdash-qubex plugin sits where its editable install in the virtual environment
-# points, so its entry points resolve without a PYTHONPATH entry.
+# The workspace plugins sit where their editable installs in the virtual environment point,
+# so their entry points resolve without a PYTHONPATH entry.
 COPY plugins/qdash-qubex/src/qdash_qubex /app/plugins/qdash-qubex/src/qdash_qubex
+COPY plugins/qdash-qubex-emulator/src/qdash_qubex_emulator /app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
 COPY config /app/config
 # The Agent searches /app/source/qdash when it investigates a failure; the task catalog
 # reads custom tasks mounted under it only when CALIB_TASKS_PATH names them, and serves

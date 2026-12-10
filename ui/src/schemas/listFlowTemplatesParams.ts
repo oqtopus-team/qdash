@@ -8,7 +8,7 @@
 
 export type ListFlowTemplatesParams = {
 /**
- * Only templates written for this backend, e.g. qubex or fake
+ * Only templates written for this backend, e.g. qubex or qubex_emulator
  */
 backend?: string | null;
 };

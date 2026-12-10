@@ -123,7 +123,7 @@ export function NewFlowPageContent() {
     // Templates are listed per backend, like the task catalog on the Tasks page.
     backend: selectedBackend,
     setBackend: setSelectedBackend,
-    // A link may name the template to open first, e.g. after creating a fake preset chip.
+    // A link may name the template to open first, e.g. after creating an emulator preset chip.
     requestedTemplateId,
     journey: journeyParam,
   } = useNewFlowUrlState();

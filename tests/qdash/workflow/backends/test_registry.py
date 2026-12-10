@@ -21,7 +21,6 @@ from qdash.plugin_sdk import BaseBackend
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
-from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.registry import (
     BackendRegistrationError,
     available_backends,
@@ -30,6 +29,7 @@ from qdash.workflow.backends.registry import (
 )
 from qdash.workflow.engine.config import CalibConfig
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 ADAPTERS = "qdash_test_backend_adapters"
 REPO_BACKEND_YAML = Path(__file__).resolve().parents[4] / "config" / "app" / "backend.yaml"
@@ -104,17 +104,18 @@ def make_wrong(config: Mapping[str, Any]) -> object:
     return NotABackend(config)
 
 
-# The qubex backend comes from the installed default workspace plugin qdash-qubex.
-QUBEX_PLUGIN_ENTRY_POINTS = [
+# The qubex and qubex_emulator backends come from the installed workspace plugins.
+WORKSPACE_PLUGINS = ("qdash-qubex", "qdash-qubex-emulator")
+PLUGIN_ENTRY_POINTS = [
     entry_point
     for entry_point in entry_points(group=registry.ENTRY_POINT_GROUP)
-    if entry_point.dist is not None and entry_point.dist.name == "qdash-qubex"
+    if entry_point.dist is not None and entry_point.dist.name in WORKSPACE_PLUGINS
 ]
 
 
 def _fake_entry_points(installed: list[EntryPoint]) -> Callable[..., list[EntryPoint]]:
-    """Stand in for ``entry_points`` with ``installed`` next to the qdash-qubex entry point."""
-    visible = [*QUBEX_PLUGIN_ENTRY_POINTS, *installed]
+    """Stand in for ``entry_points`` with ``installed`` next to the workspace plugins'."""
+    visible = [*PLUGIN_ENTRY_POINTS, *installed]
 
     def select(*, group: str) -> list[EntryPoint]:
         return [entry_point for entry_point in visible if entry_point.group == group]
@@ -151,7 +152,7 @@ WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Start each test with no registrations, no ``backend.yaml``, and only qdash-qubex."""
+    """Start each test with no registrations or ``backend.yaml``, and only workspace plugins."""
     monkeypatch.setattr(registry, "_registered", {})
     monkeypatch.setattr(registry, "entry_points", _fake_entry_points([]))
     (tmp_path / "config").mkdir()
@@ -212,19 +213,28 @@ def test_public_api_is_exported_from_backend_package() -> None:
     assert not hasattr(backend_pkg, "BACKEND_ENTRY_POINT_GROUP")
 
 
-def test_missing_backend_yaml_falls_back_to_builtins_entry_points_and_registrations() -> None:
-    assert available_backends() == ("fake", "qubex")
+def test_missing_backend_yaml_falls_back_to_entry_points_and_registrations() -> None:
+    assert available_backends() == ("qubex", "qubex_emulator")
 
     register_backend("in_process", CustomBackend)
 
-    assert available_backends() == ("fake", "in_process", "qubex")
+    assert available_backends() == ("in_process", "qubex", "qubex_emulator")
     assert isinstance(create_backend("in_process", {}), CustomBackend)
 
 
-def test_creates_builtin_fake_backend() -> None:
-    backend = create_backend("fake", {"chip_id": "chip-1"}, mux_mapping=MagicMock())
+def test_core_builds_in_no_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(registry, "entry_points", lambda *, group: [])
 
-    assert isinstance(backend, FakeBackend)
+    assert available_backends() == ()
+    assert not hasattr(registry, "_DEFAULT_ADAPTER_SPECS")
+    with pytest.raises(ValueError, match="Unsupported BACKEND: 'qubex_emulator'"):
+        create_backend("qubex_emulator", {})
+
+
+def test_creates_qubex_emulator_backend_from_its_entry_point() -> None:
+    backend = create_backend("qubex_emulator", {"chip_id": "chip-1"}, mux_mapping=MagicMock())
+
+    assert isinstance(backend, QubexEmulatorBackend)
     assert backend.config == {"chip_id": "chip-1"}
 
 
@@ -245,10 +255,12 @@ def test_creates_qubex_backend_from_its_entry_point_with_mux_mapping(
 def test_entries_without_adapter_keep_the_default_sources(
     write_backend_yaml: WriteBackendYaml,
 ) -> None:
-    write_backend_yaml({"qubex": {"description": "hw"}, "fake": {"tasks": {"One": ["CheckT1"]}}})
+    write_backend_yaml(
+        {"qubex": {"description": "hw"}, "qubex_emulator": {"tasks": {"One": ["CheckT1"]}}}
+    )
 
-    assert available_backends() == ("fake", "qubex")
-    assert isinstance(create_backend("fake", {}), FakeBackend)
+    assert available_backends() == ("qubex", "qubex_emulator")
+    assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
 
 
 def test_default_backends_load_through_explicit_adapters(
@@ -258,56 +270,56 @@ def test_default_backends_load_through_explicit_adapters(
     write_backend_yaml(
         {
             "qubex": {"adapter": "qdash_qubex.backend:QubexBackend"},
-            "fake": {"adapter": "qdash.workflow.backends.fake:FakeBackend"},
+            "qubex_emulator": {"adapter": "qdash_qubex_emulator.backend:QubexEmulatorBackend"},
         }
     )
     mapping = MagicMock()
 
     qubex = create_backend("qubex", {"chip_id": "chip-1"}, mux_mapping=mapping)
-    fake = create_backend("fake", {"chip_id": "chip-1"}, mux_mapping=mapping)
+    emulator = create_backend("qubex_emulator", {"chip_id": "chip-1"}, mux_mapping=mapping)
 
-    assert available_backends() == ("fake", "qubex")
+    assert available_backends() == ("qubex", "qubex_emulator")
     assert isinstance(qubex, MuxAwareBackend)
     assert qubex.mux_mapping is mapping
-    assert isinstance(fake, FakeBackend)
-    assert fake.config == {"chip_id": "chip-1"}
+    assert isinstance(emulator, QubexEmulatorBackend)
+    assert emulator.config == {"chip_id": "chip-1"}
 
 
-def test_repository_backend_yaml_declares_the_default_adapters() -> None:
+def test_repository_backend_yaml_names_no_adapter_for_plugin_backends() -> None:
     backends = yaml.safe_load(REPO_BACKEND_YAML.read_text(encoding="utf-8"))["backends"]
 
-    assert {"fake": backends["fake"]["adapter"]} == dict(registry._DEFAULT_ADAPTER_SPECS)
-    # qubex comes from the qdash-qubex entry point, so backend.yaml names no adapter for it.
+    # qubex and qubex_emulator come from their plugins' entry points.
     assert "adapter" not in backends["qubex"]
+    assert "adapter" not in backends["qubex_emulator"]
 
 
-def test_default_adapters_point_at_the_builtin_classes() -> None:
-    targets = {
-        name: parse_adapter(name, adapter).load()
-        for name, adapter in registry._DEFAULT_ADAPTER_SPECS.items()
-    }
-
-    assert targets == {"fake": FakeBackend}
-
-
-def test_qdash_qubex_provides_the_qubex_backend_entry_point() -> None:
-    assert [(entry_point.name, entry_point.value) for entry_point in QUBEX_PLUGIN_ENTRY_POINTS] == [
-        ("qubex", "qdash_qubex.backend:QubexBackend")
+def test_workspace_plugins_provide_the_qubex_backend_entry_points() -> None:
+    assert sorted(
+        (entry_point.name, entry_point.value, entry_point.dist.name if entry_point.dist else None)
+        for entry_point in PLUGIN_ENTRY_POINTS
+    ) == [
+        ("qubex", "qdash_qubex.backend:QubexBackend", "qdash-qubex"),
+        (
+            "qubex_emulator",
+            "qdash_qubex_emulator.backend:QubexEmulatorBackend",
+            "qdash-qubex-emulator",
+        ),
     ]
     assert registry.backend_class("qubex") is QubexBackend
+    assert registry.backend_class("qubex_emulator") is QubexEmulatorBackend
 
 
-@pytest.mark.parametrize("name", ["qubex", "fake"])
+@pytest.mark.parametrize("name", ["qubex", "qubex_emulator"])
 def test_adapter_replaces_default_source(write_backend_yaml: WriteBackendYaml, name: str) -> None:
     write_backend_yaml({name: {"adapter": f"{ADAPTERS}:CustomBackend"}})
 
     backend = create_backend(name, {"chip_id": "chip-1"})
 
     assert isinstance(backend, CustomBackend)
-    assert available_backends() == ("fake", "qubex")
+    assert available_backends() == ("qubex", "qubex_emulator")
 
 
-@pytest.mark.parametrize("name", ["qubex", "fake"])
+@pytest.mark.parametrize("name", ["qubex", "qubex_emulator"])
 def test_default_backend_adapter_is_contract_checked(
     write_backend_yaml: WriteBackendYaml, name: str
 ) -> None:
@@ -317,28 +329,7 @@ def test_default_backend_adapter_is_contract_checked(
         create_backend(name, {})
 
 
-def test_missing_qubex_import_keeps_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A None entry makes the import of the qubex backend module raise ImportError.
-    monkeypatch.setitem(sys.modules, "qdash_qubex.backend", None)
-
-    with pytest.raises(
-        ImportError, match=r"QubexBackend is not available\. Did you install qubex\?"
-    ):
-        create_backend("qubex", {})
-
-
-def test_qubex_construction_import_error_keeps_install_hint(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("qdash_qubex.backend.QubexBackend", ImportFailingBackend)
-
-    with pytest.raises(ImportError, match="Did you install qubex") as exc_info:
-        create_backend("qubex", {})
-
-    assert str(exc_info.value.__cause__) == "hardware_sdk"
-
-
-def test_custom_construction_import_error_is_not_rewritten(
+def test_construction_import_error_propagates_unchanged(
     write_backend_yaml: WriteBackendYaml,
 ) -> None:
     write_backend_yaml({"custom": {"adapter": f"{ADAPTERS}:ImportFailingBackend"}})
@@ -386,7 +377,7 @@ def test_registered_target_receives_mux_mapping_when_declared() -> None:
 def test_entries_without_adapter_are_not_backends(write_backend_yaml: WriteBackendYaml) -> None:
     write_backend_yaml({"tasks_only": {"description": "lists tasks, no adapter"}})
 
-    assert available_backends() == ("fake", "qubex")
+    assert available_backends() == ("qubex", "qubex_emulator")
     with pytest.raises(ValueError, match="Unsupported BACKEND: 'tasks_only'"):
         create_backend("tasks_only", {})
 
@@ -398,7 +389,7 @@ def test_loads_backend_subclass_from_adapter(write_backend_yaml: WriteBackendYam
 
     assert isinstance(backend, CustomBackend)
     assert backend.config == {"chip_id": "chip-1"}
-    assert available_backends() == ("fake", "custom", "qubex")
+    assert available_backends() == ("custom", "qubex", "qubex_emulator")
 
 
 def test_loads_factory_callable_from_adapter(write_backend_yaml: WriteBackendYaml) -> None:
@@ -423,19 +414,19 @@ def test_adapter_module_is_imported_only_when_selected(
     plugin_dir = tmp_path / "plugins"
     plugin_dir.mkdir()
     (plugin_dir / f"{module}.py").write_text(
-        "from qdash.workflow.backends.fake import FakeBackend\n\n\n"
-        "def make(config):\n    return FakeBackend(config)\n",
+        "from qdash_qubex_emulator.backend import QubexEmulatorBackend\n\n\n"
+        "def make(config):\n    return QubexEmulatorBackend(config)\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(plugin_dir))
     write_backend_yaml({"lazy": {"adapter": f"{module}:make"}})
 
     try:
-        assert available_backends() == ("fake", "lazy", "qubex")
-        assert isinstance(create_backend("fake", {}), FakeBackend)
+        assert available_backends() == ("lazy", "qubex", "qubex_emulator")
+        assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
         assert module not in sys.modules
 
-        assert isinstance(create_backend("lazy", {}), FakeBackend)
+        assert isinstance(create_backend("lazy", {}), QubexEmulatorBackend)
         assert module in sys.modules
     finally:
         sys.modules.pop(module, None)
@@ -446,8 +437,8 @@ def test_unimportable_adapter_affects_only_its_backend(
 ) -> None:
     write_backend_yaml({"broken": {"adapter": "qdash_missing_adapter_module:Backend"}})
 
-    assert available_backends() == ("fake", "broken", "qubex")
-    assert isinstance(create_backend("fake", {}), FakeBackend)
+    assert available_backends() == ("broken", "qubex", "qubex_emulator")
+    assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
     with pytest.raises(ImportError, match="'broken' could not be imported"):
         create_backend("broken", {})
 
@@ -539,9 +530,10 @@ def test_register_backend_rejects_invalid_names(name: str) -> None:
         register_backend(name, CustomBackend)
 
 
-def test_register_backend_cannot_replace_builtin_backends() -> None:
-    with pytest.raises(BackendRegistrationError, match="is built in"):
-        register_backend("fake", CustomBackend, overwrite=True)
+def test_register_backend_replaces_the_qubex_emulator_entry_point() -> None:
+    register_backend("qubex_emulator", CustomBackend)
+
+    assert isinstance(create_backend("qubex_emulator", {}), CustomBackend)
 
 
 def test_register_backend_replaces_the_qubex_entry_point() -> None:
@@ -583,7 +575,7 @@ def test_register_backend_requires_overwrite_to_replace() -> None:
 def test_register_backend_validates_target_eagerly(target: Any, message: str) -> None:
     with pytest.raises(BackendRegistrationError, match=message):
         register_backend("custom", target)
-    assert available_backends() == ("fake", "qubex")
+    assert available_backends() == ("qubex", "qubex_emulator")
 
 
 def test_backends_are_listed_in_name_order(write_backend_yaml: WriteBackendYaml) -> None:
@@ -595,7 +587,7 @@ def test_backends_are_listed_in_name_order(write_backend_yaml: WriteBackendYaml)
     )
     register_backend("mid", CustomBackend)
 
-    assert available_backends() == ("fake", "alpha", "mid", "qubex", "zeta")
+    assert available_backends() == ("alpha", "mid", "qubex", "qubex_emulator", "zeta")
 
 
 def test_unknown_backend_error_lists_available_backends(
@@ -608,7 +600,7 @@ def test_unknown_backend_error_lists_available_backends(
         create_backend("missing", {})
 
     assert str(exc_info.value).endswith(
-        "Available backends: 'fake', 'from_yaml', 'in_process', 'qubex'."
+        "Available backends: 'from_yaml', 'in_process', 'qubex', 'qubex_emulator'."
     )
     assert not isinstance(exc_info.value, BackendRegistrationError)
 
@@ -667,7 +659,7 @@ def test_concurrent_registration_and_discovery_do_not_race(
         for future in futures:
             future.result()
 
-    assert available_backends() == ("fake", *sorted([*names, "from_yaml", "qubex"]))
+    assert available_backends() == tuple(sorted([*names, "from_yaml", "qubex", "qubex_emulator"]))
 
 
 def test_entry_point_group_matches_the_task_entry_point_naming() -> None:
@@ -682,7 +674,7 @@ def test_entry_point_backend_is_discovered_and_built(
 
     backend = create_backend("plugin", {"chip_id": "chip-1"}, mux_mapping=mapping)
 
-    assert available_backends() == ("fake", "plugin", "qubex")
+    assert available_backends() == ("plugin", "qubex", "qubex_emulator")
     assert isinstance(backend, MuxAwareBackend)
     assert backend.mux_mapping is mapping
     assert registry.backend_class("plugin") is MuxAwareBackend
@@ -707,16 +699,16 @@ def test_entry_point_module_is_imported_only_when_selected(
     plugin_dir = tmp_path / "plugins"
     plugin_dir.mkdir()
     (plugin_dir / f"{module}.py").write_text(
-        "from qdash.workflow.backends.fake import FakeBackend\n\n\n"
-        "class LazyBackend(FakeBackend):\n    pass\n",
+        "from qdash_qubex_emulator.backend import QubexEmulatorBackend\n\n\n"
+        "class LazyBackend(QubexEmulatorBackend):\n    pass\n",
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(plugin_dir))
     install_entry_points(("my-lab", {"lazy": f"{module}:LazyBackend"}))
 
     try:
-        assert available_backends() == ("fake", "lazy", "qubex")
-        assert isinstance(create_backend("fake", {}), FakeBackend)
+        assert available_backends() == ("lazy", "qubex", "qubex_emulator")
+        assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
         assert module not in sys.modules
 
         assert registry.backend_class("lazy").__name__ == "LazyBackend"
@@ -730,7 +722,7 @@ def test_unimportable_entry_point_names_its_origin(
 ) -> None:
     install_entry_points(("my-lab", {"broken": "qdash_missing_entry_point:Backend"}))
 
-    assert isinstance(create_backend("fake", {}), FakeBackend)
+    assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
     with pytest.raises(ImportError, match="'broken' could not be imported") as exc_info:
         create_backend("broken", {})
 
@@ -766,7 +758,7 @@ def test_backend_yaml_adapter_overrides_entry_point(
 
     assert type(backend) is CustomBackend
     assert backend.config == {"from_factory": True}
-    assert available_backends() == ("fake", "plugin", "qubex")
+    assert available_backends() == ("plugin", "qubex", "qubex_emulator")
 
 
 def test_backend_yaml_entry_without_adapter_keeps_entry_point(
@@ -810,12 +802,12 @@ def test_rejects_invalid_entry_point_names(
     assert FROM_MY_LAB in str(exc_info.value)
 
 
-def test_entry_point_cannot_claim_builtin_backend(install_entry_points: InstallEntryPoints) -> None:
-    install_entry_points(("rogue", {"fake": f"{ADAPTERS}:CustomBackend"}))
+def test_second_entry_point_cannot_claim_qubex_emulator(
+    install_entry_points: InstallEntryPoints,
+) -> None:
+    install_entry_points(("rogue", {"qubex_emulator": f"{ADAPTERS}:CustomBackend"}))
 
-    with pytest.raises(
-        BackendRegistrationError, match=r"Backend 'fake' is built in.*distribution 'rogue'"
-    ):
+    with pytest.raises(BackendRegistrationError, match="'qubex_emulator' is claimed by several"):
         available_backends()
 
 
@@ -836,7 +828,7 @@ def test_duplicate_entry_points_are_rejected(install_entry_points: InstallEntryP
     )
 
     with pytest.raises(BackendRegistrationError, match="claimed by several") as exc_info:
-        create_backend("fake", {})
+        create_backend("qubex_emulator", {})
 
     assert "from distribution 'lab-a'" in str(exc_info.value)
     assert "from distribution 'lab-b'" in str(exc_info.value)

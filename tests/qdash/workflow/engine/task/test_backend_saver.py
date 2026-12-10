@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.plugin_sdk import OutputParameterSpec, ParameterModel
-from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.engine.task.backend_saver import BackendSaver, resolve_publish_targets
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -346,8 +346,8 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
 
 
 def test_save_persists_fake_task_outputs_like_qubex() -> None:
-    """A fake-backend task's outputs reach the calibration database, so the qubex tasks
-    that run after it on the fake backend can resolve their inputs."""
+    """A Qubex emulator task's outputs reach the calibration database, so the qubex tasks
+    that run after it on the Qubex emulator backend can resolve their inputs."""
     output_parameters = {
         "qubit_frequency": ParameterModel(value=7.15, unit="GHz"),
     }
@@ -359,13 +359,13 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
         SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
     )
     task = MagicMock()
-    task.backend = "fake"
-    task.get_name.return_value = "FakeBringUp"
+    task.backend = "qubex_emulator"
+    task.get_name.return_value = "QubexEmulatorBringUp"
     task.get_task_type.return_value = "qubit"
     task.is_qubit_task.return_value = True
     task.is_coupling_task.return_value = False
     task.__class__.output_spec = {}
-    backend = FakeBackend({"chip_id": "chip-1"})
+    backend = QubexEmulatorBackend({"chip_id": "chip-1"})
     updater = MagicMock()
 
     saver = BackendSaver(

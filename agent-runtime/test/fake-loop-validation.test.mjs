@@ -1,5 +1,5 @@
 /**
- * The deterministic parts of the fake-backend agent loop validation
+ * The deterministic parts of the Qubex emulator agent loop validation
  * (agent-runtime/validation/fake-loop/): the harness's approval policy, the
  * guard extension inside a real pi session, the RPC driver, the evaluator, the
  * fail-closed preflight, and the report. No model, QDash deployment, or
@@ -489,7 +489,7 @@ test("the driver hands the whole stored-plan review to the approval policy, whic
   const plan = {
     plan_id: "cpp-1",
     chip_id: target.chipId,
-    backend_name: "fake",
+    backend_name: "qubex_emulator",
     expires_at: "2026-11-28T00:00:00",
     expired: false,
     review_digest: digest,
@@ -1180,8 +1180,8 @@ test("scenario discovery finds a session QDash created moments ago with a naive 
 
 // ---------------------------------------------------------------- preflight and entrypoint
 
-const ALL_FAKE_TASKS = [
-  "FakeBringUp",
+const ALL_EMULATOR_TASKS = [
+  "QubexEmulatorBringUp",
   "CheckChevron",
   "CheckRabi",
   "CreateHPIPulse",
@@ -1193,16 +1193,16 @@ const ALL_FAKE_TASKS = [
   "CheckRamsey",
 ];
 
-// `enabled`: the fake backend's tasks in backend.yaml (null: no fake backend); `catalog`: the
+// `enabled`: the Qubex emulator backend's tasks in backend.yaml (null: no qubex_emulator backend); `catalog`: the
 // enabled task-file definitions. The legacy /tasks collection is always empty, as on a fresh
 // deployment: dispatch never reads it.
-function serveFake({
-  backend = "fake",
-  dispatch = "fake",
+function serveEmulator({
+  backend = "qubex_emulator",
+  dispatch = "qubex_emulator",
   paths = true,
   chip = 404,
-  enabled = ALL_FAKE_TASKS,
-  catalog = ALL_FAKE_TASKS.map((name) => ({ name, enabled: true })),
+  enabled = ALL_EMULATOR_TASKS,
+  catalog = ALL_EMULATOR_TASKS.map((name) => ({ name, enabled: true })),
 } = {}) {
   const requests = [];
   const server = createServer((request, response) => {
@@ -1231,21 +1231,21 @@ function serveFake({
       return send(200, { deployment_backend: backend, available: true });
     // /config/all reports settings.yaml, not get_default_backend(); it must not decide the check.
     if (url.pathname === "/config/all")
-      return send(200, { ui: { task_files: { default_backend: "fake" } } });
+      return send(200, { ui: { task_files: { default_backend: "qubex_emulator" } } });
     if (url.pathname === "/tasks") return send(200, { tasks: [] });
     if (url.pathname === "/task-files/backend-config") {
       return send(200, {
         default_backend: dispatch,
         backends: {
           qubex: { tasks: ["CheckT1"] },
-          ...(enabled ? { fake: { description: "", tasks: enabled } } : {}),
+          ...(enabled ? { qubex_emulator: { description: "", tasks: enabled } } : {}),
         },
         categories: {},
       });
     }
     if (url.pathname === "/task-files/tasks") {
       if (
-        url.searchParams.get("backend") !== "fake" ||
+        url.searchParams.get("backend") !== "qubex_emulator" ||
         url.searchParams.get("enabled_only") !== "true"
       )
         return send(400, {});
@@ -1265,7 +1265,7 @@ function serveFake({
   );
 }
 
-test("preflight passes only on a local fake deployment and never sends a request elsewhere", async () => {
+test("preflight passes only on an local emulator deployment and never sends a request elsewhere", async () => {
   assert.equal(isLoopbackUrl("http://127.0.0.1:5715"), true);
   assert.equal(isLoopbackUrl("https://qdash.example.com"), false);
   assert.equal(isLoopbackUrl("http://127.0.0.1.example.com"), false);
@@ -1303,27 +1303,27 @@ test("preflight passes only on a local fake deployment and never sends a request
     ],
   );
 
-  const without = (name) => ALL_FAKE_TASKS.filter((task) => task !== name);
+  const without = (name) => ALL_EMULATOR_TASKS.filter((task) => task !== name);
   const cases = [
-    // An empty legacy /tasks collection does not matter: the enabled fake catalog passes.
+    // An empty legacy /tasks collection does not matter: the enabled emulator catalog passes.
     [{}, []],
-    [{ backend: "qubex" }, ["deployment_backend_fake"]],
-    [{ dispatch: "qubex" }, ["dispatch_backend_fake"]],
+    [{ backend: "qubex" }, ["deployment_backend_emulator"]],
+    [{ dispatch: "qubex" }, ["dispatch_backend_emulator"]],
     [{ paths: false }, ["api_capabilities"]],
     [{ chip: 500 }, ["chip_readable"]],
-    [{ enabled: null }, ["fake_tasks_enabled"]],
-    [{ enabled: without("CheckT1") }, ["fake_tasks_enabled"]],
+    [{ enabled: null }, ["emulator_tasks_enabled"]],
+    [{ enabled: without("CheckT1") }, ["emulator_tasks_enabled"]],
     [
       { catalog: without("CheckT1").map((name) => ({ name, enabled: true })) },
-      ["fake_task_catalog"],
+      ["emulator_task_catalog"],
     ],
     [
-      { catalog: ALL_FAKE_TASKS.map((name) => ({ name, enabled: name !== "CheckRabi" })) },
-      ["fake_task_catalog"],
+      { catalog: ALL_EMULATOR_TASKS.map((name) => ({ name, enabled: name !== "CheckRabi" })) },
+      ["emulator_task_catalog"],
     ],
   ];
   for (const [setting, failing] of cases) {
-    const server = await serveFake(setting);
+    const server = await serveEmulator(setting);
     try {
       const result = await preflight(
         new QDashApi({ baseUrl: server.url, token: "t", projectId: "p" }),
@@ -1381,7 +1381,7 @@ test("the entrypoint needs an explicit target and reports blocked runs without s
   assert.match(blocked.reason, /QDASH_BASE_URL, QDASH_API_TOKEN, QDASH_PROJECT_ID/);
   assert.equal(blocked.model, null);
 
-  const server = await serveFake({ backend: "qubex" });
+  const server = await serveEmulator({ backend: "qubex" });
   try {
     const out2 = join(workDir, "hardware");
     const code = await main(["--chip-id", "agentval-x", "--qid", "4", "--out", out2], {
@@ -1398,20 +1398,23 @@ test("the entrypoint needs an explicit target and reports blocked runs without s
     assert.ok(report.scenarios.every((scenario) => scenario.status === "not_run"));
     assert.ok(!raw.includes("s".repeat(16)));
     assert.ok(!server.requests.some((request) => request.startsWith("POST")));
-    assert.match(readFileSync(join(out2, "report.md"), "utf8"), /FAIL `deployment_backend_fake`/);
+    assert.match(
+      readFileSync(join(out2, "report.md"), "utf8"),
+      /FAIL `deployment_backend_emulator`/,
+    );
   } finally {
     await server.close();
   }
 });
 
-test("the fault file is created exclusively inside the chip directory and expires within the fake backend's bound", () => {
+test("the fault file is created exclusively inside the chip directory and expires within the Qubex emulator backend's bound", () => {
   const config = join(workDir, "qubex-config");
   mkdirSync(join(config, "agentval-loop"), { recursive: true });
   const spec = { faultId: "f-1", chipId: "agentval-loop", qid: "4", taskName: "CheckT1" };
   const now = new Date("2026-11-22T10:00:00Z");
   const armed = armFault(config, spec, now);
   assert.equal(armed.path, faultPath(realpathSync(config), "agentval-loop"));
-  assert.match(armed.path, /agentval-loop\/validation\/fake-fault\.json$/);
+  assert.match(armed.path, /agentval-loop\/validation\/emulator-fault\.json$/);
   const data = JSON.parse(readFileSync(armed.path, "utf8"));
   assert.deepEqual(Object.keys(data).sort(), [
     "chip_id",
@@ -1439,7 +1442,7 @@ test("arming refuses an existing file, a link, and a directory that escapes the 
   mkdirSync(validation, { recursive: true });
   mkdirSync(outside, { recursive: true });
   const spec = { faultId: "f-1", chipId: "agentval-loop", qid: "4", taskName: "CheckT1" };
-  const path = join(validation, "fake-fault.json");
+  const path = join(validation, "emulator-fault.json");
 
   // A file already there, such as an operator's own fault, is preserved byte for byte.
   writeFileSync(path, "operator fault\n");
@@ -1463,7 +1466,7 @@ test("arming refuses an existing file, a link, and a directory that escapes the 
   rmSync(validation, { recursive: true });
   symlinkSync(outside, validation);
   assert.throws(() => armFault(config, spec), /validation directory must be a real directory/);
-  assert.equal(existsSync(join(outside, "fake-fault.json")), false);
+  assert.equal(existsSync(join(outside, "emulator-fault.json")), false);
   rmSync(validation);
   const linkedConfig = join(workDir, "linked-config");
   mkdirSync(linkedConfig);

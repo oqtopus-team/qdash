@@ -7,8 +7,8 @@ registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The 
 the same tasks by parsing those modules' sources, so it must find the files without running
 any plugin code.
 
-The task packages in ``BUNDLED_TASK_MODULES`` belong to default workspace plugins, such as
-``qdash_qubex.tasks``. ``scripts/generate_task_catalog.py`` parses them into the built-in
+The task packages in ``BUNDLED_TASK_MODULES`` belong to workspace plugins, such as
+``qdash_qubex.tasks`` and ``qdash_qubex_emulator.tasks``. ``scripts/generate_task_catalog.py`` parses them into the built-in
 catalog, so their entry points are not parsed again here.
 
 ``importlib.util.find_spec("pkg.tasks")`` would import ``pkg``, so only the top-level name
@@ -47,7 +47,10 @@ BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
 TASK_MODULE_SOURCE: Final = "task module"
 ENTRY_POINT_SOURCE: Final = f"{ENTRY_POINT_GROUP} entry point"
 
-BUNDLED_TASK_MODULES: Final[Mapping[str, str]] = {"qubex": "qdash_qubex.tasks"}
+BUNDLED_TASK_MODULES: Final[Mapping[str, str]] = {
+    "qubex": "qdash_qubex.tasks",
+    "qubex_emulator": "qdash_qubex_emulator.tasks",
+}
 """The ``qdash.calibtasks`` entry point module of each default workspace plugin, by backend.
 
 The built-in catalog already lists these packages' tasks, so ``plugin_task_sources`` skips

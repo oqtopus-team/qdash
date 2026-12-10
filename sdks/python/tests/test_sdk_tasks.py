@@ -77,14 +77,14 @@ def test_list_without_backend_uses_the_configured_default() -> None:
     server = Server(
         {
             ("GET", "/task-files/settings"): [
-                httpx.Response(200, json={"default_backend": "fake"})
+                httpx.Response(200, json={"default_backend": "qubex_emulator"})
             ],
             ("GET", "/task-files/tasks"): [httpx.Response(200, json={"tasks": []})],
         }
     )
     with server.session() as qdash:
         assert qdash.tasks.list(enabled_only=True) == []
-    assert server.requests[1].url.params["backend"] == "fake"
+    assert server.requests[1].url.params["backend"] == "qubex_emulator"
     assert server.requests[1].url.params["enabled_only"] == "true"
 
 

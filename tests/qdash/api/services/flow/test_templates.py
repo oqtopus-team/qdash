@@ -70,13 +70,18 @@ class TestListTemplates:
 
     def test_filters_by_backend(self, tmp_path: Path):
         catalog, templates_dir, _ = _catalog(tmp_path)
-        fake = {**TEMPLATE, "id": "fake", "backend": "fake", "filename": "fake.py"}
+        fake = {
+            **TEMPLATE,
+            "id": "qubex_emulator",
+            "backend": "qubex_emulator",
+            "filename": "fake.py",
+        }
         _write_index(templates_dir, [TEMPLATE, fake])
 
         assert [t.id for t in catalog.list_templates("qubex")] == ["daily"]
-        assert [t.id for t in catalog.list_templates("fake")] == ["fake"]
+        assert [t.id for t in catalog.list_templates("qubex_emulator")] == ["qubex_emulator"]
         assert catalog.list_templates("quel") == []
-        assert [t.id for t in catalog.list_templates()] == ["daily", "fake"]
+        assert [t.id for t in catalog.list_templates()] == ["daily", "qubex_emulator"]
 
     def test_entry_without_backend_raises_500(self, tmp_path: Path):
         catalog, templates_dir, _ = _catalog(tmp_path)

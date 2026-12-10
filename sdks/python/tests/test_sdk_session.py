@@ -160,7 +160,7 @@ def test_validate_returns_the_servers_rejection_of_an_older_spec_version() -> No
 
 def test_catalog_passes_the_backend() -> None:
     catalog = {
-        "backend_name": "fake",
+        "backend_name": "qubex_emulator",
         "step_types": [],
         "one_qubit_execution_modes": ["parallel_by_round"],
         "two_qubit_execution_modes": ["automatic"],
@@ -172,10 +172,10 @@ def test_catalog_passes_the_backend() -> None:
         {("GET", "/calibration-pipelines/catalog"): [httpx.Response(200, json=catalog)]}
     )
     with server.session() as qdash:
-        result = qdash.pipelines.catalog(backend_name="fake")
+        result = qdash.pipelines.catalog(backend_name="qubex_emulator")
 
     assert result.tasks == {"qubit": ["CheckT1"]}
-    assert server.requests[0].url.params["backend_name"] == "fake"
+    assert server.requests[0].url.params["backend_name"] == "qubex_emulator"
 
 
 def test_execute_then_wait_follows_the_whole_pipeline() -> None:

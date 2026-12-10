@@ -2484,8 +2484,8 @@ const listChips = (
  * false or the directory already exists. Wiring and hardware files are copied
  * from ``config.source_system_id`` when given; parameter files always start
  * from QDash's templates. ``config.preset`` writes a complete virtual
- * configuration instead; the ``fake`` preset is accepted only when the
- * deployment backend is fake and the chip uses the preset's topology.
+ * configuration instead; the ``qubex_emulator`` preset is accepted only when
+ * the deployment backend is qubex_emulator and the chip uses the preset's topology.
  *
  * Parameters
  * ----------
@@ -3225,7 +3225,7 @@ const getBackendConfig = (
  *
  * Args:
  * ----
- *     backend: Backend name (e.g., "qubex", "fake")
+ *     backend: Backend name (e.g., "qubex", "qubex_emulator")
  *     sort_order: Sort order for tasks
  *     enabled_only: If True, only return tasks that are enabled
  *

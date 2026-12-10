@@ -8,7 +8,7 @@
 
 import { parseServerTimestamp } from "@oqtopus-team/pi-qdash/extensions/lib/connection/server-time.ts";
 
-import { FAKE_TASKS } from "./scenarios.ts";
+import { EMULATOR_TASKS } from "./scenarios.ts";
 
 export interface ApiConfig {
   baseUrl: string;
@@ -115,7 +115,7 @@ export const REQUIRED_PATHS = [
 ];
 
 /**
- * Establish, from the server's own answers, that the target is a fake deployment
+ * Establish, from the server's own answers, that the target is an emulator deployment
  * this harness may use. Every check must pass; a failed or unanswered check
  * blocks the run.
  */
@@ -160,7 +160,7 @@ export async function preflight(
     !add(
       "qid_format",
       /^\d{1,2}$/.test(qid) && Number(qid) < 16,
-      "the qubit id must be a qubit of the 16-qubit fake device, such as 4",
+      "the qubit id must be a qubit of the 16-qubit emulator device, such as 4",
     )
   )
     return result;
@@ -184,13 +184,13 @@ export async function preflight(
   const info = (openapi.info ?? {}) as Json;
   result.apiVersion = typeof info.version === "string" ? info.version : undefined;
 
-  const sources = await attempt("deployment_backend_fake", () =>
+  const sources = await attempt("deployment_backend_emulator", () =>
     api.get<Json>("/chips/config-sources"),
   );
   if (sources) {
     add(
-      "deployment_backend_fake",
-      sources.deployment_backend === "fake",
+      "deployment_backend_emulator",
+      sources.deployment_backend === "qubex_emulator",
       `chip configuration reports deployment backend ${String(sources.deployment_backend)}`,
     );
   }
@@ -200,35 +200,35 @@ export async function preflight(
   // in the enabled task-file catalog (TaskFileService.list_task_info(enabled_only=True)).
   // /task-files/backend-config reports get_default_backend() and the enabled tasks per backend;
   // /task-files/tasks lists the same catalog. Neither reads the legacy /tasks collection.
-  const backendConfig = await attempt("dispatch_backend_fake", () =>
+  const backendConfig = await attempt("dispatch_backend_emulator", () =>
     api.get<Json>("/task-files/backend-config"),
   );
   if (backendConfig) {
     const backend = backendConfig.default_backend;
     add(
-      "dispatch_backend_fake",
-      backend === "fake",
+      "dispatch_backend_emulator",
+      backend === "qubex_emulator",
       `agent dispatch uses the default backend ${String(backend)}`,
     );
-    const fake = ((backendConfig.backends ?? {}) as Json).fake as Json | undefined;
+    const emulator = ((backendConfig.backends ?? {}) as Json).qubex_emulator as Json | undefined;
     const enabled = new Set(
-      Array.isArray(fake?.tasks)
-        ? (fake.tasks as unknown[]).filter((name): name is string => typeof name === "string")
+      Array.isArray(emulator?.tasks)
+        ? (emulator.tasks as unknown[]).filter((name): name is string => typeof name === "string")
         : [],
     );
-    const absent = [...FAKE_TASKS].filter((name) => !enabled.has(name));
+    const absent = [...EMULATOR_TASKS].filter((name) => !enabled.has(name));
     add(
-      "fake_tasks_enabled",
-      fake !== undefined && absent.length === 0,
-      fake === undefined
-        ? "backend.yaml defines no fake backend"
+      "emulator_tasks_enabled",
+      emulator !== undefined && absent.length === 0,
+      emulator === undefined
+        ? "backend.yaml defines no qubex_emulator backend"
         : absent.length === 0
-          ? "every scenario task is enabled for the fake backend"
+          ? "every scenario task is enabled for the Qubex emulator backend"
           : `not enabled: ${absent.join(", ")}`,
     );
   }
-  const catalog = await attempt("fake_task_catalog", () =>
-    api.get<Json>("/task-files/tasks?backend=fake&enabled_only=true"),
+  const catalog = await attempt("emulator_task_catalog", () =>
+    api.get<Json>("/task-files/tasks?backend=qubex_emulator&enabled_only=true"),
   );
   if (catalog) {
     const listed = new Set(
@@ -236,12 +236,12 @@ export async function preflight(
         .filter((task) => task.enabled !== false && typeof task.name === "string")
         .map((task) => task.name as string),
     );
-    const absent = [...FAKE_TASKS].filter((name) => !listed.has(name));
+    const absent = [...EMULATOR_TASKS].filter((name) => !listed.has(name));
     add(
-      "fake_task_catalog",
+      "emulator_task_catalog",
       absent.length === 0,
       absent.length === 0
-        ? "every scenario task has an enabled fake task definition"
+        ? "every scenario task has an enabled emulator task definition"
         : `no enabled task definition: ${absent.join(", ")}`,
     );
   }
@@ -258,15 +258,15 @@ export async function preflight(
 }
 
 /**
- * Create the disposable chip with the `fake` preset. QDash accepts the preset only
- * on a fake deployment, so a created chip is a second, server-side proof.
+ * Create the disposable chip with the `qubex_emulator` preset. QDash accepts the preset only
+ * on an emulator deployment, so a created chip is a second, server-side proof.
  */
-export async function createFakeChip(api: QDashApi, chipId: string): Promise<Json> {
+export async function createEmulatorChip(api: QDashApi, chipId: string): Promise<Json> {
   return api.post("/chips", {
     chip_id: chipId,
     size: 16,
     topology_id: "square-lattice-mux-16",
-    config: { preset: "fake" },
+    config: { preset: "qubex_emulator" },
   });
 }
 
@@ -300,7 +300,7 @@ export async function waitForExecution(
   }
 }
 
-/** Run one prerequisite task on the fake backend and keep its outputs as the current calibration. */
+/** Run one prerequisite task on the Qubex emulator backend and keep its outputs as the current calibration. */
 export async function runSetupTask(
   api: QDashApi,
   chipId: string,
@@ -310,7 +310,7 @@ export async function runSetupTask(
   const response = await api.post<Json>(`/tasks/${encodeURIComponent(taskName)}/execute`, {
     chip_id: chipId,
     qid,
-    backend_name: "fake",
+    backend_name: "qubex_emulator",
     update_calibration_parameters: true,
   });
   return { executionId: String(response.execution_id) };

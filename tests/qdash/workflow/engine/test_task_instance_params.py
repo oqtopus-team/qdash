@@ -15,7 +15,7 @@ from qdash.workflow.engine.task_parameters import (
     should_update_calibration_parameters,
 )
 
-BACKEND = "fake"
+BACKEND = "qubex_emulator"
 TASK = "CheckRabi"
 
 

@@ -113,7 +113,8 @@ def test_generator_check_fails_when_a_task_source_changes(
     monkeypatch.setattr(sys, "argv", check)
     script.main()
 
-    (source / "fake/drift_probe.py").write_text(
+    (source / "drift").mkdir()
+    (source / "drift/drift_probe.py").write_text(
         'class DriftProbe:\n    name = "DriftProbeTask"\n    task_type = "qubit"\n',
         encoding="utf-8",
     )
@@ -125,7 +126,7 @@ def test_generator_check_fails_when_a_task_source_changes(
     script.main()
     monkeypatch.setattr(sys, "argv", [*check[:-1], "--output", str(output), "--check"])
     script.main()
-    names = {task["name"] for task in json.loads(output.read_text())["backends"]["fake"]}
+    names = {task["name"] for task in json.loads(output.read_text())["backends"]["drift"]}
     assert "DriftProbeTask" in names
 
 
@@ -157,10 +158,13 @@ def test_builtin_endpoints_serve_without_task_sources(builtin_only: None, test_c
 
     backends = test_client.get("/task-files/backends", headers=headers)
     assert backends.status_code == 200, backends.text
-    assert [backend["name"] for backend in backends.json()["backends"]] == ["fake", "qubex"]
+    assert [backend["name"] for backend in backends.json()["backends"]] == [
+        "qubex",
+        "qubex_emulator",
+    ]
 
     manifest = load_builtin_task_catalog()
-    for backend in ("fake", "qubex"):
+    for backend in ("qubex_emulator", "qubex"):
         response = test_client.get(
             "/task-files/tasks", params={"backend": backend}, headers=headers
         )
@@ -186,7 +190,7 @@ def test_builtin_task_names_need_no_task_sources(
     assert len(names) == len(load_builtin_task_catalog()["backends"]["qubex"])
 
 
-@pytest.mark.parametrize("backend", ["fake", "qubex"])
+@pytest.mark.parametrize("backend", ["qubex_emulator", "qubex"])
 def test_builtin_listing_matches_the_previous_generated_catalog_listing(
     no_task_directory: None, live_catalog: TaskCatalog, tmp_path: Path, backend: str
 ) -> None:
@@ -230,10 +234,12 @@ def test_builtin_qubex_listing_matches_a_source_scan(
     ]
 
 
-def test_builtin_fake_backend_includes_the_inherited_qubex_tasks(no_task_directory: None) -> None:
-    names = TaskFileService().task_names("fake")
+def test_builtin_emulator_backend_includes_the_inherited_qubex_tasks(
+    no_task_directory: None,
+) -> None:
+    names = TaskFileService().task_names("qubex_emulator")
 
-    assert "FakeBringUp" in names
+    assert "QubexEmulatorBringUp" in names
     assert {"CheckRabi", "CheckT1"} <= set(names)
 
 

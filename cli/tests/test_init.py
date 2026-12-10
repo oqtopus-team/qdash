@@ -21,7 +21,7 @@ def test_init_local_writes_files_with_generated_secrets(harness, tmp_path):
     assert _mode(target / ".env") == 0o600
     env = parse_env((target / ".env").read_text())
     assert env["ENV"] == "site"
-    assert env["DEFAULT_BACKEND"] == "fake"
+    assert env["DEFAULT_BACKEND"] == "qubex_emulator"
     assert env["UI_PORT"] == "5714"
     assert env["MONGO_VERSION"] == "9.0.8"
     assert "change-me" not in (target / ".env").read_text()
@@ -103,11 +103,11 @@ def test_init_rejects_unknown_profile(harness, tmp_path):
 
 def test_init_interactive_prompts(harness, tmp_path):
     harness.is_tty = True
-    harness.input = "lab\nbogus\nfake\n0\n9000\n\n2.0.0\nroot-admin\nagent\n"
+    harness.input = "lab\nbogus\nqubex_emulator\n0\n9000\n\n2.0.0\nroot-admin\nagent\n"
     assert harness("init", str(tmp_path)) == 0
     env = parse_env((tmp_path / ".env").read_text())
     assert env["ENV"] == "lab"
-    assert env["DEFAULT_BACKEND"] == "fake"
+    assert env["DEFAULT_BACKEND"] == "qubex_emulator"
     assert env["UI_PORT"] == "9000"
     assert env["CLIENT_URL"] == "http://localhost:${UI_PORT}"
     assert env["QDASH_VERSION"] == "2.0.0"

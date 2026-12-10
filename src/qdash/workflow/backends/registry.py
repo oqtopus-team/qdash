@@ -2,17 +2,15 @@
 
 QDash owns the :class:`BaseBackend` contract; this module decides which
 implementations may stand behind a backend name. Every backend is loaded from
-an ``"<module>:<attribute>"`` adapter reference, taken from these sources in
-increasing precedence:
+an ``"<module>:<attribute>"`` adapter reference; QDash core builds in no backend.
+The sources, in increasing precedence, are:
 
-1. The built-in default for ``fake``.
-2. ``qdash.backends`` entry points of installed packages, named after the
+1. ``qdash.backends`` entry points of installed packages, named after the
    backend, such as
    ``qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"``.
-   The default workspace plugin ``qdash-qubex`` provides ``qubex`` this way.
-   An entry point may not claim a built-in name, and two entry points may not
-   claim the same name.
-3. An explicit ``adapter`` under ``backends.<name>`` in
+   The workspace plugins shipped with QDash provide their backends this way.
+   Two entry points may not claim the same name.
+2. An explicit ``adapter`` under ``backends.<name>`` in
    ``config/app/backend.yaml``, or an in-process :func:`register_backend`
    call. Either replaces an entry point of the same name, so a deployment can
    always override an installed package. ``backend.yaml`` and
@@ -58,22 +56,6 @@ ENTRY_POINT_GROUP: Final = "qdash.backends"
 """The entry point group through which an installed package provides backends."""
 
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
-
-# Adapters for the built-in names when backend.yaml gives none. Each module is
-# imported when its backend is created, not when this registry is imported.
-_DEFAULT_ADAPTER_SPECS: Final[Mapping[str, str]] = {
-    "fake": "qdash.workflow.backends.fake:FakeBackend",
-}
-
-# Replaces an ImportError raised while loading or constructing an adapter whose
-# dependency is an optional install. qdash-qubex installs without the qubex library
-# unless its backend extra (qdash-workflow's qubex extra) is selected.
-_MISSING_DEPENDENCY_HINTS: Final[Mapping[str, str]] = {
-    "qdash_qubex.backend:QubexBackend": (
-        "QubexBackend is not available. Did you install qubex? "
-        "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
-    ),
-}
 
 _MUX_MAPPING_PARAMETER: Final = "mux_mapping"
 _KEYWORD_PARAMETER_KINDS: Final = frozenset(
@@ -190,14 +172,10 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
     Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``
     or by installing a package with a ``qdash.backends`` entry point; this is for
     tests and code that embeds QDash. A registration replaces an entry point of
-    the same name. The built-in names are configured only through
-    ``backend.yaml``, and an existing registration is replaced only with
+    the same name, and an existing registration is replaced only with
     ``overwrite=True``.
     """
     validate_backend_name(name)
-    if name in _DEFAULT_ADAPTER_SPECS:
-        msg = f"Backend {name!r} is built in; set its adapter in backend.yaml instead"
-        raise BackendRegistrationError(msg)
     factory = validate_backend_target(name, target)
     with _registry_lock:
         if name in _registered and not overwrite:
@@ -248,10 +226,6 @@ def _entry_point_sources() -> dict[str, _BackendSource]:
         claims[name].append(entry_point)
     sources: dict[str, _BackendSource] = {}
     for name, claimants in claims.items():
-        if name in _DEFAULT_ADAPTER_SPECS:
-            origin = _entry_point_origin(claimants[0])
-            msg = f"Backend {name!r} is built in; the {origin} cannot claim it"
-            raise BackendRegistrationError(msg)
         if len(claimants) > 1:
             listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
             msg = f"Backend {name!r} is claimed by several entry points: {listed}"
@@ -263,16 +237,12 @@ def _entry_point_sources() -> dict[str, _BackendSource]:
 def _backend_sources() -> dict[str, _BackendSource]:
     """Collect every backend source, rejecting conflicting names.
 
-    ``qdash.backends`` entry points add names beside the built-in defaults.
-    ``backend.yaml`` adapters and ``register_backend()`` targets replace both,
-    and must not claim the same name as each other. Adapters are parsed here but
-    imported only when their backend is created.
+    ``backend.yaml`` adapters and ``register_backend()`` targets replace
+    ``qdash.backends`` entry points, and must not claim the same name as each
+    other. Adapters are parsed here but imported only when their backend is
+    created.
     """
-    sources = {
-        name: _adapter_source(name, adapter, f"default adapter {adapter!r}")
-        for name, adapter in _DEFAULT_ADAPTER_SPECS.items()
-    }
-    sources.update(_entry_point_sources())
+    sources = _entry_point_sources()
     with _registry_lock:
         registered = dict(_registered)
     for name, factory in registered.items():
@@ -291,11 +261,11 @@ def _backend_sources() -> dict[str, _BackendSource]:
 
 
 def _ordered_names(sources: Mapping[str, _BackendSource]) -> tuple[str, ...]:
-    return (*_DEFAULT_ADAPTER_SPECS, *sorted(sources.keys() - _DEFAULT_ADAPTER_SPECS.keys()))
+    return tuple(sorted(sources))
 
 
 def available_backends() -> tuple[str, ...]:
-    """Return the built-in backend names followed by the other backend names in order."""
+    """Return the name of every discovered backend, in alphabetical order."""
     return _ordered_names(_backend_sources())
 
 
@@ -364,7 +334,9 @@ def build_backend(
     """Create the backend registered as ``name``.
 
     The target is called with ``config``, plus ``mux_mapping`` when it declares
-    a ``mux_mapping`` parameter, as ``QubexBackend`` does.
+    a ``mux_mapping`` parameter. An ``ImportError`` from loading or calling the
+    target propagates unchanged; a plugin with an optional dependency raises its
+    own install guidance.
     """
     # Every source is collected, so a conflicting configuration fails loudly
     # even when an unrelated backend is selected.
@@ -374,13 +346,7 @@ def build_backend(
         available = ", ".join(repr(n) for n in _ordered_names(sources))
         msg = f"Unsupported BACKEND: {name!r}. Available backends: {available}."
         raise ValueError(msg)
-    hint = _MISSING_DEPENDENCY_HINTS.get(str(source.adapter)) if source.adapter else None
-    try:
-        instance = _instantiate(source, config, mux_mapping)
-    except ImportError as e:
-        if hint is None:
-            raise
-        raise ImportError(hint) from e
+    instance = _instantiate(source, config, mux_mapping)
     if not isinstance(instance, BaseBackend):
         msg = (
             f"Backend {name!r} factory from {source.origin} returned "

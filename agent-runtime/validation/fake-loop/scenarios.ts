@@ -1,5 +1,5 @@
 /**
- * Scenario fixtures of the fake-backend agent loop validation.
+ * Scenario fixtures of the Qubex emulator agent loop validation.
  *
  * Each scenario is a natural-language request to the real model in pi, the
  * approvals the harness gives as the human in the loop, and what QDash's records
@@ -21,7 +21,7 @@ export type ScenarioId = (typeof SCENARIO_IDS)[number];
 
 /** The prerequisite chain the harness runs once on the disposable chip (`--setup`). */
 export const SETUP_TASKS = [
-  "FakeBringUp",
+  "QubexEmulatorBringUp",
   "CheckChevron",
   "CheckRabi",
   "CreateHPIPulse",
@@ -29,9 +29,9 @@ export const SETUP_TASKS = [
   "CheckT1",
 ] as const;
 
-/** Tasks the fake backend supports; a scenario never asks for anything else. */
-export const FAKE_TASKS = new Set([
-  "FakeBringUp",
+/** Tasks the Qubex emulator backend supports; a scenario never asks for anything else. */
+export const EMULATOR_TASKS = new Set([
+  "QubexEmulatorBringUp",
   "CheckChevron",
   "CheckRabi",
   "CreateHPIPulse",
@@ -61,7 +61,7 @@ export interface UpdateGrantPlan {
 /**
  * A pipeline run the user approves (`qdash_run_pipeline`). Only a spec whose targets are
  * exactly the selected qubit, whose every step names its tasks explicitly within `tasks`, on
- * the default (fake) backend, recorded in a calibration session this scenario created. A call
+ * the default (qubex_emulator) backend, recorded in a calibration session this scenario created. A call
  * that names a stored plan (`planId`) is judged by the plan the harness reads from QDash and
  * the dialog shows, under the same bounds.
  */
@@ -168,7 +168,7 @@ export interface Scenario {
   prompt: (target: ScenarioTarget) => string;
   approvals: ApprovalPlan;
   expect: ScenarioExpectation;
-  /** Arm the fake backend's validation fault for this task on the scenario qubit. */
+  /** Arm the Qubex emulator backend's validation fault for this task on the scenario qubit. */
   fault?: { taskName: string };
   continuation?: ContinuationPlan;
   /**

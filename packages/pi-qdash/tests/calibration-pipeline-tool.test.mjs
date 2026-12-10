@@ -236,16 +236,16 @@ test("plan reports problems without throwing and passes an explicit chip and bac
         valid: false,
         problems: [
           { path: "targets.qids[1]", message: "qubit '9' is not on chip 16Q" },
-          { path: "steps[2].tasks[0]", message: "task 'Nope' is not available on backend 'fake'" },
+          { path: "steps[2].tasks[0]", message: "task 'Nope' is not available on backend 'qubex_emulator'" },
         ],
       };
     },
   });
   const result = await tools
     .get("qdash_plan_pipeline")
-    .execute("t", { chipId: "16Q", backendName: "fake", spec: SPEC });
+    .execute("t", { chipId: "16Q", backendName: "qubex_emulator", spec: SPEC });
 
-  assert.deepEqual(calls, [{ chip_id: "16Q", spec: SPEC, backend_name: "fake" }]);
+  assert.deepEqual(calls, [{ chip_id: "16Q", spec: SPEC, backend_name: "qubex_emulator" }]);
   assert.equal(result.details.valid, false);
   assert.equal(result.details.problemCount, 2);
   assert.match(result.content[0].text, /Not valid: 2 problems/);
@@ -430,7 +430,13 @@ test("without a project every tool keeps the server's default: the run is still 
       },
       async getCalibrationPipelineCatalog(params) {
         calls.push(params);
-        return { backend_name: "fake", step_types: [], one_qubit_execution_modes: [], tasks: {}, spec_schema: {} };
+        return {
+          backend_name: "qubex_emulator",
+          step_types: [],
+          one_qubit_execution_modes: [],
+          tasks: {},
+          spec_schema: {},
+        };
       },
     },
     "64Qv3",
@@ -648,9 +654,15 @@ test("catalog shows declared task documentation and expands the requested tasks"
 });
 
 test("formatting helpers cover the edge cases", () => {
-  assert.match(formatPipelinePlan({ valid: true, backend_name: "fake", steps: [] }, "X"), /Pipeline on chip X/);
   assert.match(
-    formatPipelinePlan({ valid: true, backend_name: "fake", targets: { mux_ids: [0, 1], exclude_qids: ["5"] } }, "X"),
+    formatPipelinePlan({ valid: true, backend_name: "qubex_emulator", steps: [] }, "X"),
+    /Pipeline on chip X/,
+  );
+  assert.match(
+    formatPipelinePlan(
+      { valid: true, backend_name: "qubex_emulator", targets: { mux_ids: [0, 1], exclude_qids: ["5"] } },
+      "X",
+    ),
     /Targets: MUX 0, 1 \(excluding 5\)/,
   );
   assert.equal(problemsFromError(new Error("x")), null);
@@ -799,7 +811,7 @@ test("a pipeline does not run when a full page of paused sessions hides older on
 
 test("catalog with taskNames lists each task's declared inputs and outputs with units", async () => {
   const catalog = {
-    backend_name: "fake",
+    backend_name: "qubex_emulator",
     step_types: [],
     one_qubit_execution_modes: [],
     tasks: { qubit: ["CheckChevron"] },
@@ -855,7 +867,7 @@ test("catalog with taskNames lists each task's declared inputs and outputs with 
   const text = (
     await withTasks.get("qdash_get_pipeline_catalog").execute("t", { taskNames: ["CheckChevron", "CheckMissing"] })
   ).content[0].text;
-  assert.deepEqual(backends, ["fake"]);
+  assert.deepEqual(backends, ["qubex_emulator"]);
   assert.match(
     text,
     /Declared task parameters \(names and units as QDash stores them\):\n- CheckChevron\n  Inputs: control_frequency \(GHz\), readout_amplitude \(a\.u\.\), shots\n  Outputs: control_amplitude \(a\.u\.\), qubit_frequency \(GHz\)\n- CheckMissing: not in this backend's task list/,

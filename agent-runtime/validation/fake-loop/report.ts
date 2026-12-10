@@ -59,7 +59,7 @@ export interface ValidationReport {
 }
 
 export const NOT_VALIDATED = [
-  "Real hardware: every measurement ran on the fake backend's simulator.",
+  "Real hardware: every measurement ran on the Qubex emulator's simulator.",
   "Scientific accuracy: the simulator's values are not physical measurements, and no check judges whether a fitted value is correct.",
   "External Slack delivery: the report records the intervention's notification status only.",
   "The QDash web Agent host: this harness drives the pi CLI host. The web host runs the same pi-qdash tools, so a pipeline it starts reports the same client-reported origin, but its chat, approval cards, and the web Execution pages are not exercised.",

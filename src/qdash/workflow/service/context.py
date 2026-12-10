@@ -176,7 +176,7 @@ def resolve_calib_context(
         username: User the run is attributed to.
         chip_id: Chip to calibrate.
         project_id: Project of the run. Defaults to the user's default project.
-        backend: Backend to run on, such as ``"fake"``. Defaults to the
+        backend: Backend to run on, such as ``"qubex_emulator"``. Defaults to the
             configured default backend.
 
     Raises:

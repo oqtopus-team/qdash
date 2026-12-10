@@ -18,7 +18,7 @@ export interface FlowTemplateWithCode {
   description: string;
   /** Template category */
   category: string;
-  /** Backend the template's tasks run on, e.g. qubex or fake */
+  /** Backend the template's tasks run on, e.g. qubex or qubex_emulator */
   backend: string;
   /** Python filename */
   filename: string;

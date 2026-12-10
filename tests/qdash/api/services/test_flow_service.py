@@ -694,7 +694,7 @@ async def test_execute_single_task_supports_quick_run_without_snapshot(
         username="operator",
         project_id="project-1",
         execution_name="quick-run:CheckRabi",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         task_run_parameters=task_run_parameters,
         update_calibration_parameters=False,
         update_params=False,
@@ -702,7 +702,7 @@ async def test_execute_single_task_supports_quick_run_without_snapshot(
 
     parameters = coordinator.run_calls[0]["parameters"]
     assert parameters["source_execution_id"] is None
-    assert parameters["backend_name"] == "fake"
+    assert parameters["backend_name"] == "qubex_emulator"
     assert parameters["task_run_parameters"] == task_run_parameters
     assert parameters["update_calibration_parameters"] is False
     assert parameters["update_params"] is False

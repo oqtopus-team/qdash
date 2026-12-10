@@ -23,6 +23,9 @@ QDash install includes. It provides the `qubex` backend, its manifest, and the Q
 the same three entry points as any other plugin, with the same `backend/` and `tasks/` layout. Its
 base install holds only the modules the API imports, and its `backend` extra adds the `qubex`
 library; see [The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
+`plugins/qdash-qubex-emulator/` provides the `qubex_emulator` backend the same way and reuses the
+Qubex tasks; see
+[The Qubex emulator plugin](/developer-guide/workflow/engine-architecture/#the-qubex-emulator-plugin).
 
 ## How QDash loads a plugin
 
@@ -356,10 +359,9 @@ my_backend = "my_lab.manifest:MANIFEST"
 | `mux_mapping_validator`, `mux_layout_requirement` | Reject MUX layouts the backend cannot drive, and explain the rule |
 | `source_dependencies` | Installed packages the Agent may read source from |
 
-The built-in `fake` manifest cannot be claimed by an entry point, and two entry points cannot
-claim one backend, so a plugin cannot claim `qubex` beside `qdash-qubex`; the API reports either
-case with the declaring distribution. Install
-the plugin in the API's environment so the API finds the entry point.
+QDash core builds in no manifest. Two entry points cannot claim one backend, so a plugin cannot
+claim `qubex` beside `qdash-qubex`; the API reports the conflict with the declaring
+distributions. Install the plugin in the API's environment so the API finds the entry point.
 
 ## Test the plugin
 

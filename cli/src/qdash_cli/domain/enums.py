@@ -4,10 +4,10 @@ from enum import IntEnum, StrEnum
 
 
 class Backend(StrEnum):
-    """The device backend: qubex for hardware, fake for the virtual device."""
+    """The device backend: qubex for hardware, qubex_emulator for the virtual device."""
 
-    FAKE = "fake"
     QUBEX = "qubex"
+    QUBEX_EMULATOR = "qubex_emulator"
 
 
 class Profile(StrEnum):

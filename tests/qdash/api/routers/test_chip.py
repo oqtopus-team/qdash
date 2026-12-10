@@ -466,7 +466,7 @@ class TestChipRouter:
     def test_list_chip_config_sources_offers_no_preset_on_hardware_backend(
         self, test_client, test_project, auth_headers, monkeypatch
     ):
-        """The fake preset stays hidden unless the deployment backend is fake."""
+        """The emulator preset stays hidden unless the deployment backend is qubex_emulator."""
         monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
         response = test_client.get("/chips/config-sources", headers=auth_headers)
 
@@ -494,34 +494,34 @@ class TestChipRouter:
         assert not (config_tree / "lab_chip").exists()
         assert ChipDocument.find_one({"chip_id": "lab_chip"}).run() is not None
 
-    def test_list_chip_config_sources_offers_fake_preset_on_fake_backend(
+    def test_list_chip_config_sources_offers_emulator_preset_on_emulator_backend(
         self, test_client, test_project, auth_headers, monkeypatch
     ):
-        monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
         response = test_client.get("/chips/config-sources", headers=auth_headers)
 
         assert response.status_code == 200
         body = response.json()
-        assert body["deployment_backend"] == "fake"
+        assert body["deployment_backend"] == "qubex_emulator"
         [preset] = body["presets"]
-        assert preset["preset_id"] == "fake"
+        assert preset["preset_id"] == "qubex_emulator"
         assert preset["topology_id"] == "square-lattice-mux-16"
         assert preset["n_qubits"] == 16
         assert preset["mux_count"] == 4
-        assert preset["workflow_template_id"] == "fake_calibration"
+        assert preset["workflow_template_id"] == "qubex_emulator_calibration"
 
-    def test_create_chip_with_fake_preset(
+    def test_create_chip_with_emulator_preset(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch
     ):
-        monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
         response = test_client.post(
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-16q",
+                "chip_id": "emu-16q",
                 "size": 16,
                 "topology_id": "square-lattice-mux-16",
-                "config": {"preset": "fake"},
+                "config": {"preset": "qubex_emulator"},
             },
         )
 
@@ -530,14 +530,14 @@ class TestChipRouter:
         assert data["topology_id"] == "square-lattice-mux-16"
         assert data["size"] == 16
         assert data["config"]["status"] == "created"
-        assert data["config"]["preset"] == "fake"
-        wiring = yaml.safe_load((config_tree / "fake-16q/config/wiring.yaml").read_text())
-        assert [row["mux"] for row in wiring["fake-16q"]] == list(range(4))
+        assert data["config"]["preset"] == "qubex_emulator"
+        wiring = yaml.safe_load((config_tree / "emu-16q/config/wiring.yaml").read_text())
+        assert [row["mux"] for row in wiring["emu-16q"]] == list(range(4))
         assert (
-            QubitDocument.find({"project_id": "test_project", "chip_id": "fake-16q"}).count() == 16
+            QubitDocument.find({"project_id": "test_project", "chip_id": "emu-16q"}).count() == 16
         )
 
-    def test_create_chip_with_fake_preset_on_hardware_backend_is_rejected(
+    def test_create_chip_with_emulator_preset_on_hardware_backend_is_rejected(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch
     ):
         monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
@@ -545,60 +545,60 @@ class TestChipRouter:
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-16q",
+                "chip_id": "emu-16q",
                 "size": 16,
                 "topology_id": "square-lattice-mux-16",
-                "config": {"preset": "fake"},
+                "config": {"preset": "qubex_emulator"},
             },
         )
 
         assert response.status_code == 400
         assert "deployment backend" in response.json()["detail"]
-        assert not (config_tree / "fake-16q").exists()
-        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
+        assert not (config_tree / "emu-16q").exists()
+        assert ChipDocument.find_one({"chip_id": "emu-16q"}).run() is None
 
     @pytest.mark.parametrize(
         ("size", "topology_id"),
         [(16, "square-lattice-mux-16-x"), (64, "square-lattice-mux-64"), (144, None)],
     )
-    def test_create_chip_with_fake_preset_needs_preset_topology(
+    def test_create_chip_with_emulator_preset_needs_preset_topology(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch, size, topology_id
     ):
-        monkeypatch.setenv("DEFAULT_BACKEND", "fake")
-        payload = {"chip_id": "fake-chip", "size": size, "config": {"preset": "fake"}}
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
+        payload = {"chip_id": "emu-chip", "size": size, "config": {"preset": "qubex_emulator"}}
         if topology_id:
             payload["topology_id"] = topology_id
         response = test_client.post("/chips", headers=auth_headers, json=payload)
 
         assert response.status_code == 400
-        assert not (config_tree / "fake-chip").exists()
-        assert ChipDocument.find_one({"chip_id": "fake-chip"}).run() is None
+        assert not (config_tree / "emu-chip").exists()
+        assert ChipDocument.find_one({"chip_id": "emu-chip"}).run() is None
 
-    def test_create_chip_with_fake_preset_without_config_tree_is_rejected(
+    def test_create_chip_with_emulator_preset_without_config_tree_is_rejected(
         self, test_client, test_project, auth_headers, monkeypatch, tmp_path
     ):
-        """A fake chip is never created without its configuration."""
+        """An emulator chip is never created without its configuration."""
         from qdash.api.dependencies import get_chip_config_scaffolder
         from qdash.api.main import app
         from qdash.api.services.chip import ChipConfigScaffolder
 
-        monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
         app.dependency_overrides[get_chip_config_scaffolder] = lambda: ChipConfigScaffolder(
             config_base=tmp_path / "missing"
         )
         try:
             sources = test_client.get("/chips/config-sources", headers=auth_headers).json()
             assert sources["available"] is False
-            assert [preset["preset_id"] for preset in sources["presets"]] == ["fake"]
+            assert [preset["preset_id"] for preset in sources["presets"]] == ["qubex_emulator"]
 
             response = test_client.post(
                 "/chips",
                 headers=auth_headers,
                 json={
-                    "chip_id": "fake-16q",
+                    "chip_id": "emu-16q",
                     "size": 16,
                     "topology_id": "square-lattice-mux-16",
-                    "config": {"preset": "fake"},
+                    "config": {"preset": "qubex_emulator"},
                 },
             )
         finally:
@@ -606,28 +606,28 @@ class TestChipRouter:
 
         assert response.status_code == 400
         assert "No Qubex configuration tree is mounted" in response.json()["detail"]
-        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
+        assert ChipDocument.find_one({"chip_id": "emu-16q"}).run() is None
 
     @pytest.mark.parametrize(
         "config",
         [
-            {"preset": "fake", "source_system_id": "64Qv3"},
-            {"preset": "fake", "backend": "quel1"},
-            {"preset": "fake", "create": False},
+            {"preset": "qubex_emulator", "source_system_id": "64Qv3"},
+            {"preset": "qubex_emulator", "backend": "quel1"},
+            {"preset": "qubex_emulator", "create": False},
         ],
     )
     def test_create_chip_rejects_preset_combined_with_other_options(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch, config
     ):
-        monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
         response = test_client.post(
             "/chips",
             headers=auth_headers,
-            json={"chip_id": "fake-16q", "size": 16, "config": config},
+            json={"chip_id": "emu-16q", "size": 16, "config": config},
         )
 
         assert response.status_code == 422
-        assert not (config_tree / "fake-16q").exists()
+        assert not (config_tree / "emu-16q").exists()
 
     def test_create_chip_invalid_size(self, test_client, test_project, auth_headers):
         """Test creating a chip with invalid size returns 400."""

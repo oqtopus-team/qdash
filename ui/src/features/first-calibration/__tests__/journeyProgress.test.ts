@@ -12,17 +12,17 @@ import {
 import type { JourneyState } from "@/lib/firstCalibrationJourney";
 import type { ExecutionResponseDetail, Task } from "@/schemas";
 
-const FAKE: ChipSetupMode = {
-  kind: "fake",
+const EMULATOR: ChipSetupMode = {
+  kind: "qubex_emulator",
   configAvailable: true,
   preset: {
-    preset_id: "fake",
-    name: "Virtual fake device",
+    preset_id: "qubex_emulator",
+    name: "Virtual Qubex emulator device",
     description: "",
     topology_id: "square-lattice-mux-64",
     n_qubits: 64,
     mux_count: 16,
-    workflow_template_id: "fake_calibration",
+    workflow_template_id: "qubex_emulator_calibration",
   },
 };
 const HARDWARE: ChipSetupMode = { kind: "hardware" };
@@ -53,7 +53,7 @@ function execution(status: string, tasks: Partial<Task>[], message = ""): Execut
 
 function server(overrides: Partial<JourneyServerState> = {}): JourneyServerState {
   return {
-    setup: FAKE,
+    setup: EMULATOR,
     chipIds: new Set(["chip-a"]),
     chipsFailed: false,
     flow: { status: "ready", data: { chipId: "chip-a" } },
@@ -70,7 +70,7 @@ describe("deriveJourneyProgress", () => {
       pending: true,
       issue: null,
     });
-    expect(journeyNextAction(state, { ...progress, pending: true }, FAKE)).not.toBeNull();
+    expect(journeyNextAction(state, { ...progress, pending: true }, EMULATOR)).not.toBeNull();
   });
 
   it("sends a journey without a chip to chip creation", () => {
@@ -79,17 +79,17 @@ describe("deriveJourneyProgress", () => {
       server(),
     );
     expect(progress.stage).toBe("chip");
-    expect(journeyNextAction(state, progress, FAKE)?.href).toBe("/chip?journey=create-chip");
+    expect(journeyNextAction(state, progress, EMULATOR)?.href).toBe("/chip?journey=create-chip");
   });
 
-  it("opens the fake calibration template for the journey's chip", () => {
+  it("opens the emulator calibration template for the journey's chip", () => {
     const progress = deriveJourneyProgress(
       { ...state, flowName: null, executionId: null },
       server(),
     );
     expect(progress.stage).toBe("flow");
-    expect(journeyNextAction(state, progress, FAKE)?.href).toBe(
-      "/workflow/new?backend=fake&template=fake_calibration&chip_id=chip-a&journey=first-calibration",
+    expect(journeyNextAction(state, progress, EMULATOR)?.href).toBe(
+      "/workflow/new?backend=qubex_emulator&template=qubex_emulator_calibration&chip_id=chip-a&journey=first-calibration",
     );
   });
 
@@ -143,7 +143,9 @@ describe("deriveJourneyProgress", () => {
       issue: null,
       tasks: { done: 1, total: 2, current: "CheckT2Echo" },
     });
-    expect(journeyNextAction(state, progress, FAKE)?.href).toBe("/execution/chip-a/20261105-001");
+    expect(journeyNextAction(state, progress, EMULATOR)?.href).toBe(
+      "/execution/chip-a/20261105-001",
+    );
   });
 
   it.each([
@@ -166,7 +168,7 @@ describe("deriveJourneyProgress", () => {
     expect(progress.stage).toBe("progress");
     expect(progress.issue).toEqual(issue);
     expect(progress.recommendedResult).toBeNull();
-    expect(journeyNextAction(state, progress, FAKE)).toEqual({
+    expect(journeyNextAction(state, progress, EMULATOR)).toEqual({
       label: "Run again",
       href: "/workflow/first_calibration",
     });
@@ -224,7 +226,7 @@ describe("deriveJourneyProgress", () => {
       name: "CheckT1",
       hasFigure: true,
     });
-    expect(journeyNextAction(state, progress, FAKE)?.href).toBe("/task-results/t1");
+    expect(journeyNextAction(state, progress, EMULATOR)?.href).toBe("/task-results/t1");
   });
 
   it("falls back to a completed result without figures", () => {
@@ -280,15 +282,15 @@ describe("deriveJourneyProgress", () => {
     expect(
       journeyNextAction({ ...chosen, hardwareConfirmedChipId: "chip-a" }, progress, HARDWARE)?.href,
     ).toBe("/workflow/new?chip_id=chip-a&journey=first-calibration");
-    expect(journeyShowsHardwareReadiness(chosen, progress, FAKE)).toBe(false);
+    expect(journeyShowsHardwareReadiness(chosen, progress, EMULATOR)).toBe(false);
   });
 
   it.each([
     ["an unknown deployment", { kind: "pending", failed: false } as ChipSetupMode],
     ["a failed deployment check", { kind: "pending", failed: true } as ChipSetupMode],
     [
-      "a fake deployment without its preset",
-      { kind: "fake", preset: null, configAvailable: true } as ChipSetupMode,
+      "an emulator deployment without its preset",
+      { kind: "qubex_emulator", preset: null, configAvailable: true } as ChipSetupMode,
     ],
   ])("never guesses the editor path for %s", (_label, setup) => {
     const chosen = { ...state, flowName: null, executionId: null };

@@ -41,7 +41,7 @@ def test_ls_table_lists_only_qdash_installations(harness, host):
         "lab-a",
         "running(9)",
         "latest",
-        "fake",
+        "qubex_emulator",
         "5714",
         str(host / "lab-a"),
     ]
@@ -58,7 +58,7 @@ def test_ls_json(harness, host):
         "name": "lab-b",
         "status": "exited(9)",
         "version": "latest",
-        "backend": "fake",
+        "backend": "qubex_emulator",
         "port": "5715",
         "directory": str(host / "lab-b"),
     }

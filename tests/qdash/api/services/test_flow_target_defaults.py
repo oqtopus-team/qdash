@@ -42,7 +42,7 @@ def test_service_construction_does_not_declare_targets():
 def test_from_context_services_are_recognized():
     code = """
 def run(qids=["7"]):
-    cal = CalibService.from_context(resolve_calib_context("u", "c", backend="fake"))
+    cal = CalibService.from_context(resolve_calib_context("u", "c", backend="qubex_emulator"))
     cal.run(QubitTargets(qids), steps=[])
 """
     result = resolve_target_defaults(code, "run", {})

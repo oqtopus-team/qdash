@@ -41,13 +41,30 @@ if TYPE_CHECKING:
     from qdash.repository.protocols import CalibrationNoteRepository
     from qdash.workflow.engine.config import CalibConfig
 
+MISSING_QUBEX_MESSAGE = (
+    "QubexBackend is not available. Did you install qubex? "
+    "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
+)
+
+
+def _require_qubex() -> None:
+    """Raise ImportError with install guidance when the qubex library is missing.
+
+    qdash-qubex installs without qubex unless its backend extra is selected, so the
+    backend checks for the library when it is constructed instead of when it is imported.
+    """
+    try:
+        import qubex  # noqa: F401
+    except ImportError as err:
+        raise ImportError(MISSING_QUBEX_MESSAGE) from err
+
 
 class QubexBackend(BaseBackend):
     """Backend management for Qubex experiments."""
 
     name: str = "qubex"
-    # Fake tasks run on Qubex-compatible sessions and persist their outputs the same way.
-    supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "fake")
+    # Qubex emulator tasks run on Qubex-compatible sessions and persist their outputs the same way.
+    supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
     requires_mux_mapping: ClassVar[bool] = True
 
     @override
@@ -134,13 +151,15 @@ class QubexBackend(BaseBackend):
 
         Raises
         ------
+        ImportError
+            If the ``qubex`` library is not installed; the message names the
+            extra that installs it.
         MuxMappingError
             If ``mux_mapping`` places a qubit in a MUX or slot that Qubex
             does not drive.
 
         """
-        # Fail construction with ImportError when qubex is not installed.
-        from qubex import Experiment  # noqa: F401
+        _require_qubex()
 
         self._config = config
         self._exp: Experiment | None = None

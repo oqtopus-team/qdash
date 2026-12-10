@@ -1715,16 +1715,16 @@ class Backend(StrEnum):
 
 class PresetEnum(StrEnum):
     """
-    Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
     """
 
-    fake = "fake"
+    qubex_emulator = "qubex_emulator"
 
 
 class Preset(RootModel[PresetEnum | None]):
     root: Annotated[PresetEnum | None, Field(title="Preset")] = None
     """
-    Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
     """
 
 
@@ -1747,7 +1747,7 @@ class ChipConfigOptions(BaseModel):
     """
     preset: Annotated[Preset | None, Field(title="Preset")] = None
     """
-    Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
     """
 
 
@@ -3273,7 +3273,7 @@ class FlowTemplate(BaseModel):
     """
     backend: Annotated[str, Field(title="Backend")]
     """
-    Backend the template's tasks run on, e.g. qubex or fake
+    Backend the template's tasks run on, e.g. qubex or qubex_emulator
     """
     filename: Annotated[str, Field(title="Filename")]
     """
@@ -3308,7 +3308,7 @@ class FlowTemplateWithCode(BaseModel):
     """
     backend: Annotated[str, Field(title="Backend")]
     """
-    Backend the template's tasks run on, e.g. qubex or fake
+    Backend the template's tasks run on, e.g. qubex or qubex_emulator
     """
     filename: Annotated[str, Field(title="Filename")]
     """
@@ -4133,11 +4133,11 @@ class ListConfigSourcesResponse(BaseModel):
     sources: Annotated[list[ConfigSourceResponse], Field(title="Sources")]
     deployment_backend: Annotated[str | None, Field(title="Deployment Backend")] = None
     """
-    Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake
+    Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator
     """
     presets: Annotated[list[ConfigPresetResponse] | None, Field(title="Presets")] = None
     """
-    Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend
+    Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend
     """
 
 

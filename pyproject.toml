@@ -20,6 +20,8 @@ dependencies = [
     # The default workspace plugin: the qubex backend manifest, configuration tree rules and
     # calibration tasks. The worker adds its backend extra (qdash-workflow's qubex extra).
     "qdash-qubex",
+    # The Qubex emulator backend: its manifest, virtual device, simulator and seed task.
+    "qdash-qubex-emulator",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
@@ -45,6 +47,7 @@ src = [
     "sdks/python/src",
     "sdks/plugin-python/src",
     "plugins/qdash-qubex/src",
+    "plugins/qdash-qubex-emulator/src",
     "cli/src",
 ]
 target-version = "py311"
@@ -172,6 +175,7 @@ extra-paths = [
     "sdks/python/src",
     "sdks/plugin-python/src",
     "plugins/qdash-qubex/src",
+    "plugins/qdash-qubex-emulator/src",
 ]
 
 [tool.ty.rules]
@@ -188,7 +192,6 @@ exclude = [
     "scripts",
     "docs",
     "src/qdash/api/metric_runtime/templates",
-    "src/qdash/workflow/backends/fake/fake_qubex",
 ]
 
 # Fern's generated client is type checked, without the compatibility diagnostics its
@@ -273,6 +276,7 @@ source = [
     "sdks/python/src/qdash/sdk",
     "sdks/plugin-python/src/qdash/plugin_sdk",
     "plugins/qdash-qubex/src/qdash_qubex",
+    "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator",
 ]
 omit = [
     # Data models - primarily type definitions
@@ -331,6 +335,7 @@ dev = [
 members = [
     "clients/python",
     "plugins/qdash-qubex",
+    "plugins/qdash-qubex-emulator",
     "sdks/plugin-python",
     "sdks/python",
     "src/qdash/api",
@@ -345,5 +350,6 @@ qdash-api = { workspace = true }
 qdash-client = { workspace = true }
 qdash-plugin-sdk = { workspace = true }
 qdash-qubex = { workspace = true }
+qdash-qubex-emulator = { workspace = true }
 qdash-sdk = { workspace = true }
 qubex = { git = "https://github.com/amachino/qubex.git", branch = "develop" }

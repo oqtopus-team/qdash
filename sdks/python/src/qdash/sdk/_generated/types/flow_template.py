@@ -33,7 +33,7 @@ class FlowTemplate(UniversalBaseModel):
 
     backend: str = pydantic.Field()
     """
-    Backend the template's tasks run on, e.g. qubex or fake
+    Backend the template's tasks run on, e.g. qubex or qubex_emulator
     """
 
     filename: str = pydantic.Field()

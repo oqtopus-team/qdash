@@ -15,7 +15,7 @@ and tracking calibration parameters and their history.
 
 ## Start Here
 
-- [Try QDash](https://oqtopus-team.github.io/qdash/user-guide/setup) with the Fake backend, then
+- [Try QDash](https://oqtopus-team.github.io/qdash/user-guide/setup) with the Qubex emulator backend, then
   [run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration).
 - [Connect hardware](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend) with the Qubex backend.
 - [Use QDash](https://oqtopus-team.github.io/qdash/user-guide/) to run workflows, review results, and share findings.

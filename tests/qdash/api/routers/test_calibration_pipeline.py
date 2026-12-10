@@ -545,8 +545,8 @@ class TestValidate:
         repository.list_by_project.return_value = []
         service = CalibrationPipelineService(
             repository,
-            default_backend=lambda: "fake",
-            available_backends=lambda: ["fake"],
+            default_backend=lambda: "qubex_emulator",
+            available_backends=lambda: ["qubex_emulator"],
             backend_tasks=lambda _backend: ["CheckRabi"],
         )
         spec = CalibrationPipelineSpec.model_validate(
@@ -561,9 +561,9 @@ class TestValidate:
             }
         )
         problems: list[Any] = []
-        service._validate_tasks("test_project", "fake", spec, problems)
+        service._validate_tasks("test_project", "qubex_emulator", spec, problems)
         assert [(problem.path, problem.message) for problem in problems] == [
-            ("steps[0].call", "task 'ConfigureAll' is not available on backend 'fake'")
+            ("steps[0].call", "task 'ConfigureAll' is not available on backend 'qubex_emulator'")
         ]
 
     def test_warnings_do_not_make_a_spec_invalid(self, test_client, chip, auth_headers):
@@ -737,7 +737,7 @@ class TestValidate:
             fake = test_client.post(
                 "/calibration-pipelines/validate",
                 headers=auth_headers,
-                json={"chip_id": CHIP, "spec": good_spec(), "backend_name": "fake"},
+                json={"chip_id": CHIP, "spec": good_spec(), "backend_name": "qubex_emulator"},
             ).json()
 
         messages = [p["message"] for p in qubex["problems"] if p["path"] == "backend_name"]
@@ -767,7 +767,7 @@ class TestValidate:
             fake = test_client.post(
                 "/calibration-pipelines/validate",
                 headers=auth_headers,
-                json={"chip_id": CHIP, "spec": spec, "backend_name": "fake"},
+                json={"chip_id": CHIP, "spec": spec, "backend_name": "qubex_emulator"},
             ).json()
             qubex = test_client.post(
                 "/calibration-pipelines/validate",

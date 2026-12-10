@@ -114,8 +114,11 @@ class TestResolver:
 
         resolver = CalibContextResolver(GrantingDirectory())
         assert resolver.resolve("alice", "chip-1").backend_name == get_default_backend()
-        assert "fake" in get_available_backends()
-        assert resolver.resolve("alice", "chip-1", backend="fake").backend_name == "fake"
+        assert "qubex_emulator" in get_available_backends()
+        assert (
+            resolver.resolve("alice", "chip-1", backend="qubex_emulator").backend_name
+            == "qubex_emulator"
+        )
         with pytest.raises(CalibContextError, match="not configured"):
             resolver.resolve("alice", "chip-1", backend="nonexistent")
 

@@ -9,8 +9,8 @@ export interface ListConfigSourcesResponse {
     /** Whether a Qubex configuration tree is mounted */
     available: boolean;
     sources: QDashApi.ConfigSourceResponse[];
-    /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake */
+    /** Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator */
     deployment_backend?: (string | null) | undefined;
-    /** Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend */
+    /** Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend */
     presets?: QDashApi.ConfigPresetResponse[] | undefined;
 }

@@ -150,7 +150,7 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "coherence_check": ("coherence_check", {"mux_ids": [0]}),
     "coherence_limit": ("coherence_limit", {"mux_ids": [0]}),
     "ef_calibration": ("ef_calibration", {"mux_ids": [0]}),
-    "fake_backend": ("fake_calibration", {"mux_ids": [0]}),
+    "qubex_emulator": ("qubex_emulator_calibration", {"mux_ids": [0]}),
     "fast_full_calibration": ("fast_full_calibration", {"mux_ids": [0]}),
     "fine_one": ("fine_one", {"mux_ids": [0]}),
     "full_calibration": ("full_calibration", {"mux_ids": [0]}),

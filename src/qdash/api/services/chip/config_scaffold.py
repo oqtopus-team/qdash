@@ -22,11 +22,11 @@ it with ``system_id == chip_id``::
   first box setup and spectroscopy;
 * ``calibration/calib_note.json`` holds ``{}``.
 
-When the deployment runs the fake backend, the ``fake`` preset writes a complete
-configuration for the 16-qubit, 4-MUX virtual device the simulator runs instead
-(see :data:`FAKE_PRESET`): one virtual QuEL-1 A box per MUX on documentation-only
+When the deployment runs the ``qubex_emulator`` backend, the ``qubex_emulator`` preset writes
+a complete configuration for the 16-qubit, 4-MUX virtual device the simulator runs instead
+(see :data:`EMULATOR_PRESET`): one virtual QuEL-1 A box per MUX on documentation-only
 addresses, their wiring and skew, and operating parameters for every qubit taken from
-:mod:`qdash.common.fake_device`. Every generated file says it describes virtual
+:mod:`qdash_qubex_emulator.device`. Every generated file says it describes virtual
 hardware.
 
 An existing chip directory is never modified.
@@ -49,10 +49,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
-from qdash.common import fake_device
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.utils.chip_id import CHIP_ID_PATTERN, RESERVED_CHIP_IDS, validate_chip_id
+from qdash_qubex_emulator import device as emulator_device
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -100,67 +100,67 @@ class ConfigPreset:
     workflow_template_id: str
 
 
-FAKE_PRESET = ConfigPreset(
-    preset_id="fake",
-    name="Virtual fake device",
+EMULATOR_PRESET = ConfigPreset(
+    preset_id="qubex_emulator",
+    name="Virtual Qubex emulator device",
     description=(
         "16 simulated qubits on 4 MUXes, each MUX wired to its own virtual QuEL-1 box. "
-        "No hardware is contacted; the fake backend simulates the device."
+        "No hardware is contacted; the Qubex emulator backend simulates the device."
     ),
-    deployment_backend="fake",
-    topology_id=fake_device.FAKE_DEVICE_TOPOLOGY_ID,
-    n_qubits=fake_device.FAKE_DEVICE_QUBITS,
-    mux_count=fake_device.FAKE_DEVICE_MUXES,
-    workflow_template_id="fake_calibration",
+    deployment_backend="qubex_emulator",
+    topology_id=emulator_device.EMULATOR_DEVICE_TOPOLOGY_ID,
+    n_qubits=emulator_device.EMULATOR_DEVICE_QUBITS,
+    mux_count=emulator_device.EMULATOR_DEVICE_MUXES,
+    workflow_template_id="qubex_emulator_calibration",
 )
-PRESETS: dict[str, ConfigPreset] = {FAKE_PRESET.preset_id: FAKE_PRESET}
+PRESETS: dict[str, ConfigPreset] = {EMULATOR_PRESET.preset_id: EMULATOR_PRESET}
 
-# The virtual hardware of the fake preset: one QuEL-1 A box per MUX. 192.0.2.0/24
+# The virtual hardware of the qubex_emulator preset: one QuEL-1 A box per MUX. 192.0.2.0/24
 # (TEST-NET-1, RFC 5737) is reserved for documentation and never routed, so a hardware backend
 # cannot reach a real box with these addresses. Box IDs end in "A" because QDash's MUX
 # schedulers read the box type from that suffix.
-_FAKE_CLOCK_MASTER = "192.0.2.1"
-_FAKE_BOX_ADDRESS_OFFSET = 10
+_EMULATOR_CLOCK_MASTER = "192.0.2.1"
+_EMULATOR_BOX_ADDRESS_OFFSET = 10
 # Port layout of a QuEL-1 A box serving one MUX, as legacy ``<box>-<port>`` specifiers, which
 # both Qubex and QDash's MUX schedulers read.
-_FAKE_CTRL_PORTS = (2, 4, 9, 11)
-_FAKE_READ_OUT_PORT = 1
-_FAKE_READ_IN_PORT = 0
+_EMULATOR_CTRL_PORTS = (2, 4, 9, 11)
+_EMULATOR_READ_OUT_PORT = 1
+_EMULATOR_READ_IN_PORT = 0
 
 
-def _fake_box_id(mux: int) -> str:
-    return f"FAKE{mux:02d}A"
+def _emulator_box_id(mux: int) -> str:
+    return f"EMU{mux:02d}A"
 
 
-def _fake_wiring(n_muxes: int) -> list[dict[str, Any]]:
+def _emulator_wiring(n_muxes: int) -> list[dict[str, Any]]:
     """One wiring row per MUX; MUX ``m`` drives qubits ``4m`` to ``4m + 3`` in ``ctrl`` order."""
     return [
         {
             "mux": mux,
-            "ctrl": [f"{_fake_box_id(mux)}-{port}" for port in _FAKE_CTRL_PORTS],
-            "read_out": f"{_fake_box_id(mux)}-{_FAKE_READ_OUT_PORT}",
-            "read_in": f"{_fake_box_id(mux)}-{_FAKE_READ_IN_PORT}",
+            "ctrl": [f"{_emulator_box_id(mux)}-{port}" for port in _EMULATOR_CTRL_PORTS],
+            "read_out": f"{_emulator_box_id(mux)}-{_EMULATOR_READ_OUT_PORT}",
+            "read_in": f"{_emulator_box_id(mux)}-{_EMULATOR_READ_IN_PORT}",
         }
         for mux in range(n_muxes)
     ]
 
 
-def _fake_boxes(n_muxes: int) -> dict[str, dict[str, str]]:
+def _emulator_boxes(n_muxes: int) -> dict[str, dict[str, str]]:
     return {
-        _fake_box_id(mux): {
-            "name": f"Virtual QuEL-1 A for MUX {mux} (fake backend; no hardware)",
+        _emulator_box_id(mux): {
+            "name": f"Virtual QuEL-1 A for MUX {mux} (Qubex emulator backend; no hardware)",
             "type": "quel1-a",
-            "address": f"192.0.2.{_FAKE_BOX_ADDRESS_OFFSET + mux}",
-            "adapter": f"virtual-fake-adapter-{mux:02d}",
+            "address": f"192.0.2.{_EMULATOR_BOX_ADDRESS_OFFSET + mux}",
+            "adapter": f"virtual-emulator-adapter-{mux:02d}",
         }
         for mux in range(n_muxes)
     }
 
 
-_FAKE_HEADER = (
-    "# VIRTUAL HARDWARE for the QDash fake backend: no physical device or box exists.\n"
-    "# The fake backend simulates this chip; the box address is a documentation-only\n"
-    "# address (192.0.2.0/24) that no hardware backend can reach."
+_EMULATOR_HEADER = (
+    "# VIRTUAL HARDWARE for the QDash Qubex emulator backend: no physical device or box\n"
+    "# exists. The Qubex emulator backend simulates this chip; the box address is a\n"
+    "# documentation-only address (192.0.2.0/24) that no hardware backend can reach."
 )
 
 
@@ -249,25 +249,25 @@ def _seed_frequencies(params_dir: Path, n_qubits: int, band: str) -> None:
         path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 
 
-# Operating settings the fake preset writes: the simulator's readout and drive settings.
-# Measured values (qubit and resonator frequencies, coherence, ...) stay empty; FakeBringUp
+# Operating settings the qubex_emulator preset writes: the simulator's readout and drive settings.
+# Measured values (qubit and resonator frequencies, coherence, ...) stay empty; QubexEmulatorBringUp
 # and the calibration chain record them.
-_FAKE_PARAM_VALUES: dict[str, Callable[[int], float]] = {
-    "readout_frequency.yaml": lambda qubit: fake_device.fake_device_value(
-        fake_device.FAKE_READOUT_FREQUENCIES, qubit
+_EMULATOR_PARAM_VALUES: dict[str, Callable[[int], float]] = {
+    "readout_frequency.yaml": lambda qubit: emulator_device.emulator_device_value(
+        emulator_device.EMULATOR_READOUT_FREQUENCIES, qubit
     ),
-    "control_frequency.yaml": lambda qubit: fake_device.fake_device_value(
-        fake_device.FAKE_QUBIT_FREQUENCIES, qubit
+    "control_frequency.yaml": lambda qubit: emulator_device.emulator_device_value(
+        emulator_device.EMULATOR_QUBIT_FREQUENCIES, qubit
     ),
-    "readout_amplitude.yaml": lambda _: fake_device.FAKE_READOUT_AMPLITUDE,
-    "control_amplitude.yaml": lambda _: fake_device.FAKE_CONTROL_AMPLITUDE,
+    "readout_amplitude.yaml": lambda _: emulator_device.EMULATOR_READOUT_AMPLITUDE,
+    "control_amplitude.yaml": lambda _: emulator_device.EMULATOR_CONTROL_AMPLITUDE,
 }
 
 
-def _seed_fake_params(params_dir: Path, n_qubits: int, header: str) -> None:
-    """Write the fake device's operating settings for every qubit, keyed by Qubex label."""
+def _seed_emulator_params(params_dir: Path, n_qubits: int, header: str) -> None:
+    """Write the emulated device's operating settings for every qubit, keyed by Qubex label."""
     digits = len(str(n_qubits - 1))
-    for name, value in _FAKE_PARAM_VALUES.items():
+    for name, value in _EMULATOR_PARAM_VALUES.items():
         path = params_dir / name
         payload = _load_yaml(path)
         if not isinstance(payload, dict):
@@ -395,7 +395,7 @@ class ChipConfigScaffolder:
         """Presets of this deployment's backend.
 
         They are listed even when no configuration tree is mounted, so a client can tell a
-        fake deployment apart and explain why a preset chip cannot be created yet.
+        Qubex emulator deployment apart and explain why a preset chip cannot be created yet.
         """
         backend = self.deployment_backend
         return [preset for preset in PRESETS.values() if preset.deployment_backend == backend]
@@ -502,7 +502,9 @@ class ChipConfigScaffolder:
             )
         if self.chip_dir(chip_id).exists():
             return self._existing(chip_id, preset)
-        files = self._commit_tree(chip_id, lambda staging: self._write_fake_tree(staging, chip_id))
+        files = self._commit_tree(
+            chip_id, lambda staging: self._write_emulator_tree(staging, chip_id)
+        )
         if files is None:
             return self._existing(chip_id, preset)
         logger.info("Created configuration %s/ from preset %s", chip_id, preset.preset_id)
@@ -514,8 +516,8 @@ class ChipConfigScaffolder:
             files=files,
             message=(
                 f"Created {chip_id}/ for the virtual {preset.n_qubits}-qubit, "
-                f"{preset.mux_count}-MUX fake device. "
-                "Run the Fake Backend Calibration template to bring it up."
+                f"{preset.mux_count}-MUX Qubex emulator device. "
+                "Run the Qubex Emulator Calibration template to bring it up."
             ),
         )
 
@@ -628,8 +630,8 @@ class ChipConfigScaffolder:
         ]
         return [f"{chip_id}/{path}" for path in written]
 
-    def _write_fake_tree(self, root: Path, chip_id: str) -> list[str]:
-        """The complete configuration of the fake backend's virtual device."""
+    def _write_emulator_tree(self, root: Path, chip_id: str) -> list[str]:
+        """The complete configuration of the Qubex emulator backend's virtual device."""
         config_dir = root / "config"
         params_dir = root / "params"
         calibration_dir = root / "calibration"
@@ -637,11 +639,11 @@ class ChipConfigScaffolder:
             directory.mkdir(parents=True)
 
         header = (
-            f"# Generated by QDash for {chip_id} (system_id == chip_id; fake backend preset).\n"
-            f"{_FAKE_HEADER}"
+            f"# Generated by QDash for {chip_id} (system_id == chip_id; qubex_emulator preset).\n"
+            f"{_EMULATOR_HEADER}"
         )
-        n_qubits = FAKE_PRESET.n_qubits
-        n_muxes = FAKE_PRESET.mux_count
+        n_qubits = EMULATOR_PRESET.n_qubits
+        n_muxes = EMULATOR_PRESET.mux_count
         _dump(config_dir / "chip.yaml", {chip_id: {"name": chip_id, "n_qubits": n_qubits}}, header)
         _dump(
             config_dir / "system.yaml",
@@ -649,18 +651,18 @@ class ChipConfigScaffolder:
                 chip_id: {
                     "chip_id": chip_id,
                     "backend": DEFAULT_BACKEND,
-                    DEFAULT_BACKEND: {"clock_master": _FAKE_CLOCK_MASTER},
+                    DEFAULT_BACKEND: {"clock_master": _EMULATOR_CLOCK_MASTER},
                 }
             },
             header,
         )
-        _dump(config_dir / "wiring.yaml", {chip_id: _fake_wiring(n_muxes)}, header)
-        _dump(config_dir / "box.yaml", _fake_boxes(n_muxes), header)
+        _dump(config_dir / "wiring.yaml", {chip_id: _emulator_wiring(n_muxes)}, header)
+        _dump(config_dir / "box.yaml", _emulator_boxes(n_muxes), header)
         _dump(
             config_dir / "skew.yaml",
             {
                 "box_setting": {
-                    _fake_box_id(mux): {"slot": mux, "wait": 0} for mux in range(n_muxes)
+                    _emulator_box_id(mux): {"slot": mux, "wait": 0} for mux in range(n_muxes)
                 }
             },
             header,
@@ -668,7 +670,7 @@ class ChipConfigScaffolder:
 
         for template in self._param_templates(DEFAULT_BACKEND):
             shutil.copy2(template, params_dir / template.name)
-        _seed_fake_params(params_dir, n_qubits, header)
+        _seed_emulator_params(params_dir, n_qubits, header)
         (calibration_dir / "calib_note.json").write_text("{}\n", encoding="utf-8")
 
         written = [

@@ -14,7 +14,7 @@ that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | `qdash-api`, and `qdash-workflow` for the `fake` backend |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | `qdash-api`, `qdash-workflow`, and `qdash-qubex-emulator` |
 | `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
 
 The workflow image installs the `qubex` extra unless it is built with
@@ -49,8 +49,9 @@ fresh interpreter that refuses `qubex`, `qxcore`, `prefect`, `qdash.api`, and `q
 and `tests/infra/test_architecture_boundaries.py` in the repository checks the same rule on
 the source.
 
-The QDash `fake` backend reuses the Qubex tasks and the `qubex-config` tree, so `qdash-workflow`
-depends on the base package even without the `qubex` extra.
+The `qubex_emulator` backend of [`qdash-qubex-emulator`](../qdash-qubex-emulator/README.md) reuses
+the Qubex tasks and the `qubex-config` tree, so it and `qdash-workflow` depend on the base package
+even without the `qubex` extra.
 
 ## Task catalog
 

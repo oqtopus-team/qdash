@@ -50,7 +50,7 @@ class TemplateCatalog:
         """List template metadata, or an empty list when no index exists.
 
         With ``backend`` only the templates written for that backend are returned, so a
-        deployment on the fake backend never offers hardware templates and vice versa.
+        deployment on the qubex_emulator backend never offers hardware templates and vice versa.
         """
         try:
             if not self.metadata_file.exists():

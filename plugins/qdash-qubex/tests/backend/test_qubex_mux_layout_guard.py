@@ -13,12 +13,12 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.backends.fake import FakeBackend
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -257,12 +257,12 @@ def test_backend_without_context_keeps_the_legacy_layout(experiment: MagicMock) 
     experiment.assert_called_once()
 
 
-def test_fake_backend_keeps_arbitrary_groups() -> None:
+def test_emulator_backend_keeps_arbitrary_groups() -> None:
     backend = create_backend(
-        "fake", _config(), mux_mapping=MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
+        "qubex_emulator", _config(), mux_mapping=MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
     )
 
-    assert isinstance(backend, FakeBackend)
+    assert isinstance(backend, QubexEmulatorBackend)
 
 
 # ------------------------------------------------------------ ConfigureAll
@@ -456,11 +456,11 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     runner.assert_not_called()
 
 
-def test_calib_session_keeps_arbitrary_groups_on_the_fake_backend(
+def test_calib_session_keeps_arbitrary_groups_on_the_emulator_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session, runner = _calib_session(
-        monkeypatch, "fake", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
+        monkeypatch, "qubex_emulator", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)
     )
 
     session._initialize(["0"])

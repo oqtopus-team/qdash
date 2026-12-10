@@ -32,7 +32,7 @@ From a repository checkout, run `uvx --from ./cli qdash --help`.
 ## Quick start
 
 ```sh
-qdash init --local ~/qdash   # fake backend, first free port from 5714, generated passwords
+qdash init --local ~/qdash   # qubex_emulator backend, first free port from 5714, generated passwords
 qdash doctor ~/qdash
 qdash up ~/qdash
 ```
@@ -45,7 +45,7 @@ Every command takes the installation directory as `DIR` (default: the current di
 
 | Command | What it does |
 | --- | --- |
-| `qdash init [DIR]` | Writes `compose.yaml` and `.env` (mode 600) and creates the data directories. Asks for each setting on a terminal unless `--local`, `--yes`, `--non-interactive`, `--json`, or `--dry-run` is given. `--dry-run` shows the plan (files, directories, port, kept settings) without writing anything or generating passwords. Options: `--name`/`--env` for the Compose project name, `--backend fake\|qubex`, `--port`, `--client-url`, `--qdash-version`, `--profile agent\|tunnel` (repeatable), `--force` to overwrite existing files. With `--force`, when a database directory named by the existing `.env` (`MONGO_DATA_PATH` and `POSTGRES_DATA_PATH`, default `./mongo_data/data/db` and `./postgres_data`, relative to `DIR`) already holds data, it keeps those paths, `MONGO_VERSION`, the database accounts and passwords, and the administrator password from the existing `.env`, with their original quoting, so the data stays readable. |
+| `qdash init [DIR]` | Writes `compose.yaml` and `.env` (mode 600) and creates the data directories. Asks for each setting on a terminal unless `--local`, `--yes`, `--non-interactive`, `--json`, or `--dry-run` is given. `--dry-run` shows the plan (files, directories, port, kept settings) without writing anything or generating passwords. Options: `--name`/`--env` for the Compose project name, `--backend qubex\|qubex_emulator`, `--port`, `--client-url`, `--qdash-version`, `--profile agent\|tunnel` (repeatable), `--force` to overwrite existing files. With `--force`, when a database directory named by the existing `.env` (`MONGO_DATA_PATH` and `POSTGRES_DATA_PATH`, default `./mongo_data/data/db` and `./postgres_data`, relative to `DIR`) already holds data, it keeps those paths, `MONGO_VERSION`, the database accounts and passwords, and the administrator password from the existing `.env`, with their original quoting, so the data stays readable. |
 | `qdash doctor [DIR]` | Checks Docker, Docker Compose, the files, and `.env`: a valid `ENV` that no other installation uses, leftover `change-me` values, `MONGO_VERSION`, `UI_PORT` and who listens on it, `TUNNEL_TOKEN` for the `tunnel` profile, an AI key or endpoint for the `agent` profile, and `CONFIG_PATH` for the `qubex` backend. `--strict` fails on warnings too. |
 | `qdash up [DIR]` | Runs `docker compose up -d` and waits until `/api/health` answers on the port Caddy publishes (`UI_PORT`). The API answers only after database migrations finish. When `up -d` fails or the wait times out, it prints the API log and hints. `--no-wait`, `--timeout SECONDS` (default 600). |
 | `qdash down [DIR]` | Runs `docker compose down`; `--volumes` also removes named volumes. The bind-mounted data directories stay. |

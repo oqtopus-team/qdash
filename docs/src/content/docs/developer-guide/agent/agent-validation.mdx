@@ -1,10 +1,11 @@
 ---
 title: "Agent Loop Validation"
-description: "How to run the opt-in fake-loop harness that tests a real chat model against the Fake backend."
+description: "How to run the opt-in fake-loop harness that tests a real chat model against the Qubex emulator backend."
 ---
 
 The opt-in fake-loop harness tests a real chat model with production pi-qdash tools against a
-local QDash fake backend. It is not a CI test or a hardware validation.
+local QDash on the Qubex emulator backend (`qubex_emulator`). It is not a CI test or a hardware
+validation.
 
 ## Scenarios
 
@@ -23,8 +24,8 @@ Verdicts use QDash records and harness observations. Model claims never pass a t
 ## What keeps a run bounded
 
 Preflight requires a loopback API, a chip named `agentval-<name>`, an existing qubit below 64,
-editor credentials, required API capabilities, and a verified fake dispatch backend and task
-catalog. Failure blocks the run before writes.
+editor credentials, required API capabilities, and a verified `qubex_emulator` dispatch backend
+and task catalog. Failure blocks the run before writes.
 
 Approvals permit only the scenario's targets, tasks, budget, expiry, and update authority.
 For a run of a stored plan, the harness reads the plan from QDash and approves it only when the
@@ -34,11 +35,14 @@ credentials from reports. It does not cancel unrelated sessions.
 
 ## Run it
 
-Follow [Fake backend setup](/user-guide/setup/fake-backend/) for a local deployment of this
+Follow [Qubex emulator setup](/user-guide/setup/qubex-emulator/) for a local deployment of this
 revision and [AI Setup](/user-guide/setup/ai/) for the chat model. Install workspace
 dependencies with `bun install --frozen-lockfile` from the repository root. The pipeline scenarios
 need the worker's `calibration-pipeline` deployment. The fault scenario needs
-`QDASH_FAKE_FAULT_INJECTION=1` on the worker and `SLACK_AGENT_NOTIFICATION` unset or false.
+`QDASH_EMULATOR_FAULT_INJECTION=1` on the worker and `SLACK_AGENT_NOTIFICATION` unset or false.
+The harness arms a fault by writing `validation/emulator-fault.json` in the chip directory under
+`--config-path`. Releases that named the backend `fake` read `QDASH_FAKE_FAULT_INJECTION` and
+`validation/fake-fault.json` instead.
 
 Set `QDASH_API_TOKEN` and `QDASH_PROJECT_ID` from the local editor's
 [API token settings](/reference/clients/python/#connect-to-a-deployment), then run:
@@ -59,13 +63,13 @@ configured chat model. Exit codes: 0 passed, 1 failed, 2 blocked or not run.
 Reports and session audit/graph exports go to `.tmp/agent-fake-loop/<run id>/`, or `--out`.
 They record model and code identity, approvals, limits, evidence, and expected/actual checks.
 
-A pass establishes these fake-backend mechanics only. It does not validate hardware behavior,
+A pass establishes these Qubex emulator mechanics only. It does not validate hardware behavior,
 scientific accuracy, Slack delivery, web presentation, or whether a reported tool origin is true.
 
 ## Change and test it
 
 Add fixtures in `agent-runtime/validation/fake-loop/scenarios.ts`, checks in `evaluate.ts`, and
-approval rules in `approval.ts`. Keep tasks inside the fake catalog and judge authoritative
+approval rules in `approval.ts`. Keep tasks inside the emulator catalog and judge authoritative
 records, including failed or missing records.
 
 Run `task ci-agent-runtime`; `fake-loop-validation.test.mjs` and

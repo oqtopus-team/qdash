@@ -265,7 +265,7 @@ class TaskFileService:
         Parameters
         ----------
         backend : str
-            Backend name (e.g., "qubex", "fake").
+            Backend name (e.g., "qubex", "qubex_emulator").
         sort_order : str | None
             Sort order for tasks.
         enabled_only : bool
@@ -431,8 +431,8 @@ class TaskFileService:
     ) -> list[TaskInfo]:
         """Overlay the plugin, then the ``CALIB_TASKS_EXTRA_PATHS``, tasks of ``backend``.
 
-        The fake backend also follows plugin and custom qubex tasks it borrows, as the
-        workflow routes configured fake tasks to the current qubex classes.
+        The qubex_emulator backend also follows plugin and custom qubex tasks it borrows, as
+        the workflow routes configured emulator tasks to the current qubex classes.
         """
         plugin_overlay = self._plugin_tasks(plugin_sources)
         extra_overlay = merge_overlay_layers(

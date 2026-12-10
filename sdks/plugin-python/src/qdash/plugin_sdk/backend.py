@@ -269,7 +269,7 @@ class BaseBackend(ABC):
     def before_task_run(self, task_name: str, qid: str) -> None:
         """Run just before a task measures; a backend may refuse the run by raising.
 
-        QDash's fake backend overrides it for opt-in validation faults; hardware backends
+        The qubex_emulator backend overrides it for opt-in validation faults; hardware backends
         do nothing here.
         """
 

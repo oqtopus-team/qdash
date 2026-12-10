@@ -10,7 +10,8 @@ import sys
 import textwrap
 import threading
 import types
-from importlib.metadata import EntryPoint, EntryPoints
+from importlib.metadata import EntryPoint, EntryPoints, PathDistribution
+from importlib.metadata import entry_points as installed_entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -71,7 +72,7 @@ _SCRIPT = textwrap.dedent(
         "mux": is_mux_task("LabProbe", "custom_backend"),
         "loaded": sorted(
             name for name in sys.modules
-            if name.startswith(("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"))
+            if name.startswith(("qdash_qubex.tasks", "qdash_qubex_emulator.tasks"))
         ),
     }))
     """
@@ -251,7 +252,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         directory.mkdir(parents=True)
     # Built-in tasks register only on first import, so import them before the snapshot that
     # teardown restores; otherwise later tests in this process would find them missing.
-    for package in ("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"):
+    for package in ("qdash_qubex.tasks", "qdash_qubex_emulator.tasks"):
         importlib.import_module(package)
     snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
@@ -298,6 +299,27 @@ def _entry_points_from(
 
     def select(*, group: str, name: str) -> EntryPoints:
         return discovered.select(group=group, name=name)
+
+    return select
+
+
+def _distribution_entry_points(
+    tmp_path: Path, *distributions: tuple[str, dict[str, dict[str, str]]]
+) -> Callable[..., EntryPoints]:
+    """Stand in for ``entry_points`` with distributions given as ``(name, {group: entries})``."""
+    discovered: list[EntryPoint] = []
+    for dist_name, groups in distributions:
+        info = tmp_path / "dists" / f"{dist_name}.dist-info"
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text(f"Name: {dist_name}\n", encoding="utf-8")
+        lines: list[str] = []
+        for group, entries in groups.items():
+            lines += [f"[{group}]", *(f"{name} = {value}" for name, value in entries.items())]
+        (info / "entry_points.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        discovered.extend(PathDistribution(info).entry_points)
+
+    def select(*, group: str, name: str) -> EntryPoints:
+        return EntryPoints(discovered).select(group=group, name=name)
 
     return select
 
@@ -435,14 +457,67 @@ def test_missing_task_module_raises_and_retries_on_the_next_call(
     assert _origin("lab", "LabProbe") == "module"
 
 
-def test_fake_loads_qubex_and_fake_task_modules_before_routing(
-    plugin_env: types.SimpleNamespace,
+_HOOKED_TASKS = textwrap.dedent(
+    """
+    from qdash.plugin_sdk import BaseTask
+
+    calls = []
+
+
+    class Own(BaseTask):
+        name = "Own"
+        backend = "lab"
+        task_type = "qubit"
+
+
+    def on_tasks_loaded(backend):
+        calls.append((backend, sorted(BaseTask.registry.get(backend, {}))))
+    """
+)
+
+
+def test_own_task_module_hook_runs_once_after_every_task_source(
+    plugin_env: types.SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    plugin_env.write_module(f"{_PLUGIN_PREFIX}.own_tasks", _HOOKED_TASKS)
+    plugin_env.write_module(f"{_PLUGIN_PREFIX}.other_tasks", _HOOKED_TASKS.replace("Own", "Other"))
+    local = plugin_env.extra_root / "lab" / "local.py"
+    local.parent.mkdir()
+    local.write_text(_task_source("Local", "Local", "lab", "local"))
+    monkeypatch.setattr(
+        loader,
+        "entry_points",
+        _distribution_entry_points(
+            tmp_path,
+            (
+                "lab-backend",
+                {
+                    "qdash.backends": {"lab": "lab_backend:LabBackend"},
+                    loader.ENTRY_POINT_GROUP: {"lab": f"{_PLUGIN_PREFIX}.own_tasks"},
+                },
+            ),
+            ("lab-extra", {loader.ENTRY_POINT_GROUP: {"lab": f"{_PLUGIN_PREFIX}.other_tasks"}}),
+        ),
+    )
+
+    ensure_backend_tasks_loaded("lab")
+    ensure_backend_tasks_loaded("lab")
+
+    # Only the backend's own module is called back, after the plugin and local tasks loaded.
+    assert sys.modules[f"{_PLUGIN_PREFIX}.own_tasks"].calls == [("lab", ["Local", "Other", "Own"])]
+    assert sys.modules[f"{_PLUGIN_PREFIX}.other_tasks"].calls == []
+
+
+def test_emulator_loads_qubex_and_its_task_modules_before_routing(
+    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(loader, "entry_points", installed_entry_points)
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
     )
     plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.fake_tasks", _task_source("FakeExtra", "FakeExtra", "fake", "plugin")
+        f"{_PLUGIN_PREFIX}.emulator_tasks",
+        _task_source("EmulatorExtra", "EmulatorExtra", "qubex_emulator", "plugin"),
     )
     plugin_env.write_backend_yaml(
         f"""
@@ -450,20 +525,20 @@ def test_fake_loads_qubex_and_fake_task_modules_before_routing(
           qubex:
             task_modules:
               - {_PLUGIN_PREFIX}.qubex_tasks
-          fake:
+          qubex_emulator:
             task_modules:
-              - {_PLUGIN_PREFIX}.fake_tasks
+              - {_PLUGIN_PREFIX}.emulator_tasks
             tasks:
               One Qubit:
                 - CheckT1
-                - FakeExtra
+                - EmulatorExtra
         """
     )
 
-    ensure_backend_tasks_loaded("fake")
+    ensure_backend_tasks_loaded("qubex_emulator")
 
-    assert _origin("fake", "FakeExtra") == "plugin"
-    assert _origin("fake", "CheckT1") == "plugin"
+    assert _origin("qubex_emulator", "EmulatorExtra") == "plugin"
+    assert _origin("qubex_emulator", "CheckT1") == "plugin"
 
 
 def test_failed_plugin_import_rolls_back_its_registrations(
@@ -601,10 +676,11 @@ def test_entry_point_naming_an_attribute_is_rejected(
     assert f"{_PLUGIN_PREFIX}.tasks" not in sys.modules
 
 
-@pytest.mark.parametrize("order", [("qubex", "fake"), ("fake", "qubex")])
+@pytest.mark.parametrize("order", [("qubex", "qubex_emulator"), ("qubex_emulator", "qubex")])
 def test_qubex_local_override_wins_in_either_load_order(
-    plugin_env: types.SimpleNamespace, order: tuple[str, str]
+    plugin_env: types.SimpleNamespace, order: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(loader, "entry_points", installed_entry_points)
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
     )
@@ -617,7 +693,7 @@ def test_qubex_local_override_wins_in_either_load_order(
           qubex:
             task_modules:
               - {_PLUGIN_PREFIX}.qubex_tasks
-          fake:
+          qubex_emulator:
             tasks:
               One Qubit:
                 - CheckT1
@@ -628,8 +704,8 @@ def test_qubex_local_override_wins_in_either_load_order(
         ensure_backend_tasks_loaded(backend)
 
     assert _origin("qubex", "CheckT1") == "local"
-    assert _origin("fake", "CheckT1") == "local"
-    assert loader._loaded_backends == {"qubex", "fake"}
+    assert _origin("qubex_emulator", "CheckT1") == "local"
+    assert loader._loaded_backends == {"qubex", "qubex_emulator"}
 
 
 _PLUGIN_BACKEND = textwrap.dedent(
@@ -709,7 +785,7 @@ _PLUGIN_SCRIPT = textwrap.dedent(
         "raw": task.run(backend, "0").raw_result,
         "loaded": sorted(
             name for name in sys.modules
-            if name.startswith(("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"))
+            if name.startswith(("qdash_qubex.tasks", "qdash_qubex_emulator.tasks"))
         ),
     }))
     """

@@ -60,7 +60,7 @@ def borrow_overlay_tasks(
 ) -> list[TaskInfo]:
     """Point configured borrowed tasks at the lender backend's overlay declarations.
 
-    The fake backend runs the qubex class of each configured task it does not implement
+    The qubex_emulator backend runs the qubex class of each configured task it does not implement
     itself, including a custom qubex class. A configured task follows the lender's overlay
     declaration unless the borrowing backend's own overlay defines it, or its base
     declaration is its own rather than a copy of the lender's base declaration.

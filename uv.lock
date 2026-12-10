@@ -15,6 +15,7 @@ members = [
     "qdash-client",
     "qdash-plugin-sdk",
     "qdash-qubex",
+    "qdash-qubex-emulator",
     "qdash-sdk",
     "qdash-workflow",
 ]
@@ -3332,6 +3333,7 @@ dependencies = [
     { name = "qdash-api" },
     { name = "qdash-plugin-sdk" },
     { name = "qdash-qubex" },
+    { name = "qdash-qubex-emulator" },
     { name = "qdash-sdk" },
     { name = "typing-extensions" },
 ]
@@ -3369,6 +3371,7 @@ requires-dist = [
     { name = "qdash-api", virtual = "src/qdash/api" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
     { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
     { name = "qdash-sdk", editable = "sdks/python" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
@@ -3426,6 +3429,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "pyyaml" },
     { name = "qdash-qubex" },
+    { name = "qdash-qubex-emulator" },
     { name = "reportlab" },
     { name = "ruamel-yaml" },
     { name = "ruff" },
@@ -3468,6 +3472,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.27" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
     { name = "reportlab", specifier = ">=4.4.1" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "ruff", specifier = "==0.15.14" },
@@ -3566,6 +3571,30 @@ requires-dist = [
 provides-extras = ["backend"]
 
 [[package]]
+name = "qdash-qubex-emulator"
+version = "0.1.0"
+source = { editable = "plugins/qdash-qubex-emulator" }
+dependencies = [
+    { name = "qdash-plugin-sdk" },
+    { name = "qdash-qubex" },
+    { name = "typing-extensions" },
+]
+
+[package.optional-dependencies]
+backend = [
+    { name = "qdash-qubex", extra = ["backend"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
+    { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'backend'", editable = "plugins/qdash-qubex" },
+    { name = "typing-extensions", specifier = ">=4.12.0" },
+]
+provides-extras = ["backend"]
+
+[[package]]
 name = "qdash-sdk"
 source = { editable = "sdks/python" }
 dependencies = [
@@ -3617,6 +3646,7 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "pyyaml" },
     { name = "qdash-qubex" },
+    { name = "qdash-qubex-emulator" },
     { name = "ruamel-yaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -3645,6 +3675,7 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },

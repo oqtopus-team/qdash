@@ -33,6 +33,7 @@ BLOCKED = (
     "pymongo",
     "qubex",
     "qdash_qubex",
+    "qdash_qubex_emulator",
 )
 
 PROBE = """

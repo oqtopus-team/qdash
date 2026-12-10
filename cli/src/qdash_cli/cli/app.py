@@ -187,12 +187,14 @@ def init(
         ),
     ] = None,
     local: Annotated[
-        bool, typer.Option(help="Non-interactive quickstart: fake backend, generated secrets.")
+        bool,
+        typer.Option(help="Non-interactive quickstart: qubex_emulator backend, generated secrets."),
     ] = False,
     yes: YesOption = False,
     non_interactive: NonInteractiveOption = False,
     backend: Annotated[
-        Backend | None, typer.Option(help="qubex for hardware, fake for the virtual device.")
+        Backend | None,
+        typer.Option(help="qubex for hardware, qubex_emulator for the virtual device."),
     ] = None,
     port: Annotated[
         int | None,

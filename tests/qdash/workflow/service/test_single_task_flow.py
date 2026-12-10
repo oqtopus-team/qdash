@@ -82,7 +82,7 @@ def _session(sessions: type[RecordingSession]) -> RecordingSession:
 @pytest.mark.parametrize("persist", [False, True])
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("force", [False, True])
-@pytest.mark.parametrize("backend", ["qubex", "fake"])
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_single_task_publication_follows_persistence_and_integration(
     monkeypatch, sessions, persist, enabled, force, backend
 ):
@@ -191,7 +191,7 @@ def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task
         qid="0",
         task_name="CheckRabi",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         source_task_id=source_task_id,
         task_run_parameters=defaults,
         update_calibration_parameters=False,
@@ -202,7 +202,7 @@ def test_single_task_executor_accepts_quick_run_parameters(sessions, source_task
     assert settings.snapshot.execution_id is None
     assert settings.snapshot.task_id == source_task_id
     assert settings.snapshot.exempt_tasks == frozenset({"CheckRabi"})
-    assert settings.backend_name == "fake"
+    assert settings.backend_name == "qubex_emulator"
     assert settings.task_defaults == {
         "CheckRabi": {
             "run": {"shots": {"value": 100}},
@@ -223,7 +223,7 @@ def test_single_task_executor_scopes_request_overrides_to_the_task(sessions):
         source_execution_id="exec-1",
         source_task_id="source-task",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         parameter_overrides={"input": {"control_amplitude": 0.05}, "run": {"shots": 2000}},
     )
 
@@ -405,7 +405,7 @@ def test_single_task_executor_rejects_conflicts_before_hardware(sessions, reques
             qid="0",
             task_name="CheckRabi",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             **request_fields,
         )
 
@@ -431,7 +431,7 @@ def test_single_task_executor_rejects_legacy_alias_conflicting_with_nested_value
             qid="0",
             task_name="CheckRabi",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             **request_fields,
         )
 

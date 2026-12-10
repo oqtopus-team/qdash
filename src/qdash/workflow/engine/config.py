@@ -24,7 +24,7 @@ class CalibConfig:
         chip_id: Target chip ID
         qids: List of qubit IDs to calibrate
         execution_id: Unique execution identifier (e.g., "20240101-001")
-        backend_name: Backend name: 'qubex', 'fake', or a registered plugin backend.
+        backend_name: Backend name: 'qubex', 'qubex_emulator', or a registered plugin backend.
             Omitted means the configured default backend, resolved when the
             config is created (``DEFAULT_BACKEND`` or ``backend.yaml``).
         flow_name: Flow name for display

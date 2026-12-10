@@ -59,6 +59,7 @@ Generated folders and files are in bold; never edit them by hand.
 | Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and its MongoDB pull step, system flow registration, scheduler, task execution (`engine/`), calibration tasks (`calibtasks/`), and backends (`backends/`) |
 | Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
 | Qubex plugin | `plugins/qdash-qubex/` | `qdash-qubex`, the default workspace plugin: the `qubex` backend manifest, configuration tree rules, params YAML persistence, MUX layout, and units (`qdash_qubex.manifest`, `config`, `units`, which the API imports and which never import Qubex, the API, or the workflow), plus `QubexBackend` and the Qubex tasks (`backend`, `tasks`). `qdash.common` never imports it |
+| Qubex emulator plugin | `plugins/qdash-qubex-emulator/` | `qdash-qubex-emulator`, a workspace plugin: the `qubex_emulator` backend manifest and virtual device (`qdash_qubex_emulator.manifest`, `device`, which the API imports), plus `QubexEmulatorBackend` with its simulator and `QubexEmulatorBringUp` (`backend`, `tasks`). `qdash.common` never imports it |
 | Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
 | Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
 | TypeScript client | `clients/typescript/` | Independently published client for existing applications |
@@ -98,6 +99,9 @@ Important mounted paths:
   `qdash` namespace package without a mount point inside `src/qdash`
 - `plugins/qdash-qubex/src/qdash_qubex` ↔ `/app/plugins/qdash-qubex/src/qdash_qubex` in the API
   and worker, the path the editable install of `qdash-qubex` in the image points to
+- `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` ↔
+  `/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` in the API and worker, likewise for
+  `qdash-qubex-emulator`
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
 - `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as

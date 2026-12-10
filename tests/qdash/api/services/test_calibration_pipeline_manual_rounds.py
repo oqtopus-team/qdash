@@ -49,8 +49,8 @@ def _service(model: ChipRoundModel = MODEL) -> tuple[CalibrationPipelineService,
     repository.list_by_project.return_value = []
     service = CalibrationPipelineService(
         repository,
-        default_backend=lambda: "fake",
-        available_backends=lambda: ["fake"],
+        default_backend=lambda: "qubex_emulator",
+        available_backends=lambda: ["qubex_emulator"],
         backend_tasks=lambda _backend: [],
         chip_round_model=chip_model,
     )
@@ -73,7 +73,7 @@ def test_schema_and_catalog_expose_manual_modes() -> None:
     assert "rounds" in one_qubit
     mode = definitions["TwoQubitStep"]["properties"]["execution_mode"]
     assert mode["default"] == "automatic" and set(mode["enum"]) == {"automatic", "manual"}
-    catalog = _service()[0].catalog("project", "fake")
+    catalog = _service()[0].catalog("project", "qubex_emulator")
     assert catalog.one_qubit_execution_modes[-1] == "manual"
     assert catalog.two_qubit_execution_modes == ["automatic", "manual"]
 

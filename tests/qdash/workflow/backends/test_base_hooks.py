@@ -7,9 +7,9 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend
-from qdash.workflow.backends.fake import FakeBackend
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 
 class _MinimalBackend(BaseBackend):
@@ -55,11 +55,11 @@ def test_base_backend_has_no_params_updater_and_no_op_preparation() -> None:
     backend.prepare_for_execution(cast("Any", None), "manager-1")
 
 
-@pytest.mark.parametrize("backend_class", [QubexBackend, FakeBackend])
+@pytest.mark.parametrize("backend_class", [QubexBackend, QubexEmulatorBackend])
 @pytest.mark.parametrize(
-    ("task_backend", "accepted"), [("qubex", True), ("fake", True), ("x", False)]
+    ("task_backend", "accepted"), [("qubex", True), ("qubex_emulator", True), ("x", False)]
 )
-def test_qubex_compatible_backends_accept_qubex_and_fake_tasks(
+def test_qubex_compatible_backends_accept_qubex_and_emulator_tasks(
     backend_class: type[BaseBackend], task_backend: str, accepted: bool
 ) -> None:
     backend = cast("Any", backend_class)({"chip_id": "chip-1"})
@@ -67,7 +67,7 @@ def test_qubex_compatible_backends_accept_qubex_and_fake_tasks(
     assert backend.accepts_task(_task(task_backend)) is accepted
 
 
-@pytest.mark.parametrize("backend_class", [QubexBackend, FakeBackend])
+@pytest.mark.parametrize("backend_class", [QubexBackend, QubexEmulatorBackend])
 def test_qubex_compatible_backends_write_qubex_params(backend_class: type[BaseBackend]) -> None:
     backend = cast("Any", backend_class)({"chip_id": "chip-1"})
 

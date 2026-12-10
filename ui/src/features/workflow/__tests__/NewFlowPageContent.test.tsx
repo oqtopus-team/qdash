@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   currentUsername: "alice",
   query: {
     chip_id: "chip-a",
-    backend: "fake",
+    backend: "qubex_emulator",
     template: null,
     journey: "first-calibration",
   } as Record<string, string | null>,
@@ -63,9 +63,9 @@ vi.mock("@/client/chip/chip", () => ({
   }),
 }));
 
-const FAKE_TEMPLATE_CODE = [
-  "FAKE_CALIBRATION_TASKS: list[str] = [",
-  '    "FakeBringUp",',
+const EMULATOR_TEMPLATE_CODE = [
+  "QUBEX_EMULATOR_CALIBRATION_TASKS: list[str] = [",
+  '    "QubexEmulatorBringUp",',
   '    "CheckRabi",',
   "]",
   "MUX_IDS: list[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
@@ -77,24 +77,24 @@ vi.mock("@/client/flow/flow", () => ({
   getFlowTemplate: () =>
     Promise.resolve({
       data: {
-        id: "fake_calibration",
-        name: "Fake Backend Calibration",
+        id: "qubex_emulator_calibration",
+        name: "Qubex Emulator Calibration",
         description: "",
-        code: FAKE_TEMPLATE_CODE,
-        function_name: "fake_calibration",
+        code: EMULATOR_TEMPLATE_CODE,
+        function_name: "qubex_emulator_calibration",
       },
     }),
   listFlowTemplates: () =>
     Promise.resolve({
       data: [
         {
-          id: "fake_calibration",
-          name: "Fake Backend Calibration",
+          id: "qubex_emulator_calibration",
+          name: "Qubex Emulator Calibration",
           description: "",
-          category: "fake",
-          backend: "fake",
-          filename: "fake_backend.py",
-          function_name: "fake_calibration",
+          category: "testing",
+          backend: "qubex_emulator",
+          filename: "qubex_emulator.py",
+          function_name: "qubex_emulator_calibration",
         },
       ],
     }),
@@ -102,8 +102,8 @@ vi.mock("@/client/flow/flow", () => ({
 }));
 
 vi.mock("@/client/task-file/task-file", () => ({
-  getTaskFileSettings: () => Promise.resolve({ data: { default_backend: "fake" } }),
-  listTaskFileBackends: () => Promise.resolve({ data: { backends: [{ name: "fake" }] } }),
+  getTaskFileSettings: () => Promise.resolve({ data: { default_backend: "qubex_emulator" } }),
+  listTaskFileBackends: () => Promise.resolve({ data: { backends: [{ name: "qubex_emulator" }] } }),
 }));
 
 /** Renders the page at a URL holding `mocks.query`. */
@@ -194,11 +194,11 @@ describe("NewFlowPageContent", () => {
       name: "What this flow runs",
     });
     expect(summary).toHaveAttribute("data-coachmark-ready", "true");
-    expect(summary).toHaveTextContent("1. FakeBringUp");
+    expect(summary).toHaveTextContent("1. QubexEmulatorBringUp");
     expect(summary).toHaveTextContent("2. CheckRabi");
     expect(summary).toHaveTextContent("MUX 0–15 of chip-a");
     // The editor keeps the template's code; the guide never rewrites or saves it.
-    expect((await screen.findByTestId("editor")).textContent).toBe(FAKE_TEMPLATE_CODE);
+    expect((await screen.findByTestId("editor")).textContent).toBe(EMULATOR_TEMPLATE_CODE);
     expect(mocks.saveFlow).not.toHaveBeenCalled();
   });
 
@@ -213,7 +213,7 @@ describe("NewFlowPageContent", () => {
     expect(chip.value).toBe("ch");
     await waitFor(() =>
       expect(urlUpdates[urlUpdates.length - 1]).toEqual({
-        searchStr: "?chip_id=ch&backend=fake&journey=first-calibration",
+        searchStr: "?chip_id=ch&backend=qubex_emulator&journey=first-calibration",
         history: "replace",
       }),
     );
@@ -225,7 +225,7 @@ describe("NewFlowPageContent", () => {
     try {
       await renderPage();
       await waitFor(() =>
-        expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE),
+        expect(screen.getByTestId("editor").textContent).toBe(EMULATOR_TEMPLATE_CODE),
       );
       expect(screen.queryByRole("region", { name: "What this flow runs" })).toBeNull();
     } finally {
@@ -237,7 +237,9 @@ describe("NewFlowPageContent", () => {
     mocks.saveFlow.mockRejectedValue(conflict("first_calibration"));
     const { navigate } = await renderPage();
     // The template sets the description when it loads; type after that.
-    await waitFor(() => expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE));
+    await waitFor(() =>
+      expect(screen.getByTestId("editor").textContent).toBe(EMULATOR_TEMPLATE_CODE),
+    );
     fireEvent.change(screen.getByPlaceholderText("Describe your flow..."), {
       target: { value: "My first run" },
     });
@@ -318,7 +320,9 @@ describe("NewFlowPageContent metadata form", () => {
 
   /** Waits for the default template, which fills the description and the entrypoint. */
   async function waitForTemplate() {
-    await waitFor(() => expect(screen.getByTestId("editor").textContent).toBe(FAKE_TEMPLATE_CODE));
+    await waitFor(() =>
+      expect(screen.getByTestId("editor").textContent).toBe(EMULATOR_TEMPLATE_CODE),
+    );
   }
 
   /** Clicks Save Flow and lets the form validate. */
@@ -411,8 +415,8 @@ describe("NewFlowPageContent metadata form", () => {
       create_only: true,
       name: "daily_t1",
       description: "Daily T1 check",
-      code: FAKE_TEMPLATE_CODE,
-      flow_function_name: "fake_calibration",
+      code: EMULATOR_TEMPLATE_CODE,
+      flow_function_name: "qubex_emulator_calibration",
       chip_id: "chip-a",
       tags: ["t1", "daily"],
       folder: "daily/t1",

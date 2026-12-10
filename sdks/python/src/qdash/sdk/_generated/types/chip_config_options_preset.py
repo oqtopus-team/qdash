@@ -2,4 +2,4 @@
 
 import typing
 
-ChipConfigOptionsPreset = typing.Union[typing.Literal["fake"], typing.Any]
+ChipConfigOptionsPreset = typing.Union[typing.Literal["qubex_emulator"], typing.Any]

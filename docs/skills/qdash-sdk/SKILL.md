@@ -70,5 +70,5 @@ curl --header "Authorization: Bearer $QDASH_API_TOKEN" \
   before sending a write again.
 - Running a calibration needs Editor or Owner access to the project. A Viewer can only read.
 - On hardware deployments, confirm the chip and targets with the user before launching a run.
-- Use the Fake backend to try calibrations without hardware:
-  https://oqtopus-team.github.io/qdash/user-guide/setup/fake-backend/
+- Use the Qubex emulator backend to try calibrations without hardware:
+  https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-emulator/

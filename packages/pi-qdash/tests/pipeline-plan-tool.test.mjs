@@ -184,9 +184,9 @@ test("the preview refuses an expired plan and one for another chip or backend", 
           return PLAN;
         },
       },
-      { planId: "cpp-1", chipId: "64Qv3", backendName: "fake" },
+      { planId: "cpp-1", chipId: "64Qv3", backendName: "qubex_emulator" },
     ),
-    /backend qubex, not fake/,
+    /backend qubex, not qubex_emulator/,
   );
   await assert.rejects(
     resolvePipelinePlanPreview(
@@ -315,7 +315,7 @@ test("a plan run without the shown plan, or for another plan, is refused and sen
   await assert.rejects(
     run.execute(
       "t",
-      { chipId: "64Qv3", planId: "cpp-1", backendName: "fake" },
+      { chipId: "64Qv3", planId: "cpp-1", backendName: "qubex_emulator" },
       undefined,
       undefined,
       hostApproved("t", preview),
