@@ -47,15 +47,15 @@ def sessions() -> list[FakeEmulatorSession]:
 def make_backend(store, sessions):
     from fake_emulator import FakeEmulatorSession
 
-    from qdash_qibocal.backend import QibocalBackend, QibocalOptions
+    from qdash_qibocal_emulator.backend import QibocalEmulatorBackend, QibocalEmulatorOptions
 
-    def factory(**backend_options: object) -> QibocalBackend:
-        def open_session(options: QibocalOptions) -> FakeEmulatorSession:
+    def factory(**backend_options: object) -> QibocalEmulatorBackend:
+        def open_session(options: QibocalEmulatorOptions) -> FakeEmulatorSession:
             session = FakeEmulatorSession(options)
             sessions.append(session)
             return session
 
-        backend = QibocalBackend(
+        backend = QibocalEmulatorBackend(
             {"chip_id": "emu", "project_id": "p", "backend_options": backend_options},
             session_factory=open_session,
         )

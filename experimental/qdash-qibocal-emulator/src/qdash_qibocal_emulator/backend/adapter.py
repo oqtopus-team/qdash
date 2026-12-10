@@ -2,17 +2,17 @@
 
 The backend is database-only: chips live in MongoDB, there is no ``qubex-config``
 tree, wiring file, or configuration repository. Qibocal and Qibolab are imported only
-when :meth:`QibocalBackend.connect` opens a session, so QDash can import and inspect
+when :meth:`QibocalEmulatorBackend.connect` opens a session, so QDash can import and inspect
 this module, and the API can list its tasks, without either package installed.
 
-The session behind the backend is pluggable: :class:`QibocalBackend` takes an optional
-``session_factory``, and the default one, ``qdash_qibocal.runtime.open_executor_session``,
-drives a Qibocal ``Executor``. Tests substitute an in-memory emulator double.
+The session behind the backend is pluggable: :class:`QibocalEmulatorBackend` takes an optional
+``session_factory``, and the default one,
+``qdash_qibocal_emulator.backend.runtime.open_executor_session``, drives a Qibocal
+``Executor``. Tests substitute an in-memory emulator double.
 """
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from importlib import metadata
@@ -21,13 +21,13 @@ from typing import Any, ClassVar, Final, Protocol
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend
-from qdash_qibocal.units import to_qibolab_parameters
+from qdash_qibocal_emulator.units import to_qibolab_parameters
 
 DEFAULT_PLATFORM: Final = "emulator"
 DEFAULT_NSHOTS: Final = 1024
 MISSING_QIBOCAL_MESSAGE: Final = (
-    "The qibocal backend needs qibocal and qibolab. Install the experimental plugin with "
-    "`uv pip install -e experimental/qdash-qibocal` into the worker environment."
+    "The qibocal_emulator backend needs qibocal and qibolab. Install the experimental plugin with "
+    "`uv pip install -e experimental/qdash-qibocal-emulator` into the worker environment."
 )
 
 QubitTarget = int | str
@@ -69,7 +69,7 @@ class QibocalSession(Protocol):
 
 
 @dataclass(frozen=True)
-class QibocalOptions:
+class QibocalEmulatorOptions:
     """Settings of a Qibocal session.
 
     They come from ``backend_options`` of the session config, where QDash merges the
@@ -94,7 +94,7 @@ class QibocalOptions:
     qubit_map: Mapping[str, QubitTarget] = field(default_factory=dict)
 
     @classmethod
-    def from_mapping(cls, options: Mapping[str, Any]) -> QibocalOptions:
+    def from_mapping(cls, options: Mapping[str, Any]) -> QibocalEmulatorOptions:
         """Validate ``backend_options`` and return the options they set.
 
         Raises:
@@ -104,7 +104,7 @@ class QibocalOptions:
         unknown = set(options) - _OPTION_KEYS
         if unknown:
             raise ValueError(
-                f"Unknown qibocal backend_options: {', '.join(sorted(unknown))}; "
+                f"Unknown qibocal_emulator backend_options: {', '.join(sorted(unknown))}; "
                 f"supported: {', '.join(sorted(_OPTION_KEYS))}"
             )
         platform = options.get("platform", DEFAULT_PLATFORM)
@@ -146,22 +146,22 @@ def _positive_int(value: Any, key: str) -> int:
     return value
 
 
-SessionFactory = Callable[[QibocalOptions], QibocalSession]
+SessionFactory = Callable[[QibocalEmulatorOptions], QibocalSession]
 
 
-def _default_session_factory(options: QibocalOptions) -> QibocalSession:
+def _default_session_factory(options: QibocalEmulatorOptions) -> QibocalSession:
     try:
-        from qdash_qibocal.runtime import open_executor_session
+        from qdash_qibocal_emulator.backend.runtime import open_executor_session
 
         return open_executor_session(options)
     except ImportError as e:
         raise ImportError(MISSING_QIBOCAL_MESSAGE) from e
 
 
-class QibocalBackend(BaseBackend):
-    """Run Qibocal protocols for QDash tasks of the ``qibocal`` backend."""
+class QibocalEmulatorBackend(BaseBackend):
+    """Run Qibocal protocols for QDash tasks of the ``qibocal_emulator`` backend."""
 
-    name: str = "qibocal"
+    name: str = "qibocal_emulator"
     # Each qubit is calibrated on its own; there is no MUX layout to enforce.
     requires_mux_mapping: ClassVar[bool] = False
 
@@ -172,7 +172,9 @@ class QibocalBackend(BaseBackend):
         session_factory: SessionFactory | None = None,
     ) -> None:
         self._config: dict[str, Any] = dict(config)
-        self.options = QibocalOptions.from_mapping(self._config.get("backend_options") or {})
+        self.options = QibocalEmulatorOptions.from_mapping(
+            self._config.get("backend_options") or {}
+        )
         self._session_factory = session_factory or _default_session_factory
         self._session: QibocalSession | None = None
 
@@ -257,14 +259,3 @@ class QibocalBackend(BaseBackend):
         outside an execution, there is no stored data.
         """
         return self.get_qubit_calibration_data(qid)
-
-
-def finite_or_none(value: Any) -> float | None:
-    """Return ``value`` as a float when it is a finite number, else ``None``."""
-    if isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return number if math.isfinite(number) else None

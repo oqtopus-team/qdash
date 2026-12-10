@@ -17,21 +17,21 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qibocal import params
-from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.fits import qubit_spectroscopy_curve
-from qdash_qibocal.tasks.base import (
-    QibocalTask,
+from qdash_qibocal_emulator.tasks import params
+from qdash_qibocal_emulator.tasks.base import (
+    QibocalEmulatorTask,
+    finite_or_none,
     fitted_entry,
     frequency_sweep,
     iq_magnitude,
     qubit_entry,
     signal_figure,
 )
-from qdash_qibocal.units import hz_array_to_ghz, hz_to_ghz
+from qdash_qibocal_emulator.tasks.fits import qubit_spectroscopy_curve
+from qdash_qibocal_emulator.units import hz_array_to_ghz, hz_to_ghz
 
 
-class CheckQubitSpectroscopy(QibocalTask):
+class CheckQubitSpectroscopy(QibocalEmulatorTask):
     """Find the qubit transition with Qibocal ``qubit_spectroscopy``."""
 
     name: str = "CheckQubitSpectroscopy"

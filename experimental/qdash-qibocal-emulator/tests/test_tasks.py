@@ -7,12 +7,14 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import BaseTask
-from qdash_qibocal.tasks import (
+from qdash_qibocal_emulator.tasks import (
+    ALL_TASKS,
+    ONE_QUBIT_COARSE_TASKS,
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,
     CheckT1,
-    QibocalTask,
+    QibocalEmulatorTask,
 )
 
 QID = "0"
@@ -31,13 +33,21 @@ def execute(task_class, backend, store, qid=QID, params=None):
     return task, result
 
 
-def test_importing_the_tasks_registers_them_under_the_qibocal_backend():
-    registered = BaseTask.registry["qibocal"]
+def test_importing_the_tasks_registers_them_under_the_qibocal_emulator_backend():
+    registered = BaseTask.registry["qibocal_emulator"]
     for task_class in CHAIN:
         assert registered[task_class.name] is task_class
-        assert task_class.backend == "qibocal"
+        assert task_class.backend == "qibocal_emulator"
     assert "" not in registered
-    assert QibocalTask not in registered.values()
+    assert QibocalEmulatorTask not in registered.values()
+
+
+def test_the_registry_lists_every_registered_task_by_category():
+    assert ONE_QUBIT_COARSE_TASKS == CHAIN
+    assert ALL_TASKS == CHAIN
+    assert set(BaseTask.registry["qibocal_emulator"].values()) == set(ALL_TASKS)
+    for task_class in ONE_QUBIT_COARSE_TASKS:
+        assert task_class.__module__.startswith("qdash_qibocal_emulator.tasks.one_qubit_coarse.")
 
 
 def test_initial_parameters_chain_to_t1(make_backend, sessions, store):
@@ -219,7 +229,7 @@ def test_missing_fitted_parameters_drop_only_the_fit_curve(
 
 
 def test_tasks_reject_another_backend():
-    with pytest.raises(TypeError, match="need a QibocalBackend"):
+    with pytest.raises(TypeError, match="need a QibocalEmulatorBackend"):
         CheckResonatorSpectroscopy().run(object(), QID)  # ty: ignore[invalid-argument-type]
 
 

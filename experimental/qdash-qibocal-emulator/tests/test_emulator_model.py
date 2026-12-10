@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from qdash_qibocal import emulator_model as model
+from qdash_qibocal_emulator.backend import emulator_model as model
 
 # Area of the emulator's reference pulse, a 40 ns Gaussian with rel_sigma 0.2.
 AREA_NS = 19.7

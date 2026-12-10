@@ -10,7 +10,7 @@ from qdash.api.lib.task_catalog import ConstantCollector, default_import_roots, 
 from qdash.api.lib.task_catalog.plugins import resolve_module_source
 
 SRC = Path(__file__).resolve().parents[1] / "src"
-TASKS_DIR = SRC / "qdash_qibocal" / "tasks"
+TASKS_DIR = SRC / "qdash_qibocal_emulator" / "tasks"
 
 
 def discover():
@@ -29,6 +29,7 @@ def test_catalog_lists_the_four_tasks_from_source():
         "CheckT1",
     }
     for task in tasks.values():
+        assert task.file_path.startswith("one_qubit_coarse/"), task.file_path
         assert task.task_type == "qubit"
         assert task.documentation is not None
         assert task.description == task.documentation.description
@@ -69,7 +70,7 @@ def test_catalog_reads_parameter_units_and_defaults():
 
 def test_the_task_module_resolves_to_its_package_directory():
     # The suite runs with the plugin's src on sys.path, as an editable install would put it.
-    assert resolve_module_source("qdash_qibocal.tasks") == [(TASKS_DIR, None)]
+    assert resolve_module_source("qdash_qibocal_emulator.tasks") == [(TASKS_DIR, None)]
 
 
 def test_catalog_parsing_imports_no_plugin_code():
@@ -82,9 +83,9 @@ def test_catalog_parsing_imports_no_plugin_code():
         src = Path({str(SRC)!r})
         collector = ConstantCollector(import_roots=(src, *default_import_roots()))
         tasks = discover_tasks(
-            src, src / "qdash_qibocal" / "tasks", collector, include_package_init=True
+            src, src / "qdash_qibocal_emulator" / "tasks", collector, include_package_init=True
         ).tasks
         assert len(tasks) == 4, tasks
         """
     )
-    assert not modules & {"qdash_qibocal", "qibocal", "qibolab", "qibo"}
+    assert not modules & {"qdash_qibocal_emulator", "qibocal", "qibolab", "qibo"}

@@ -16,7 +16,7 @@ on:
       - "sdks/python/**"
       - "sdks/plugin-python/**"
       - "sdks/testdata/**"
-      - "experimental/qdash-qibocal/**"
+      - "experimental/qdash-qibocal-emulator/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -41,7 +41,7 @@ on:
       - "sdks/python/**"
       - "sdks/plugin-python/**"
       - "sdks/testdata/**"
-      - "experimental/qdash-qibocal/**"
+      - "experimental/qdash-qibocal-emulator/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -198,11 +198,11 @@ jobs:
       # The experimental Qibocal plugin has its own pytest config and is not a workspace
       # member, so it runs on its own against the plugin SDK and QDash installed above. Qibo,
       # Qibolab, and Qibocal are not installed; the real-Qibocal test skips itself.
-      - name: Run qdash-qibocal plugin tests
+      - name: Run qdash-qibocal-emulator plugin tests
         if: matrix.shard == 1
         env:
-          PYTHONPATH: experimental/qdash-qibocal/src
-        run: uv run --no-sync pytest experimental/qdash-qibocal/tests -q
+          PYTHONPATH: experimental/qdash-qibocal-emulator/src
+        run: uv run --no-sync pytest experimental/qdash-qibocal-emulator/tests -q
 
       # Codecov merges the uploads of both shards for the commit.
       - name: Upload coverage to Codecov

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from qdash_qibocal.backend import QibocalBackend, QibocalOptions
-from qdash_qibocal.tasks import (
+from qdash_qibocal_emulator.backend import QibocalEmulatorBackend, QibocalEmulatorOptions
+from qdash_qibocal_emulator.tasks import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,
@@ -28,7 +28,7 @@ def no_platform_folders(monkeypatch):
 
 
 def run_chain(qid, store):
-    backend = QibocalBackend({"chip_id": "emu"})
+    backend = QibocalEmulatorBackend({"chip_id": "emu"})
     backend.bind_calibration_data_provider(store)
     results = {}
     try:
@@ -48,7 +48,7 @@ def run_chain(qid, store):
 
 @pytest.mark.parametrize("qid", ["0", "7", "15"])
 def test_the_chain_recovers_the_emulator_ground_truth(qid, store):
-    from qdash_qibocal.emulator import emulator_truths
+    from qdash_qibocal_emulator.backend.emulator import emulator_truths
 
     truth = emulator_truths()[int(qid)]
     results = run_chain(qid, store)
@@ -66,11 +66,11 @@ def test_the_chain_recovers_the_emulator_ground_truth(qid, store):
 
 
 def test_the_default_platform_falls_back_to_the_built_in_emulator(tmp_path, monkeypatch):
-    from qdash_qibocal.emulator import PLATFORM_NAME
-    from qdash_qibocal.runtime import load_platform
+    from qdash_qibocal_emulator.backend.emulator import PLATFORM_NAME
+    from qdash_qibocal_emulator.backend.runtime import load_platform
 
     monkeypatch.setenv("QIBOLAB_PLATFORMS", str(tmp_path))
-    platform = load_platform(QibocalOptions())
+    platform = load_platform(QibocalEmulatorOptions())
     assert platform.name == PLATFORM_NAME
     assert len(platform.qubits) == 16
 
@@ -84,7 +84,7 @@ def write_platform(folder, body):
 def test_a_broken_external_emulator_platform_raises_instead_of_falling_back(
     tmp_path, monkeypatch, via
 ):
-    from qdash_qibocal.runtime import load_platform
+    from qdash_qibocal_emulator.backend.runtime import load_platform
 
     write_platform(
         tmp_path / "emulator",
@@ -92,40 +92,40 @@ def test_a_broken_external_emulator_platform_raises_instead_of_falling_back(
     )
     if via == "env":
         monkeypatch.setenv("QIBOLAB_PLATFORMS", str(tmp_path))
-        options = QibocalOptions()
+        options = QibocalEmulatorOptions()
     else:
-        options = QibocalOptions(runcard=str(tmp_path))
+        options = QibocalEmulatorOptions(runcard=str(tmp_path))
     with pytest.raises(RuntimeError, match="broken external emulator"):
         load_platform(options)
 
 
 def test_an_external_emulator_platform_replaces_the_built_in_one(tmp_path):
-    from qdash_qibocal.runtime import load_platform
+    from qdash_qibocal_emulator.backend.runtime import load_platform
 
     write_platform(
         tmp_path / "emulator",
         "from qibolab import create_platform\n\n"
         "def create():\n    return create_platform('dummy')\n",
     )
-    platform = load_platform(QibocalOptions(runcard=str(tmp_path)))
+    platform = load_platform(QibocalEmulatorOptions(runcard=str(tmp_path)))
     assert platform.name == qibolab.create_platform("dummy").name
 
 
 def test_other_platform_names_do_not_fall_back(tmp_path):
-    from qdash_qibocal.runtime import load_platform
+    from qdash_qibocal_emulator.backend.runtime import load_platform
 
     with pytest.raises((RuntimeError, ValueError)):
-        load_platform(QibocalOptions(platform="missing", runcard=str(tmp_path)))
+        load_platform(QibocalEmulatorOptions(platform="missing", runcard=str(tmp_path)))
     assert (
-        load_platform(QibocalOptions(platform="dummy")).name
+        load_platform(QibocalEmulatorOptions(platform="dummy")).name
         == qibolab.create_platform("dummy").name
     )
 
 
 def test_qibocal_updates_apply_to_the_emulator():
-    from qdash_qibocal.runtime import open_executor_session
+    from qdash_qibocal_emulator.backend.runtime import open_executor_session
 
-    session = open_executor_session(QibocalOptions())
+    session = open_executor_session(QibocalEmulatorOptions())
     platform = session.platform
     try:
         update.readout_frequency(7.1e9, platform, 0)

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from qdash_qibocal.backend import ProtocolOutput, QibocalOptions, QubitTarget
+from qdash_qibocal_emulator.backend import ProtocolOutput, QibocalEmulatorOptions, QubitTarget
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -47,7 +47,7 @@ def _lorentzian(x: np.ndarray, center: float, width: float, depth: float) -> np.
 class FakeEmulatorSession:
     """Records every call and simulates one transmon per qubit."""
 
-    options: QibocalOptions
+    options: QibocalEmulatorOptions
     probe_hz: float = 7.24e9
     drive_hz: float = 5.09e9
     applied: list[tuple[QubitTarget, dict[str, float]]] = field(default_factory=list)

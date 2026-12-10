@@ -13,7 +13,7 @@ tracks the qubit as a Bloch vector ``(x, y, z)``, with ``z = 1`` the ground stat
   resonator's transmission at the probe frequency with the qubit in ``|0⟩`` and ``|1⟩``.
 
 Frequencies are in Hz and times in ns, as in Qibolab. This module imports neither Qibolab
-nor Qibocal, so it can be tested in the QDash environment; ``qdash_qibocal.emulator`` drives
+nor Qibocal, so it can be tested in the QDash environment; ``qdash_qibocal_emulator.backend.emulator`` drives
 it from Qibolab pulse sequences.
 """
 

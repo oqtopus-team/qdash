@@ -7,7 +7,8 @@ increasing precedence:
 
 1. The built-in defaults for ``qubex`` and ``fake``.
 2. ``qdash.backends`` entry points of installed packages, named after the
-   backend, such as ``qibocal = "qdash_qibocal.backend:QibocalBackend"``.
+   backend, such as
+   ``qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"``.
    An entry point may not claim a built-in name, and two entry points may not
    claim the same name.
 3. An explicit ``adapter`` under ``backends.<name>`` in

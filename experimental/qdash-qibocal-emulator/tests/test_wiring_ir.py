@@ -16,7 +16,7 @@ from qdash.plugin_sdk import (
     ResourceConflictTwoQubitScheduler,
     TwoQubitScheduleInput,
 )
-from qdash_qibocal.wiring import platform_to_wiring_ir
+from qdash_qibocal_emulator.backend.wiring import platform_to_wiring_ir
 
 
 def _qubit(drive: str, probe: str, acquisition: str, flux: str | None = None) -> SimpleNamespace:
@@ -163,7 +163,7 @@ def test_two_qubit_plan_separates_conflicting_pairs_and_parallelizes_the_rest() 
 
 
 def test_wiring_module_imports_only_the_plugin_sdk_from_qdash() -> None:
-    modules = loaded_modules("import qdash_qibocal.wiring")
+    modules = loaded_modules("import qdash_qibocal_emulator.backend.wiring")
 
     qdash_modules = {name for name in modules if name == "qdash" or name.startswith("qdash.")}
     assert {name for name in qdash_modules if not name.startswith("qdash.plugin_sdk")} == {"qdash"}
