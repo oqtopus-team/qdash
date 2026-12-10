@@ -2,7 +2,7 @@
 
 A backend may keep its calibration parameters in a registry module of
 ``name = ParameterDef(...)`` assignments, such as
-``qdash.workflow.calibtasks.qubex.params``. A task module that imports such a
+``qdash_qubex.tasks.params``. A task module that imports such a
 module with ``from <package> import <module> [as <alias>]`` can then reference
 ``<alias>.<name>`` inside ``inputs(...)`` and ``outputs(...)``.
 

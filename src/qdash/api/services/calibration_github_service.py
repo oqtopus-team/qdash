@@ -11,8 +11,6 @@ from filelock import FileLock
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import CalibrationGitHubSync
-from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
-from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.infrastructure.config_github import (
@@ -20,6 +18,8 @@ from qdash.common.infrastructure.config_github import (
     push_config_files,
 )
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
+from qdash_qubex.config.paths import QUBEX_CONFIG_BASE
 
 if TYPE_CHECKING:
     from pathlib import Path

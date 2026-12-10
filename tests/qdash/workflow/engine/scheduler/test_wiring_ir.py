@@ -18,8 +18,8 @@ from qdash.plugin_sdk import (
     TwoQubitScheduleInput,
     WiringIR,
 )
-from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
+from qdash_qubex.backend import QubexBackend
 
 if TYPE_CHECKING:
     from pathlib import Path

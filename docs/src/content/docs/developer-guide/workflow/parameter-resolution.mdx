@@ -19,14 +19,14 @@ effective input and run values.
 ### Shared parameter definitions
 
 Qubex tasks declare calibration inputs and outputs from the registry in
-`src/qdash/workflow/calibtasks/qubex/params.py`. Each `ParameterDef` there fixes one
+`plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`. Each `ParameterDef` there fixes one
 parameter's storage unit, value type, and description, so tasks do not repeat them.
 `inputs(...)` and `outputs(...)` from `qdash.plugin_sdk` build the same
 `input_spec` and `output_spec` dicts a task could write by hand:
 
 ```python
 from qdash.plugin_sdk import InputParameterSpec, inputs, outputs
-from qdash.workflow.calibtasks.qubex import params
+from qdash_qubex.tasks import params
 
 input_spec = inputs(
     params.control_frequency,
@@ -55,7 +55,7 @@ The task catalog reads these declarations and the registry module statically, wi
 importing workflow code. Keep every definition a module-level `name = ParameterDef(...)`
 call with literal arguments and `unit=Unit.<MEMBER>`, and reference it as
 `<module alias>.<name>` from a `from ... import params` import. Tests in
-`tests/qdash/workflow/calibtasks/qubex/test_params.py` require every Qubex task to declare
+`plugins/qdash-qubex/tests/tasks/test_params.py` require every Qubex task to declare
 the registry unit and every Qubex metric in `config/domain/metrics.yaml` to agree with it.
 [Unit Handling](/developer-guide/conventions/units/) lists the storage units and conversion boundaries.
 
@@ -167,7 +167,7 @@ For destinations and failure ordering, see [Calibration Data Lifecycle](/develop
 ## Implementation files
 
 - `sdks/plugin-python/src/qdash/plugin_sdk/task.py`,
-  `src/qdash/workflow/calibtasks/qubex/base.py`, `calibtasks/qubex/params.py`, and `calibtasks/qubex/_runtime/input_units.py`
+  `plugins/qdash-qubex/src/qdash_qubex/tasks/base.py`, `qdash_qubex/tasks/params.py`, and `qdash_qubex/tasks/_runtime/input_units.py`
 - `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` and
   `src/qdash/api/lib/task_catalog/parameters.py`
 - `src/qdash/workflow/engine/task_parameters.py`

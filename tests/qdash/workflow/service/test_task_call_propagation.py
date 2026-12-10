@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
+import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.engine.runner import DistributedRun

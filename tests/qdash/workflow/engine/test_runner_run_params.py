@@ -12,6 +12,7 @@ from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.active_protocols import generate_task_instances
+from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
@@ -439,6 +440,8 @@ class TestTaskInputOverrides:
             runner._create_task_instance(TASK_NAME, None)
 
     def test_forbidden_input_override_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Load the borrowed qubex tasks first; another test may not have done so in this worker.
+        ensure_backend_tasks_loaded(BACKEND)
         task_class = BaseTask.registry[BACKEND][INPUT_TASK_NAME]
         spec = dict(task_class.input_spec)
         spec["control_frequency"] = spec["control_frequency"].model_copy(

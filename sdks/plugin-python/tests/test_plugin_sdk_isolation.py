@@ -17,7 +17,6 @@ SDK_SRC = REPO_ROOT / "sdks/plugin-python/src"
 BLOCKED = (
     "qdash.agent",
     "qdash.api",
-    "qdash.backends",
     "qdash.calibration",
     "qdash.client",
     "qdash.common",
@@ -33,6 +32,7 @@ BLOCKED = (
     "prefect",
     "pymongo",
     "qubex",
+    "qdash_qubex",
 )
 
 PROBE = """

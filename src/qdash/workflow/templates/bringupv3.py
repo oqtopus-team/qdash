@@ -29,7 +29,7 @@ Bring-up v2.
 
 The multiplexed measurements go through temporary QDash-side shims
 (``sweep``, ``cw``, and ``chevron`` in
-``qdash.workflow.calibtasks.qubex._multiplexed``) built on lower-level Qubex APIs until native
+``qdash_qubex.tasks._multiplexed``) built on lower-level Qubex APIs until native
 multi-readout sweeps are upstreamed into Qubex. Pass ``multiplex_readout=False``
 to measure one mapping pair at a time, and ``multiplex_spectroscopy=False``,
 ``multiplex_control_amplitude=False`` or ``multiplex_chevron=False`` to measure

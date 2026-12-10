@@ -8,8 +8,8 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend
 from qdash.workflow.backends.fake import FakeBackend
-from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
+from qdash_qubex.backend import QubexBackend
+from qdash_qubex.backend.params_updater import QubexParamsUpdater
 
 
 class _MinimalBackend(BaseBackend):

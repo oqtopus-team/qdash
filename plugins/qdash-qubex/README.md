@@ -1,0 +1,82 @@
+# qdash-qubex
+
+`qdash-qubex` is the default QDash plugin. It adds the `qubex` backend, which drives
+superconducting qubit hardware through the [Qubex](https://github.com/amachino/qubex) control
+library, together with the backend's manifest, the rules of its `qubex-config` file tree, and the
+Qubex calibration tasks. The package is a member of the QDash `uv` workspace and `uv.lock`, so
+`uv sync` in the repository installs it, and the QDash API and workflow worker images ship it.
+It plugs into QDash through the same entry points as any other plugin.
+
+## Install
+
+The base package holds only what the API imports, and the `backend` extra adds the Qubex library
+that the backend adapter and the tasks drive:
+
+| Install | Adds | Installed by |
+| --- | --- | --- |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | `qdash-api`, and `qdash-workflow` for the `fake` backend |
+| `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
+
+The workflow image installs the `qubex` extra unless it is built with
+`--build-arg WORKFLOW_UV_EXTRAS=""`. That image still has `qdash-qubex` but not the Qubex library,
+so the `qubex` backend reports that Qubex is not installed when a run selects it.
+
+Installing the package registers the plugin through three entry points, so `config/app/backend.yaml`
+needs no `adapter` or `task_modules` entry for `qubex`:
+
+| Entry point group | Entry | Registers |
+| --- | --- | --- |
+| `qdash.manifests` | `qubex = "qdash_qubex.manifest:MANIFEST"` | The backend manifest the API reads: configuration tree, parameter YAML sync, MUX layout check |
+| `qdash.backends` | `qubex = "qdash_qubex.backend:QubexBackend"` | The `qubex` backend of the worker |
+| `qdash.calibtasks` | `qubex = "qdash_qubex.tasks"` | The Qubex calibration tasks |
+
+A `backend.yaml` written for an earlier QDash release may still set
+`adapter: qdash.workflow.backends.qubex:QubexBackend`. That module no longer exists: delete the
+line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit entry.
+
+## Package layout
+
+| Module | Contents | Imports |
+| --- | --- | --- |
+| `qdash_qubex.manifest` | `MANIFEST`, the backend manifest | `qdash_qubex.config` and `qdash.plugin_sdk` only |
+| `qdash_qubex.config` | Paths of the `qubex-config` tree, MUX mapping rules, and the parameter YAML updater | No Qubex, Prefect, `qdash.api`, or `qdash.workflow` |
+| `qdash_qubex.units` | Unit conversion between QDash and Qubex | Same as `qdash_qubex.config` |
+| `qdash_qubex.backend` | `QubexBackend` (`adapter.py`) and its session helpers | The `qubex` library, imported when a session starts |
+| `qdash_qubex.tasks` | The tasks, in one package per category, and `registry.py`, which lists them | The `qubex` library and the QDash workflow |
+
+The API imports the first three modules. `tests/test_api_layer_isolation.py` imports them in a
+fresh interpreter that refuses `qubex`, `qxcore`, `prefect`, `qdash.api`, and `qdash.workflow`,
+and `tests/infra/test_architecture_boundaries.py` in the repository checks the same rule on
+the source.
+
+The QDash `fake` backend reuses the Qubex tasks and the `qubex-config` tree, so `qdash-workflow`
+depends on the base package even without the `qubex` extra.
+
+## Task catalog
+
+The API lists the built-in tasks from the catalog in
+`src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, which
+`scripts/generate_task_catalog.py` builds by parsing the sources of `qdash_qubex/tasks/`
+together with the core task directories. The API never imports the tasks. After you add,
+rename, or change a task, regenerate the catalog from the repository root:
+
+```bash
+nix develop -c task generate-task-catalog
+```
+
+To add a task category, create its package under `tasks/` and list its tasks in
+`tasks/registry.py`.
+
+## Develop
+
+Run the plugin's checks from the repository root:
+
+```bash
+nix develop -c uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
+nix develop -c uv run --no-sync ruff check plugins/qdash-qubex
+nix develop -c sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
+```
+
+`task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.
+The tests replace Prefect with the same stub as the QDash tests, and the test modules import
+each other by file name, for example `from test_base import ConcreteQubexTask`.

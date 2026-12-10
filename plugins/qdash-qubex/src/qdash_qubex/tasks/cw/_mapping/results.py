@@ -1,0 +1,145 @@
+"""Grid figure and per-qubit publication of a CheckResonatorQubitMapping result."""
+
+from __future__ import annotations
+
+import functools
+import logging
+import math
+from typing import TYPE_CHECKING
+
+from qdash.analysis.spectroscopy import (
+    QubitFrequencyWindowResult,
+    ResonatorCandidate,
+    ResonatorQubitMappingResult,
+    create_mapping_grid_figure,
+    withheld_mapped_qids,
+)
+from qdash.plugin_sdk import run_logger, set_figure_role
+from qdash_qubex.tasks.cw._mapping.candidates import (
+    DUPLICATE_CANDIDATE_TOLERANCE,
+    StoredReadout,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    import numpy as np
+    import plotly.graph_objs as go
+
+    from qdash.plugin_sdk import OutputParameterModel
+
+logger = logging.getLogger(__name__)
+
+
+def withholding_policy(
+    stored: Sequence[StoredReadout], mux_qids: Sequence[str], min_override_ratio: float | None
+) -> Callable[[ResonatorQubitMappingResult], dict[str, str]]:
+    """Return the mapped qubits that must not publish, with the reason for each.
+
+    Unpublished qubits keep their stored resonator, so a mapped qubit must not
+    publish a resonator that one of them still holds, unless the holder was
+    measured unmapped and scores ``min_override_ratio`` times below the mapped
+    qubit on it.
+    """
+    retained: dict[str, float | None] = {}
+    retained.update(dict.fromkeys(mux_qids))
+    retained.update({readout.qid: readout.readout_frequency for readout in stored})
+    return functools.partial(
+        withheld_mapped_qids,
+        retained_frequencies=retained,
+        tolerance=DUPLICATE_CANDIDATE_TOLERANCE,
+        min_override_ratio=min_override_ratio,
+    )
+
+
+def mapping_figure(
+    frequencies: np.ndarray,
+    powers: np.ndarray,
+    traces_by_power: list[list[list[np.ndarray]]],
+    mapping: ResonatorQubitMappingResult,
+    qubit_labels: list[str],
+    candidates: list[ResonatorCandidate],
+    withheld: Mapping[str, str],
+    windows: Mapping[str, QubitFrequencyWindowResult],
+) -> go.Figure:
+    """The marked ``[qubit][candidate]`` grid figure with every power and located window."""
+    figure = create_mapping_grid_figure(
+        frequencies,
+        traces_by_power[-1],
+        mapping,
+        qubit_labels,
+        candidates,
+        withheld=withheld,
+        traces_by_power=traces_by_power,
+        powers=powers.tolist(),
+        windows={
+            member: (window.window_min, window.window_max)
+            for member, window in windows.items()
+            if window.window_min is not None and window.window_max is not None
+        },
+    )
+    set_figure_role(figure, "marked")
+    return figure
+
+
+def publication_error(
+    qid: str,
+    member: str,
+    mapping: ResonatorQubitMappingResult,
+    withheld_reason: str | None,
+) -> str | None:
+    """Why ``member``'s mapped candidate must not be published, or None when it may be."""
+    outcome = mapping.outcome(member)
+    candidate = mapping.mapped_candidate(member)
+    if outcome is None:
+        return f"Resonator mapping did not measure qid={qid}"
+    if candidate is not None and withheld_reason is not None:
+        return f"Resonator mapping for qid={qid} is withheld: {withheld_reason}"
+    if candidate is None:
+        return f"Resonator mapping is {outcome.status} for qid={qid}: {outcome.reason}"
+    if not math.isfinite(candidate.frequency) or candidate.frequency <= 0.0:
+        return f"Invalid mapped resonator frequency for qid={qid}: {candidate.frequency}"
+    if not math.isfinite(candidate.readout_amplitude) or candidate.readout_amplitude <= 0.0:
+        return f"Invalid mapped readout amplitude for qid={qid}: {candidate.readout_amplitude}"
+    return None
+
+
+def fill_outputs(
+    output_parameters: dict[str, OutputParameterModel],
+    candidate: ResonatorCandidate,
+    window: QubitFrequencyWindowResult | None,
+    execution_id: str,
+) -> None:
+    """Set the candidate's readout values and the window, dropping outputs that have none."""
+    output_parameters["resonator_frequency"].value = candidate.frequency
+    output_parameters["readout_amplitude"].value = candidate.readout_amplitude
+    if candidate.optimal_power is not None and math.isfinite(candidate.optimal_power):
+        output_parameters["optimal_power"].value = candidate.optimal_power
+    else:
+        del output_parameters["optimal_power"]
+    if window is not None and window.window_min is not None and window.window_max is not None:
+        output_parameters["qubit_frequency_window_min"].value = window.window_min
+        output_parameters["qubit_frequency_window_max"].value = window.window_max
+    else:
+        del output_parameters["qubit_frequency_window_min"]
+        del output_parameters["qubit_frequency_window_max"]
+    for parameter in output_parameters.values():
+        parameter.execution_id = execution_id
+
+
+def log_outcomes(
+    mapping: ResonatorQubitMappingResult,
+    withheld: Mapping[str, str],
+    qids: Sequence[str],
+    task_name: str,
+) -> None:
+    """Log each measured qubit's outcome, or why its mapping is withheld."""
+    for member in qids:
+        outcome = mapping.outcomes[member]
+        reason = withheld.get(member)
+        if reason is not None:
+            run_logger(logger).info(f"[{task_name}] qid={member} withheld: {reason}")
+        else:
+            run_logger(logger).info(
+                f"[{task_name}] qid={member} {outcome.status}: {outcome.reason}"
+            )

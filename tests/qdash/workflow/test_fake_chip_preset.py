@@ -70,8 +70,8 @@ def fake_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
     from qdash.api.main import app
     from qdash.api.services.chip import ChipConfigScaffolder
     from qdash.workflow import paths as workflow_paths
-    from qdash.workflow.backends.qubex import paths as qubex_paths
     from qdash.workflow.engine import task_runner
+    from qdash_qubex.config import paths as qubex_paths
 
     config_root = tmp_path / "qubex-config"
     config_root.mkdir()
@@ -309,10 +309,10 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     every selected MUX in one Box A stage as its own parallel group, with the MUX's qubits in
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
-    from qdash.workflow.backends.qubex.paths import get_qubex_paths
     from qdash.workflow.engine import OneQubitScheduler
     from qdash.workflow.service import strategy
     from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash_qubex.config.paths import get_qubex_paths
 
     _create_fake_chip(test_client)
     targets, step = _template_run(monkeypatch, **params)

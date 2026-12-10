@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the MUX-level qubex tasks
+import qdash_qubex.tasks  # noqa: F401 - registers the MUX-level qubex tasks
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
 from qdash.datamodel.task import CalibDataModel
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls

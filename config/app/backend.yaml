@@ -17,12 +17,14 @@ default_backend: qubex
 # =============================================================================
 # Backend Definitions
 # =============================================================================
-# Every backend, including the built-in qubex and fake, is enabled the same
-# way: `adapter` points at a BaseBackend subclass, or a factory that returns
-# one, as "<module>:<attribute>" in a module the workflow worker can import.
-# The module is imported only when the backend is selected. A target that
-# declares a `mux_mapping` parameter also receives the chip's MUX mapping.
-# When qubex or fake omits `adapter`, it uses the adapter shown below.
+# Every backend is enabled the same way: `adapter` points at a BaseBackend
+# subclass, or a factory that returns one, as "<module>:<attribute>" in a
+# module the workflow worker can import. The module is imported only when the
+# backend is selected. A target that declares a `mux_mapping` parameter also
+# receives the chip's MUX mapping. A backend that an installed package provides
+# through a `qdash.backends` entry point may omit `adapter`: qubex comes from
+# the default workspace plugin qdash-qubex (qdash_qubex.backend:QubexBackend),
+# and the built-in fake uses qdash.workflow.backends.fake:FakeBackend.
 # `task_modules` lists modules imported to register the backend's calibration
 # tasks, before any CALIB_TASKS_EXTRA_PATHS directory of the same backend.
 #
@@ -49,7 +51,6 @@ backends:
   # ---------------------------------------------------------------------------
   qubex:
     description: "Production backend using qubex library with real quantum hardware"
-    adapter: "qdash.workflow.backends.qubex:QubexBackend"
 
     # Tasks available for this backend (shown in UI and available for workflows)
     tasks:

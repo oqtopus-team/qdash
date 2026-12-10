@@ -17,6 +17,9 @@ dependencies = [
     "qdash-api",
     # Ships qdash.plugin_sdk, the backend and task contracts the server shares with plugins.
     "qdash-plugin-sdk",
+    # The default workspace plugin: the qubex backend manifest, configuration tree rules and
+    # calibration tasks. The worker adds its backend extra (qdash-workflow's qubex extra).
+    "qdash-qubex",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
@@ -36,7 +39,14 @@ packages = [
 line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
 exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
-src = ["src", "clients/python/src", "sdks/python/src", "sdks/plugin-python/src", "cli/src"]
+src = [
+    "src",
+    "clients/python/src",
+    "sdks/python/src",
+    "sdks/plugin-python/src",
+    "plugins/qdash-qubex/src",
+    "cli/src",
+]
 target-version = "py311"
 lint.unfixable = ["F401"]
 lint.select = [
@@ -156,7 +166,13 @@ extend-immutable-calls = [
 
 [tool.ty.environment]
 python-version = "3.11"
-extra-paths = ["src", "clients/python/src", "sdks/python/src", "sdks/plugin-python/src"]
+extra-paths = [
+    "src",
+    "clients/python/src",
+    "sdks/python/src",
+    "sdks/plugin-python/src",
+    "plugins/qdash-qubex/src",
+]
 
 [tool.ty.rules]
 all = "error"
@@ -256,6 +272,7 @@ source = [
     "clients/python/src/qdash/client",
     "sdks/python/src/qdash/sdk",
     "sdks/plugin-python/src/qdash/plugin_sdk",
+    "plugins/qdash-qubex/src/qdash_qubex",
 ]
 omit = [
     # Data models - primarily type definitions
@@ -313,6 +330,7 @@ dev = [
 [tool.uv.workspace]
 members = [
     "clients/python",
+    "plugins/qdash-qubex",
     "sdks/plugin-python",
     "sdks/python",
     "src/qdash/api",
@@ -326,5 +344,6 @@ exclude = ["cli"]
 qdash-api = { workspace = true }
 qdash-client = { workspace = true }
 qdash-plugin-sdk = { workspace = true }
+qdash-qubex = { workspace = true }
 qdash-sdk = { workspace = true }
 qubex = { git = "https://github.com/amachino/qubex.git", branch = "develop" }

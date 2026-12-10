@@ -11,9 +11,9 @@ import pytest
 
 from qdash.datamodel.task_call import StepCalls, normalize_calls
 from qdash.workflow import sweep
-from qdash.workflow.calibtasks.qubex import CheckChevron
 from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash_qubex.tasks import CheckChevron
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,

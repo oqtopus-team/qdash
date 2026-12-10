@@ -14,8 +14,8 @@ from qdash.workflow.backends.factory import (
     create_backend,
     create_backend_for_execution,
 )
-from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.engine.config import CalibConfig
+from qdash_qubex.backend import QubexBackend
 
 FACTORY = "qdash.workflow.backends.factory.create_backend"
 BACKEND_OPTIONS = "qdash.workflow.backends.factory.get_backend_options"

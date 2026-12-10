@@ -664,7 +664,7 @@ unitless = ParameterDef(name="unitless", unit="ns", description="Skipped")
 
 REGISTRY_TASK_SOURCE = """
 from qdash.plugin_sdk import inputs, outputs
-from qdash.workflow.calibtasks.qubex import params as qp
+from qdash_qubex.tasks import params as qp
 
 DEFAULT = 0.25
 
@@ -695,17 +695,16 @@ class RegistryTask:
 
 def _registry_tree(tmp_path: Path) -> tuple[Path, Path]:
     root = tmp_path / "root"
-    for package in ("qdash", "qdash/workflow", "qdash/workflow/calibtasks"):
+    for package in ("qdash_qubex", "qdash_qubex/tasks"):
         _write(root / package / "__init__.py", "raise RuntimeError('imported')\n")
-    _write(root / "qdash/workflow/calibtasks/qubex/__init__.py", "raise RuntimeError\n")
-    _write(root / "qdash/workflow/calibtasks/qubex/params.py", REGISTRY_SOURCE)
+    _write(root / "qdash_qubex/tasks/params.py", REGISTRY_SOURCE)
     task = _write(tmp_path / "tasks/qubex/registry_task.py", REGISTRY_TASK_SOURCE)
     return root, task
 
 
 def test_registry_definitions_are_read_statically(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
-    module = ast.parse((root / "qdash/workflow/calibtasks/qubex/params.py").read_text())
+    module = ast.parse((root / "qdash_qubex/tasks/params.py").read_text())
 
     assert read_parameter_definitions(module) == {
         "drag_hpi_duration": {"name": "drag_hpi_duration", "unit": "ns", "description": "Duration"},
@@ -799,7 +798,7 @@ def test_registry_references_need_an_imported_registry_module(tmp_path: Path) ->
 def test_registry_aliases_follow_relative_imports(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
     task = _write(
-        root / "qdash/workflow/calibtasks/qubex/local_task.py",
+        root / "qdash_qubex/tasks/local_task.py",
         "from . import params\n\n"
         "class LocalTask:\n"
         '    name = "LocalTask"\n'
@@ -820,9 +819,12 @@ def test_catalog_modules_do_not_import_workflow_code() -> None:
     probe = (
         "import sys\n"
         "import qdash.api.lib.task_catalog\n"
-        "from qdash.api.lib.task_catalog import build_task_catalog\n"
-        f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}))\n"
-        "assert not [m for m in sys.modules if m.startswith('qdash.workflow')], 'imported'\n"
+        "from qdash.api.lib.task_catalog import build_task_catalog, bundled_task_directories\n"
+        "packages = bundled_task_directories()\n"
+        "assert set(packages) == {'qubex'}, packages\n"
+        f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}), packages)\n"
+        "loaded = [m for m in sys.modules if m.startswith(('qdash.workflow', 'qdash_qubex.'))]\n"
+        "assert not loaded, loaded\n"
     )
     subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603
 
@@ -831,7 +833,7 @@ def test_unreadable_fallback_defaults_are_omitted(tmp_path: Path) -> None:
     root, _ = _registry_tree(tmp_path)
     task = _write(
         tmp_path / "tasks/qubex/fallback_task.py",
-        "from qdash.workflow.calibtasks.qubex import params\n\n"
+        "from qdash_qubex.tasks import params\n\n"
         "class FallbackTask:\n"
         '    name = "FallbackTask"\n'
         "    input_spec = inputs(params.qubit_frequency.or_default(compute()))\n",
@@ -854,7 +856,7 @@ def _extract_registry_inputs(tmp_path: Path, entries: str) -> dict[str, dict[str
     task = _write(
         tmp_path / "tasks/qubex/entries_task.py",
         "import qdash.datamodel.task as task\n"
-        "from qdash.workflow.calibtasks.qubex import params\n\n"
+        "from qdash_qubex.tasks import params\n\n"
         "class EntriesTask:\n"
         '    name = "EntriesTask"\n'
         f"    input_spec = inputs({entries})\n",

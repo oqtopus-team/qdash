@@ -21,6 +21,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
+QUBEX_PLUGIN_SRC = "plugins/qdash-qubex/src/qdash_qubex"
 
 # Generated code is rewritten by `task generate`; it is not held to these rules.
 _GENERATED_DIRS = (
@@ -64,9 +65,15 @@ def _is_production_source(path: Path) -> bool:
 
 
 def _iter_sources(roots: Iterable[str], suffixes: frozenset[str]) -> Iterator[Path]:
-    """Yield production source files with the given suffixes under each root."""
+    """Yield production source files with the given suffixes under each root.
+
+    A root may also name a single source file.
+    """
     for root in roots:
         base = REPO_ROOT / root
+        if base.is_file() and base.suffix in suffixes:
+            yield base
+            continue
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
@@ -84,8 +91,10 @@ def _ratchet_violations(counts: Mapping[str, int], baseline: Mapping[str, int]) 
 
 
 def _module_name(path: Path) -> str:
-    """Return the dotted module name of a file under `src/`."""
-    parts = list(path.relative_to(SRC_ROOT).with_suffix("").parts)
+    """Return the dotted module name of a file under the nearest enclosing `src/` directory."""
+    relative = path.relative_to(REPO_ROOT)
+    src_index = len(relative.parts) - 1 - relative.parts[::-1].index("src")
+    parts = list(relative.with_suffix("").parts[src_index + 1 :])
     if parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
@@ -115,7 +124,7 @@ def _import_units(source: str, package: str) -> Iterator[tuple[str, ...]]:
 
 
 def _file_import_units(path: Path) -> Iterator[tuple[str, ...]]:
-    """Yield the import units of a Python file under `src/`."""
+    """Yield the import units of a Python file under a `src/` directory."""
     module = _module_name(path)
     package = module if path.name == "__init__.py" else module.rpartition(".")[0]
     yield from _import_units(path.read_text(encoding="utf-8"), package)
@@ -181,11 +190,11 @@ def test_workflow_backends_do_not_import_calibtasks() -> None:
 
 
 def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
-    """The task contract imports neither `qubex` nor the built-in backend task packages.
+    """The task contract imports neither `qubex` nor the backend task packages.
 
     `qdash.workflow.calibtasks` must import without `qubex` so a custom backend can run.
-    Only `loader.py` names the built-in `qubex` and `fake` task packages, and only when a
-    process asks for one of those backends.
+    Only `loader.py` names the built-in `fake` task package, and only when a process asks
+    for that backend; the `qubex` tasks of `qdash_qubex` load through their entry point.
     """
     calibtasks = REPO_ROOT / "src/qdash/workflow/calibtasks"
     counts = {
@@ -195,7 +204,7 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
             [
                 "qubex",
                 "qxcore",
-                "qdash.workflow.calibtasks.qubex",
+                "qdash_qubex",
                 "qdash.workflow.calibtasks.fake",
             ],
         ).items()
@@ -205,7 +214,7 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
 
     assert not violations, (
         "Top-level `qdash.workflow.calibtasks` modules must stay importable without qubex. "
-        "Move Qubex-specific code into `calibtasks/qubex/` and load it through "
+        "Move Qubex-specific code into the `qdash_qubex` plugin and load it through "
         "`ensure_backend_tasks_loaded`:\n" + "\n".join(violations)
     )
 
@@ -213,13 +222,11 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
 # Concrete backends and their task packages that workflow core code must not name. The
 # engine, service and worker reach a backend through `BaseBackend` hooks, the registry
 # (`backend_class`, `build_backend`) and `BaseTask`, so a custom backend runs without
-# editing them. `qdash.backends` holds backend-specific rules shared with the API, so
-# core code reaches those through the same hooks.
+# editing them. The `qdash_qubex` plugin also holds the Qubex rules shared with the API,
+# so core code reaches those through the same hooks.
 _CONCRETE_BACKEND_IMPORTS = (
-    "qdash.backends",
-    "qdash.workflow.backends.qubex",
+    "qdash_qubex",
     "qdash.workflow.backends.fake",
-    "qdash.workflow.calibtasks.qubex",
     "qdash.workflow.calibtasks.fake",
 )
 _BACKEND_AGNOSTIC_ROOTS = (
@@ -272,35 +279,68 @@ def test_common_does_not_grow_upward_imports() -> None:
 
 
 def test_common_does_not_import_backend_specific_code() -> None:
-    """`qdash.common` imports neither `qubex` nor the backend support in `qdash.backends`.
+    """`qdash.common` imports neither `qubex` nor a backend plugin such as `qdash_qubex`.
 
     Shared code stays backend-agnostic: Qubex paths, params YAML persistence, MUX layout
-    and unit rules live in `qdash.backends.qubex`, which callers in the API and the
+    and unit rules live in the `qdash_qubex` plugin, which callers in the API and the
     workflow import directly or reach through `BaseBackend` hooks.
     """
-    violations = sorted(_import_counts(["src/qdash/common"], ["qubex", "qdash.backends"]))
+    violations = sorted(_import_counts(["src/qdash/common"], ["qubex", "qdash_qubex"]))
 
     assert not violations, (
-        "`qdash.common` must stay backend-agnostic. Move backend-specific rules into "
-        "`qdash.backends.<backend>` and pass what shared code needs in as an argument or "
-        "through a `Protocol`:\n" + "\n".join(violations)
+        "`qdash.common` must stay backend-agnostic. Move backend-specific rules into the "
+        "backend's plugin and pass what shared code needs in as an argument or through a "
+        "`Protocol`:\n" + "\n".join(violations)
     )
 
 
-def test_backend_support_does_not_import_runtime_layers() -> None:
-    """`qdash.backends` imports neither the backend library nor the API or workflow.
+# The modules of the qdash-qubex plugin that the API imports. They install without the
+# plugin's backend extra, so they must load without `qubex`, Prefect, or the workflow.
+_QUBEX_PLUGIN_API_LAYER = (
+    f"{QUBEX_PLUGIN_SRC}/config",
+    f"{QUBEX_PLUGIN_SRC}/manifest.py",
+    f"{QUBEX_PLUGIN_SRC}/units.py",
+    f"{QUBEX_PLUGIN_SRC}/__init__.py",
+)
 
-    Both the API and the workflow import it, so it must load without `qubex` and must not
-    couple the two layers through itself.
+
+def test_qubex_plugin_api_layer_does_not_import_runtime_layers() -> None:
+    """`qdash_qubex.config`, `.manifest` and `.units` import no backend runtime or QDash layer.
+
+    The API imports them, so they must load without `qubex` or Prefect, must not couple the
+    API and the workflow through themselves, and must not reach the plugin's worker-only
+    `backend` and `tasks` packages.
     """
     violations = sorted(
-        _import_counts(["src/qdash/backends"], ["qubex", "qxcore", "qdash.api", "qdash.workflow"])
+        _import_counts(
+            _QUBEX_PLUGIN_API_LAYER,
+            [
+                "qubex",
+                "qxcore",
+                "prefect",
+                "qdash.api",
+                "qdash.workflow",
+                "qdash_qubex.backend",
+                "qdash_qubex.tasks",
+            ],
+        )
     )
 
     assert not violations, (
-        "`qdash.backends` holds pure-Python backend rules shared by the API and the "
-        "workflow. Keep code that needs the backend library in `qdash.workflow.backends`, "
-        "and code that needs the API or workflow in that layer:\n" + "\n".join(violations)
+        "`qdash_qubex.config`, `qdash_qubex.manifest` and `qdash_qubex.units` hold the "
+        "pure-Python Qubex rules the API and the workflow share. Keep code that needs the "
+        "qubex library or the workflow in `qdash_qubex.backend` or `qdash_qubex.tasks`:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_qubex_plugin_does_not_import_the_api() -> None:
+    """The qdash-qubex plugin never imports `qdash.api`; the API reads only its manifest."""
+    violations = sorted(_import_counts([QUBEX_PLUGIN_SRC], ["qdash.api"]))
+
+    assert not violations, (
+        "The Qubex plugin runs in the workflow worker, which does not install the API. "
+        "Move the shared code to `qdash.common` or `qdash_qubex.config`:\n" + "\n".join(violations)
     )
 
 

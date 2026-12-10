@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.calibtasks.qubex import CheckAdaptiveChevron
+from qdash_qubex.tasks import CheckAdaptiveChevron
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,

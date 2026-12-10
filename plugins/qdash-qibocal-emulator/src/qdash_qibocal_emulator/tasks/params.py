@@ -1,7 +1,7 @@
 """Calibration parameters the Qibocal tasks read from and write to the QDash database.
 
 The names, storage units, and descriptions match the QDash Qubex registry
-(``qdash.workflow.calibtasks.qubex.params``), so results from either backend land on
+(``qdash_qubex.tasks.params``), so results from either backend land on
 the same metrics. The Qubex registry is not imported because its package imports
 ``qubex``. The task catalog reads this module statically, so every definition must
 stay a module-level ``name = ParameterDef(...)`` call with literal arguments.

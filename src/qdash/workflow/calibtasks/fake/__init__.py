@@ -37,7 +37,7 @@ def route_qubex_tasks_to_fake_backend() -> None:
     fake backend, is routed too. Running it again re-routes borrowed entries to the current qubex classes
     and keeps the classes that declare ``backend = "fake"``.
     """
-    import qdash.workflow.calibtasks.qubex  # noqa: F401
+    import qdash_qubex.tasks  # noqa: F401
     from qdash.common.config.backend import get_tasks
     from qdash.plugin_sdk import BaseTask
 

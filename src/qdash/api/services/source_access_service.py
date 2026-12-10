@@ -275,9 +275,9 @@ class SourceAccessService:
         ``/app/.venv/lib/python3.11/site-packages/qubex/y.py``.
         Configured directory matches take precedence, with the most specific
         root winning when roots overlap. Under ``site-packages`` the package
-        is the segment that follows it. Elsewhere the QDash root wins over dependencies, because QDash's own tree has
-        directories named after them (``workflow/calibtasks/qubex/``); within a
-        root, the last segment with its name is used.
+        is the segment that follows it. Elsewhere the QDash root wins over dependencies, because QDash's own tree may have
+        directories named after them; within a root, the last segment with its
+        name is used.
         """
         candidate = PurePosixPath(path.strip().replace("\\", "/"))
         # A real checkout path is more precise than package-name heuristics.

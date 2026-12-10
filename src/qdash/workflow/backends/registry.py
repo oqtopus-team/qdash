@@ -5,10 +5,11 @@ implementations may stand behind a backend name. Every backend is loaded from
 an ``"<module>:<attribute>"`` adapter reference, taken from these sources in
 increasing precedence:
 
-1. The built-in defaults for ``qubex`` and ``fake``.
+1. The built-in default for ``fake``.
 2. ``qdash.backends`` entry points of installed packages, named after the
    backend, such as
    ``qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"``.
+   The default workspace plugin ``qdash-qubex`` provides ``qubex`` this way.
    An entry point may not claim a built-in name, and two entry points may not
    claim the same name.
 3. An explicit ``adapter`` under ``backends.<name>`` in
@@ -61,15 +62,16 @@ _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 # Adapters for the built-in names when backend.yaml gives none. Each module is
 # imported when its backend is created, not when this registry is imported.
 _DEFAULT_ADAPTER_SPECS: Final[Mapping[str, str]] = {
-    "qubex": "qdash.workflow.backends.qubex:QubexBackend",
     "fake": "qdash.workflow.backends.fake:FakeBackend",
 }
 
 # Replaces an ImportError raised while loading or constructing an adapter whose
-# dependency is an optional install.
+# dependency is an optional install. qdash-qubex installs without the qubex library
+# unless its backend extra (qdash-workflow's qubex extra) is selected.
 _MISSING_DEPENDENCY_HINTS: Final[Mapping[str, str]] = {
-    "qdash.workflow.backends.qubex:QubexBackend": (
-        "QubexBackend is not available. Did you install qubex?"
+    "qdash_qubex.backend:QubexBackend": (
+        "QubexBackend is not available. Did you install qubex? "
+        "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
     ),
 }
 

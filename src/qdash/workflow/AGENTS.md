@@ -10,7 +10,8 @@ the engine.
 ## Calibration tasks
 
 - The API serves task metadata from a generated manifest:
-  `scripts/generate_task_catalog.py` parses `calibtasks/` with `ast`, without importing it,
+  `scripts/generate_task_catalog.py` parses `calibtasks/` and the Qubex tasks in
+  `plugins/qdash-qubex/src/qdash_qubex/tasks/` with `ast`, without importing them,
   through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
   parameter specs as literal declarations or recognized helper calls. Moving them behind an
   unrecognized factory silently drops them from the catalog.
@@ -21,7 +22,7 @@ the engine.
   `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
   `qdash.plugin_sdk` and the `ParameterDef` registry in
-  `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.
+  `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`; do not repeat a parameter's unit, type, or description.
 - Store values in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex
   units only at the backend boundary.
@@ -29,13 +30,15 @@ the engine.
 
 ## Backends
 
-- `backends/` holds `BaseBackend`, the registry, and the `qubex` and `fake` backends. The engine
+- `backends/` holds `BaseBackend`, the registry, and the `fake` backend. The `qubex` backend and
+  its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`). The engine
   and `calibtasks/` depend on it; it never imports `calibtasks/`, and `engine/`, `service/`, and
   `worker/` never import a concrete backend or its tasks
   (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
-- Every backend loads through an `adapter` in `config/app/backend.yaml`; keep the `qubex` and
-  `fake` entries equal to `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
+- A backend loads through an `adapter` in `config/app/backend.yaml` or a `qdash.backends` entry
+  point; `qubex` comes from the `qdash-qubex` entry point. Keep the `fake` entry equal to
+  `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
 
 ## Tests
 

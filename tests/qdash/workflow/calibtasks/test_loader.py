@@ -71,7 +71,7 @@ _SCRIPT = textwrap.dedent(
         "mux": is_mux_task("LabProbe", "custom_backend"),
         "loaded": sorted(
             name for name in sys.modules
-            if name.startswith(("qdash.workflow.calibtasks.qubex", "qdash.workflow.calibtasks.fake"))
+            if name.startswith(("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"))
         ),
     }))
     """
@@ -251,7 +251,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         directory.mkdir(parents=True)
     # Built-in tasks register only on first import, so import them before the snapshot that
     # teardown restores; otherwise later tests in this process would find them missing.
-    for package in ("qdash.workflow.calibtasks.qubex", "qdash.workflow.calibtasks.fake"):
+    for package in ("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"):
         importlib.import_module(package)
     snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
@@ -709,7 +709,7 @@ _PLUGIN_SCRIPT = textwrap.dedent(
         "raw": task.run(backend, "0").raw_result,
         "loaded": sorted(
             name for name in sys.modules
-            if name.startswith(("qdash.workflow.calibtasks.qubex", "qdash.workflow.calibtasks.fake"))
+            if name.startswith(("qdash_qubex.tasks", "qdash.workflow.calibtasks.fake"))
         ),
     }))
     """

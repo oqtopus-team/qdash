@@ -4,15 +4,14 @@ from typing import Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.plugin_sdk import BaseBackend, TaskTypes
 from qdash.workflow.backends.fake.faults import raise_validation_fault
-from qdash.workflow.backends.qubex.configuration_mode import (
+from qdash_qubex.backend.configuration_mode import (
     env_configuration_mode,
     session_configuration_mode,
 )
-from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
-from qdash.workflow.backends.qubex.paths import get_qubex_paths
+from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 
 class FakeBackend(BaseBackend):
