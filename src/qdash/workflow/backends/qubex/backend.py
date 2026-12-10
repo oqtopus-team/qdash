@@ -9,10 +9,12 @@ from typing_extensions import override
 
 from qdash.backends.qubex.mux_mapping import check_qubex_mux_mapping
 from qdash.backends.qubex.paths import qubex_wiring_path
+from qdash.common.manual_rounds import load_wiring_entries
 from qdash.common.mux_mapping import (
     MuxMapping,
     resolve_topology_mux_mapping,
 )
+from qdash.common.wiring_ir import wiring_rows_to_ir
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.plugin_sdk import BaseBackend, ConfigRepositoryLayout, TaskTypes
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
 
     from qubex import Experiment
 
-    from qdash.plugin_sdk import ProgressPlan, ProgressReporter
+    from qdash.plugin_sdk import ProgressPlan, ProgressReporter, WiringIR
     from qdash.repository.protocols import CalibrationNoteRepository
     from qdash.workflow.engine.config import CalibConfig
 
@@ -60,6 +62,18 @@ class QubexBackend(BaseBackend):
     def default_wiring_config_path(cls, chip_id: str) -> Path:
         """The chip's ``wiring.yaml`` in the Qubex configuration directory."""
         return get_qubex_paths().wiring_yaml(chip_id)
+
+    @override
+    @classmethod
+    def load_wiring_ir(cls, chip_id: str) -> WiringIR:
+        """The chip's ``wiring.yaml`` as a ``WiringIR``.
+
+        Raises:
+            FileNotFoundError: The chip has no ``wiring.yaml``.
+        """
+        return wiring_rows_to_ir(
+            load_wiring_entries(cls.default_wiring_config_path(chip_id), chip_id)
+        )
 
     @override
     @classmethod

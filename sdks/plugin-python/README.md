@@ -66,6 +66,43 @@ each value a mapping holding at least `value` and `unit`. QDash binds the databa
 the execution starts; outside one, both methods return an empty mapping. Tests bind their own
 reader with `bind_calibration_data_provider()`.
 
+## Describe wiring and scheduling
+
+A backend describes which hardware each qubit and MUX uses with a `WiringIR`: sets of resource
+IDs per qubit (`qubit_resources`) and per MUX (`mux_resources`), plus optional tags. Two qubits
+conflict when their resources overlap. Override `BaseBackend.load_wiring_ir(chip_id)` to convert
+the backend's native wiring into one.
+
+Scheduler plugins implement `OneQubitSchedulerPlugin` or `TwoQubitSchedulerPlugin`: a `name` and
+a `plan(request)` method that turns a `OneQubitScheduleInput` or `TwoQubitScheduleInput` into a
+`SchedulePlan` of rounds. `ResourceConflictOneQubitScheduler` and
+`ResourceConflictTwoQubitScheduler` are the generic plugins QDash uses by default; they keep
+qubits on the same MUX, couplings on the same qubit, and targets with overlapping `WiringIR`
+resources in different rounds.
+
+```python
+from qdash.plugin_sdk import OneQubitScheduleInput, ResourceConflictOneQubitScheduler, WiringIR
+
+# Qubits 0 and 1 share readout line 0; qubit 2 has its own line.
+wiring = WiringIR(
+    qubit_resources={"0": {"readout:line0"}, "1": {"readout:line0"}, "2": {"readout:line1"}}
+)
+plan = ResourceConflictOneQubitScheduler().plan(
+    OneQubitScheduleInput(chip_id="chip", qids=("0", "1", "2"), wiring=wiring)
+)
+assert plan.rounds == (("0", "2"), ("1",))
+```
+
+A backend picks its own plugins with `default_one_qubit_scheduler_plugin()` and
+`default_two_qubit_scheduler_plugin()`. A package can also provide a plugin through a
+`qdash.schedulers` entry point that names a plugin instance or a class that builds one without
+arguments:
+
+```toml
+[project.entry-points."qdash.schedulers"]
+my-lab-1q = "my_lab.scheduling:MyLabScheduler"
+```
+
 ## Implement a task
 
 Declare shared parameter definitions once with `ParameterDef`, then build each task's

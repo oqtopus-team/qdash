@@ -16,6 +16,9 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
+    from qdash.plugin_sdk.wiring import WiringIR
+
 
 class BackendSessionConfig(TypedDict):
     """The session config a calibration execution builds for its backend.
@@ -119,6 +122,31 @@ class BaseBackend(ABC):
     @classmethod
     def default_wiring_config_path(cls, chip_id: str) -> "Path | None":
         """The chip's ``wiring.yaml`` for the schedulers, or ``None`` if the backend has none."""
+        return None
+
+    @classmethod
+    def load_wiring_ir(cls, chip_id: str) -> "WiringIR | None":
+        """The chip's wiring as a hardware-neutral ``WiringIR``, or ``None`` if there is none.
+
+        A backend converts its native wiring here so the generic scheduler plugins can
+        avoid hardware conflicts without reading the backend's format.
+        """
+        return None
+
+    @classmethod
+    def default_one_qubit_scheduler_plugin(cls) -> "OneQubitSchedulerPlugin | None":
+        """The 1-qubit scheduler plugin a run uses when it names none.
+
+        ``None``, the default, selects QDash's ``resource-conflict-1q`` plugin.
+        """
+        return None
+
+    @classmethod
+    def default_two_qubit_scheduler_plugin(cls) -> "TwoQubitSchedulerPlugin | None":
+        """The 2-qubit scheduler plugin a run uses when it names none.
+
+        ``None``, the default, selects QDash's ``resource-conflict-2q`` plugin.
+        """
         return None
 
     @classmethod

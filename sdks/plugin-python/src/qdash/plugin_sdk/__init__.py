@@ -40,6 +40,15 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.scheduler import (
+    OneQubitScheduleInput,
+    OneQubitSchedulerPlugin,
+    ResourceConflictOneQubitScheduler,
+    ResourceConflictTwoQubitScheduler,
+    SchedulePlan,
+    TwoQubitScheduleInput,
+    TwoQubitSchedulerPlugin,
+)
 from qdash.plugin_sdk.task import BaseTask, batch_run_stub
 from qdash.plugin_sdk.units import (
     FREQUENCY_UNITS,
@@ -52,6 +61,7 @@ from qdash.plugin_sdk.units import (
     parse_unit,
     unit_family,
 )
+from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
     "FREQUENCY_UNITS",
@@ -67,6 +77,8 @@ __all__ = [
     "InputOverrides",
     "InputParameterModel",
     "InputParameterSpec",
+    "OneQubitScheduleInput",
+    "OneQubitSchedulerPlugin",
     "OutputParameterModel",
     "OutputParameterSpec",
     "ParameterDef",
@@ -78,16 +90,22 @@ __all__ = [
     "PreProcessResult",
     "ProgressPlan",
     "ProgressReporter",
+    "ResourceConflictOneQubitScheduler",
+    "ResourceConflictTwoQubitScheduler",
     "RunParameterModel",
     "RunParameterSpec",
     "RunResult",
+    "SchedulePlan",
     "TaskDocumentation",
     "TaskProgress",
     "TaskType",
     "TaskTypes",
     "TaskWarning",
+    "TwoQubitScheduleInput",
+    "TwoQubitSchedulerPlugin",
     "Unit",
     "UnitFamily",
+    "WiringIR",
     "batch_run_stub",
     "compatible_value_type",
     "convert_unit",
