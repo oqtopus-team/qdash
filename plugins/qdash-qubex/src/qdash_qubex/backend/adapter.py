@@ -14,7 +14,14 @@ from qdash.common.mux_mapping import (
 )
 from qdash.common.wiring_ir import wiring_rows_to_ir
 from qdash.datamodel.calibration_note import CalibrationNoteModel
-from qdash.plugin_sdk import BaseBackend, ConfigRepositoryLayout, TaskTypes
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    BaseBackend,
+    ConfigRepositoryLayout,
+    ExecutionConfigProtocol,
+    MuxMappingProtocol,
+    TaskTypes,
+)
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash_qubex.backend.configuration_mode import (
     TASK_CONFIGURATION_MODES,
@@ -39,7 +46,6 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, WiringIR
     from qdash.repository.protocols import CalibrationNoteRepository
-    from qdash.workflow.engine.config import CalibConfig
 
 MISSING_QUBEX_MESSAGE = (
     "QubexBackend is not available. Did you install qubex? "
@@ -66,10 +72,11 @@ class QubexBackend(BaseBackend):
     # Qubex emulator tasks run on Qubex-compatible sessions and persist their outputs the same way.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
     requires_mux_mapping: ClassVar[bool] = True
+    sdk_api_version: ClassVar[str | None] = PLUGIN_SDK_API_VERSION
 
     @override
     @classmethod
-    def validate_mux_mapping(cls, mapping: MuxMapping) -> None:
+    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
         """Reject a MUX layout that Qubex would drive differently than QDash schedules."""
         check_qubex_mux_mapping(mapping)
 
@@ -201,9 +208,9 @@ class QubexBackend(BaseBackend):
         return str(get_version())
 
     @override
-    def prepare_for_execution(self, config: CalibConfig, task_manager_id: str) -> None:
+    def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
         """Validate the MUX layout, then save the calibration note ``connect()`` reads."""
-        # CalibConfig rejects a missing project_id on construction; narrow it for save_note.
+        # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:
             raise ValueError("project_id is required for calibration paths")
         # Fail on an unsupported MUX layout before touching params files.

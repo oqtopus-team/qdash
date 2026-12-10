@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import BackendManifest, ConfigPreset
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, ConfigPreset
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash_qubex_emulator import device
 
@@ -54,6 +54,7 @@ MANIFEST: Final = BackendManifest(
     wiring_path_resolver=qubex_wiring_path,
     config_presets=(EMULATOR_PRESET,),
     bundled_task_module="qdash_qubex_emulator.tasks",
+    sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex_emulator`` backend.
 

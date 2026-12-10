@@ -14,7 +14,13 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.plugin_sdk import BaseBackend, BaseTask, ConfigRepositoryLayout, batch_run_stub
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    ConfigRepositoryLayout,
+    MuxMappingProtocol,
+    batch_run_stub,
+)
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.registry import backend_class, register_backend
 from qdash_qubex.backend import QubexBackend
@@ -70,8 +76,8 @@ class PairedLabBackend(_Session):
 
     @override
     @classmethod
-    def validate_mux_mapping(cls, mapping: MuxMapping) -> None:
-        odd = sorted(mux for mux, qids in mapping.groups.items() if len(qids) != 2)
+    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
+        odd = [mux for mux in mapping.mux_ids if len(mapping.qids_of(mux)) != 2]
         if odd:
             raise MuxMappingError(f"paired_lab drives two qubits per MUX, not MUXes {odd}")
 

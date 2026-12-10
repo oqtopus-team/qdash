@@ -34,7 +34,7 @@ from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
 from qdash.common.config.plugins import get_default_backend
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
 
 __all__ = [
     "MANIFEST_ENTRY_POINT_GROUP",
@@ -110,6 +110,8 @@ def _load_entry_point(name: str) -> BackendManifest:
         RuntimeError: The entry point's factory raised another exception.
         TypeError: The entry point names neither a manifest nor a callable returning one.
         ValueError: The manifest carries another backend's name.
+        PluginCompatibilityError: The manifest's ``sdk_api_version`` is incompatible with
+            this QDash's ``PLUGIN_SDK_API_VERSION``.
     """
     entry_point = _entry_points_by_name()[name]
     origin = _entry_point_origin(entry_point)
@@ -141,6 +143,7 @@ def _load_entry_point(name: str) -> BackendManifest:
             f"but the entry point is named {name!r}"
         )
         raise ValueError(msg)
+    check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=f"{name} ({origin})")
     return manifest
 
 
@@ -153,11 +156,14 @@ def register_backend_manifest(manifest: BackendManifest) -> None:
     Raises:
         TypeError: ``manifest`` is not a ``BackendManifest``.
         ValueError: ``manifest.name`` is not a valid backend name.
+        PluginCompatibilityError: The manifest's ``sdk_api_version`` is incompatible with
+            this QDash's ``PLUGIN_SDK_API_VERSION``.
     """
     if not isinstance(manifest, BackendManifest):
         msg = f"Expected BackendManifest, got {type(manifest).__name__}"
         raise TypeError(msg)
     _check_backend_name(manifest.name)
+    check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=manifest.name)
     with _registry_lock:
         _registered[manifest.name] = manifest
 

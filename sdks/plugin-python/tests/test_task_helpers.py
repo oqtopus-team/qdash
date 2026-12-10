@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +25,22 @@ from qdash.plugin_sdk import (
 FALLBACK = logging.getLogger("tests.plugin_sdk.fallback")
 
 
+@dataclass(frozen=True)
+class _EmptyMuxMapping:
+    """The smallest value that satisfies ``MuxMappingProtocol``."""
+
+    unbounded: bool = True
+    source: str = "legacy"
+    mux_ids: tuple[int, ...] = ()
+    standalone_qids: tuple[str, ...] = ()
+
+    def qids_of(self, mux_id: int) -> tuple[str, ...]:
+        return ()
+
+    def label(self) -> str:
+        return "the MUX mapping"
+
+
 def test_manifest_default_to_a_database_only_backend() -> None:
     manifest = BackendManifest(name="my_lab")
 
@@ -33,7 +50,7 @@ def test_manifest_default_to_a_database_only_backend() -> None:
     assert not manifest.session_readout_duration
     assert manifest.source_dependencies == ()
     assert manifest.mux_layout_requirement == ""
-    assert manifest.validate_mux_mapping(object()) == []
+    assert manifest.validate_mux_mapping(_EmptyMuxMapping()) == []
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("chip-1") is None
 
@@ -49,7 +66,7 @@ def test_manifest_report_what_the_mux_validator_returns() -> None:
         seen.append(mapping)
         return ["MUX 0 is out of order"]
 
-    mapping = object()
+    mapping = _EmptyMuxMapping()
     manifest = BackendManifest(name="my_lab", mux_mapping_validator=validator)
 
     assert manifest.validate_mux_mapping(mapping) == ["MUX 0 is out of order"]

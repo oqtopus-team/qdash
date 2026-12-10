@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Final, Protocol
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BaseBackend
 from qdash_qibocal_emulator.units import to_qibolab_parameters
 
 DEFAULT_PLATFORM: Final = "emulator"
@@ -164,6 +164,7 @@ class QibocalEmulatorBackend(BaseBackend):
     name: str = "qibocal_emulator"
     # Each qubit is calibrated on its own; there is no MUX layout to enforce.
     requires_mux_mapping: ClassVar[bool] = False
+    sdk_api_version: ClassVar[str | None] = PLUGIN_SDK_API_VERSION
 
     def __init__(
         self,

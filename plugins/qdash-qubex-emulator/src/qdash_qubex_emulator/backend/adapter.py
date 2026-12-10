@@ -4,7 +4,7 @@ from typing import Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BaseBackend, TaskTypes
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BaseBackend, TaskTypes
 from qdash_qubex.backend.configuration_mode import (
     env_configuration_mode,
     session_configuration_mode,
@@ -20,6 +20,7 @@ class QubexEmulatorBackend(BaseBackend):
     name: str = "qubex_emulator"
     # Qubex tasks routed to this backend persist their outputs like its own tasks.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
+    sdk_api_version: ClassVar[str | None] = PLUGIN_SDK_API_VERSION
 
     @override
     @classmethod

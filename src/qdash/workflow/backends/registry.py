@@ -22,7 +22,9 @@ their modules are imported only when a backend is built or its class is read.
 An adapter or registered target is either a concrete ``BaseBackend`` subclass
 or a factory callable. QDash calls it with the session config mapping, adds
 ``mux_mapping=`` when the target declares a ``mux_mapping`` parameter, and
-rejects any result that is not a ``BaseBackend`` instance.
+rejects any result that is not a ``BaseBackend`` instance. A backend class whose
+``sdk_api_version`` this QDash's ``PLUGIN_SDK_API_VERSION`` cannot honor is rejected
+with ``BackendRegistrationError``.
 """
 
 import importlib
@@ -39,7 +41,7 @@ from typing import TYPE_CHECKING, Any, Final
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -143,11 +145,23 @@ def parse_adapter(backend: str, adapter: str) -> AdapterSpec:
     return AdapterSpec(module=module, attribute=attribute)
 
 
+def _check_backend_sdk_api(name: str, backend_cls: type[BaseBackend]) -> None:
+    """Raise ``BackendRegistrationError`` if QDash cannot honor ``backend_cls.sdk_api_version``."""
+    try:
+        check_sdk_api_compatibility(
+            backend_cls.sdk_api_version,
+            plugin_name=f"{name} ({backend_cls.__module__}.{backend_cls.__qualname__})",
+        )
+    except PluginCompatibilityError as e:
+        raise BackendRegistrationError(str(e)) from e
+
+
 def validate_backend_target(name: str, target: object) -> _CheckedTarget:
     """Return ``target`` if it can stand behind a backend name.
 
-    A class must be a concrete ``BaseBackend`` subclass. Any other callable is a
-    factory whose result is checked when the backend is created.
+    A class must be a concrete ``BaseBackend`` subclass whose ``sdk_api_version`` this
+    QDash honors. Any other callable is a factory whose result is checked when the
+    backend is created.
     """
     if isinstance(target, type):
         if not issubclass(target, BaseBackend):
@@ -159,6 +173,7 @@ def validate_backend_target(name: str, target: object) -> _CheckedTarget:
                 "implement every abstract BaseBackend method"
             )
             raise BackendRegistrationError(msg)
+        _check_backend_sdk_api(name, target)
         return target
     if callable(target):
         return target
@@ -353,4 +368,6 @@ def build_backend(
             f"{type(instance).__qualname__}, not a BaseBackend instance"
         )
         raise BackendRegistrationError(msg)
+    # A class target was checked when it loaded; a factory's result is checked here.
+    _check_backend_sdk_api(name, type(instance))
     return instance

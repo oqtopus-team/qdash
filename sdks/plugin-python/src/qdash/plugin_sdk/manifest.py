@@ -12,9 +12,13 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk.compatibility import parse_semver
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from qdash.plugin_sdk.protocols import MuxMappingProtocol
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,11 @@ class BackendManifest:
             ``templates.json`` index in the same format as the core one and the template
             files it names. Every entry's ``backend`` must equal ``name``, and every
             ``filename`` must stay inside the directory.
+        sdk_api_version: The ``qdash-plugin-sdk`` contract version the manifest was
+            built against, as a literal such as ``"1.0.0"``. QDash refuses to load a
+            manifest whose version it cannot honor; ``None`` skips the check. A plugin
+            distributed on its own must not assign the imported
+            ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
 
     """
 
@@ -106,7 +115,7 @@ class BackendManifest:
     parameter_yaml_sync: bool = False
     session_readout_duration: bool = False
     source_dependencies: tuple[str, ...] = ()
-    mux_mapping_validator: Callable[[Any], list[str]] | None = None
+    mux_mapping_validator: Callable[[MuxMappingProtocol], list[str]] | None = None
     mux_layout_requirement: str = ""
     config_tree_resolver: Callable[[], Path | None] | None = None
     wiring_path_resolver: Callable[[str], Path | None] | None = None
@@ -117,13 +126,19 @@ class BackendManifest:
     config_presets: tuple[ConfigPreset, ...] = ()
     bundled_task_module: str | None = None
     flow_templates_dir_resolver: Callable[[], Path | None] | None = None
+    sdk_api_version: str | None = None
 
     def __post_init__(self) -> None:
-        """Reject presets that another backend's deployment would have to offer.
+        """Reject a malformed ``sdk_api_version`` and presets of another backend.
+
+        Whether the version is compatible is checked when QDash loads the manifest.
 
         Raises:
+            PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
             ValueError: A preset names a ``deployment_backend`` other than ``name``.
         """
+        if self.sdk_api_version is not None:
+            parse_semver(self.sdk_api_version)
         for preset in self.config_presets:
             if preset.deployment_backend != self.name:
                 msg = (
@@ -138,7 +153,7 @@ class BackendManifest:
         """The name messages use for this backend."""
         return self.label or self.name
 
-    def validate_mux_mapping(self, mapping: Any) -> list[str]:
+    def validate_mux_mapping(self, mapping: MuxMappingProtocol) -> list[str]:
         """Return why the backend cannot drive ``mapping``; empty when it can."""
         if self.mux_mapping_validator is None:
             return []

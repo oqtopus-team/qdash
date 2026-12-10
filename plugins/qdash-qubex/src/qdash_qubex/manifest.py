@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest
 from qdash_qubex.config.mux_mapping import qubex_mux_mapping_errors
 from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
@@ -46,6 +46,7 @@ MANIFEST: Final = BackendManifest(
     parameter_yaml_file_names_resolver=resolve_param_yaml_file_names,
     parameter_yaml_applier=_apply_qubex_parameter_yaml,
     bundled_task_module="qdash_qubex.tasks",
+    sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 
