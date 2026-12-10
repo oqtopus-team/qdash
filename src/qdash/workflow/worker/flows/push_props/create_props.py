@@ -206,7 +206,7 @@ def create_chip_properties(
     qubit_models = chip_repo.get_all_qubit_models(project_id, chip_id)
     coupling_models = chip_repo.get_all_coupling_models(project_id, chip_id)
 
-    from qdash.common.config.backend import get_default_backend
+    from qdash.common.config.plugins import get_default_backend
     from qdash.workflow.backends.factory import create_backend
 
     backend = create_backend(

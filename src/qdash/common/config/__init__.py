@@ -1,18 +1,5 @@
 """Shared configuration helpers and runtime path definitions."""
 
-from qdash.common.config.backend import (
-    BackendConfig,
-    BackendDefinition,
-    get_available_backends,
-    get_default_backend,
-    get_task_category,
-    get_tasks,
-    is_task_available,
-    load_backend_config,
-)
-from qdash.common.config.backend import (
-    clear_cache as clear_backend_cache,
-)
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import (
     CdfGroup,
@@ -44,6 +31,19 @@ from qdash.common.config.paths import (
     TEMPLATES_DIR,
     WORKFLOW_DIR,
 )
+from qdash.common.config.plugins import (
+    BackendDefinition,
+    PluginsConfig,
+    get_available_backends,
+    get_default_backend,
+    get_task_category,
+    get_tasks,
+    is_task_available,
+    load_plugins_config,
+)
+from qdash.common.config.plugins import (
+    clear_cache as clear_plugins_cache,
+)
 from qdash.common.config.topology import (
     TOPOLOGIES_DIR,
     MuxesSource,
@@ -62,7 +62,6 @@ __all__ = [
     "TEMPLATES_DIR",
     "TOPOLOGIES_DIR",
     "WORKFLOW_DIR",
-    "BackendConfig",
     "BackendDefinition",
     "CdfGroup",
     "CdfGroupsConfig",
@@ -72,13 +71,14 @@ __all__ = [
     "MetricsConfig",
     "MuxesSource",
     "PathOutsideCalibData",
+    "PluginsConfig",
     "QubitPosition",
     "ThresholdConfig",
     "ThresholdRange",
     "TopologyDefinition",
     "VisualizationConfig",
-    "clear_backend_cache",
     "clear_metrics_config_cache",
+    "clear_plugins_cache",
     "get_available_backends",
     "get_coupling_metric_metadata",
     "get_default_backend",
@@ -87,8 +87,8 @@ __all__ = [
     "get_tasks",
     "is_task_available",
     "list_topologies",
-    "load_backend_config",
     "load_metrics_config",
+    "load_plugins_config",
     "load_topology",
     "resolve_calib_data_path",
     "resolve_custom_calibtasks_path",

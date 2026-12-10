@@ -1,7 +1,7 @@
 """Locate the sources of plugin task modules without importing them.
 
 The workflow loader imports the ``qdash.calibtasks`` entry points that the distribution
-providing a backend declares for it, then the ``task_modules`` the backend's ``backend.yaml``
+providing a backend declares for it, then the ``task_modules`` the backend's ``plugins.yaml``
 entry lists, then the other ``qdash.calibtasks`` entry points named after the backend, and
 registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The catalog lists
 the same tasks by parsing those modules' sources, so it must find the files without running
@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.task_catalog.discovery import is_task_entry
-from qdash.common.config.backend import BackendDefinition, load_backend_config
+from qdash.common.config.plugins import BackendDefinition, load_plugins_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -224,9 +224,9 @@ def _declared_modules(backend: str) -> Iterator[tuple[str, str]]:
 
 def _backend_definitions() -> dict[str, BackendDefinition]:
     try:
-        return load_backend_config().backends
+        return load_plugins_config().backends
     except ValueError as exc:
-        logger.warning("Cannot read plugin task modules from backend.yaml: %s", exc)
+        logger.warning("Cannot read plugin task modules from plugins.yaml: %s", exc)
         return {}
 
 

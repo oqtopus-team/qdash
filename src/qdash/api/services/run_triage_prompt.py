@@ -396,7 +396,7 @@ def catalog_evaluation_guidance() -> dict[str, str]:
     be read yields no guidance rather than blocking the triage.
     """
     from qdash.api.services.task_file_service import TaskFileService
-    from qdash.common.config.backend import get_default_backend
+    from qdash.common.config.plugins import get_default_backend
 
     try:
         tasks = TaskFileService().list_task_info(get_default_backend()).tasks

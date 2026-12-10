@@ -19,7 +19,7 @@ precedence:
    ``qubex_emulator`` manifests this way.
 2. An in-process :func:`register_backend_manifest` call.
 
-Any other backend, such as a lab adapter enabled in ``backend.yaml`` that publishes no
+Any other backend, such as a lab adapter enabled in ``plugins.yaml`` that publishes no
 manifest, gets the defaults of ``BackendManifest``: its chips live only in
 MongoDB and no Qubex assumption applies.
 """
@@ -33,7 +33,7 @@ from functools import cache
 from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
-from qdash.common.config.backend import get_default_backend
+from qdash.common.config.plugins import get_default_backend
 from qdash.plugin_sdk import BackendManifest
 
 __all__ = [

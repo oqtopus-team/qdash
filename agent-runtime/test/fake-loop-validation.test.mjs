@@ -1193,7 +1193,7 @@ const ALL_EMULATOR_TASKS = [
   "CheckRamsey",
 ];
 
-// `enabled`: the Qubex emulator backend's tasks in backend.yaml (null: no qubex_emulator backend); `catalog`: the
+// `enabled`: the Qubex emulator backend's tasks in plugins.yaml (null: no qubex_emulator backend); `catalog`: the
 // enabled task-file definitions. The legacy /tasks collection is always empty, as on a fresh
 // deployment: dispatch never reads it.
 function serveEmulator({

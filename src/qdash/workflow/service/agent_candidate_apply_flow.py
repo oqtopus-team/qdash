@@ -21,8 +21,8 @@ from uuid import UUID
 
 from prefect import flow, get_run_logger
 
-from qdash.common.config.backend import get_default_backend
 from qdash.common.config.params_updater import ParamsApplyRecord
+from qdash.common.config.plugins import get_default_backend
 from qdash.repository.agent_candidate_apply import (
     AgentCandidateCommitRecord,
     MongoAgentCandidateApplyRepository,

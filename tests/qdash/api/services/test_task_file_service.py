@@ -12,8 +12,8 @@ from qdash.api.lib.task_catalog import (
 )
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.backend import clear_cache as clear_backend_config_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
 
@@ -87,7 +87,7 @@ def test_get_settings_uses_effective_default_backend_from_environment(
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
     monkeypatch.setenv("CALIB_TASKS_PATH", str(tmp_path))
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
     service = TaskFileService()
 
@@ -113,7 +113,7 @@ def test_get_task_names_uses_effective_default_backend_and_resolved_calibtasks_p
     )
     monkeypatch.setenv("CALIB_TASKS_PATH", str(calibtasks_dir))
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     get_task_file_service.cache_clear()
     _get_task_names_cached.cache_clear()
 
@@ -127,7 +127,7 @@ def test_backend_config_reports_db_only_default_backend_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
     assert TaskFileService().get_backend_config().default_backend == "custom_sim"
 
@@ -136,10 +136,10 @@ def test_backend_config_fallback_keeps_default_backend_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def broken_config() -> None:
-        raise ValueError("Invalid backend configuration")
+        raise ValueError("Invalid plugin configuration")
 
     monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
-    monkeypatch.setattr("qdash.api.services.task_file_service.load_backend_config", broken_config)
+    monkeypatch.setattr("qdash.api.services.task_file_service.load_plugins_config", broken_config)
 
     response = TaskFileService().get_backend_config()
 
@@ -168,9 +168,9 @@ def test_get_task_names_is_empty_when_default_backend_cannot_be_resolved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def broken_default() -> str:
-        raise ValueError("Invalid backend configuration")
+        raise ValueError("Invalid plugin configuration")
 
-    monkeypatch.setattr("qdash.common.config.backend.get_default_backend", broken_default)
+    monkeypatch.setattr("qdash.common.config.plugins.get_default_backend", broken_default)
     _get_task_names_cached.cache_clear()
 
     try:
@@ -180,7 +180,7 @@ def test_get_task_names_is_empty_when_default_backend_cannot_be_resolved(
 
 
 def test_list_task_info_uses_configured_category_and_task_order() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
     tasks = TaskFileService().list_task_info("qubex", sort_order="category").tasks
     enabled_tasks = [task for task in tasks if task.enabled]
@@ -202,7 +202,7 @@ def test_list_task_info_uses_configured_category_and_task_order() -> None:
 
 
 def test_ef_chevron_is_enabled_with_calibration_and_sweep_metadata() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     tasks = TaskFileService().list_task_info("qubex", enabled_only=True).tasks
     task = next(task for task in tasks if task.name == "CheckAdaptiveEFChevron")
 
@@ -227,7 +227,7 @@ def test_ef_chevron_is_enabled_with_calibration_and_sweep_metadata() -> None:
 
 
 def test_cpmg_noise_spectroscopy_is_enabled_in_one_qubit_group() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     task = next(
         task
         for task in TaskFileService().list_task_info("qubex", enabled_only=True).tasks
@@ -240,7 +240,7 @@ def test_cpmg_noise_spectroscopy_is_enabled_in_one_qubit_group() -> None:
 
 
 def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     tasks = (
         TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
     )
@@ -267,7 +267,7 @@ def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
 
 
 def test_fixed_chevrons_are_enabled_with_drive_overrides() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     tasks = (
         TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
     )
@@ -285,7 +285,7 @@ def test_fixed_chevrons_are_enabled_with_drive_overrides() -> None:
 
 
 def test_ef_configure_is_enabled_with_mode_metadata() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     tasks = TaskFileService().list_task_info("qubex", enabled_only=True).tasks
     task = next(task for task in tasks if task.name == "ConfigureEF")
 
@@ -298,9 +298,9 @@ def test_ef_configure_is_enabled_with_mode_metadata() -> None:
 
 
 def test_jazz_task_is_enabled_in_two_qubit_group() -> None:
-    from qdash.common.config.backend import is_task_available
+    from qdash.common.config.plugins import is_task_available
 
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     task = next(
         task
         for task in TaskFileService().list_task_info("qubex", enabled_only=True).tasks
@@ -314,7 +314,7 @@ def test_jazz_task_is_enabled_in_two_qubit_group() -> None:
 
 
 def test_coupling_strength_exposes_optional_database_anharmonicities() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     task = next(
         task
         for task in TaskFileService().list_task_info("qubex", enabled_only=True).tasks
@@ -332,7 +332,7 @@ def test_coupling_strength_exposes_optional_database_anharmonicities() -> None:
 
 
 def test_list_task_info_extracts_input_parameter_metadata() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     service = TaskFileService()
 
     tasks = service.list_task_info("qubex").tasks
@@ -345,7 +345,7 @@ def test_list_task_info_extracts_input_parameter_metadata() -> None:
 
 def test_emulator_backend_publishes_the_qubex_task_declarations() -> None:
     """A qubex task routed to the Qubex emulator backend keeps its qubex declaration in the catalog."""
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     service = TaskFileService()
 
     fake = {t.name: t for t in service.list_task_info("qubex_emulator").tasks}
@@ -358,7 +358,7 @@ def test_emulator_backend_publishes_the_qubex_task_declarations() -> None:
 
 
 def test_coarse_readout_task_is_enabled_with_resolvable_input_metadata() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     task = next(
         task
         for task in TaskFileService().list_task_info("qubex", enabled_only=True).tasks
@@ -379,7 +379,7 @@ def test_coarse_readout_task_is_enabled_with_resolvable_input_metadata() -> None
 def test_list_task_info_resolves_local_and_qubex_constants() -> None:
     from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     task = next(
         task for task in TaskFileService().list_task_info("qubex").tasks if task.name == "CheckRabi"
     )
@@ -467,7 +467,7 @@ def test_list_task_info_falls_back_to_sources_when_catalog_cannot_serve_backend(
 
 
 def test_list_task_info_includes_database_input_parameter_dependencies() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     service = TaskFileService()
 
     tasks = service.list_task_info("qubex").tasks
@@ -499,7 +499,7 @@ def test_list_task_info_includes_database_input_parameter_dependencies() -> None
 
 
 def test_list_task_info_extracts_output_parameter_names() -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     service = TaskFileService()
 
     tasks = {t.name: t for t in service.list_task_info("qubex").tasks}
@@ -641,7 +641,7 @@ def test_explicit_none_documentation_is_treated_as_undocumented(tmp_path: Path) 
 
 def test_catalog_publishes_the_same_documentation_for_fake_and_qubex_tasks() -> None:
     """The Qubex emulator backend runs qubex classes, so it publishes their documentation unchanged."""
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     qubex = {t.name: t for t in TaskFileService().list_task_info("qubex").tasks}
     fake = {t.name: t for t in TaskFileService().list_task_info("qubex_emulator").tasks}
     for name, task in fake.items():
@@ -716,7 +716,7 @@ def test_list_task_info_reads_only_the_named_backend(calibtasks: Path) -> None:
 
 
 def test_list_task_info_accepts_discovered_backend_without_config(calibtasks: Path) -> None:
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     service = TaskFileService(calibtasks)
 
     assert "fakeextra" in [backend.name for backend in service.list_backends().backends]
@@ -851,7 +851,7 @@ def test_get_backend_config_accepts_adapter_without_exposing_it(
 ) -> None:
     config_dir = tmp_path / "config"
     (config_dir / "app").mkdir(parents=True)
-    (config_dir / "app" / "backend.yaml").write_text(
+    (config_dir / "app" / "plugins.yaml").write_text(
         "default_backend: qubex\n"
         "backends:\n"
         "  qubex:\n    description: hw\n    tasks:\n      One Qubit: [CheckRabi]\n"
@@ -862,12 +862,12 @@ def test_get_backend_config_accepts_adapter_without_exposing_it(
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
     ConfigLoader.clear_cache()
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     try:
         response = TaskFileService(calibtasks_base_path=tmp_path).get_backend_config()
     finally:
         ConfigLoader.clear_cache()
-        clear_backend_config_cache()
+        clear_plugins_config_cache()
 
     assert response.model_dump()["backends"] == {
         "qubex": {"description": "hw", "tasks": ["CheckRabi"]},

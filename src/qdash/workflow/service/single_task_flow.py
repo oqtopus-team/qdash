@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from prefect import flow, get_run_logger
 
-from qdash.common.config.backend import get_default_backend
+from qdash.common.config.plugins import get_default_backend
 from qdash.datamodel.task_settings import (
     LEGACY_UPDATE_CALIBRATION_PARAMETERS_DEPRECATION,
     TaskParametersDict,

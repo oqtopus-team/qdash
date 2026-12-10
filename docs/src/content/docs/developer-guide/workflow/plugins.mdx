@@ -6,7 +6,7 @@ description: "How to write, package, register, and test an out-of-tree backend a
 A plugin is a separately installed Python package that adds a backend, calibration tasks, or
 both to QDash without changing the QDash source. It is written against `qdash-plugin-sdk`,
 registers its tasks through a `qdash.calibtasks` entry point, and is enabled in
-`config/app/backend.yaml`. To add a task to the built-in package instead, see
+`config/app/plugins.yaml`. To add a task to the built-in package instead, see
 [Add a calibration task](/developer-guide/workflow/engine-architecture/#add-a-calibration-task);
 to drop a single task file into a deployment, see
 [custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
@@ -34,7 +34,7 @@ Two QDash processes read a plugin, and only the workflow worker imports it.
 ```mermaid
 flowchart LR
     P["Plugin package: my_lab.backend, my_lab.tasks"]
-    Y["config/app/backend.yaml: adapter, task_modules, options, tasks"]
+    Y["config/app/plugins.yaml: adapter, task_modules, options, tasks"]
     W["Workflow worker"]
     A["API task catalog"]
     P -->|"adapter imported by create_backend"| W
@@ -48,7 +48,7 @@ flowchart LR
   a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
 - The API lists the plugin's tasks by parsing their source with the static task catalog, so the
   API process needs the plugin package on its import path but none of its dependencies.
-- `backend.yaml` decides which backends exist and which of their tasks the API catalog enables.
+- `plugins.yaml` decides which backends exist and which of their tasks the API catalog enables.
 
 The loader order, the override rules, and the catalog's failure handling are in
 [Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
@@ -131,7 +131,7 @@ class MyBackend(BaseBackend):
 
 QDash calls the backend with the session config, a mapping with the keys of
 `BackendSessionConfig`. Read backend settings only from `config.get("backend_options")`: QDash
-fills it with the backend's `options` from `backend.yaml`, overridden key by key by the run's
+fills it with the backend's `options` from `plugins.yaml`, overridden key by key by the run's
 own `backend_options`, and omits the key when both are empty. Validate the options in the
 constructor and reject unknown keys, as `QibocalEmulatorOptions.from_mapping` in
 `qdash_qibocal_emulator/backend/adapter.py` does, so a typo fails before any hardware work.
@@ -294,9 +294,9 @@ import registers the tasks, such as a `tasks` package whose `__init__.py` import
 module. An entry point that names an attribute, such as `my_lab.tasks:register`, is rejected.
 Entry points of other backends are not loaded.
 
-Enable the backend for both the API and the worker in `config/app/backend.yaml`:
+Enable the backend for both the API and the worker in `config/app/plugins.yaml`:
 
-```yaml title="config/app/backend.yaml"
+```yaml title="config/app/plugins.yaml"
 default_backend: qubex
 backends:
   my_backend:
@@ -318,6 +318,11 @@ backends:
 | `task_modules` | Dotted module paths imported to register tasks, before the entry points; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
 | `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+
+Earlier releases read the same keys from `config/app/backend.yaml`. Rename that file to
+`config/app/plugins.yaml` without changing its contents. While the configuration directory holds
+`backend.yaml` and no `plugins.yaml`, loading the configuration raises a `ValueError` that names
+the rename; once `plugins.yaml` exists, QDash ignores a leftover `backend.yaml`.
 
 ### Describe the backend to the API
 

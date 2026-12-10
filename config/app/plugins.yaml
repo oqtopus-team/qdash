@@ -1,6 +1,9 @@
-# Backend Configuration
-# =====================
-# This file defines available backends and their tasks.
+# Plugin Configuration
+# ====================
+# config/app/plugins.yaml is the deployment configuration for QDash plugins.
+# It defines the available backends, the plugin modules that supply them, and
+# the tasks each backend exposes. It replaces config/app/backend.yaml: loading
+# the configuration fails with a rename hint while only backend.yaml exists.
 #
 # Tasks not listed here may appear in the task catalog, but cannot be run
 # from the UI or workflows, even if the code exists in the codebase.

@@ -58,7 +58,7 @@ The images include the default QDash configuration. Operators supply the rest:
   `./plugins/calibtasks/qubex/check_lab_rabi.py`. Uncomment the `./plugins/calibtasks` mount in
   `api` and `user-flow-worker`, and set `CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks` in
   `.env`. Both services add these tasks to the built-in ones; a task with a built-in task's name
-  replaces it. List the task in `config/app/backend.yaml` to enable it.
+  replaces it. List the task in `config/app/plugins.yaml` to enable it.
 - **Replacing the built-in tasks (legacy).** Uncomment the `./calibtasks` mounts and the
   `CALIB_TASKS_PATH` setting in `api`. The directory replaces the built-in tasks, so start from
   a copy of `src/qdash/workflow/calibtasks` of the same release.
@@ -84,3 +84,7 @@ Saved flows, including their source, are stored in MongoDB, so backing up `mongo
 them up too. No volume holds flow files; the worker reads each flow's source from MongoDB before
 it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
+
+A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`. The
+image ships its own `plugins.yaml`, so a file mounted over `/app/config/app/backend.yaml` is
+ignored after the upgrade: mount it over `/app/config/app/plugins.yaml` instead.

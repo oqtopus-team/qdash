@@ -18,7 +18,7 @@ from qubex.contrib.experiment.readout_mist import (
     analyze_readout_mist,
 )
 
-from qdash.common.config.backend import is_task_available
+from qdash.common.config.plugins import is_task_available
 from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
 from qdash_qubex.tasks.measurement.check_readout_mist import (
     CheckReadoutMIST,

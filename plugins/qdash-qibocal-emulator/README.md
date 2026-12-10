@@ -57,7 +57,7 @@ tasks by parsing their source; it needs the package on its import path but not Q
 
 ## Configure the backend
 
-Declare the backend in `config/app/backend.yaml` for both the API and the worker, with its
+Declare the backend in `config/app/plugins.yaml` for both the API and the worker, with its
 options and the tasks to enable:
 
 ```yaml

@@ -9,7 +9,7 @@ project with the simulator's device parameters in place of the hardware bring-up
 simulator does not emulate.
 
 Which Qubex tasks the backend offers is decided in one place, the ``qubex_emulator`` section of
-``config/app/backend.yaml``: after the QDash task loader has loaded every task source of the
+``config/app/plugins.yaml``: after the QDash task loader has loaded every task source of the
 backend, it calls :func:`on_tasks_loaded`, which routes each task listed there that this package
 does not implement to the ``qubex`` class of the same name. ``tests/tasks/test_backend_sync.py``
 fails when that list names a task Qubex no longer has, or when the default emulator calibration
@@ -39,11 +39,11 @@ def route_qubex_tasks_to_emulator_backend(backend: str = QubexEmulatorTask.backe
     """Route every configured task of ``backend`` without its own class to its Qubex class.
 
     Run it after the ``qubex`` tasks are loaded, as :func:`on_tasks_loaded` does, so a custom
-    Qubex task that replaces a built-in one, or that ``backend.yaml`` lists for ``backend``, is
+    Qubex task that replaces a built-in one, or that ``plugins.yaml`` lists for ``backend``, is
     routed too. Running it again re-routes borrowed entries to the current Qubex classes and
     keeps the classes that declare ``backend`` themselves.
     """
-    from qdash.common.config.backend import get_tasks
+    from qdash.common.config.plugins import get_tasks
     from qdash.plugin_sdk import BaseTask
 
     qubex_registry = BaseTask.registry.get("qubex", {})
@@ -55,7 +55,7 @@ def route_qubex_tasks_to_emulator_backend(backend: str = QubexEmulatorTask.backe
         qubex_task = qubex_registry.get(task_name)
         if qubex_task is None:
             logger.error(
-                "backend.yaml lists '%s' for the %s backend, but qubex defines no such task",
+                "plugins.yaml lists '%s' for the %s backend, but qubex defines no such task",
                 task_name,
                 backend,
             )

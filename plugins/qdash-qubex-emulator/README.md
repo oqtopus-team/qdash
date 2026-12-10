@@ -17,7 +17,7 @@ the `backend` extra adds the Qubex library and the simulation packages the simul
 | `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | `qdash-api` and `qdash-workflow` |
 | `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `qubex` extra of `qdash-workflow` installs the same packages |
 
-Installing the package registers the plugin through three entry points, so `config/app/backend.yaml`
+Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
 needs no `adapter` or `task_modules` entry for `qubex_emulator`:
 
 | Entry point group | Entry | Registers |
@@ -30,7 +30,7 @@ needs no `adapter` or `task_modules` entry for `qubex_emulator`:
 
 The backend implements one task itself, `QubexEmulatorBringUp`, which writes the simulator's qubit
 and readout parameters to calibration storage in place of a hardware bring-up. Every other task it
-offers is a `qubex` task: the `qubex_emulator` section of `config/app/backend.yaml` lists them, and
+offers is a `qubex` task: the `qubex_emulator` section of `config/app/plugins.yaml` lists them, and
 `qdash_qubex_emulator.tasks.on_tasks_loaded`, which the QDash task loader calls after it has loaded
 the backend's task sources, loads the `qubex` tasks and routes each listed name to its `qubex`
 class. A custom task of the `qubex_emulator` backend with the same name keeps its own class.
@@ -41,7 +41,7 @@ QDash releases before this plugin shipped the same backend under the name `fake`
 upgrades by renaming the backend everywhere it is configured:
 
 - `DEFAULT_BACKEND=fake` in `.env` becomes `DEFAULT_BACKEND=qubex_emulator`.
-- A `fake:` section in `config/app/backend.yaml` becomes `qubex_emulator:`, and its `FakeBringUp`
+- A `fake:` section in `config/app/plugins.yaml` becomes `qubex_emulator:`, and its `FakeBringUp`
   task becomes `QubexEmulatorBringUp`.
 - A saved flow that calls `fake_calibration` or passes `backend_name="fake"` uses
   `qubex_emulator_calibration` and `backend_name="qubex_emulator"`.

@@ -25,7 +25,7 @@ contract. NumPy is optional: `RunParameterModel.get_value()` imports it only for
 
 Subclass `BaseBackend` and implement the connection methods. QDash creates the backend with its
 session config, a mapping with the keys of `BackendSessionConfig`; `config["backend_options"]`
-already merges the backend's `options` from `config/app/backend.yaml` with the run's own
+already merges the backend's `options` from `config/app/plugins.yaml` with the run's own
 `backend_options`.
 
 ```python
@@ -184,7 +184,7 @@ backend, so the QDash worker loads them once the package is installed:
 my_backend = "my_lab.tasks"
 ```
 
-Then enable the backend in QDash's `config/app/backend.yaml`, for both the API and the worker:
+Then enable the backend in QDash's `config/app/plugins.yaml`, for both the API and the worker:
 
 ```yaml
 backends:

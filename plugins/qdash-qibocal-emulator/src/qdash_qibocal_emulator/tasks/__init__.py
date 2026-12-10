@@ -3,7 +3,7 @@
 This package is the ``qdash.calibtasks`` entry point. Importing it imports
 :mod:`~qdash_qibocal_emulator.tasks.registry`, which registers every task under
 ``BaseTask.registry["qibocal_emulator"]``; the QDash task loader imports it through the entry
-point or a ``task_modules`` entry in ``backend.yaml``. The tasks live in category packages,
+point or a ``task_modules`` entry in ``plugins.yaml``. The tasks live in category packages,
 such as :mod:`~qdash_qibocal_emulator.tasks.one_qubit_coarse`.
 """
 

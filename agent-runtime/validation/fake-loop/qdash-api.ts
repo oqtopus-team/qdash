@@ -196,7 +196,7 @@ export async function preflight(
   }
   // Agent dispatch resolves a task with resolve_catalog_task
   // (src/qdash/api/services/catalog_task_run.py): no backend named, so get_default_backend();
-  // the task must be enabled for that backend in backend.yaml (is_task_available) and listed
+  // the task must be enabled for that backend in plugins.yaml (is_task_available) and listed
   // in the enabled task-file catalog (TaskFileService.list_task_info(enabled_only=True)).
   // /task-files/backend-config reports get_default_backend() and the enabled tasks per backend;
   // /task-files/tasks lists the same catalog. Neither reads the legacy /tasks collection.
@@ -221,7 +221,7 @@ export async function preflight(
       "emulator_tasks_enabled",
       emulator !== undefined && absent.length === 0,
       emulator === undefined
-        ? "backend.yaml defines no qubex_emulator backend"
+        ? "plugins.yaml defines no qubex_emulator backend"
         : absent.length === 0
           ? "every scenario task is enabled for the Qubex emulator backend"
           : `not enabled: ${absent.join(", ")}`,

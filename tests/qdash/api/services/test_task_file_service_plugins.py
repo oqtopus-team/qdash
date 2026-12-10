@@ -19,8 +19,8 @@ from fastapi import HTTPException
 from qdash.api.lib.task_catalog import load_builtin_task_catalog, plugins
 from qdash.api.lib.task_catalog.plugins import ENTRY_POINT_GROUP
 from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -73,8 +73,8 @@ class PluginEnv:
         importlib.invalidate_caches()
         return path
 
-    def backend_yaml(self, content: str) -> None:
-        (self.config_dir / "backend.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
+    def plugins_yaml(self, content: str) -> None:
+        (self.config_dir / "plugins.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
         clear_cache()
 
     def entry_points(self, specs: list[tuple[str, str]]) -> None:
@@ -102,7 +102,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Plug
     monkeypatch.syspath_prepend(str(root))
     env = PluginEnv(root, config_dir / "app", monkeypatch)
     env.entry_points([])
-    env.backend_yaml("backends: {}\n")
+    env.plugins_yaml("backends: {}\n")
     yield env
     clear_cache()
 
@@ -115,7 +115,7 @@ def test_task_modules_package_is_listed_with_its_metadata(plugin_env: PluginEnv)
     plugin_env.module(f"{PREFIX}.tasks", task_source("LabPackageInit", "Init."), package=True)
     plugin_env.module(f"{PREFIX}.tasks.sweep", task_source("LabSweep", "Sweep."))
     plugin_env.module(f"{PREFIX}.tasks.nested.probe", task_source("LabProbe", "Probe."))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:
@@ -146,7 +146,7 @@ def test_package_init_overrides_the_submodules_it_imports(plugin_env: PluginEnv)
         f"{PREFIX}.tasks", "from .sweep import *\n" + task_source("LabSweep", "Init."), package=True
     )
     plugin_env.module(f"{PREFIX}.tasks.sweep", task_source("LabSweep", "Submodule."))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:
@@ -163,7 +163,7 @@ def test_single_task_module_is_parsed_without_running_plugin_code(plugin_env: Pl
     plugin_env.module(PREFIX, IMPORT_TRAP, package=True)
     plugin_env.module(f"{PREFIX}.other", task_source("NotListed", "Sibling."))
     plugin_env.module(f"{PREFIX}.single", task_source("LabSingle", "Single.", prelude=IMPORT_TRAP))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:
@@ -208,7 +208,7 @@ def test_local_paths_win_over_entry_points_over_task_modules_over_built_ins(
         f"{PREFIX}.entry",
         task_source("CheckT1", "Entry T1.") + task_source("LabOnly", "Entry only."),
     )
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           qubex:
@@ -235,7 +235,7 @@ def test_emulator_backend_borrows_a_qubex_plugin_task(plugin_env: PluginEnv) -> 
         name for name in builtin_names("qubex_emulator") if name in builtin_names("qubex")
     )
     plugin_env.module(f"{PREFIX}.qubex_tasks", task_source(borrowed, "Plugin qubex."))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           qubex:
@@ -260,7 +260,7 @@ def test_fake_plugin_task_wins_over_a_borrowed_qubex_plugin_task(plugin_env: Plu
     )
     plugin_env.module(f"{PREFIX}.qubex_tasks", task_source(borrowed, "Plugin qubex."))
     plugin_env.module(f"{PREFIX}.emulator_tasks", task_source(borrowed, "Plugin emulator."))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           qubex:
@@ -287,7 +287,7 @@ def test_without_plugins_qubex_and_fake_match_the_built_in_catalog(plugin_env: P
 def test_unresolvable_plugin_degrades_without_breaking_other_backends(
     plugin_env: PluginEnv,
 ) -> None:
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           qubex:
@@ -308,7 +308,7 @@ def test_unresolvable_plugin_degrades_without_breaking_other_backends(
 
 def test_changed_plugin_source_refreshes_the_cached_list(plugin_env: PluginEnv) -> None:
     path = plugin_env.module(f"{PREFIX}.tasks", task_source("LabSweep", "Before."))
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:

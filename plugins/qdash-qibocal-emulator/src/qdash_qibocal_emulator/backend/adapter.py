@@ -73,7 +73,7 @@ class QibocalEmulatorOptions:
     """Settings of a Qibocal session.
 
     They come from ``backend_options`` of the session config, where QDash merges the
-    ``options`` under the backend's entry in ``config/app/backend.yaml`` with a run's own
+    ``options`` under the backend's entry in ``config/app/plugins.yaml`` with a run's own
     ``backend_options``, which override them key by key.
 
     Attributes:

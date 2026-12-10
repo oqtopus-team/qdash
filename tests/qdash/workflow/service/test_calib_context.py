@@ -110,7 +110,7 @@ class TestResolver:
             CalibContextResolver(GrantingDirectory()).resolve(username, chip_id)
 
     def test_backend_defaults_to_the_configuration_and_is_validated(self) -> None:
-        from qdash.common.config.backend import get_available_backends, get_default_backend
+        from qdash.common.config.plugins import get_available_backends, get_default_backend
 
         resolver = CalibContextResolver(GrantingDirectory())
         assert resolver.resolve("alice", "chip-1").backend_name == get_default_backend()

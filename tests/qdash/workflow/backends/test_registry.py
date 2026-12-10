@@ -1,4 +1,4 @@
-"""Tests for the contract-validated backend registry and ``backend.yaml`` adapters."""
+"""Tests for the contract-validated backend registry and ``plugins.yaml`` adapters."""
 
 import sys
 import threading
@@ -15,8 +15,8 @@ import pytest
 import yaml
 from typing_extensions import override
 
-from qdash.common.config.backend import clear_cache as clear_backend_config_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.plugin_sdk import BaseBackend
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
@@ -32,7 +32,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 ADAPTERS = "qdash_test_backend_adapters"
-REPO_BACKEND_YAML = Path(__file__).resolve().parents[4] / "config" / "app" / "backend.yaml"
+REPO_PLUGINS_YAML = Path(__file__).resolve().parents[4] / "config" / "app" / "plugins.yaml"
 
 
 class CustomBackend(BaseBackend):
@@ -152,13 +152,13 @@ WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Start each test with no registrations or ``backend.yaml``, and only workspace plugins."""
+    """Start each test with no registrations or ``plugins.yaml``, and only workspace plugins."""
     monkeypatch.setattr(registry, "_registered", {})
     monkeypatch.setattr(registry, "entry_points", _fake_entry_points([]))
     (tmp_path / "config").mkdir()
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
     ConfigLoader.clear_cache()
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
     adapters = ModuleType(ADAPTERS)
     for name, value in {
         "CustomBackend": CustomBackend,
@@ -178,18 +178,18 @@ def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     monkeypatch.setitem(sys.modules, ADAPTERS, adapters)
     yield
     ConfigLoader.clear_cache()
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
 
 @pytest.fixture
 def write_backend_yaml(tmp_path: Path) -> WriteBackendYaml:
     def write(backends: Mapping[str, Mapping[str, Any]]) -> None:
-        path = tmp_path / "config" / "app" / "backend.yaml"
+        path = tmp_path / "config" / "app" / "plugins.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
         data = {"default_backend": "qubex", "backends": {k: dict(v) for k, v in backends.items()}}
         path.write_text(yaml.safe_dump(data), encoding="utf-8")
         ConfigLoader.clear_cache()
-        clear_backend_config_cache()
+        clear_plugins_config_cache()
 
     return write
 
@@ -286,7 +286,7 @@ def test_default_backends_load_through_explicit_adapters(
 
 
 def test_repository_backend_yaml_names_no_adapter_for_plugin_backends() -> None:
-    backends = yaml.safe_load(REPO_BACKEND_YAML.read_text(encoding="utf-8"))["backends"]
+    backends = yaml.safe_load(REPO_PLUGINS_YAML.read_text(encoding="utf-8"))["backends"]
 
     # qubex and qubex_emulator come from their plugins' entry points.
     assert "adapter" not in backends["qubex"]

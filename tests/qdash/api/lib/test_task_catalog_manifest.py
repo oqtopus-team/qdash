@@ -26,7 +26,7 @@ from qdash.api.lib.task_catalog import (
 )
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project import ProjectDocument
@@ -53,7 +53,7 @@ def no_task_directory(monkeypatch: pytest.MonkeyPatch) -> None:
     """Configure no task directory, so ``TaskFileService()`` serves the built-in manifest."""
     monkeypatch.delenv("CALIB_TASKS_PATH", raising=False)
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
 
 @pytest.fixture
@@ -182,7 +182,7 @@ def test_builtin_task_names_need_no_task_sources(
     builtin_only: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
     names = get_task_names()
 

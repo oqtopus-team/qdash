@@ -19,6 +19,9 @@ from qdash.common.config.paths import CONFIG_DIR
 
 logger = logging.getLogger(__name__)
 
+PLUGINS_CONFIG_FILE = "app/plugins.yaml"
+LEGACY_BACKEND_CONFIG_FILE = "app/backend.yaml"
+
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Deep merge two dictionaries, with override taking precedence."""
@@ -114,9 +117,24 @@ class ConfigLoader:
 
     @classmethod
     @lru_cache(maxsize=1)
-    def load_backend(cls) -> dict[str, Any]:
-        """Load backend configuration."""
-        return cls._load_config("app/backend.yaml")
+    def load_plugins(cls) -> dict[str, Any]:
+        """Load the deployment plugin configuration, ``app/plugins.yaml``.
+
+        Returns an empty dict when the file is absent. A legacy
+        ``app/backend.yaml`` without ``app/plugins.yaml`` raises instead of
+        being read or ignored, so a deployment that has not renamed it fails
+        with a migration hint rather than silently running without plugins.
+        """
+        config_dir = cls.get_config_dir()
+        path = config_dir / PLUGINS_CONFIG_FILE
+        if not path.exists() and (config_dir / LEGACY_BACKEND_CONFIG_FILE).exists():
+            msg = (
+                f"Legacy config '{LEGACY_BACKEND_CONFIG_FILE}' found without "
+                f"'{PLUGINS_CONFIG_FILE}' in {config_dir}. Rename "
+                f"'config/{LEGACY_BACKEND_CONFIG_FILE}' to 'config/{PLUGINS_CONFIG_FILE}'."
+            )
+            raise ValueError(msg)
+        return cls._load_yaml(path)
 
     @classmethod
     @lru_cache(maxsize=1)
@@ -130,5 +148,5 @@ class ConfigLoader:
         cls.load_settings.cache_clear()
         cls.load_metrics.cache_clear()
         cls.load_agent.cache_clear()
-        cls.load_backend.cache_clear()
+        cls.load_plugins.cache_clear()
         cls.load_workflow.cache_clear()

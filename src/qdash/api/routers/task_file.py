@@ -66,7 +66,7 @@ def list_task_file_backends(
 def get_backend_config(
     service: TaskFileServiceDep,
 ) -> BackendConfigResponse:
-    """Get backend configuration from config/app/backend.yaml.
+    """Get backend configuration from config/app/plugins.yaml.
 
     Returns
     -------

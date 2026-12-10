@@ -2,7 +2,7 @@
 
 import pytest
 
-from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.workflow.engine.config import CalibConfig
 
 
@@ -21,7 +21,7 @@ def test_omitted_backend_name_uses_default_backend_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
-    clear_backend_config_cache()
+    clear_plugins_config_cache()
 
     assert _config().backend_name == "custom_sim"
 

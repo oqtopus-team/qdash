@@ -94,7 +94,7 @@ class TaskFileClient:
 
     def get_backend_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> BackendConfigResponse:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -283,7 +283,7 @@ class AsyncTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> BackendConfigResponse:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------

@@ -246,7 +246,7 @@ export function useListTaskFileBackends<TData = Awaited<ReturnType<typeof listTa
 
 
 /**
- * Get backend configuration from config/app/backend.yaml.
+ * Get backend configuration from config/app/plugins.yaml.
  *
  * Returns
  * -------

@@ -123,7 +123,7 @@ class CalibContextResolver:
         backend: str | None = None,
     ) -> CalibContext:
         """Return the checked context or raise :class:`CalibContextError`."""
-        from qdash.common.config.backend import get_available_backends, get_default_backend
+        from qdash.common.config.plugins import get_available_backends, get_default_backend
 
         backend_name = backend or get_default_backend()
         available = get_available_backends()
