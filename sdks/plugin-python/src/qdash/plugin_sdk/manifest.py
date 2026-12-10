@@ -18,6 +18,40 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
+class ConfigPreset:
+    """A complete chip configuration that a new chip can start from instead of hardware files.
+
+    QDash writes the preset's chip into the configuration tree as virtual hardware: one
+    QuEL-1 A box per MUX on documentation-only addresses, their wiring and skew, and the
+    parameter values below for every qubit.
+
+    Attributes:
+        preset_id: Identifier clients send to choose the preset.
+        name: Name shown to users.
+        description: Sentence describing the chip the preset writes.
+        deployment_backend: Backend a deployment must run to offer the preset.
+        topology_id: Chip topology the preset's chip uses.
+        n_qubits: Number of qubits of the chip.
+        mux_count: Number of MUXes of the chip, four qubits each.
+        workflow_template_id: Workflow template that brings the chip up.
+        param_value_generators: ``(file name, generator)`` pairs; each generator returns
+            the value of the ``params/`` file for a physical qubit number. Files not listed
+            keep their template's empty ``data``.
+
+    """
+
+    preset_id: str
+    name: str
+    description: str
+    deployment_backend: str
+    topology_id: str
+    n_qubits: int
+    mux_count: int
+    workflow_template_id: str
+    param_value_generators: tuple[tuple[str, Callable[[int], float]], ...] = ()
+
+
+@dataclass(frozen=True)
 class BackendManifest:
     """The API-side behavior of one backend.
 
@@ -49,6 +83,9 @@ class BackendManifest:
             file locks while the caller commits the database, and restores the original
             files if the block raises. Called with the params directory, the QID, the
             label, and the parameters. Used only when ``parameter_yaml_sync`` is set.
+        config_presets: Configuration presets a deployment of this backend offers when a
+            chip is created. Writing one needs ``config_tree`` and a mounted tree. Each
+            preset's ``deployment_backend`` must equal ``name``.
 
     """
 
@@ -66,6 +103,22 @@ class BackendManifest:
     parameter_yaml_applier: (
         Callable[[Path, str, str, dict[str, Any]], AbstractContextManager[None]] | None
     ) = None
+    config_presets: tuple[ConfigPreset, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Reject presets that another backend's deployment would have to offer.
+
+        Raises:
+            ValueError: A preset names a ``deployment_backend`` other than ``name``.
+        """
+        for preset in self.config_presets:
+            if preset.deployment_backend != self.name:
+                msg = (
+                    f"Backend manifest {self.name!r} publishes configuration preset "
+                    f"{preset.preset_id!r} for deployment backend "
+                    f"{preset.deployment_backend!r}; a manifest may publish only its own presets"
+                )
+                raise ValueError(msg)
 
     @property
     def display_name(self) -> str:

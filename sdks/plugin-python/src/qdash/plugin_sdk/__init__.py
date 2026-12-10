@@ -18,7 +18,7 @@ from qdash.plugin_sdk.figures import (
     set_figure_role,
 )
 from qdash.plugin_sdk.logging import run_logger
-from qdash.plugin_sdk.manifest import BackendManifest
+from qdash.plugin_sdk.manifest import BackendManifest, ConfigPreset
 from qdash.plugin_sdk.parameter_spec import (
     DatabaseResolution,
     InputOverrides,
@@ -90,6 +90,7 @@ __all__ = [
     "BaseBackend",
     "BaseTask",
     "CalibrationDataProvider",
+    "ConfigPreset",
     "ConfigRepositoryLayout",
     "DatabaseResolution",
     "InputOverrides",

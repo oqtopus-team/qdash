@@ -2,15 +2,47 @@
 
 ``qdash-qubex-emulator`` publishes :data:`MANIFEST` through its ``qdash.manifests`` entry point.
 The API reads it without importing the backend adapter, the simulator, or the ``qubex``
-library, so this module imports only the ``qdash_qubex`` configuration tree layer.
+library, so this module imports only the ``qdash_qubex`` configuration tree layer and the
+pure-Python device description in :mod:`qdash_qubex_emulator.device`.
 """
 
 from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import BackendManifest, ConfigPreset
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+from qdash_qubex_emulator import device
+
+EMULATOR_PRESET: Final = ConfigPreset(
+    preset_id="qubex_emulator",
+    name="Virtual Qubex emulator device",
+    description=(
+        "16 simulated qubits on 4 MUXes, each MUX wired to its own virtual QuEL-1 box. "
+        "No hardware is contacted; the Qubex emulator backend simulates the device."
+    ),
+    deployment_backend="qubex_emulator",
+    topology_id=device.EMULATOR_DEVICE_TOPOLOGY_ID,
+    n_qubits=device.EMULATOR_DEVICE_QUBITS,
+    mux_count=device.EMULATOR_DEVICE_MUXES,
+    workflow_template_id="qubex_emulator_calibration",
+    # The simulator's readout and drive settings. Measured values (qubit and resonator
+    # frequencies, coherence, ...) stay empty; QubexEmulatorBringUp and the calibration chain
+    # record them.
+    param_value_generators=(
+        (
+            "readout_frequency.yaml",
+            lambda qubit: device.emulator_device_value(device.EMULATOR_READOUT_FREQUENCIES, qubit),
+        ),
+        (
+            "control_frequency.yaml",
+            lambda qubit: device.emulator_device_value(device.EMULATOR_QUBIT_FREQUENCIES, qubit),
+        ),
+        ("readout_amplitude.yaml", lambda _: device.EMULATOR_READOUT_AMPLITUDE),
+        ("control_amplitude.yaml", lambda _: device.EMULATOR_CONTROL_AMPLITUDE),
+    ),
+)
+"""The 16-qubit, 4-MUX virtual device the simulator runs, offered when a chip is created."""
 
 MANIFEST: Final = BackendManifest(
     name="qubex_emulator",
@@ -20,6 +52,7 @@ MANIFEST: Final = BackendManifest(
     source_dependencies=("qdash_qubex", "qdash_qubex_emulator"),
     config_tree_resolver=resolve_qubex_config_dir,
     wiring_path_resolver=qubex_wiring_path,
+    config_presets=(EMULATOR_PRESET,),
 )
 """Manifest of the ``qubex_emulator`` backend.
 
@@ -27,4 +60,4 @@ The simulator reads the same Qubex configuration tree as hardware, but its resul
 written back to the tree or published, and it drives any MUX layout.
 """
 
-__all__ = ["MANIFEST"]
+__all__ = ["EMULATOR_PRESET", "MANIFEST"]

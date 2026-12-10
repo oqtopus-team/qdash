@@ -15,6 +15,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BaseBackend,
     BaseTask,
+    ConfigPreset,
     InputParameterSpec,
     OutputParameterModel,
     ParameterDef,
@@ -264,6 +265,43 @@ def _yaml_hooks(calls: list[tuple[object, ...]]) -> dict[str, Any]:
         calls.append(("exit",))
 
     return {"parameter_yaml_file_names_resolver": names, "parameter_yaml_applier": apply}
+
+
+def test_manifest_publishes_no_config_presets_by_default() -> None:
+    assert BackendManifest(name="plain").config_presets == ()
+
+
+def test_config_preset_carries_its_value_generators() -> None:
+    preset = ConfigPreset(
+        preset_id="lab_virtual",
+        name="Virtual lab device",
+        description="Four simulated qubits.",
+        deployment_backend="lab",
+        topology_id="square-lattice-mux-4",
+        n_qubits=4,
+        mux_count=1,
+        workflow_template_id="lab_bring_up",
+        param_value_generators=(("readout_amplitude.yaml", lambda qubit: 0.1 * qubit),),
+    )
+    manifest = BackendManifest(name="lab", config_tree=True, config_presets=(preset,))
+
+    assert manifest.config_presets == (preset,)
+    assert [(name, value(2)) for name, value in preset.param_value_generators] == [
+        ("readout_amplitude.yaml", pytest.approx(0.2))
+    ]
+    without_values = ConfigPreset(
+        preset_id="bare",
+        name="Bare",
+        description="",
+        deployment_backend="lab",
+        topology_id="t",
+        n_qubits=1,
+        mux_count=1,
+        workflow_template_id="w",
+    )
+    assert without_values.param_value_generators == ()
+    with pytest.raises(ValueError, match="may publish only its own presets"):
+        BackendManifest(name="other_lab", config_presets=(without_values,))
 
 
 @pytest.mark.parametrize(

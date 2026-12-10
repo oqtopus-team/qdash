@@ -22,12 +22,12 @@ it with ``system_id == chip_id``::
   first box setup and spectroscopy;
 * ``calibration/calib_note.json`` holds ``{}``.
 
-When the deployment runs the ``qubex_emulator`` backend, the ``qubex_emulator`` preset writes
-a complete configuration for the 16-qubit, 4-MUX virtual device the simulator runs instead
-(see :data:`EMULATOR_PRESET`): one virtual QuEL-1 A box per MUX on documentation-only
-addresses, their wiring and skew, and operating parameters for every qubit taken from
-:mod:`qdash_qubex_emulator.device`. Every generated file says it describes virtual
-hardware.
+A backend's manifest may publish configuration presets (:class:`ConfigPreset`). When the
+deployment runs that backend, a preset writes a complete configuration for a virtual device
+instead: one virtual QuEL-1 A box per MUX on documentation-only addresses, their wiring and
+skew, and the operating parameters the preset generates for every qubit. The
+``qubex_emulator`` backend publishes the 16-qubit, 4-MUX device its simulator runs this way.
+Every generated file says it describes virtual hardware.
 
 An existing chip directory is never modified.
 """
@@ -48,14 +48,25 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
-from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.backend_manifest import (
+    get_backend_manifest,
+    list_registered_backend_manifests,
+)
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.utils.chip_id import CHIP_ID_PATTERN, RESERVED_CHIP_IDS, validate_chip_id
-from qdash_qubex_emulator import device as emulator_device
+from qdash.plugin_sdk import ConfigPreset
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+__all__ = [
+    "ChipConfigError",
+    "ChipConfigScaffolder",
+    "ConfigPreset",
+    "ConfigSource",
+    "ScaffoldResult",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -86,36 +97,7 @@ _BAND_FREQUENCY_DEFAULTS: dict[str, dict[str, float]] = {
 _DIR_NAME = re.compile(CHIP_ID_PATTERN)
 
 
-@dataclass(frozen=True)
-class ConfigPreset:
-    """A complete configuration a new chip can start from instead of hardware files."""
-
-    preset_id: str
-    name: str
-    description: str
-    deployment_backend: str
-    topology_id: str
-    n_qubits: int
-    mux_count: int
-    workflow_template_id: str
-
-
-EMULATOR_PRESET = ConfigPreset(
-    preset_id="qubex_emulator",
-    name="Virtual Qubex emulator device",
-    description=(
-        "16 simulated qubits on 4 MUXes, each MUX wired to its own virtual QuEL-1 box. "
-        "No hardware is contacted; the Qubex emulator backend simulates the device."
-    ),
-    deployment_backend="qubex_emulator",
-    topology_id=emulator_device.EMULATOR_DEVICE_TOPOLOGY_ID,
-    n_qubits=emulator_device.EMULATOR_DEVICE_QUBITS,
-    mux_count=emulator_device.EMULATOR_DEVICE_MUXES,
-    workflow_template_id="qubex_emulator_calibration",
-)
-PRESETS: dict[str, ConfigPreset] = {EMULATOR_PRESET.preset_id: EMULATOR_PRESET}
-
-# The virtual hardware of the qubex_emulator preset: one QuEL-1 A box per MUX. 192.0.2.0/24
+# The virtual hardware a configuration preset writes: one QuEL-1 A box per MUX. 192.0.2.0/24
 # (TEST-NET-1, RFC 5737) is reserved for documentation and never routed, so a hardware backend
 # cannot reach a real box with these addresses. Box IDs end in "A" because QDash's MUX
 # schedulers read the box type from that suffix.
@@ -145,10 +127,10 @@ def _emulator_wiring(n_muxes: int) -> list[dict[str, Any]]:
     ]
 
 
-def _emulator_boxes(n_muxes: int) -> dict[str, dict[str, str]]:
+def _emulator_boxes(n_muxes: int, backend_label: str) -> dict[str, dict[str, str]]:
     return {
         _emulator_box_id(mux): {
-            "name": f"Virtual QuEL-1 A for MUX {mux} (Qubex emulator backend; no hardware)",
+            "name": f"Virtual QuEL-1 A for MUX {mux} ({backend_label} backend; no hardware)",
             "type": "quel1-a",
             "address": f"192.0.2.{_EMULATOR_BOX_ADDRESS_OFFSET + mux}",
             "adapter": f"virtual-emulator-adapter-{mux:02d}",
@@ -157,11 +139,13 @@ def _emulator_boxes(n_muxes: int) -> dict[str, dict[str, str]]:
     }
 
 
-_EMULATOR_HEADER = (
-    "# VIRTUAL HARDWARE for the QDash Qubex emulator backend: no physical device or box\n"
-    "# exists. The Qubex emulator backend simulates this chip; the box address is a\n"
-    "# documentation-only address (192.0.2.0/24) that no hardware backend can reach."
-)
+def _virtual_hardware_header(backend_label: str) -> str:
+    """The notice every preset file carries, naming the backend that simulates the chip."""
+    return (
+        f"# VIRTUAL HARDWARE for the QDash {backend_label} backend: no physical device or box\n"
+        f"# exists. The {backend_label} backend simulates this chip; the box address is a\n"
+        "# documentation-only address (192.0.2.0/24) that no hardware backend can reach."
+    )
 
 
 class ChipConfigError(ValueError):
@@ -249,30 +233,15 @@ def _seed_frequencies(params_dir: Path, n_qubits: int, band: str) -> None:
         path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
 
 
-# Operating settings the qubex_emulator preset writes: the simulator's readout and drive settings.
-# Measured values (qubit and resonator frequencies, coherence, ...) stay empty; QubexEmulatorBringUp
-# and the calibration chain record them.
-_EMULATOR_PARAM_VALUES: dict[str, Callable[[int], float]] = {
-    "readout_frequency.yaml": lambda qubit: emulator_device.emulator_device_value(
-        emulator_device.EMULATOR_READOUT_FREQUENCIES, qubit
-    ),
-    "control_frequency.yaml": lambda qubit: emulator_device.emulator_device_value(
-        emulator_device.EMULATOR_QUBIT_FREQUENCIES, qubit
-    ),
-    "readout_amplitude.yaml": lambda _: emulator_device.EMULATOR_READOUT_AMPLITUDE,
-    "control_amplitude.yaml": lambda _: emulator_device.EMULATOR_CONTROL_AMPLITUDE,
-}
-
-
-def _seed_emulator_params(params_dir: Path, n_qubits: int, header: str) -> None:
-    """Write the emulated device's operating settings for every qubit, keyed by Qubex label."""
-    digits = len(str(n_qubits - 1))
-    for name, value in _EMULATOR_PARAM_VALUES.items():
+def _seed_preset_params(params_dir: Path, preset: ConfigPreset, header: str) -> None:
+    """Write the preset's parameter values for every qubit, keyed by Qubex label."""
+    digits = len(str(preset.n_qubits - 1))
+    for name, value in preset.param_value_generators:
         path = params_dir / name
         payload = _load_yaml(path)
         if not isinstance(payload, dict):
             raise ChipConfigError(f"Missing parameter template: {name}")
-        payload["data"] = {f"Q{index:0{digits}d}": value(index) for index in range(n_qubits)}
+        payload["data"] = {f"Q{index:0{digits}d}": value(index) for index in range(preset.n_qubits)}
         _dump(path, payload, header)
 
 
@@ -394,23 +363,30 @@ class ChipConfigScaffolder:
     def list_presets(self) -> list[ConfigPreset]:
         """Presets of this deployment's backend.
 
-        They are listed even when no configuration tree is mounted, so a client can tell a
-        Qubex emulator deployment apart and explain why a preset chip cannot be created yet.
+        They come from the backend's manifest and are listed even when no configuration tree
+        is mounted, so a client can tell such a deployment apart and explain why a preset
+        chip cannot be created yet.
         """
         backend = self.deployment_backend
-        return [preset for preset in PRESETS.values() if preset.deployment_backend == backend]
+        return [
+            preset
+            for preset in get_backend_manifest(backend).config_presets
+            if preset.deployment_backend == backend
+        ]
 
     def resolve_preset(self, preset_id: str) -> ConfigPreset:
         """The preset named ``preset_id``; an error when this deployment does not offer it."""
-        preset = PRESETS.get(preset_id)
-        if preset is None:
-            raise ChipConfigError(f"Unknown configuration preset '{preset_id}'")
-        if preset.deployment_backend != self._deployment_backend():
-            raise ChipConfigError(
-                f"The '{preset_id}' preset is available only when the deployment backend is "
-                f"'{preset.deployment_backend}'"
-            )
-        return preset
+        for preset in self.list_presets():
+            if preset.preset_id == preset_id:
+                return preset
+        for manifest in list_registered_backend_manifests().values():
+            for preset in manifest.config_presets:
+                if preset.preset_id == preset_id:
+                    raise ChipConfigError(
+                        f"The '{preset_id}' preset is available only when the deployment "
+                        f"backend is '{preset.deployment_backend}'"
+                    )
+        raise ChipConfigError(f"Unknown configuration preset '{preset_id}'")
 
     # ----------------------------------------------------------------- scaffold
 
@@ -503,7 +479,7 @@ class ChipConfigScaffolder:
         if self.chip_dir(chip_id).exists():
             return self._existing(chip_id, preset)
         files = self._commit_tree(
-            chip_id, lambda staging: self._write_emulator_tree(staging, chip_id)
+            chip_id, lambda staging: self._write_preset_tree(staging, chip_id, preset)
         )
         if files is None:
             return self._existing(chip_id, preset)
@@ -515,9 +491,9 @@ class ChipConfigScaffolder:
             preset=preset.preset_id,
             files=files,
             message=(
-                f"Created {chip_id}/ for the virtual {preset.n_qubits}-qubit, "
-                f"{preset.mux_count}-MUX Qubex emulator device. "
-                "Run the Qubex Emulator Calibration template to bring it up."
+                f"Created {chip_id}/ from the {preset.name} preset "
+                f"({preset.n_qubits} qubits, {preset.mux_count} MUXes). "
+                f"Run the '{preset.workflow_template_id}' workflow template to bring it up."
             ),
         )
 
@@ -630,20 +606,22 @@ class ChipConfigScaffolder:
         ]
         return [f"{chip_id}/{path}" for path in written]
 
-    def _write_emulator_tree(self, root: Path, chip_id: str) -> list[str]:
-        """The complete configuration of the Qubex emulator backend's virtual device."""
+    def _write_preset_tree(self, root: Path, chip_id: str, preset: ConfigPreset) -> list[str]:
+        """The complete configuration of the virtual device ``preset`` describes."""
         config_dir = root / "config"
         params_dir = root / "params"
         calibration_dir = root / "calibration"
         for directory in (config_dir, params_dir, calibration_dir):
             directory.mkdir(parents=True)
 
+        backend_label = get_backend_manifest(preset.deployment_backend).display_name
         header = (
-            f"# Generated by QDash for {chip_id} (system_id == chip_id; qubex_emulator preset).\n"
-            f"{_EMULATOR_HEADER}"
+            f"# Generated by QDash for {chip_id} "
+            f"(system_id == chip_id; {preset.preset_id} preset).\n"
+            f"{_virtual_hardware_header(backend_label)}"
         )
-        n_qubits = EMULATOR_PRESET.n_qubits
-        n_muxes = EMULATOR_PRESET.mux_count
+        n_qubits = preset.n_qubits
+        n_muxes = preset.mux_count
         _dump(config_dir / "chip.yaml", {chip_id: {"name": chip_id, "n_qubits": n_qubits}}, header)
         _dump(
             config_dir / "system.yaml",
@@ -657,7 +635,7 @@ class ChipConfigScaffolder:
             header,
         )
         _dump(config_dir / "wiring.yaml", {chip_id: _emulator_wiring(n_muxes)}, header)
-        _dump(config_dir / "box.yaml", _emulator_boxes(n_muxes), header)
+        _dump(config_dir / "box.yaml", _emulator_boxes(n_muxes, backend_label), header)
         _dump(
             config_dir / "skew.yaml",
             {
@@ -670,7 +648,7 @@ class ChipConfigScaffolder:
 
         for template in self._param_templates(DEFAULT_BACKEND):
             shutil.copy2(template, params_dir / template.name)
-        _seed_emulator_params(params_dir, n_qubits, header)
+        _seed_preset_params(params_dir, preset, header)
         (calibration_dir / "calib_note.json").write_text("{}\n", encoding="utf-8")
 
         written = [

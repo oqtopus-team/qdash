@@ -33,9 +33,7 @@ _KNOWN_PLUGIN_PACKAGES = frozenset(
 
 # Current plugin imports per core file, counted as one per `import` alias or `from` statement.
 # Lower an entry when you remove an import and delete it at zero; never raise one or add a file.
-_CORE_TO_PLUGIN_IMPORT_BASELINE: dict[str, int] = {
-    "src/qdash/api/services/chip/config_scaffold.py": 1,
-}
+_CORE_TO_PLUGIN_IMPORT_BASELINE: dict[str, int] = {}
 
 _SDK_PACKAGE = "qdash.plugin_sdk"
 

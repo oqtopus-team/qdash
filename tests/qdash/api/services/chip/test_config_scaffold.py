@@ -13,7 +13,11 @@ from qdash.api.lib.backend_manifest import (
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
-from qdash.api.services.chip.config_scaffold import ChipConfigError, ChipConfigScaffolder
+from qdash.api.services.chip.config_scaffold import (
+    ChipConfigError,
+    ChipConfigScaffolder,
+    ConfigPreset,
+)
 
 TEMPLATES = Path(__file__).resolve().parents[5] / "config" / "domain" / "qubex-params"
 CONFIG_TEMPLATES = TEMPLATES.parent / "qubex-config"
@@ -398,10 +402,11 @@ def test_emulator_preset_is_offered_only_on_an_emulator_deployment(tree, tmp_pat
     assert unmounted.deployment_backend == "qubex_emulator"
 
 
-def test_emulator_preset_describes_the_16_qubit_4_mux_device():
-    from qdash.api.services.chip.config_scaffold import EMULATOR_PRESET
+def test_emulator_preset_describes_the_16_qubit_4_mux_device(tree):
     from qdash_qubex_emulator import device as emulator_device
+    from qdash_qubex_emulator.manifest import EMULATOR_PRESET
 
+    assert _emulator_scaffolder(tree).resolve_preset("qubex_emulator") is EMULATOR_PRESET
     assert EMULATOR_PRESET.topology_id == "square-lattice-mux-16"
     assert EMULATOR_PRESET.n_qubits == emulator_device.EMULATOR_DEVICE_QUBITS == 16
     assert EMULATOR_PRESET.mux_count == emulator_device.EMULATOR_DEVICE_MUXES == 4
@@ -575,3 +580,78 @@ def test_unresolved_plugin_tree_is_unavailable_not_the_qubex_tree(
     unresolved_scaffolder.remove("lab_chip")
     with pytest.raises(ChipConfigError, match="'my_lab' backend resolves no configuration tree"):
         unresolved_scaffolder.chip_dir("lab_chip")
+
+
+_LAB_PRESET = ConfigPreset(
+    preset_id="lab_virtual",
+    name="Virtual lab device",
+    description="Eight simulated qubits on two MUXes.",
+    deployment_backend="my_lab",
+    topology_id="lab-8",
+    n_qubits=8,
+    mux_count=2,
+    workflow_template_id="lab_bring_up",
+    param_value_generators=(("readout_amplitude.yaml", lambda qubit: 0.1 + qubit / 100),),
+)
+
+
+@pytest.fixture
+def lab_preset_scaffolder(tree: Path) -> Iterator[ChipConfigScaffolder]:
+    """A scaffolder for a plugin backend whose manifest publishes its own preset."""
+    clear_backend_manifest_cache()
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab",
+            config_tree=True,
+            config_tree_resolver=lambda: tree,
+            config_presets=(_LAB_PRESET,),
+        )
+    )
+    yield ChipConfigScaffolder(
+        templates_dir=TEMPLATES,
+        config_templates_dir=CONFIG_TEMPLATES,
+        deployment_backend=lambda: "my_lab",
+    )
+    clear_backend_manifest_cache()
+
+
+def test_plugin_preset_is_listed_resolved_and_written(
+    lab_preset_scaffolder: ChipConfigScaffolder, tree: Path
+) -> None:
+    assert lab_preset_scaffolder.list_presets() == [_LAB_PRESET]
+    assert lab_preset_scaffolder.resolve_preset("lab_virtual") is _LAB_PRESET
+
+    result = lab_preset_scaffolder.scaffold(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
+
+    assert result.status == "created"
+    assert result.preset == "lab_virtual"
+    assert "lab_bring_up" in result.message
+    config = tree / "lab-8q" / "config"
+    assert _load(config / "chip.yaml") == {"lab-8q": {"name": "lab-8q", "n_qubits": 8}}
+    assert [row["mux"] for row in _load(config / "wiring.yaml")["lab-8q"]] == [0, 1]
+    assert len(_load(config / "box.yaml")) == 2
+    params = tree / "lab-8q" / "params"
+    amplitudes = _load(params / "readout_amplitude.yaml")["data"]
+    assert amplitudes == {f"Q{index}": pytest.approx(0.1 + index / 100) for index in range(8)}
+    # Files the preset does not generate keep the template's empty data.
+    assert not _load(params / "control_amplitude.yaml").get("data")
+    for path in [*config.iterdir(), params / "readout_amplitude.yaml"]:
+        text = path.read_text()
+        assert "VIRTUAL HARDWARE for the QDash my_lab backend" in text
+        assert "Qubex emulator" not in text
+    assert "lab_virtual preset" in (config / "chip.yaml").read_text()
+    assert all(
+        "(my_lab backend; no hardware)" in box["name"]
+        for box in _load(config / "box.yaml").values()
+    )
+
+
+def test_plugin_preset_is_rejected_on_another_deployment(
+    lab_preset_scaffolder: ChipConfigScaffolder, tree: Path
+) -> None:
+    other = _emulator_scaffolder(tree)
+
+    assert [preset.preset_id for preset in other.list_presets()] == ["qubex_emulator"]
+    with pytest.raises(ChipConfigError, match="deployment backend is 'my_lab'"):
+        other.scaffold(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
+    assert not (tree / "lab-8q").exists()
