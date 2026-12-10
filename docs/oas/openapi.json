@@ -7549,7 +7549,7 @@
           "chip"
         ],
         "summary": "Create a new chip",
-        "description": "Create a new chip in the current project.\n\nBesides the database records, this creates ``<chip_id>/`` in the Qubex\nconfiguration tree (``system_id == chip_id``) unless ``config.create`` is\nfalse or the directory already exists. Wiring and hardware files are copied\nfrom ``config.source_system_id`` when given; parameter files always start\nfrom QDash's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; the ``qubex_emulator`` preset is accepted only when\nthe deployment backend is qubex_emulator and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nscaffolder : ChipConfigScaffolder\n    Writer of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
+        "description": "Create a new chip in the current project.\n\nBesides the database records, this creates ``<chip_id>/`` in the Qubex\nconfiguration tree (``system_id == chip_id``) unless ``config.create`` is\nfalse or the directory already exists. Wiring and hardware files are copied\nfrom ``config.source_system_id`` when given; parameter files always start\nfrom QDash's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; a preset is accepted only when the deployment backend\npublishes it and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nscaffolder : ChipConfigScaffolder\n    Writer of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
         "operationId": "createChip",
         "security": [
           {
@@ -30858,14 +30858,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "qubex_emulator"
+                "minLength": 1
               },
               {
                 "type": "null"
               }
             ],
             "title": "Preset",
-            "description": "Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology"
+            "description": "Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology"
           }
         },
         "type": "object",

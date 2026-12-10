@@ -7,6 +7,6 @@
  */
 
 /**
- * Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
+ * Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
  */
-export type ChipConfigOptionsPreset = 'qubex_emulator' | null;
+export type ChipConfigOptionsPreset = string | null;

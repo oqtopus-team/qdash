@@ -116,8 +116,8 @@ class RawChipClient:
         false or the directory already exists. Wiring and hardware files are copied
         from ``config.source_system_id`` when given; parameter files always start
         from QDash's templates. ``config.preset`` writes a complete virtual
-        configuration instead; the ``qubex_emulator`` preset is accepted only when
-        the deployment backend is qubex_emulator and the chip uses the preset's topology.
+        configuration instead; a preset is accepted only when the deployment backend
+        publishes it and the chip uses the preset's topology.
 
         Parameters
         ----------
@@ -1710,8 +1710,8 @@ class AsyncRawChipClient:
         false or the directory already exists. Wiring and hardware files are copied
         from ``config.source_system_id`` when given; parameter files always start
         from QDash's templates. ``config.preset`` writes a complete virtual
-        configuration instead; the ``qubex_emulator`` preset is accepted only when
-        the deployment backend is qubex_emulator and the chip uses the preset's topology.
+        configuration instead; a preset is accepted only when the deployment backend
+        publishes it and the chip uses the preset's topology.
 
         Parameters
         ----------

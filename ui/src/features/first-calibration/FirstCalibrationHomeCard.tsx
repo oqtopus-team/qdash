@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { CircleAlert, CircleCheck } from "lucide-react";
 
-import { canCreateEmulatorChip, type ChipSetupMode } from "@/features/chip/chipSetupMode";
+import { canCreatePresetChip, type ChipSetupMode } from "@/features/chip/chipSetupMode";
 import { JOURNEY_CREATE_CHIP_QUERY_VALUE, type JourneyState } from "@/lib/firstCalibrationJourney";
 import type { ChipResponse } from "@/schemas";
 
@@ -44,16 +44,15 @@ type ChipChoiceState =
   | { status: "unavailable"; message: string }
   | { status: "ready"; options: ChipResponse[]; allowCreate: boolean };
 
-/** Chips a first run can use: on the Qubex emulator backend, only chips the size of its virtual device. */
+/** Chips a first run can use: on a preset deployment, only chips the size of its preset device. */
 function eligibleChips(chips: readonly ChipResponse[], setup: ChipSetupMode): ChipResponse[] {
   if (setup.kind === "pending") return [];
-  if (setup.kind === "qubex_emulator" && !setup.preset) return [];
   const sorted = [...chips].sort((a, b) => {
     const dateA = a.installed_at ? new Date(a.installed_at).getTime() : 0;
     const dateB = b.installed_at ? new Date(b.installed_at).getTime() : 0;
     return dateB - dateA;
   });
-  if (setup.kind === "qubex_emulator" && setup.preset) {
+  if (setup.kind === "preset") {
     const qubits = setup.preset.n_qubits;
     return sorted.filter((chip) => chip.size === qubits);
   }
@@ -65,20 +64,13 @@ function chipChoiceState(setup: ChipSetupMode, chipList: JourneyChipList): ChipC
     return { status: "error" };
   }
   if (setup.kind === "pending" || chipList.status === "loading") return { status: "loading" };
-  if (setup.kind === "qubex_emulator" && !setup.preset) {
-    return {
-      status: "unavailable",
-      message:
-        "This deployment runs the Qubex emulator backend, but the API does not offer its virtual device. Ask an administrator to check the API configuration.",
-    };
-  }
   const options = eligibleChips(chipList.chips, setup);
-  const allowCreate = setup.kind === "hardware" || canCreateEmulatorChip(setup);
+  const allowCreate = setup.kind === "hardware" || canCreatePresetChip(setup);
   if (options.length === 0 && !allowCreate) {
     return {
       status: "unavailable",
       message:
-        "The virtual device needs the configuration directory, which is not mounted on this deployment. Ask an administrator to mount it.",
+        "The preset device needs the configuration directory, which is not mounted on this deployment. Ask an administrator to mount it.",
     };
   }
   return { status: "ready", options, allowCreate };
@@ -180,8 +172,8 @@ function ChipChoice({
 }
 
 function introText(setup: ChipSetupMode): string {
-  if (setup.kind === "qubex_emulator" && setup.preset) {
-    return `Calibrate the ${setup.preset.n_qubits}-qubit virtual device and inspect a result, without contacting hardware`;
+  if (setup.kind === "preset") {
+    return `Calibrate the ${setup.preset.name} (${setup.preset.n_qubits} qubits) and inspect a result`;
   }
   return "Run a calibration on a chip and inspect a result";
 }
@@ -318,7 +310,7 @@ export function FirstCalibrationHomeCard({
   const chipDestination = (chipId: string): { href: string | null } | null => {
     if (choice.status !== "ready") return null;
     if (!choice.options.some((chip) => chip.chip_id === chipId)) return null;
-    if (setup.kind === "qubex_emulator") {
+    if (setup.kind === "preset") {
       const href = journeyNewFlowHref(setup, chipId);
       return href ? { href } : null;
     }

@@ -273,14 +273,13 @@ export function chipOverviewHref(chipId: string): string {
 }
 
 /**
- * New Flow editor opened for the journey: on the emulator template on an emulator deployment, and with the
- * template choice left to the user on hardware. Null while the deployment kind is unknown, or on a
- * emulator deployment that does not offer its preset, so the guide never guesses a hardware path.
+ * New Flow editor opened for the journey: on the preset's template on a preset deployment, and with
+ * the template choice left to the user on hardware. Null while the deployment kind is unknown, so
+ * the guide never guesses a hardware path.
  */
 export function journeyNewFlowHref(setup: ChipSetupMode, chipId: string): string | null {
-  if (setup.kind === "qubex_emulator") {
-    if (!setup.preset) return null;
-    const href = newFlowTemplateHref("qubex_emulator", setup.preset.workflow_template_id, chipId);
+  if (setup.kind === "preset") {
+    const href = newFlowTemplateHref(setup.backend, setup.preset.workflow_template_id, chipId);
     return `${href}&journey=${JOURNEY_QUERY_VALUE}`;
   }
   if (setup.kind !== "hardware") return null;
@@ -399,9 +398,6 @@ export function journeyStageHint(
       ? "QDash could not check how this deployment runs calibrations. Try again on Home."
       : "Checking how this deployment runs calibrations.";
   }
-  if (progress.stage === "flow" && setup.kind === "qubex_emulator" && !setup.preset) {
-    return "This deployment runs the Qubex emulator backend but does not offer its virtual device. Ask an administrator to check the API configuration.";
-  }
   switch (progress.stage) {
     case "chip":
       return "Create the chip to calibrate, or pick an existing one on Home.";
@@ -409,8 +405,8 @@ export function journeyStageHint(
       if (awaitsHardwareConfirmation(state, setup)) {
         return `Confirm that the configuration of ${state.chipId} matches the hardware before you prepare the calibration.`;
       }
-      return setup.kind === "qubex_emulator"
-        ? `Review the Qubex Emulator Calibration for ${state.chipId}, then save it as a flow.`
+      return setup.kind === "preset"
+        ? `Review the ${setup.preset.workflow_template_id} template for ${state.chipId}, then save it as a flow.`
         : `Pick a calibration template for ${state.chipId}, review it, then save it as a flow.`;
     case "run":
       return awaitsHardwareConfirmation(state, setup)

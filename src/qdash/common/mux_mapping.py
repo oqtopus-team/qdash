@@ -24,57 +24,33 @@ looks up a stored chip's ``topology_id`` and resolves it here.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from qdash.common.config.topology import LEGACY_QUBITS_PER_MUX, load_topology
+from qdash.plugin_sdk.qubit import MuxMappingError, canonical_qid, normalize_qid
+from qdash.plugin_sdk.qubit import qid_number as _qid_number
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from qdash.common.config.topology import TopologyDefinition
 
+# MuxMappingError, canonical_qid and normalize_qid live in the plugin SDK; they are
+# re-exported here so existing callers keep the same exception class.
+__all__ = [
+    "MuxMapping",
+    "MuxMappingError",
+    "MuxMappingSnapshot",
+    "MuxMappingSource",
+    "canonical_qid",
+    "normalize_qid",
+    "resolve_topology_mux_mapping",
+]
+
 MuxMappingSource = Literal["explicit", "legacy_topology", "legacy"]
-
-
-class MuxMappingError(ValueError):
-    """MUX membership cannot be resolved, or a target is outside it."""
-
-
-def _qid_number(qid: str | int) -> int:
-    """Return the integer qubit index of ``qid`` (``"7"``, ``"Q07"`` or ``7``)."""
-    if isinstance(qid, int):
-        if qid < 0:
-            raise MuxMappingError(f"Invalid qubit ID: {qid}")
-        return qid
-    match = re.fullmatch(r"[A-Za-z]*0*(\d+)", str(qid).strip())
-    if match is None:
-        raise MuxMappingError(f"Invalid qubit ID: {qid!r}")
-    return int(match.group(1))
-
-
-def normalize_qid(qid: str | int) -> str:
-    """Canonical string form of a qubit ID: ``"Q07"``, ``"7"`` and ``7`` become ``"7"``.
-
-    Raises:
-        MuxMappingError: If ``qid`` is not a qubit ID.
-    """
-    return str(_qid_number(qid))
-
-
-def canonical_qid(qid: str | int) -> str:
-    """:func:`normalize_qid`, or ``str(qid)`` when it is not a qubit ID.
-
-    Use it to compare user-supplied IDs, such as exclusions, that may also hold
-    values no mapping knows.
-    """
-    try:
-        return normalize_qid(qid)
-    except MuxMappingError:
-        return str(qid)
 
 
 @dataclass(frozen=True)

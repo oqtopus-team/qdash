@@ -1,13 +1,5 @@
 """Qubit utility functions shared between API and Workflow modules."""
 
-import re
+from qdash.plugin_sdk.qubit import DEFAULT_NUM_QUBITS, qid_to_label
 
-DEFAULT_NUM_QUBITS = 64
-
-
-def qid_to_label(qid: str, num_qubits: int) -> str:
-    """Convert a numeric qid string to a label with dynamic zero-padding."""
-    if re.fullmatch(r"\d+", qid):
-        width = max(2, len(str(num_qubits)))
-        return "Q" + qid.zfill(width)
-    raise ValueError("Invalid qid format.")
+__all__ = ["DEFAULT_NUM_QUBITS", "qid_to_label"]

@@ -13,7 +13,8 @@ import type { JourneyState } from "@/lib/firstCalibrationJourney";
 import type { ExecutionResponseDetail, Task } from "@/schemas";
 
 const EMULATOR: ChipSetupMode = {
-  kind: "qubex_emulator",
+  kind: "preset",
+  backend: "qubex_emulator",
   configAvailable: true,
   preset: {
     preset_id: "qubex_emulator",
@@ -90,6 +91,30 @@ describe("deriveJourneyProgress", () => {
     expect(progress.stage).toBe("flow");
     expect(journeyNextAction(state, progress, EMULATOR)?.href).toBe(
       "/workflow/new?backend=qubex_emulator&template=qubex_emulator_calibration&chip_id=chip-a&journey=first-calibration",
+    );
+  });
+
+  it("opens the template of any backend's preset with that backend", () => {
+    const progress = deriveJourneyProgress(
+      { ...state, flowName: null, executionId: null },
+      server(),
+    );
+    const simulator: ChipSetupMode = {
+      kind: "preset",
+      backend: "my_sim",
+      configAvailable: true,
+      preset: {
+        preset_id: "my_sim_preset",
+        name: "Lab simulator device",
+        description: "",
+        topology_id: "lab-8q",
+        n_qubits: 8,
+        mux_count: 2,
+        workflow_template_id: "my_sim_calibration",
+      },
+    };
+    expect(journeyNextAction(state, progress, simulator)?.href).toBe(
+      "/workflow/new?backend=my_sim&template=my_sim_calibration&chip_id=chip-a&journey=first-calibration",
     );
   });
 
@@ -288,10 +313,6 @@ describe("deriveJourneyProgress", () => {
   it.each([
     ["an unknown deployment", { kind: "pending", failed: false } as ChipSetupMode],
     ["a failed deployment check", { kind: "pending", failed: true } as ChipSetupMode],
-    [
-      "an emulator deployment without its preset",
-      { kind: "qubex_emulator", preset: null, configAvailable: true } as ChipSetupMode,
-    ],
   ])("never guesses the editor path for %s", (_label, setup) => {
     const chosen = { ...state, flowName: null, executionId: null };
     const progress = deriveJourneyProgress(chosen, server({ setup }));

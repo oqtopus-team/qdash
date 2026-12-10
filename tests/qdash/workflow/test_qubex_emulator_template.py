@@ -18,7 +18,7 @@ from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import FakeContext, install_fake_session
 from tests.qdash.workflow.task_call_helpers import names
 
-emulator_template = importlib.import_module("qdash.workflow.templates.qubex_emulator")
+emulator_template = importlib.import_module("qdash_qubex_emulator.templates.qubex_emulator")
 
 
 @pytest.fixture(autouse=True)

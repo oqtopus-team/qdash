@@ -34,17 +34,15 @@ dependencies = [
     "prefect-client==3.9.6",
     "slack-sdk==3.41.0",
     "typing-extensions>=4.12.0",
-    # The qubex backend manifest and configuration tree rules; without the backend extra,
-    # so the API never installs the qubex library.
-    "qdash-qubex",
-    # The qubex_emulator backend manifest and virtual device; pure Python, without the
-    # simulator's dependencies.
-    "qdash-qubex-emulator",
 ]
 
 [project.optional-dependencies]
 # FastAPI's built-in OpenTelemetry export (OTLP over HTTP); off unless installed and configured.
 otel = ["fastapi[opentelemetry]>=0.165.2"]
+# The qubex and qubex_emulator backend manifests and configuration tree rules. Without the
+# backend extra of qdash-qubex, so the API never installs the qubex library. Without this
+# extra the API serves only database-only custom backends.
+qubex = ["qdash-qubex", "qdash-qubex-emulator"]
 
 [tool.uv]
 package = false

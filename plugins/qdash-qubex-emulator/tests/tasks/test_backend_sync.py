@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded
-from qdash.workflow.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
+from qdash_qubex_emulator.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
 
 CHAIN = [call.name for call in QUBEX_EMULATOR_CALIBRATION_TASKS]
 

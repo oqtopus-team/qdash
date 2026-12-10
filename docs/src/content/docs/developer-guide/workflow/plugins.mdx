@@ -97,10 +97,10 @@ from qdash.plugin_sdk import BackendManifest, BaseBackend
 
 
 class MyBackend(BaseBackend):
-    sdk_api_version: ClassVar[str | None] = "1.0.0"
+    sdk_api_version: ClassVar[str | None] = "1.1.0"
 
 
-MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.0.0")
+MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.1.0")
 ```
 
 Do not assign the imported `PLUGIN_SDK_API_VERSION` in a plugin distributed on its own: it
@@ -178,7 +178,10 @@ During an execution, `self.get_qubit_calibration_data(qid)` and
 `self.get_coupling_calibration_data(qid)` return the stored calibration of the execution's chip,
 keyed by parameter name, with each value a mapping holding at least `value` and `unit`. QDash
 binds the database reader with `bind_calibration_data_provider()` before the execution starts;
-outside an execution both methods return an empty mapping. The optional hooks, such as
+outside an execution both methods return an empty mapping. `self.get_task_result_parameters(task_id)`
+returns the `input_parameters` and `run_parameters` an earlier task result of the project recorded,
+or `None` when the result is unknown or the bound provider does not implement
+`TaskResultProvider`. The optional hooks, such as
 `prepare_for_execution`, `create_params_updater`, and the MUX and wiring class hooks, are listed
 in [Add a backend](/developer-guide/workflow/engine-architecture/#add-a-backend); their defaults
 suit a database-only backend.
@@ -225,9 +228,10 @@ explains how the engine resolves them.
 
 ## Implement a task
 
-Subclass `BaseTask` and set `name`, `task_type`, and `backend`. `backend` defaults to `"qubex"`,
-so a plugin task that omits it registers under the wrong backend. A shared base class for the
-plugin's tasks keeps `name = ""`, which `BaseTask` skips at registration.
+Subclass `BaseTask` and set `name`, `task_type`, and `backend`. `backend` has no default: a task
+class with a non-empty `name` and no `backend` raises `ValueError` when it is defined. A shared
+base class for the plugin's tasks keeps `name = ""`, which `BaseTask` skips at registration, and
+can set `backend` once for every task that inherits from it.
 
 ```python title="my_lab/tasks/check_t1.py"
 from typing import ClassVar
@@ -357,7 +361,7 @@ backends:
 
 | Key | Meaning |
 | --- | --- |
-| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it |
+| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used |
 | `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
 | `task_modules` | Dotted module paths imported to register tasks, before the entry points; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
@@ -424,7 +428,8 @@ Unit test the backend and tasks with the plugin SDK alone. Construct the backend
 config mapping, replace its session with an in-memory double, and bind a
 `CalibrationDataProvider` that holds the stored calibration the test needs. Any object with
 `get_qubit_calibration_data(qid)` and `get_coupling_calibration_data(qid)` satisfies the
-protocol, so the test needs no MongoDB or Prefect.
+protocol, so the test needs no MongoDB or Prefect. Add `get_task_result_parameters(task_id)` to
+the same object when the code under test reads earlier task results.
 
 ```python title="tests/test_check_t1.py"
 from my_lab.backend import MyBackend

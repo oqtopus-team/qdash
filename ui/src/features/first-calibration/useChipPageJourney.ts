@@ -130,7 +130,7 @@ export function useChipPageJourney({ selectedChip, openCreateChip }: ChipPageJou
       if (!context.followsSubmittedJourney()) return "stay";
       if (context.record({ type: "chipSelected", chipId })?.chipId !== chipId) return "stay";
       handledChips.current.add(chipId);
-      const href = setup.kind === "qubex_emulator" ? journeyNewFlowHref(setup, chipId) : null;
+      const href = setup.kind === "preset" ? journeyNewFlowHref(setup, chipId) : null;
       if (!href) return "stay";
       // Back returns to the Chip page showing the new chip, not to the reopened dialog.
       const params = new URLSearchParams(window.location.search);

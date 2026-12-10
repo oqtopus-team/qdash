@@ -87,7 +87,7 @@ def test_task_modules_default_to_empty() -> None:
     config = PluginsConfig(backends={"qubex": {"description": "hw"}})
 
     assert config.backends["qubex"].task_modules == []
-    assert config.default_backend == "qubex"
+    assert config.default_backend == ""
 
 
 def test_task_modules_are_read_in_order_from_plugins_yaml(config_dir: Path) -> None:
@@ -142,4 +142,40 @@ def test_missing_config_files_load_the_defaults(config_dir: Path) -> None:
     config = load_plugins_config()
 
     assert config.backends == {}
-    assert config.default_backend == "qubex"
+    assert config.default_backend == ""
+
+
+def test_default_backend_prefers_the_environment(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "env_backend")
+    write_plugins_yaml("default_backend: configured\nbackends:\n  first: {}\n")
+
+    assert plugins_config.get_default_backend() == "env_backend"
+
+
+def test_default_backend_uses_the_configured_default(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "")
+    write_plugins_yaml("default_backend: configured\nbackends:\n  first: {}\n  second: {}\n")
+
+    assert plugins_config.get_default_backend() == "configured"
+
+
+def test_default_backend_falls_back_to_the_first_configured_backend(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    write_plugins_yaml("backends:\n  first: {}\n  second: {}\n")
+
+    assert plugins_config.get_default_backend() == "first"
+
+
+def test_default_backend_is_empty_without_any_backend(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    write_plugins_yaml("backends: {}\n")
+
+    assert plugins_config.get_default_backend() == ""

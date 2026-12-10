@@ -18,12 +18,14 @@ Example
 """
 
 import logging
-import re
-from typing import Any, Literal, Protocol, cast, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
 from qdash.plugin_sdk import ParameterModel
+
+# resolve_qid lives in the plugin SDK; it is re-exported here for existing callers.
+from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
@@ -33,56 +35,6 @@ from qdash.repository.provenance import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def resolve_qid(task_qid: str, qid_role: str) -> str:
-    """Resolve qid_role to actual qid.
-
-    For 2-qubit tasks, the task_qid is typically in the format "0-1",
-    where the first qubit is the control and the second is the target.
-
-    Parameters
-    ----------
-    task_qid : str
-        The task's qid (e.g., "0" for 1-qubit, "0-1" for 2-qubit/coupling)
-    qid_role : str
-        The role to resolve:
-        - "" or "self": Return task_qid as-is
-        - "control": Return control qubit's qid
-        - "target": Return target qubit's qid
-        - "coupling": Return task_qid as-is (coupling ID)
-
-    Returns
-    -------
-    str
-        The resolved qid
-
-    Examples
-    --------
-    >>> resolve_qid("0", "")
-    "0"
-    >>> resolve_qid("0-1", "control")
-    "0"
-    >>> resolve_qid("0-1", "target")
-    "1"
-    >>> resolve_qid("0-1", "coupling")
-    "0-1"
-
-    """
-    if qid_role in ("", "self", "coupling"):
-        return task_qid
-
-    # Try to parse as 2-qubit format: "0-1"
-    match = re.match(r"^(\d+)-(\d+)$", task_qid)
-    if match:
-        control, target = cast("tuple[str, str]", match.groups())
-        if qid_role == "control":
-            return control
-        if qid_role == "target":
-            return target
-
-    # Fallback: return as-is
-    return task_qid
 
 
 def _provenance_error(value: Any) -> float:

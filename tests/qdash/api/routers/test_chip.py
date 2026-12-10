@@ -557,6 +557,26 @@ class TestChipRouter:
         assert not (config_tree / "emu-16q").exists()
         assert ChipDocument.find_one({"chip_id": "emu-16q"}).run() is None
 
+    def test_create_chip_with_unknown_preset_is_rejected(
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch
+    ):
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
+        response = test_client.post(
+            "/chips",
+            headers=auth_headers,
+            json={
+                "chip_id": "emu-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
+                "config": {"preset": "my_sim_preset"},
+            },
+        )
+
+        assert response.status_code == 400
+        assert "Unknown configuration preset 'my_sim_preset'" in response.json()["detail"]
+        assert not (config_tree / "emu-16q").exists()
+        assert ChipDocument.find_one({"chip_id": "emu-16q"}).run() is None
+
     @pytest.mark.parametrize(
         ("size", "topology_id"),
         [(16, "square-lattice-mux-16-x"), (64, "square-lattice-mux-64"), (144, None)],

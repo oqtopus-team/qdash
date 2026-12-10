@@ -171,19 +171,18 @@ class _Harness:
                 self.versions.add(
                     parameter_name, qid, stored.get("execution_id", ""), stored.get("task_id", "")
                 )
-        backend = SimpleNamespace(config={"project_id": "project-1", "chip_id": "chip-1"})
+        backend = SimpleNamespace(
+            config={"project_id": "project-1", "chip_id": "chip-1"},
+            get_qubit_calibration_data=_stored_calibration,
+        )
         record = SimpleNamespace(to_datamodel=_execution_model)
-        repo = MagicMock()
-        repo.get_calibration_data.side_effect = lambda project_id, chip_id, qid: _stored(qid)
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as cls:
-            cls.return_value = repo
-            self.distributor.distribute(
-                cast("Any", self.task),
-                cast("Any", backend),
-                cast("Any", record),
-                RunResult(raw_result={}),
-                _REPRESENTATIVE,
-            )
+        self.distributor.distribute(
+            cast("Any", self.task),
+            cast("Any", backend),
+            cast("Any", record),
+            RunResult(raw_result={}),
+            _REPRESENTATIVE,
+        )
 
     def used_entities(self) -> list[str]:
         return [
@@ -191,6 +190,11 @@ class _Harness:
             for call in self.relations.create_relation.call_args_list
             if call.kwargs["relation_type"] == ProvenanceRelationType.USED
         ]
+
+
+def _stored_calibration(qid: str) -> dict[str, Any]:
+    # Looks up ``_stored`` at call time, so tests can patch it.
+    return _stored(qid)
 
 
 def _representative_inputs(task: _MappingProbe) -> dict[str, InputParameterModel]:

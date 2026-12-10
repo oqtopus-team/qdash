@@ -32,7 +32,9 @@ class BackendDefinition(BaseModel):
 class PluginsConfig(BaseModel):
     """Complete deployment plugin configuration."""
 
-    default_backend: str = "qubex"
+    # Empty means "not configured"; ``get_default_backend`` then falls back to the
+    # first configured backend.
+    default_backend: str = ""
     backends: dict[str, BackendDefinition] = Field(default_factory=dict)
 
 
@@ -79,11 +81,19 @@ def get_available_backends() -> list[str]:
 
 
 def get_default_backend() -> str:
-    """Get the default backend name."""
-    env_backend = os.environ.get("DEFAULT_BACKEND")
-    if env_backend is not None and env_backend != "":
+    """Get the default backend name.
+
+    Resolution order: the ``DEFAULT_BACKEND`` environment variable, then
+    ``default_backend`` in ``plugins.yaml``, then the first backend listed in
+    ``plugins.yaml``. Returns an empty string when none of them is set.
+    """
+    env_backend = os.environ.get("DEFAULT_BACKEND", "")
+    if env_backend:
         return env_backend
-    return load_plugins_config().default_backend
+    config = load_plugins_config()
+    if config.default_backend:
+        return config.default_backend
+    return next(iter(config.backends), "")
 
 
 def is_task_available(task_name: str, backend: str) -> bool:

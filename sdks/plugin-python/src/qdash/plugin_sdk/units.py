@@ -131,6 +131,36 @@ _DECIMAL_EXPONENTS: Final[dict[Unit, int]] = {
 }
 
 
+# Case-insensitive spellings of the frequency and time units, as params files may write them.
+_SCALED_UNITS_BY_KEY: Final[dict[str, Unit]] = {
+    **{unit.value.lower(): unit for unit in FREQUENCY_UNITS | TIME_UNITS},
+    "us": Unit.us,
+    "µs": Unit.us,
+}
+
+
+def require_finite_number(value: float) -> float:
+    """Return ``value`` as a float.
+
+    Raises:
+        ValueError: If ``value`` is a bool, not a number, or not finite.
+    """
+    # bool is an int subclass; True must not convert as 1.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Expected a finite number, got {value!r}")  # noqa: TRY004 - invalid value; callers expect ValueError
+    if not math.isfinite(value):
+        raise ValueError(f"Expected a finite number, got {value!r}")
+    return float(value)
+
+
+def scaled_unit(unit: Unit | str) -> Unit | None:
+    """Return the frequency or time unit ``unit`` names, matching case-insensitively.
+
+    ``None`` means ``unit`` is neither a frequency nor a time unit.
+    """
+    return _SCALED_UNITS_BY_KEY.get(unit.strip().lower())
+
+
 def _scaled(unit: Unit | str) -> Unit:
     parsed = unit if isinstance(unit, Unit) else parse_unit(unit)
     if parsed not in _DECIMAL_EXPONENTS:
@@ -149,18 +179,12 @@ def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> fl
             outside the frequency and time families, or the units are in different
             families.
     """
-    # bool is an int subclass; True must not convert as 1.
-    finite = (
-        not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
-    )
-    if not finite:
-        raise ValueError(f"Expected a finite number, got {value!r}")
+    number = require_finite_number(value)
     source, target = _scaled(from_unit), _scaled(to_unit)
     if unit_family(source) != unit_family(target):
         raise ValueError(f"Cannot convert {from_unit!r} to {to_unit!r}")
     shift = _DECIMAL_EXPONENTS[source] - _DECIMAL_EXPONENTS[target]
     # Powers of ten up to 1e22 are exact floats, so each branch rounds only once.
-    number = float(value)
     if shift >= 0:
         return number * 10.0**shift
     return number / 10.0**-shift

@@ -18,7 +18,7 @@ from qdash.analysis.spectroscopy import (
     ResonatorCandidate,
     ResonatorQubitMappingResult,
 )
-from qdash.common.mux_mapping import MuxMapping, canonical_qid
+from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -28,6 +28,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    canonical_qid,
     inputs,
     outputs,
     run_logger,
@@ -368,16 +369,8 @@ class CheckResonatorQubitMapping(QubexTask):
         return list(mapping.qids_of(mapping.mux_of(qid)))
 
     def _stored_calibration(self, backend: QubexBackend, qid: str) -> Mapping[str, Any]:
-        """Return the qubit's stored calibration values, or an empty mapping."""
-        project_id = backend.config.get("project_id")
-        chip_id = backend.config.get("chip_id")
-        if not project_id or not chip_id:
-            return {}
-        from qdash.repository.qubit import MongoQubitCalibrationRepository
-
-        return MongoQubitCalibrationRepository().get_calibration_data(
-            project_id=project_id, chip_id=chip_id, qid=qid
-        )
+        """Return the qubit's stored calibration values, or an empty mapping when none is bound."""
+        return backend.get_qubit_calibration_data(qid)
 
     def _resolve_stored_readouts(self, backend: QubexBackend, qid: str) -> list[StoredReadout]:
         """Return the MUX qubits' stored readout settings, recording them once.

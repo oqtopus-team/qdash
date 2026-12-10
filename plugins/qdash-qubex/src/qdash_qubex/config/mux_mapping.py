@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.common.config.topology import LEGACY_QUBITS_PER_MUX
-from qdash.common.mux_mapping import MuxMappingError
+from qdash.plugin_sdk import MuxMappingError
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import MuxMappingProtocol
 
-QUBEX_MUX_SIZE = LEGACY_QUBITS_PER_MUX
+QUBEX_MUX_SIZE = 4
 """Qubits per MUX that Qubex assumes (``qubex.constants.MUX_SIZE``)."""
 
 

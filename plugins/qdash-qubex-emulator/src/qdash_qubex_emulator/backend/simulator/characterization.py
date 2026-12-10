@@ -7,7 +7,7 @@ import random
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.logging_config import run_logger
+from qdash.plugin_sdk import run_logger
 
 from .plotting import _plot_fit_series, _plot_iq_series
 

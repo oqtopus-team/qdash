@@ -24,6 +24,8 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     RunParameterSpec,
     RunResult,
+    TaskResultParameters,
+    TaskResultProvider,
     TaskWarning,
     Unit,
     batch_run_stub,
@@ -222,6 +224,36 @@ def test_backend_reads_no_calibration_until_a_provider_is_bound() -> None:
     assert backend.get_coupling_calibration_data("0-1")["zx90_gate_fidelity"]["value"] == 0.99
     assert provider.calls == [("qubit", "0"), ("coupling", "0-1")]
     assert StubBackend().get_qubit_calibration_data("0") == {}
+
+
+class TaskResultRecordingProvider(RecordingProvider):
+    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None:
+        self.calls.append(("task_result", task_id))
+        if task_id != "rabi-task":
+            return None
+        return TaskResultParameters(
+            input_parameters={},
+            run_parameters={"readout_duration": {"value": 1024.0}},
+        )
+
+
+def test_backend_reads_task_results_only_from_a_task_result_provider() -> None:
+    backend = StubBackend()
+    assert backend.get_task_result_parameters("rabi-task") is None
+
+    backend.bind_calibration_data_provider(RecordingProvider())
+    assert backend.get_task_result_parameters("rabi-task") is None
+
+    provider = TaskResultRecordingProvider()
+    backend.bind_calibration_data_provider(provider)
+
+    assert isinstance(provider, TaskResultProvider)
+    assert backend.get_task_result_parameters("rabi-task") == {
+        "input_parameters": {},
+        "run_parameters": {"readout_duration": {"value": 1024.0}},
+    }
+    assert backend.get_task_result_parameters("missing") is None
+    assert provider.calls == [("task_result", "rabi-task"), ("task_result", "missing")]
 
 
 def test_backend_defaults_describe_a_backend_without_constraints() -> None:

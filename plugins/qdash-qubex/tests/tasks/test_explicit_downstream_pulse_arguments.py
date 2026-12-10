@@ -213,16 +213,7 @@ def test_check_cross_resonance_restores_control_and_target_rabi_context(
                 f"control-amplitude-{role}" if name == "control_amplitude" else f"rabi-{role}"
             )
 
-    source_task = SimpleNamespace(
-        run_parameters={"readout_duration": {"value": 1024}},
-        input_parameters={},
-    )
-    repository = MagicMock()
-    repository.find.return_value = [source_task]
-    monkeypatch.setattr(
-        "qdash_qubex.tasks.base.MongoTaskResultHistoryRepository",
-        MagicMock(return_value=repository),
-    )
+    source_task = {"run_parameters": {"readout_duration": {"value": 1024}}, "input_parameters": {}}
 
     store_rabi_params = MagicMock()
     exp = SimpleNamespace(
@@ -233,6 +224,7 @@ def test_check_cross_resonance_restores_control_and_target_rabi_context(
     backend = SimpleNamespace(
         config={"project_id": "project-1"},
         get_instance=lambda: exp,
+        get_task_result_parameters=lambda _task_id: source_task,
     )
 
     task._restore_rabi_context(cast("QubexBackend", backend), "0-1")
@@ -299,16 +291,7 @@ def test_check_cross_resonance_rejects_rabi_from_different_readout_duration(
             parameter.value = value
             parameter.task_id = f"rabi-{role}"
 
-    source_task = SimpleNamespace(
-        run_parameters={"readout_duration": {"value": 2048}},
-        input_parameters={},
-    )
-    repository = MagicMock()
-    repository.find.return_value = [source_task]
-    monkeypatch.setattr(
-        "qdash_qubex.tasks.base.MongoTaskResultHistoryRepository",
-        MagicMock(return_value=repository),
-    )
+    source_task = {"run_parameters": {"readout_duration": {"value": 2048}}, "input_parameters": {}}
     exp = SimpleNamespace(
         readout_duration=1024,
         get_qubit_label=lambda qid: f"Q0{qid}",
@@ -317,6 +300,7 @@ def test_check_cross_resonance_rejects_rabi_from_different_readout_duration(
     backend = SimpleNamespace(
         config={"project_id": "project-1"},
         get_instance=lambda: exp,
+        get_task_result_parameters=lambda _task_id: source_task,
     )
 
     with pytest.raises(
@@ -350,16 +334,7 @@ def test_check_cross_resonance_accepts_matching_rabi_readout_duration(
             parameter.value = value
             parameter.task_id = f"rabi-{role}"
 
-    source_task = SimpleNamespace(
-        run_parameters={"readout_duration": {"value": 1024}},
-        input_parameters={},
-    )
-    repository = MagicMock()
-    repository.find.return_value = [source_task]
-    monkeypatch.setattr(
-        "qdash_qubex.tasks.base.MongoTaskResultHistoryRepository",
-        MagicMock(return_value=repository),
-    )
+    source_task = {"run_parameters": {"readout_duration": {"value": 1024}}, "input_parameters": {}}
     store_rabi_params = MagicMock()
     exp = SimpleNamespace(
         readout_duration=1024,
@@ -369,6 +344,7 @@ def test_check_cross_resonance_accepts_matching_rabi_readout_duration(
     backend = SimpleNamespace(
         config={"project_id": "project-1"},
         get_instance=lambda: exp,
+        get_task_result_parameters=lambda _task_id: source_task,
     )
 
     task._restore_rabi_context(cast("QubexBackend", backend), "0-1")

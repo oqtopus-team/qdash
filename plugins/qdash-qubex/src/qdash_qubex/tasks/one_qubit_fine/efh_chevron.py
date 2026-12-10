@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 import numpy as np
 from numpy.linalg import LinAlgError
 
-from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash.plugin_sdk import run_logger
+from qdash_qubex.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 
 if TYPE_CHECKING:

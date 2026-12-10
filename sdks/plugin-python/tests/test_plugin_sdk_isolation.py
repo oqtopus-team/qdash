@@ -25,6 +25,7 @@ BLOCKED = (
     "qdash.repository",
     "qdash.sdk",
     "qdash.workflow",
+    "netCDF4",
     "numpy",
     "pendulum",
     "pint",
@@ -105,6 +106,17 @@ except ImportError:
     linspace = "needs numpy"
 fallback = logging.getLogger("isolated")
 
+
+class IsolatedRawData(sdk.NetCDFDataModel):
+    data: sdk.NDArray
+
+
+try:
+    IsolatedRawData(data=[1.0])
+    raw_data = "validated"
+except ImportError:
+    raw_data = "needs numpy"
+
 print(json.dumps({
     "namespace": [str(Path(entry).resolve()) for entry in qdash.__path__],
     "registered": sorted(sdk.BaseTask.registry["isolated"]),
@@ -112,6 +124,8 @@ print(json.dumps({
     "converted": sdk.convert_unit(25.5, "us", "ns"),
     "figures": len(result.figures),
     "linspace": linspace,
+    "raw_data": raw_data,
+    "qid": sdk.resolve_qid("3-4", "target"),
     "run_logger": sdk.run_logger(fallback) is fallback,
     "manifest": sdk.BackendManifest(name="isolated").wiring_path("chip") is None,
     "edge_warning": sdk.frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
@@ -140,6 +154,8 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "converted": 25500.0,
         "figures": 1,
         "linspace": "needs numpy",
+        "raw_data": "needs numpy",
+        "qid": "4",
         "run_logger": True,
         "manifest": True,
         "edge_warning": "frequency_near_window_edge",

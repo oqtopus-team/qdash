@@ -15,10 +15,10 @@ from pydantic import Field
 from qubex.core import DataModel
 from qubex.measurement.classifiers import StateClassifier
 
-from qdash.workflow.calibtasks.raw_data import NetCDFDataModel, PreFitRawData
+from qdash.plugin_sdk import NetCDFDataModel, PreFitRawData
 
 if TYPE_CHECKING:
-    from qdash.repository.protocols import NetCDFArtifact
+    from qdash.plugin_sdk import NetCDFArtifact
 
 
 class StateClassifierRawData(NetCDFDataModel):

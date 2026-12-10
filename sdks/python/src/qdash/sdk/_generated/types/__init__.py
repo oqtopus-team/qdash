@@ -172,7 +172,6 @@ from .cell_reference import CellReference
 from .chat_model_selection import ChatModelSelection
 from .chip_config_options import ChipConfigOptions
 from .chip_config_options_backend import ChipConfigOptionsBackend
-from .chip_config_options_preset import ChipConfigOptionsPreset
 from .chip_config_result import ChipConfigResult
 from .chip_config_result_status import ChipConfigResultStatus
 from .chip_dates_response import ChipDatesResponse
@@ -805,7 +804,6 @@ __all__ = [
     "ChatModelSelection",
     "ChipConfigOptions",
     "ChipConfigOptionsBackend",
-    "ChipConfigOptionsPreset",
     "ChipConfigResult",
     "ChipConfigResultStatus",
     "ChipDatesResponse",

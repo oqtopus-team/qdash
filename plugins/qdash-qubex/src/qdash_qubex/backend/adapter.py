@@ -405,10 +405,10 @@ class QubexBackend(BaseBackend):
         )
 
         note_path.write_text(json.dumps(master_note.note, indent=2))
-        self._sync_qubit_params_from_db(project_id=project_id, chip_id=chip_id)
+        self._sync_qubit_params_from_db(chip_id=chip_id)
 
-    def _sync_qubit_params_from_db(self, *, project_id: str, chip_id: str) -> None:
-        """Write latest QDash qubit calibration values to Qubex params files.
+    def _sync_qubit_params_from_db(self, *, chip_id: str) -> None:
+        """Write the stored qubit calibration bound to this backend to Qubex params files.
 
         Qubex loads params YAML during Experiment construction. Keep those files
         in sync before connect(), especially for two-qubit sessions that depend
@@ -418,19 +418,12 @@ class QubexBackend(BaseBackend):
         if not qids:
             return
 
-        from qdash.repository.qubit import MongoQubitCalibrationRepository
-
         updater = self.create_params_updater(chip_id)
-        qubit_repo = MongoQubitCalibrationRepository()
         qubit_ids = sorted({qubit for qid in qids for qubit in str(qid).split("-")})
         for qid in qubit_ids:
-            calib_data = qubit_repo.get_calibration_data(
-                project_id=project_id,
-                chip_id=chip_id,
-                qid=qid,
-            )
+            calib_data = self.get_qubit_calibration_data(qid)
             if calib_data:
-                updater.update(qid, calib_data)
+                updater.update(qid, dict(calib_data))
 
     @override
     def update_note(  # ty: ignore[incompatible-method-override]

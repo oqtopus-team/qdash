@@ -3332,10 +3332,14 @@ dependencies = [
     { name = "pymongo" },
     { name = "qdash-api" },
     { name = "qdash-plugin-sdk" },
-    { name = "qdash-qubex" },
-    { name = "qdash-qubex-emulator" },
     { name = "qdash-sdk" },
     { name = "typing-extensions" },
+]
+
+[package.optional-dependencies]
+qubex = [
+    { name = "qdash-qubex" },
+    { name = "qdash-qubex-emulator" },
 ]
 
 [package.dev-dependencies]
@@ -3370,11 +3374,12 @@ requires-dist = [
     { name = "pymongo", specifier = ">=4.18.3" },
     { name = "qdash-api", virtual = "src/qdash/api" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
-    { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
     { name = "qdash-sdk", editable = "sdks/python" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
+provides-extras = ["qubex"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3428,8 +3433,6 @@ dependencies = [
     { name = "python-json-logger" },
     { name = "python-multipart" },
     { name = "pyyaml" },
-    { name = "qdash-qubex" },
-    { name = "qdash-qubex-emulator" },
     { name = "reportlab" },
     { name = "ruamel-yaml" },
     { name = "ruff" },
@@ -3443,6 +3446,10 @@ dependencies = [
 [package.optional-dependencies]
 otel = [
     { name = "fastapi", extra = ["opentelemetry"] },
+]
+qubex = [
+    { name = "qdash-qubex" },
+    { name = "qdash-qubex-emulator" },
 ]
 
 [package.metadata]
@@ -3471,8 +3478,8 @@ requires-dist = [
     { name = "python-json-logger", specifier = ">=3.3.0" },
     { name = "python-multipart", specifier = ">=0.0.27" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
     { name = "reportlab", specifier = ">=4.4.1" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "ruff", specifier = "==0.15.14" },
@@ -3481,7 +3488,7 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.12.0" },
     { name = "uvicorn", extras = ["standard"] },
 ]
-provides-extras = ["otel"]
+provides-extras = ["otel", "qubex"]
 
 [[package]]
 name = "qdash-client"
@@ -3645,8 +3652,6 @@ dependencies = [
     { name = "pymongo" },
     { name = "python-dotenv" },
     { name = "pyyaml" },
-    { name = "qdash-qubex" },
-    { name = "qdash-qubex-emulator" },
     { name = "ruamel-yaml" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -3656,6 +3661,7 @@ dependencies = [
 [package.optional-dependencies]
 qubex = [
     { name = "qdash-qubex", extra = ["backend"] },
+    { name = "qdash-qubex-emulator" },
 ]
 
 [package.metadata]
@@ -3673,9 +3679,8 @@ requires-dist = [
     { name = "pymongo", specifier = "==4.18.3" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },

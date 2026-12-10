@@ -19,6 +19,6 @@ export interface ChipConfigOptions {
   source_system_id?: ChipConfigOptionsSourceSystemId;
   /** Backend of the new system; taken from the source system when one is given */
   backend?: ChipConfigOptionsBackend;
-  /** Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology */
+  /** Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology */
   preset?: ChipConfigOptionsPreset;
 }

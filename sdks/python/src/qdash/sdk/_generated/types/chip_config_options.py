@@ -5,7 +5,6 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .chip_config_options_backend import ChipConfigOptionsBackend
-from .chip_config_options_preset import ChipConfigOptionsPreset
 
 
 class ChipConfigOptions(UniversalBaseModel):
@@ -28,9 +27,9 @@ class ChipConfigOptions(UniversalBaseModel):
     Backend of the new system; taken from the source system when one is given
     """
 
-    preset: typing.Optional[ChipConfigOptionsPreset] = pydantic.Field(default=None)
+    preset: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

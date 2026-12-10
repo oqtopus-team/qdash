@@ -14,7 +14,12 @@ from typing import Any, NamedTuple
 from qubex.experiment.experiment_constants import HPI_RAMPTIME, PI_RAMPTIME
 from qubex.experiment.models.rabi_param import RabiParam
 
-from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterDef
+from qdash.plugin_sdk import (
+    InputParameterModel,
+    InputParameterSpec,
+    ParameterDef,
+    TaskResultParameters,
+)
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 
@@ -218,14 +223,16 @@ def parameter_value(parameters: Mapping[str, Any], name: str) -> Any:
     return getattr(parameter, "value", parameter)
 
 
-def recorded_readout_duration(task_name: str, source_task_id: str, source_task: Any) -> float:
+def recorded_readout_duration(
+    task_name: str, source_task_id: str, source_task: TaskResultParameters
+) -> float:
     """Return the readout duration recorded on a source task result.
 
     Results created before ``readout_duration`` became a run parameter record it as an input.
     """
-    source_duration = parameter_value(source_task.run_parameters, "readout_duration")
+    source_duration = parameter_value(source_task["run_parameters"], "readout_duration")
     if source_duration is None:
-        source_duration = parameter_value(source_task.input_parameters, "readout_duration")
+        source_duration = parameter_value(source_task["input_parameters"], "readout_duration")
     if source_duration is None:
         raise ValueError(
             f"{task_name} cannot validate Rabi parameters from task {source_task_id}: "
