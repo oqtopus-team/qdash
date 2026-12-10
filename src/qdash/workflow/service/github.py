@@ -8,7 +8,6 @@ The implementation reuses existing push_props logic to maintain compatibility
 with the established merge strategy for props.yaml files.
 """
 
-import os
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -17,6 +16,12 @@ from prefect import get_run_logger
 from pydantic import BaseModel, Field
 
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.infrastructure.config_github import (
+    NO_CHANGES,
+    NO_FILES,
+    config_github_credentials_available,
+    configured_branch,
+)
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
@@ -42,8 +47,7 @@ class ConfigFileType(Enum):
 
 def _load_default_params_file_names() -> list[str] | None:
     """Load default params batch allowlist from QDash settings."""
-    workflow_settings = ConfigLoader.load_workflow()
-    github_settings = workflow_settings.get("github", {})
+    github_settings = ConfigLoader.load_workflow().get("github", {})
     if not isinstance(github_settings, dict):
         return None
     value = github_settings.get("params_file_names")
@@ -65,7 +69,7 @@ class GitHubPushConfig(BaseModel):
             workflow.github.params_file_names from QDash workflow config. If neither is
             configured, all *.yaml files are pushed.
         commit_message: Custom commit message (default: auto-generated)
-        branch: Target branch (default: "main")
+        branch: Target branch (default: ``github.branch`` in workflow.yaml, else "main")
         props_within_24hrs: For PROPS type, only include data from last 24 hours
 
     Example:
@@ -84,7 +88,7 @@ class GitHubPushConfig(BaseModel):
     )
     params_file_names: list[str] | None = Field(default_factory=_load_default_params_file_names)
     commit_message: str | None = None
-    branch: str = "main"
+    branch: str = Field(default_factory=configured_branch)
     props_within_24hrs: bool = False
 
     model_config = {"frozen": False}
@@ -183,8 +187,7 @@ class GitHubIntegration:
             GITHUB_TOKEN: GitHub personal access token
             CONFIG_REPO_URL: Repository URL for configuration files
         """
-        required = ["GITHUB_USER", "GITHUB_TOKEN", "CONFIG_REPO_URL"]
-        return all(os.getenv(var) for var in required)
+        return config_github_credentials_available()
 
     def pull_config(self, target_dir: str | None = None) -> str | None:
         """Pull latest configuration from GitHub repository.
@@ -290,12 +293,9 @@ class GitHubIntegration:
     @staticmethod
     def _push_result_has_commit(result: str | dict[str, Any]) -> bool:
         if isinstance(result, str):
-            return result not in {"No changes to commit", "No files to commit"}
+            return result not in {NO_CHANGES, NO_FILES}
         commit = result.get("commit")
-        return isinstance(commit, str) and commit not in {
-            "No changes to commit",
-            "No files to commit",
-        }
+        return isinstance(commit, str) and commit not in {NO_CHANGES, NO_FILES}
 
     def _push_calib_note(self, config: GitHubPushConfig) -> str:
         """Push calib_note.json (fetch master note from MongoDB and write to config dir).

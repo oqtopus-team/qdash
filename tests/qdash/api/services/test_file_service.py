@@ -10,6 +10,16 @@ from git import Repo
 
 from qdash.api.lib.errors import AppError, OperationFailedError, ValidationError
 from qdash.api.services.file_service import FileService
+from qdash.common.config.loader import ConfigLoader
+from tests.qdash._config_remote import (
+    PARAMS,
+    TOKEN,
+    advance_remote,
+    make_remote,
+    remote_file,
+    remote_head,
+    use_remote,
+)
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
 
@@ -527,3 +537,165 @@ def test_pull_reports_missing_credentials_without_rewrapping(
     assert isinstance(exc_info.value, OperationFailedError)
     assert exc_info.value.code == "git_config_invalid"
     assert str(exc_info.value.__cause__).startswith("Missing required environment variables")
+
+
+# --- Git sync follows github.branch against a local bare remote ---
+
+_CONFIG_URL = "https://github.com/example/config.git"
+
+
+@pytest.fixture
+def config_remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A local remote reached through ``CONFIG_REPO_URL``; ``github.branch`` is ``calibration``."""
+    remote = make_remote(tmp_path)
+    use_remote(monkeypatch, remote, "calibration")
+    monkeypatch.setenv("CONFIG_REPO_URL", _CONFIG_URL)
+    gitconfig = tmp_path / "gitconfig"
+    gitconfig.write_text(f'[url "{remote.as_uri()}"]\n\tinsteadOf = {_CONFIG_URL}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(gitconfig))
+    return remote
+
+
+def test_pull_resets_an_existing_checkout_to_the_configured_branch(
+    tmp_path: Path, config_remote: Path
+) -> None:
+    workspace = tmp_path / "workspace"
+    Repo.clone_from(config_remote.as_uri(), str(workspace), branch="calibration", depth=1).close()
+    service = FileService(config_base_path=workspace)
+    pushed = advance_remote(config_remote, "calibration", tmp_path / "other", "branch: pushed\n")
+    (workspace / PARAMS).write_text("local edit\n", encoding="utf-8")
+    (workspace / "untracked.yaml").write_text("x: 1\n", encoding="utf-8")
+
+    assert service.get_git_status().has_remote_updates is True
+    result = service.git_pull_config()
+
+    assert result.commit == pushed[:8]
+    assert result.commit_message == "Advance calibration"
+    assert (workspace / PARAMS).read_text() == "branch: pushed\n"
+    assert not (workspace / "untracked.yaml").exists()
+    assert service.get_git_status().has_remote_updates is False
+
+
+def test_pull_clones_the_configured_branch_without_storing_the_token(
+    tmp_path: Path, config_remote: Path
+) -> None:
+    workspace = tmp_path / "workspace"
+
+    result = FileService(config_base_path=workspace).git_pull_config()
+
+    assert result.commit == remote_head(config_remote, "calibration")[:8]
+    assert (workspace / PARAMS).read_text() == "branch: calibration\n"
+    with Repo(workspace) as repo:
+        assert repo.active_branch.name == "calibration"
+        assert [remote.url for remote in repo.remotes] == [_CONFIG_URL]
+    assert TOKEN not in (workspace / ".git" / "config").read_text()
+
+
+def test_explicit_branch_overrides_the_configured_branch(
+    tmp_path: Path, config_remote: Path
+) -> None:
+    workspace = tmp_path / "workspace"
+
+    FileService(config_base_path=workspace, branch="main").git_pull_config()
+
+    assert (workspace / PARAMS).read_text() == "branch: main\n"
+
+
+def test_push_opens_a_pull_request_against_the_configured_branch(
+    tmp_path: Path, config_remote: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    workspace = tmp_path / "workspace"
+    service = FileService(config_base_path=workspace)
+    service.git_pull_config()
+    (workspace / PARAMS).write_text("branch: edited\n", encoding="utf-8")
+    requests: list[dict[str, Any]] = []
+
+    def post(url: str, **kwargs: Any) -> httpx.Response:
+        requests.append({"url": url, **kwargs})
+        body = {"html_url": "https://github.com/example/config/pull/7", "number": 7}
+        return httpx.Response(201, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+
+    result = service.git_push_config("Edit params")
+
+    assert result.pr_number == 7
+    assert result.branch is not None
+    [request] = requests
+    assert request["url"] == "https://api.github.com/repos/example/config/pulls"
+    assert request["json"]["base"] == "calibration"
+    assert request["json"]["head"] == result.branch
+    assert remote_file(config_remote, result.branch) == "branch: edited\n"
+    with Repo(config_remote) as repo:
+        pushed = repo.commit(result.branch)
+        assert pushed.parents[0].hexsha == repo.commit("calibration").hexsha
+        assert pushed.author.name == "github-actions[bot]"
+    assert remote_file(config_remote, "calibration") == "branch: calibration\n"
+
+
+def test_push_without_changes_creates_no_branch(
+    tmp_path: Path, config_remote: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    workspace = tmp_path / "workspace"
+    service = FileService(config_base_path=workspace)
+    service.git_pull_config()
+    monkeypatch.setattr(httpx, "post", lambda *_a, **_k: pytest.fail("no pull request expected"))
+
+    result = service.git_push_config("Nothing")
+
+    assert result.message == "No changes to commit"
+    assert result.commit is None
+    with Repo(config_remote) as repo:
+        assert sorted(head.name for head in repo.heads) == ["calibration", "main"]
+
+
+def test_invalid_configured_branch_is_a_configuration_error(
+    tmp_path: Path, config_remote: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"branch": ""}})
+
+    with pytest.raises(AppError) as exc_info:
+        FileService(config_base_path=tmp_path / "workspace").git_pull_config()
+
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "git_config_invalid"
+
+
+@pytest.mark.parametrize("operation", ["pull", "push"])
+def test_plain_http_repository_url_is_rejected_before_git_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    monkeypatch.setenv("GITHUB_USER", "bot")
+    monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
+    monkeypatch.setenv("CONFIG_REPO_URL", "http://github.com/example/config.git")
+    monkeypatch.setattr(Repo, "clone_from", lambda *_a, **_k: pytest.fail("git must not run"))
+    service = FileService(config_base_path=tmp_path / "workspace")
+
+    run = service.git_pull_config if operation == "pull" else lambda: service.git_push_config("U")
+
+    with pytest.raises(AppError) as exc_info:
+        run()
+
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "git_config_invalid"
+    assert "HTTPS" in str(exc_info.value.__cause__)
+
+
+def test_status_does_not_fetch_over_plain_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GITHUB_USER", "bot")
+    monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
+    workspace = _workspace_repo(tmp_path)
+    with Repo(workspace) as repo:
+        repo.create_remote("origin", "http://github.com/example/config.git")
+    monkeypatch.setattr(
+        "qdash.api.services.file_service.fetch_branch",
+        lambda *_a: pytest.fail("no fetch over plain HTTP"),
+    )
+
+    assert FileService(config_base_path=workspace).get_git_status().has_remote_updates is False

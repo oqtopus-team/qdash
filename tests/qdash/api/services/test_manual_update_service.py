@@ -343,7 +343,7 @@ def test_disabled_github_never_pushes_even_with_credentials(manual_backend, monk
         lambda: True,
     )
     monkeypatch.setattr(
-        "qdash.api.services.calibration_github_service.ConfigLoader.load_workflow",
+        "qdash.common.config.loader.ConfigLoader.load_workflow",
         lambda: {"github": {"enabled": False}},
     )
     with patch("qdash.api.services.calibration_github_service.push_config_files") as push:

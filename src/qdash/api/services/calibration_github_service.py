@@ -5,16 +5,17 @@ from __future__ import annotations
 import logging
 import re
 from contextlib import ExitStack
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from filelock import FileLock
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import CalibrationGitHubSync
-from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
+    config_github_settings,
+    configured_branch,
     push_config_files,
 )
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -42,7 +43,7 @@ class CalibrationGitHubService:
     def sync(self, result: TaskResultHistoryRecord) -> CalibrationGitHubSync:
         sync = CalibrationGitHubSync()
         try:
-            settings: dict[str, Any] = ConfigLoader.load_workflow().get("github", {})
+            settings = config_github_settings()
             if (
                 settings.get("enabled", True) is not True
                 or not get_backend_manifest(get_default_backend()).parameter_yaml_sync
@@ -66,7 +67,7 @@ class CalibrationGitHubService:
                 commit = push_config_files(
                     files,
                     f"Sync calibration params after {result.task_id}",
-                    branch=settings.get("branch", "main"),
+                    branch=configured_branch(settings),
                 )
             sync = CalibrationGitHubSync(status="synced", commit=commit)
         except Exception:

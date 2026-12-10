@@ -44,7 +44,19 @@ from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
 )
-from qdash.common.utils.commit_message import format_machine_commit_message
+from qdash.common.infrastructure.config_github import (
+    NO_CHANGES,
+    NO_FILES,
+    commit_staged_as_bot,
+    commit_text,
+    configured_branch,
+    fetch_branch,
+    git_credential_env,
+    push_to_remote,
+    redact_credentials,
+    reset_to_remote,
+    validated_repo_url,
+)
 from qdash.common.utils.datetime import now_iso
 from qdash_qubex.config.paths import resolve_qubex_config_dir
 
@@ -66,18 +78,6 @@ GIT_PUSH_FAILED = "git_push_failed"
 GIT_PR_CREATE_FAILED = "git_pr_create_failed"
 
 
-# The user and password part of a URL, e.g. ``https://user:token@github.com``.
-_URL_CREDENTIALS = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*://)[^@/\s]+@")
-
-
-def _redact_credentials(text: str, token: str) -> str:
-    """Return ``text`` without URL credentials or the GitHub token."""
-    redacted = _URL_CREDENTIALS.sub(r"\g<scheme>***@", text)
-    if token:
-        redacted = redacted.replace(token, "***")
-    return redacted
-
-
 class FileService:
     """Service for config file browsing, editing, and Git operations."""
 
@@ -90,6 +90,7 @@ class FileService:
         after_save: Callable[[], None] | None = None,
         after_pull: Callable[[], None] | None = None,
         push_exclude: tuple[str, ...] = (),
+        branch: str | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -108,6 +109,9 @@ class FileService:
             Hook run after a pull succeeds.
         push_exclude : tuple[str, ...]
             Workspace-relative paths left out of pushes (generated files CI rebuilds).
+        branch : str | None
+            Remote branch to pull from and open pull requests against. Defaults to
+            ``github.branch`` in ``config/app/workflow.yaml``, else ``main``.
 
         """
         self._base_path = config_base_path or resolve_qubex_config_dir()
@@ -116,6 +120,7 @@ class FileService:
         self._after_save = after_save
         self._after_pull = after_pull
         self._push_exclude = set(push_exclude)
+        self._branch = branch
 
     @property
     def label(self) -> str:
@@ -131,24 +136,19 @@ class FileService:
         go through a one-shot credential helper so the token never lands in the
         remote URL (which ``.git/config`` would keep in plain text on the mount).
         """
-        entries = [("safe.directory", str(self._base_path))]
-        github_user = os.getenv("GITHUB_USER", "")
-        github_token = os.getenv("GITHUB_TOKEN", "")
-        env = {"GIT_TERMINAL_PROMPT": "0"}
-        if github_user and github_token:
-            env["QDASH_GIT_USER"] = github_user
-            env["QDASH_GIT_TOKEN"] = github_token
-            entries.append(
-                (
-                    "credential.helper",
-                    '!f() { echo "username=$QDASH_GIT_USER"; echo "password=$QDASH_GIT_TOKEN"; }; f',
-                )
-            )
-        env["GIT_CONFIG_COUNT"] = str(len(entries))
-        for index, (key, value) in enumerate(entries):
-            env[f"GIT_CONFIG_KEY_{index}"] = key
-            env[f"GIT_CONFIG_VALUE_{index}"] = value
-        return env
+        return git_credential_env(self._base_path)
+
+    def _remote_branch(self) -> str:
+        """The remote branch of this workspace, or raise a 500 if the setting is invalid."""
+        if self._branch is not None:
+            return self._branch
+        try:
+            return configured_branch()
+        except ValueError as e:
+            raise OperationFailedError(
+                code=GIT_CONFIG_INVALID,
+                message=f"The {self._label} Git repository is not configured",
+            ) from e
 
     def _github_settings(self) -> tuple[str, str]:
         """Return the GitHub token and repository URL, or raise a 500 if one is unset."""
@@ -164,11 +164,19 @@ class FileService:
                 "Missing required environment variables:"
                 f" GITHUB_USER, GITHUB_TOKEN, {self._repo_url_env}"
             )
-        return github_token, repo_url
+        try:
+            # The credential helper must never send the token over plain HTTP.
+            safe_url = validated_repo_url(repo_url, name=self._repo_url_env)
+        except ValueError as e:
+            raise OperationFailedError(
+                code=GIT_CONFIG_INVALID,
+                message=f"The {self._label} Git repository is not configured",
+            ) from e
+        return github_token, safe_url
 
     def _github_repository(self, repo_url: str) -> tuple[str, str]:
         """Return the ``(owner, name)`` of a GitHub repository URL, or raise a 500."""
-        match = re.match(r"https?://[^/]+/([^/]+)/([^/]+?)(?:\.git)?$", repo_url)
+        match = re.match(r"https://[^/]+/([^/]+)/([^/]+?)(?:\.git)?$", repo_url)
         if not match:
             raise OperationFailedError(
                 code=GIT_CONFIG_INVALID,
@@ -194,10 +202,10 @@ class FileService:
         logger.error(
             "Git %s failed for %s (error_id=%s, code=%s): %s",
             action,
-            _redact_credentials(repo_url, token),
+            redact_credentials(repo_url, token),
             error.error_id,
             error.code,
-            _redact_credentials(str(exc.stderr), token),
+            redact_credentials(str(exc.stderr), token),
             extra={"error_id": error.error_id, "error_code": error.code},
         )
         return error
@@ -639,9 +647,11 @@ class FileService:
             # fetch would fail on every status poll.
             if os.getenv("GITHUB_TOKEN", ""):
                 try:
-                    repo.remotes.origin.fetch()
+                    branch = self._remote_branch()
+                    validated_repo_url(repo.remotes.origin.url, name="origin")
+                    fetch_branch(repo, branch)
                     local_sha = repo.head.commit.hexsha
-                    remote_sha = repo.remotes.origin.refs.main.commit.hexsha
+                    remote_sha = repo.remotes.origin.refs[branch].commit.hexsha
                     has_remote_updates = local_sha != remote_sha
                 except Exception:
                     logger.debug("Failed to fetch remote for update check")
@@ -672,29 +682,27 @@ class FileService:
         import shutil
 
         github_token, repo_url = self._github_settings()
+        branch = self._remote_branch()
 
         try:
             if (self._base_path / ".git").exists():
-                logger.info("Fetching latest changes from remote")
+                logger.info("Fetching latest changes from origin/%s", branch)
                 repo = self._open_repo()
                 repo.remotes.origin.set_url(repo_url)
-                repo.remotes.origin.fetch()
-                repo.git.reset("--hard", "origin/main")
+                reset_to_remote(repo, branch)
                 repo.git.clean("-fd")
             else:
-                logger.info("Cloning repository to the %s directory", self._label)
+                logger.info("Cloning branch %s to the %s directory", branch, self._label)
                 if self._base_path.exists():
                     shutil.rmtree(self._base_path)
                 self._base_path.parent.mkdir(parents=True, exist_ok=True)
-                repo = Repo.clone_from(repo_url, str(self._base_path), depth=1, env=self._git_env())
+                repo = Repo.clone_from(
+                    repo_url, str(self._base_path), branch=branch, depth=1, env=self._git_env()
+                )
 
             current = repo.head.commit
             commit_sha = current.hexsha[:8]
-            commit_msg = (
-                current.message
-                if isinstance(current.message, str)
-                else current.message.decode("utf-8")
-            ).strip()
+            commit_msg = commit_text(current.message)
 
             logger.info("Updated to commit: %s - %s", commit_sha, commit_msg)
             logger.info("%s files updated in: %s", self._label.capitalize(), self._base_path)
@@ -746,6 +754,7 @@ class FileService:
 
         github_token, repo_url = self._github_settings()
         owner, repo_name = self._github_repository(repo_url)
+        base_branch = self._remote_branch()
 
         try:
             temp_dir = tempfile.mkdtemp()
@@ -754,7 +763,7 @@ class FileService:
             try:
                 logger.info("Cloning repository to temporary directory")
                 repo = Repo.clone_from(
-                    repo_url, temp_dir, branch="main", depth=1, env=self._git_env()
+                    repo_url, temp_dir, branch=base_branch, depth=1, env=self._git_env()
                 )
 
                 stamp = datetime.now(tz=UTC).strftime("%Y%m%d-%H%M%S")
@@ -769,27 +778,19 @@ class FileService:
                     added_files.append(str(rel_path))
 
                 if not added_files:
-                    logger.info("No files to commit")
-                    return GitPushResponse(success=True, message="No files to commit", commit=None)
+                    logger.info(NO_FILES)
+                    return GitPushResponse(success=True, message=NO_FILES, commit=None)
 
                 repo.index.add(added_files)
 
-                diff = repo.index.diff("HEAD")
-                if not diff:
-                    logger.info("No changes to commit")
-                    return GitPushResponse(
-                        success=True, message="No changes to commit", commit=None
-                    )
-
-                repo.git.config("user.name", "github-actions[bot]")
-                repo.git.config("user.email", "github-actions[bot]@users.noreply.github.com")
-
                 now_jst = now_iso()
-                commit_msg = format_machine_commit_message(commit_message, now_jst)
-                repo.index.commit(commit_msg)
+                commit_msg = commit_staged_as_bot(repo, commit_message, timestamp=now_jst)
+                if commit_msg is None:
+                    logger.info(NO_CHANGES)
+                    return GitPushResponse(success=True, message=NO_CHANGES, commit=None)
 
                 logger.info("Pushing branch %s to remote", branch_name)
-                repo.remotes.origin.push(refspec=f"{branch_name}:{branch_name}")
+                push_to_remote(repo, f"{branch_name}:{branch_name}")
 
                 commit_sha = repo.head.commit.hexsha[:8]
 
@@ -803,7 +804,7 @@ class FileService:
                     json={
                         "title": commit_message,
                         "head": branch_name,
-                        "base": "main",
+                        "base": base_branch,
                         "body": (
                             f"{self._label.capitalize()} update from QDash UI\n\n"
                             f"- Commit: `{commit_sha}`\n"

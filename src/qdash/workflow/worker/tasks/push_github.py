@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-import os
 import shutil
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse, urlunparse
 
-from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError
 from prefect import get_run_logger, task
 
-from qdash.common.utils.commit_message import format_machine_commit_message
-from qdash.common.utils.datetime import now_iso
+from qdash.common.infrastructure.config_github import (
+    NO_CHANGES,
+    NO_FILES,
+    configured_branch,
+    publish_config_files,
+    redact_credentials,
+    repo_relative_path,
+    sync_local_checkout,
+)
 
 if TYPE_CHECKING:
     import logging
@@ -48,76 +51,57 @@ def _sync_local_repo(
         local_repo_path = _default_local_repo_path()
     if local_repo_path is None:
         return
-    git_dir = local_repo_path / ".git"
-    if not git_dir.exists():
-        return
 
     try:
-        repo = Repo(str(local_repo_path))
-        repo.remotes.origin.fetch()
-        repo.git.reset("--hard", f"origin/{branch}")
-        logger.info("Synced local config repo to origin/%s", branch)
+        if sync_local_checkout(local_repo_path, branch):
+            logger.info("Synced local config repo to origin/%s", branch)
     except (GitCommandError, InvalidGitRepositoryError) as e:
-        logger.warning("Failed to sync local config repo: %s", e)
+        logger.warning("Failed to sync local config repo: %s", redact_credentials(str(e)))
     except Exception:
         logger.exception("Unexpected error during local repo sync")
 
 
-NO_CHANGES = "No changes to commit"
-
-
-def _authenticated_repo_url() -> str:
-    """Build the config repository URL with GitHub credentials from the environment."""
-    github_user = os.getenv("GITHUB_USER")
-    github_token = os.getenv("GITHUB_TOKEN")
-    repo_url = os.getenv("CONFIG_REPO_URL")
-
-    if not all([github_user, github_token, repo_url]):
-        raise RuntimeError("Missing required environment variables")
-
-    parsed = urlparse(repo_url)
-    # Ensure all URL components are strings
-    scheme = str(parsed.scheme)
-    netloc = str(parsed.netloc)
-    path = str(parsed.path)
-    auth_netloc = f"{github_user}:{github_token}@{netloc}"
-    return str(urlunparse((scheme, auth_netloc, path, "", "", "")))
-
-
-def _commit_and_push(
-    repo: Repo,
+def _push_files(
+    files: list[tuple[Path, str]],
     commit_message: str,
-    branch: str,
+    branch: str | None,
     sync_local: bool,
     logger: logging.Logger | logging.LoggerAdapter[logging.Logger],
 ) -> str:
-    """Commit the staged files as the bot, push, and return the short commit SHA.
+    """Push ``(source, repo_subpath)`` files in one commit and return the short SHA.
 
-    Returns ``NO_CHANGES`` without committing when the index matches ``HEAD``.
+    Returns ``NO_CHANGES`` without committing when the files match the branch.
     The local configuration repository is synced only after a successful push.
     """
-    if not repo.index.diff("HEAD"):
+    target_branch = branch or configured_branch()
+
+    def write(directory: Path) -> list[str]:
+        names = [repo_relative_path(subpath) for _, subpath in files]
+        for (source, _), name in zip(files, names, strict=True):
+            target = directory / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        return names
+
+    commit = publish_config_files(write, commit_message, target_branch)
+    if not commit.changed:
         logger.info(NO_CHANGES)
         return NO_CHANGES
-    repo.git.config("user.name", "github-actions[bot]")
-    repo.git.config("user.email", "github-actions[bot]@users.noreply.github.com")
-    repo.index.commit(format_machine_commit_message(commit_message, now_iso()))
-
-    repo.remotes.origin.push()
-
-    commit_sha = str(repo.head.commit.hexsha[:8])
     if sync_local:
-        _sync_local_repo(branch, logger)
-    return commit_sha
+        _sync_local_repo(target_branch, logger)
+    return commit.sha[:8]
 
 
-# Default source path for calib_note.json (example chip: 64Qv1)
+def _git_push_failed(error: GitCommandError) -> RuntimeError:
+    return RuntimeError(f"Git push failed: {redact_credentials(str(error.stderr))}")
+
+
 @task(task_run_name="Push GitHub")
 def push_github(
     source_path: str,
     repo_subpath: str,
     commit_message: str = "Update calib_note.json",
-    branch: str = "main",
+    branch: str | None = None,
     sync_local: bool = True,
 ) -> str:
     """Push one local file to the GitHub configuration repository.
@@ -127,50 +111,31 @@ def push_github(
         source_path: Local path to the updated file
         repo_subpath: Relative path inside the repo to replace
         commit_message: Commit message
-        branch: Branch to push to
+        branch: Branch to push to; defaults to ``github.branch`` in ``workflow.yaml``
         sync_local: Whether to sync the local config repo after a successful push
 
     Returns:
     -------
-        str: Commit SHA
+        str: Short commit SHA, or ``"No changes to commit"``
 
     """
-    temp_dir = None
-
     try:
         logger = get_run_logger()
-        auth_url = _authenticated_repo_url()
-
-        # Clone repository (shallow clone for efficiency)
-        temp_dir = tempfile.mkdtemp()
-        repo = Repo.clone_from(auth_url, temp_dir, branch=branch, depth=1)
-
-        # Replace file
-        target_file_path = Path(temp_dir) / repo_subpath
-        target_file_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source_path, target_file_path)
-
-        # Git operations
-        repo.index.add([str(target_file_path.relative_to(temp_dir))])
-        return _commit_and_push(repo, commit_message, branch, sync_local, logger)
-
+        return _push_files(
+            [(Path(source_path), repo_subpath)], commit_message, branch, sync_local, logger
+        )
     except GitCommandError as e:
         # Drop the raw GitCommandError: its message can carry the credentialed URL.
-        raise RuntimeError(f"Git push failed: {e.stderr}") from None
-
+        raise _git_push_failed(e) from None
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}") from e
-
-    finally:
-        if temp_dir is not None and Path(temp_dir).exists():
-            shutil.rmtree(temp_dir)
+        raise RuntimeError(f"Push failed: {redact_credentials(str(e))}") from e
 
 
 @task(task_run_name="Push GitHub Batch")
 def push_github_batch(
     files: list[tuple[str, str]],
     commit_message: str = "Update files",
-    branch: str = "main",
+    branch: str | None = None,
     sync_local: bool = True,
 ) -> str:
     """Push multiple files to GitHub repository in a single commit.
@@ -179,67 +144,34 @@ def push_github_batch(
     ----
         files: List of (source_path, repo_subpath) tuples
         commit_message: Commit message
-        branch: Branch to push to
+        branch: Branch to push to; defaults to ``github.branch`` in ``workflow.yaml``
         sync_local: Whether to sync the local config repo after a successful push
 
     Returns:
     -------
-        str: Commit SHA or "No changes to commit"
+        str: Short commit SHA, ``"No changes to commit"``, or ``"No files to commit"``
 
     """
-    temp_dir = None
-
     try:
         logger = get_run_logger()
-        auth_url = _authenticated_repo_url()
-
-        # Clone repository (shallow clone for efficiency)
-        temp_dir = tempfile.mkdtemp()
-        repo = Repo.clone_from(auth_url, temp_dir, branch=branch, depth=1)
-
-        # Copy all files
-        added_files = []
+        existing: list[tuple[Path, str]] = []
         for source_path, repo_subpath in files:
             if not Path(source_path).exists():
                 logger.warning("Source file not found, skipping: %s", source_path)
                 continue
+            existing.append((Path(source_path), repo_subpath))
 
-            target_file_path = Path(temp_dir) / repo_subpath
-            target_file_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source_path, target_file_path)
-            added_files.append(str(target_file_path.relative_to(temp_dir)))
+        if not existing:
+            logger.info(NO_FILES)
+            return NO_FILES
 
-        if not added_files:
-            logger.info("No files to commit")
-            return "No files to commit"
-
-        # Git operations - add all files
-        repo.index.add(added_files)
-
-        commit_sha = _commit_and_push(repo, commit_message, branch, sync_local, logger)
-
+        commit_sha = _push_files(existing, commit_message, branch, sync_local, logger)
     except GitCommandError as e:
         # Drop the raw GitCommandError: its message can carry the credentialed URL.
-        raise RuntimeError(f"Git push failed: {e.stderr}") from None
-
+        raise _git_push_failed(e) from None
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}") from e
+        raise RuntimeError(f"Push failed: {redact_credentials(str(e))}") from e
 
-    else:
-        if commit_sha != NO_CHANGES:
-            logger.info("Pushed %s files in single commit", len(added_files))
-        return commit_sha
-
-    finally:
-        if temp_dir is not None and Path(temp_dir).exists():
-            shutil.rmtree(temp_dir)
-
-
-if __name__ == "__main__":
-    # Example usage
-    push_github(
-        source_path="/workspace/qdash/config/qubex/64Qv1/calibration/calib_note.json",
-        repo_subpath="64Qv1/calibration/calib_note.json",
-        commit_message="Update calib_note.json",
-        branch="main",
-    )
+    if commit_sha != NO_CHANGES:
+        logger.info("Pushed %s files in single commit", len(existing))
+    return commit_sha
