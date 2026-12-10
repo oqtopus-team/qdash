@@ -1,4 +1,5 @@
 import { Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { useId } from "react";
 
 import {
   STATUS_LABELS,
@@ -41,6 +42,7 @@ export function SeedImportQubitRow({
     setEditedValue,
     resetEditedValue,
   } = state;
+  const errorId = useId();
   const cellKey = `${paramName}:${qid}`;
   const editedRaw = parameterEdits[qid];
   const isEdited = editedRaw !== undefined;
@@ -96,6 +98,9 @@ export function SeedImportQubitRow({
             <input
               autoFocus
               type="text"
+              inputMode="decimal"
+              aria-invalid={isInvalid || undefined}
+              aria-describedby={isInvalid ? errorId : undefined}
               className={`input input-xs input-bordered w-36 font-mono ${isInvalid ? "input-error" : "input-info"}`}
               aria-label={`Proposed value for ${paramName}, qubit ${qid}`}
               value={editingDraft}
@@ -154,7 +159,11 @@ export function SeedImportQubitRow({
             {isEdited && <span className="badge badge-info badge-xs">Edited</span>}
           </div>
         )}
-        {isInvalid && <p className="mt-1 text-xs text-error">Enter a value.</p>}
+        {isInvalid && (
+          <p id={errorId} className="mt-1 text-xs text-error">
+            Enter a valid number.
+          </p>
+        )}
       </td>
       <td>
         {qubitData.yaml_value === null && !isEdited ? (

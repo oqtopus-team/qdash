@@ -8,6 +8,7 @@ with full provenance tracking.
 from __future__ import annotations
 
 import logging
+import math
 import pathlib
 import re
 import uuid
@@ -66,6 +67,16 @@ def _load_importable_parameter_names() -> set[str] | None:
             "workflow.seed_import.params_file_names must contain plain .yaml file names"
         )
     return {pathlib.Path(file_name).stem for file_name in value}
+
+
+def _is_finite_number(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        # Integers beyond float range cannot be stored as a calibration value.
+        return False
 
 
 class SeedImportService:
@@ -327,6 +338,41 @@ class SeedImportService:
             provenance_activity_id=activity.activity_id,
         )
 
+    def _validate_manual_values(self, request: SeedImportRequest) -> None:
+        """Reject non-numeric manual values before any provenance or qubit write.
+
+        Mirrors the skip and filter rules of ``_import_from_manual`` so only entries
+        that would actually be written are checked, and the import fails atomically.
+        """
+        if request.manual_data is None:
+            return
+        requested_qids = (
+            {self._normalize_qid(request_qid) for request_qid in request.qids}
+            if request.qids is not None and len(request.qids) > 0
+            else None
+        )
+        for param_name, qid_values in request.manual_data.items():
+            for qid, value_data in qid_values.items():
+                if "-" in qid:
+                    continue
+                if requested_qids is not None and self._normalize_qid(qid) not in requested_qids:
+                    continue
+                if isinstance(value_data, dict):
+                    if "value" not in value_data:
+                        msg = f"Missing 'value' for parameter '{param_name}' on qubit '{qid}'"
+                        raise ValueError(msg)
+                    value = value_data["value"]
+                else:
+                    value = value_data
+                if value is None:
+                    continue
+                if not _is_finite_number(value):
+                    msg = (
+                        f"Invalid value {value!r} for parameter '{param_name}' on qubit "
+                        f"'{qid}': expected a finite number"
+                    )
+                    raise ValueError(msg)
+
     def _import_from_manual(
         self,
         request: SeedImportRequest,
@@ -353,6 +399,7 @@ class SeedImportService:
         if request.manual_data is None or len(request.manual_data) == 0:
             raise ValueError("manual_data is required for MANUAL source")
         self._validate_importable_parameters(set(request.manual_data))
+        self._validate_manual_values(request)
 
         results: list[SeedImportResultItem] = []
         imported_count = 0
@@ -396,7 +443,7 @@ class SeedImportService:
 
                 # Handle both simple values and dict with value/unit
                 if isinstance(value_data, dict):
-                    value = value_data.get("value", value_data)
+                    value = value_data["value"]
                     unit = value_data.get("unit", "")
                 else:
                     value = value_data

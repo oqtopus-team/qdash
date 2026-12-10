@@ -1,12 +1,20 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { SeedParametersPanel } from "../SeedParametersPanel";
 
 const mutate = vi.fn();
 const deleteMutate = vi.fn();
 const refetchComparison = vi.fn().mockResolvedValue(undefined);
 const refetchQubits = vi.fn().mockResolvedValue(undefined);
+const comparisonOverrides = vi.hoisted(() => ({
+  extraQubits: {} as Record<
+    string,
+    { yaml_qid: string; yaml_value: number | string; qdash_value: null; status: "new" }
+  >,
+}));
 
 vi.mock("@/components/selectors/ChipSelector", () => ({
   ChipSelector: ({
@@ -61,6 +69,7 @@ vi.mock("@/client/calibration/calibration", () => ({
                 qdash_value: null,
                 status: "new",
               },
+              ...comparisonOverrides.extraQubits,
             },
           },
         },
@@ -139,6 +148,7 @@ afterEach(() => {
   deleteMutate.mockReset();
   refetchComparison.mockClear();
   refetchQubits.mockClear();
+  comparisonOverrides.extraQubits = {};
 });
 
 function openImportView() {
@@ -349,6 +359,124 @@ describe("SeedParametersPanel", () => {
     await mutationOptions.onSuccess();
     expect(refetchComparison).toHaveBeenCalledOnce();
     expect(refetchQubits).toHaveBeenCalledOnce();
+  });
+
+  it.each(["8,2655", "Infinity", "", "abc"])(
+    "rejects a non-numeric proposed value %j",
+    async (raw) => {
+      render(<SeedParametersPanel />);
+
+      fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+      openImportView();
+      fireEvent.click(screen.getByText("readout_frequency"));
+      fireEvent.click(screen.getByRole("button", { name: "Edit readout_frequency for qubit 0" }));
+      const input = screen.getByRole("textbox", {
+        name: "Proposed value for readout_frequency, qubit 0",
+      });
+      fireEvent.change(input, { target: { value: raw } });
+
+      expect(screen.getByText("Enter a valid number.")).toBeTruthy();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(screen.getByRole("button", { name: "Save" })).toHaveProperty("disabled", true);
+      await expectNoA11yViolations();
+
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByRole("textbox", { name: /Proposed value/ })).toBe(input);
+      expect(screen.queryByText("Edited")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.pointerDown(screen.getByRole("button", { name: /Import from YAML/ }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Review all YAML changes (3)" }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply 3 values" }));
+
+      const payload = mutate.mock.calls[0]?.[0] as {
+        data: { manual_data: Record<string, Record<string, { value: unknown }>> };
+      };
+      const values = Object.values(payload.data.manual_data.readout_frequency).map(
+        (entry) => entry.value,
+      );
+      expect(values.every((value) => typeof value === "number")).toBe(true);
+    },
+  );
+
+  it.each([
+    ["8.2655", 8.2655],
+    ["8.2655e0", 8.2655],
+    [" 1e-3 ", 0.001],
+  ])("submits a numeric proposed value %j as a number", async (raw, expected) => {
+    render(<SeedParametersPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+    openImportView();
+    fireEvent.click(screen.getByText("readout_frequency"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit readout_frequency for qubit 0" }));
+    const input = screen.getByRole("textbox", {
+      name: "Proposed value for readout_frequency, qubit 0",
+    });
+    fireEvent.change(input, { target: { value: raw } });
+
+    expect(screen.queryByText("Enter a valid number.")).toBeNull();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByRole("textbox", { name: /Proposed value/ })).toBeNull();
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Import from YAML/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Review all YAML changes (3)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply 3 values" }));
+
+    expect(mutate).toHaveBeenCalledWith(
+      {
+        data: {
+          chip_id: "chip-1",
+          source: "manual",
+          manual_data: {
+            readout_frequency: {
+              "0": { value: expected, unit: "GHz" },
+              "2": { value: 5.1234561, unit: "GHz" },
+              "4": { value: 5.4, unit: "GHz" },
+            },
+          },
+        },
+      },
+      expect.any(Object),
+    );
+  });
+
+  it("submits numeric YAML strings as numbers and drops non-numeric ones", async () => {
+    comparisonOverrides.extraQubits = {
+      "5": { yaml_qid: "Q05", yaml_value: "5.0", qdash_value: null, status: "new" },
+      "6": { yaml_qid: "Q06", yaml_value: "8,2655", qdash_value: null, status: "new" },
+    };
+    render(<SeedParametersPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose chip" }));
+    openImportView();
+    fireEvent.click(screen.getByText("readout_frequency"));
+    // Saving the unchanged YAML string clears the edit, so the YAML value itself is imported.
+    fireEvent.click(screen.getByRole("button", { name: "Edit readout_frequency for qubit 5" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Import from YAML/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Review all YAML changes (4)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply 4 values" }));
+
+    expect(mutate).toHaveBeenCalledWith(
+      {
+        data: {
+          chip_id: "chip-1",
+          source: "manual",
+          manual_data: {
+            readout_frequency: {
+              "0": { value: 5.1, unit: "GHz" },
+              "2": { value: 5.1234561, unit: "GHz" },
+              "4": { value: 5.4, unit: "GHz" },
+              "5": { value: 5, unit: "GHz" },
+            },
+          },
+        },
+      },
+      expect.any(Object),
+    );
   });
 
   it("cancels an edit without changing or selecting the value", () => {

@@ -98,9 +98,15 @@ export type SeedViewMode = "database" | "import";
 export type SeedStatusFilter = "changes" | "all" | QubitData["status"];
 export type ImportMode = "all" | "selected";
 
-export function parseImportValue(raw: string): number | string | null {
+export function parseImportValue(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const numeric = Number(trimmed);
-  return Number.isNaN(numeric) ? trimmed : numeric;
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+/** Coerce a YAML-provided value to the number the import API accepts, or null. */
+export function normalizeImportValue(value: number | string | null): number | null {
+  if (typeof value === "string") return parseImportValue(value);
+  return value !== null && Number.isFinite(value) ? value : null;
 }
