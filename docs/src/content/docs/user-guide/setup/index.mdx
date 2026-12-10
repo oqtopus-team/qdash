@@ -23,26 +23,15 @@ cd qdash
 
 ## Create the Environment File
 
-Copy the example file for your backend to `.env`.
-
-<Tabs syncKey="backend">
-<TabItem label="Qubex emulator">
+Copy the example file to `.env`.
 
 ```bash
 cp .env.example .env
 ```
 
-</TabItem>
-<TabItem label="Qubex">
-
-```bash
-cp .env.example.qubex .env
-```
-
-Then [prepare the configuration tree](/user-guide/setup/qubex-backend/) before startup.
-
-</TabItem>
-</Tabs>
+The example selects the Qubex emulator, which needs no hardware. For real hardware, set
+`DEFAULT_BACKEND="qubex"` in `.env` and [prepare the configuration tree](/user-guide/setup/qubex-backend/)
+before startup.
 
 ## Configure Shared Deployment Settings
 

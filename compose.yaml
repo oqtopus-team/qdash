@@ -47,7 +47,7 @@ services:
       # Its scheme and host tell Caddy which browser requests use HTTPS.
       CLIENT_URL: ${CLIENT_URL:-}
       # Written to /runtime-config.js at start, so a change needs only `docker compose up -d caddy`.
-      ENV: ${ENV:-dev-fake}
+      ENV: ${ENV:-dev}
       DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
     ports:
       - "${UI_PORT:-5714}:80"

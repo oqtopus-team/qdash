@@ -579,14 +579,30 @@ def env_example_names(example: str) -> set[str]:
     return names
 
 
-def test_env_examples_list_the_same_variables() -> None:
-    """The fake and Qubex examples differ only in values and the Qubex-only setting."""
-    fake = env_example_names(".env.example")
-    qubex = env_example_names(".env.example.qubex")
+# Settings only the prebuilt-image deployment exposes: image selection, the UI theme,
+# and host data paths that the repository compose.yaml fixes inside the checkout.
+DEPLOY_ONLY_ENV = {
+    "QDASH_VERSION",
+    "QDASH_IMAGE_REGISTRY",
+    "DEFAULT_THEME",
+    "MONGO_DATA_PATH",
+    "POSTGRES_DATA_PATH",
+    "CALIB_DATA_PATH",
+    "CONFIG_PATH",
+    "CALIB_TASKS_EXTRA_PATHS",
+}
+# Settings only a repository checkout uses, for its development tasks.
+REPOSITORY_ONLY_ENV = {"KNOWLEDGE_REPO_URL"}
 
-    assert "QDASH_SLOW_REQUEST_MS" in fake
-    assert qubex - fake == {"QUBEX_CONFIGURATION_MODE"}
-    assert fake - qubex == set()
+
+def test_env_examples_list_the_same_variables() -> None:
+    """The repository and deploy examples differ only in the settings each one owns."""
+    repository = env_example_names(".env.example")
+    deploy = env_example_names("deploy/.env.example")
+
+    assert {"QDASH_SLOW_REQUEST_MS", "QUBEX_CONFIGURATION_MODE"} <= repository
+    assert deploy - repository == DEPLOY_ONLY_ENV
+    assert repository - deploy == REPOSITORY_ONLY_ENV
 
 
 def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> None:
@@ -651,12 +667,36 @@ def test_compose_refuses_an_env_without_mongo_version(
     assert "Set MONGO_VERSION in .env" in result.stderr
 
 
-@pytest.mark.parametrize("example", [".env.example", ".env.example.qubex"])
-def test_env_examples_pin_new_installations_to_mongodb_9(tmp_path: Path, example: str) -> None:
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+    ids=["repository", "deploy"],
+)
+def test_env_examples_pin_new_installations_to_mongodb_9(
+    tmp_path: Path, example: str, compose_file: str
+) -> None:
     """A .env copied from either example starts MongoDB 9.0.8 without other edits."""
     env = (REPO_ROOT / example).read_text()
+    compose = render(tmp_path, env, files=(REPO_ROOT / compose_file,))
 
-    assert mongo_image(tmp_path, env) == "mongo:9.0.8"
+    assert compose["services"]["mongo"]["image"] == "mongo:9.0.8"
+
+
+def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:
+    """A .env copied from .env.example names the stack dev and runs the Qubex emulator."""
+    compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text())
+
+    assert compose["name"] == "dev"
+    assert environment(compose["services"]["caddy"])["ENV"] == "dev"
+    assert environment(compose["services"]["api"])["DEFAULT_BACKEND"] == "qubex_emulator"
+
+
+def test_caddy_env_defaults_to_dev(tmp_path: Path) -> None:
+    """Without ENV in .env, Caddy reports the dev environment."""
+    env = LEGACY_ENV.replace('ENV="dev-fake"\n', "")
+    caddy = environment(render(tmp_path, env)["services"]["caddy"])
+
+    assert caddy["ENV"] == "dev"
 
 
 @pytest.mark.parametrize("version", ["7.0.12", "8.0.38", "8.3.17", "9.0.8"])

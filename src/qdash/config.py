@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     """Settings for the QDash application."""
 
-    env: str = "dev-fake"
+    env: str = "dev"
     client_url: str = ""
     api_cors_origins: tuple[str, ...] = ()
     prefect_api_url: str = "http://prefect-server:4200/api"

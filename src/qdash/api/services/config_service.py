@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import get_default_backend
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,9 @@ class ConfigService:
         return {
             "ui": {
                 "task_files": {
-                    "default_backend": task_files.get("default_backend"),
+                    # plugins.yaml and DEFAULT_BACKEND own the default; settings.yaml may
+                    # still override it for this page.
+                    "default_backend": task_files.get("default_backend") or get_default_backend(),
                     "default_view_mode": task_files.get("default_view_mode"),
                     "sort_order": task_files.get("sort_order"),
                 },
