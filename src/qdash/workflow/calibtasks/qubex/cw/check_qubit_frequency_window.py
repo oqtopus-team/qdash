@@ -16,7 +16,6 @@ from qdash.analysis.spectroscopy import (
     create_qubit_frequency_window_figure,
     estimate_qubit_frequency_window,
 )
-from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -27,10 +26,11 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    run_logger,
+    set_figure_role,
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from qdash.workflow.backends.qubex import QubexBackend

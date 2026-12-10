@@ -22,7 +22,6 @@ from qdash.analysis.spectroscopy import (
     peak_positions_from_assignment_order,
     remove_known_false_spikes_from_figure,
 )
-from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -32,11 +31,12 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     outputs,
+    run_logger,
+    set_figure_role,
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go

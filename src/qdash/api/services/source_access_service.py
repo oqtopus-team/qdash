@@ -21,7 +21,7 @@ from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -199,7 +199,7 @@ def _configured_dependencies() -> tuple[str, ...]:
     """Dependencies to expose: ``QDASH_SOURCE_DEPENDENCIES``, else the backend's own."""
     raw = os.getenv("QDASH_SOURCE_DEPENDENCIES")
     if raw is None:
-        return get_backend_capabilities().source_dependencies
+        return get_backend_manifest().source_dependencies
     return tuple(name.strip() for name in raw.split(",") if name.strip().isidentifier())
 
 

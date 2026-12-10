@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution import (
     EXECUTION_IN_PROGRESS_DETAIL,
@@ -149,7 +149,7 @@ class TestExecutionCoordinatorEnsureAvailable:
         resolve_scope.assert_called_once_with(
             "chip-1",
             {"qid": "0"},
-            wiring_path=get_backend_capabilities().wiring_path("chip-1"),
+            wiring_path=get_backend_manifest().wiring_path("chip-1"),
             mux_mapping=mapping,
         )
         lock.has_conflict.assert_called_once_with("proj-1", scope)
@@ -693,7 +693,7 @@ class TestExecutionCoordinatorDispatchRun:
         resolve_scope.assert_called_once_with(
             "chip-1",
             {"qid": "Q00"},
-            wiring_path=get_backend_capabilities().wiring_path("chip-1"),
+            wiring_path=get_backend_manifest().wiring_path("chip-1"),
             mux_mapping=mapping,
         )
         lock.try_lock.assert_called_once_with(

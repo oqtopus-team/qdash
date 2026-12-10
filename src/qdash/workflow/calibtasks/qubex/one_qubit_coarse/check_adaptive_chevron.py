@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex import params
@@ -48,7 +49,6 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse._adaptive_chevron import (
     target_amplitude_scale_bounds,
     validation_error,
 )
-from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
 

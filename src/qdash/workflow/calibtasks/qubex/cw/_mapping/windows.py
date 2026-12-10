@@ -13,7 +13,7 @@ from qdash.analysis.spectroscopy import (
     detect_telegraph_columns,
     estimate_qubit_frequency_window,
 )
-from qdash.workflow.logging_config import run_logger
+from qdash.plugin_sdk import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -154,7 +154,7 @@ class BaseBackend(ABC):
         """The chip's ``wiring.yaml`` that execution locks read, or ``None`` if there is none.
 
         Without one, a run with MUX targets claims the whole chip. The API's
-        ``BackendCapabilities.wiring_path`` must resolve the same file for the
+        ``BackendManifest.wiring_path`` must resolve the same file for the
         deployment's default backend, because the API reserves the scope a run
         later claims.
         """

@@ -16,11 +16,11 @@ from typing import Any
 
 from qdash.analysis.spectroscopy import ResonatorCandidate
 from qdash.common.mux_mapping import canonical_qid
+from qdash.plugin_sdk import run_logger
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,
 )
-from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
 

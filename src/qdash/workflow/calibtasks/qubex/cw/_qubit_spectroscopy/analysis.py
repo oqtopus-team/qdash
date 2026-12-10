@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from qdash.analysis.spectroscopy import EstimateQubitFrequencyConfig, estimate_and_mark_qubit_figure
-from qdash.workflow.logging_config import run_logger
+from qdash.plugin_sdk import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go

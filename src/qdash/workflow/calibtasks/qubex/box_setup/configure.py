@@ -11,10 +11,10 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    run_logger,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
 

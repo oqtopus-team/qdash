@@ -12,7 +12,6 @@ from qdash.analysis.spectroscopy import (
     compute_coarse_control_amplitude,
     mark_coarse_control_amplitude,
 )
-from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -22,11 +21,13 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
+    frequency_edge_warning,
     inputs,
     outputs,
+    run_logger,
+    set_figure_role,
 )
 from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.calibtasks.quality_warnings import frequency_edge_warning
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed.cw import multiplexed_multi_qubit_spectroscopy
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
@@ -49,7 +50,6 @@ from qdash.workflow.calibtasks.qubex.cw._qubit_spectroscopy.sweep import (
     auto_frequency_range,
     sweep_bounds,
 )
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go

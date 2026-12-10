@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 import yaml
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import (
     SeedCompareResponse,
     SeedImportRequest,
@@ -26,7 +26,6 @@ from qdash.api.schemas.calibration import (
     SeedParameterComparison,
     SeedQubitComparison,
 )
-from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.utils.datetime import now
 from qdash.repository.provenance import (
@@ -69,6 +68,12 @@ def _load_importable_parameter_names() -> set[str] | None:
     return {pathlib.Path(file_name).stem for file_name in value}
 
 
+def _validate_chip_id(chip_id: str) -> None:
+    """Reject a chip ID that could escape the params directory (path traversal)."""
+    if not re.match(r"^[a-zA-Z0-9_-]+$", chip_id):
+        raise ValueError(f"Invalid chip_id: {chip_id}")
+
+
 def _is_finite_number(value: object) -> bool:
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return False
@@ -94,9 +99,13 @@ class SeedImportService:
         relation_repo: MongoProvenanceRelationRepository | None = None,
         user_repository: MongoUserRepository | None = None,
         qubit_repo: MongoQubitCalibrationRepository | None = None,
+        config_base: pathlib.Path | None = None,
     ) -> None:
-        """Initialize the seed import service."""
-        self._config_base = QUBEX_CONFIG_BASE
+        """Initialize the seed import service.
+
+        ``config_base`` replaces the deployment backend's configuration tree.
+        """
+        self._config_base: pathlib.Path | str | None = config_base
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
@@ -129,13 +138,29 @@ class SeedImportService:
         Raises
         ------
         ValueError
-            If chip_id contains invalid characters (path traversal prevention)
+            If chip_id contains invalid characters (path traversal prevention), or the
+            backend resolves no configuration tree
 
         """
         # Validate chip_id to prevent path traversal attacks
-        if not re.match(r"^[a-zA-Z0-9_-]+$", chip_id):
-            raise ValueError(f"Invalid chip_id: {chip_id}")
-        return pathlib.Path(self._config_base) / chip_id / "params"
+        _validate_chip_id(chip_id)
+        base = self._config_tree_base()
+        if base is None:
+            raise ValueError(
+                f"The '{get_backend_manifest().name}' backend resolves no configuration "
+                "tree, so it has no parameter files"
+            )
+        return base / chip_id / "params"
+
+    def _config_tree_base(self) -> pathlib.Path | None:
+        """The explicit ``config_base``, else the deployment backend's configuration tree.
+
+        ``None`` when the backend has no tree or its tree resolves to no directory; the
+        Qubex tree is never read in its place.
+        """
+        if self._config_base is not None:
+            return pathlib.Path(self._config_base)
+        return get_backend_manifest().config_tree_base()
 
     def _user_id_for_username(self, username: str) -> str | None:
         user = self._user_repository.find_by_username(username)
@@ -165,10 +190,10 @@ class SeedImportService:
 
         """
         if request.source == SeedImportSource.QUBEX_PARAMS:
-            capabilities = get_backend_capabilities()
-            if not capabilities.config_tree:
+            manifest = get_backend_manifest()
+            if not manifest.config_tree:
                 raise ValueError(
-                    f"The '{capabilities.name}' backend has no parameter files to import; "
+                    f"The '{manifest.name}' backend has no parameter files to import; "
                     "use the manual source instead"
                 )
             return self._import_from_qubex(request, project_id, username)
@@ -685,8 +710,11 @@ class SeedImportService:
             List of available parameter names
 
         """
+        _validate_chip_id(chip_id)
+        if not get_backend_manifest().config_tree or self._config_tree_base() is None:
+            return []
         params_dir = self._params_dir(chip_id)
-        if not get_backend_capabilities().config_tree or not params_dir.exists():
+        if not params_dir.exists():
             return []
 
         importable_parameters = getattr(self, "_importable_parameters", None)
@@ -739,8 +767,10 @@ class SeedImportService:
             }
 
         """
-        params_dir = self._params_dir(chip_id)
         available_params = self.get_available_parameters(chip_id)
+        if not available_params:
+            return SeedCompareResponse(chip_id=chip_id)
+        params_dir = self._params_dir(chip_id)
 
         # Filter parameters if specified
         if parameters is not None and len(parameters) > 0:

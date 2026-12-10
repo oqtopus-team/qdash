@@ -30,6 +30,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
@@ -59,7 +60,6 @@ from qdash.workflow.calibtasks.qubex.cw._mapping.settings import (
     validated_settings,
 )
 from qdash.workflow.calibtasks.qubex.cw._mapping.windows import estimate_mapped_windows
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -38,6 +38,7 @@ BLOCKED = (
 PROBE = """
 import importlib.abc
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -101,6 +102,7 @@ try:
     linspace = "evaluated"
 except ImportError:
     linspace = "needs numpy"
+fallback = logging.getLogger("isolated")
 
 print(json.dumps({
     "namespace": [str(Path(entry).resolve()) for entry in qdash.__path__],
@@ -109,6 +111,9 @@ print(json.dumps({
     "converted": sdk.convert_unit(25.5, "us", "ns"),
     "figures": len(result.figures),
     "linspace": linspace,
+    "run_logger": sdk.run_logger(fallback) is fallback,
+    "manifest": sdk.BackendManifest(name="isolated").wiring_path("chip") is None,
+    "edge_warning": sdk.frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
     "loaded": sorted(
         name for name in sys.modules
         if any(name == module or name.startswith(module + ".") for module in blocked)
@@ -134,5 +139,8 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "converted": 25500.0,
         "figures": 1,
         "linspace": "needs numpy",
+        "run_logger": True,
+        "manifest": True,
+        "edge_warning": "frequency_near_window_edge",
         "loaded": [],
     }

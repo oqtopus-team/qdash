@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex import params
@@ -25,7 +26,6 @@ from qdash.workflow.calibtasks.qubex._runtime.validation import (
     first_validation_error,
 )
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
-from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
 

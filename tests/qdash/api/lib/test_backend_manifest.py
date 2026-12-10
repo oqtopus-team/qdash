@@ -1,0 +1,296 @@
+"""Tests for the API's per-backend manifest registry."""
+
+import sys
+from collections.abc import Callable, Iterator
+from importlib.metadata import EntryPoint
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from qdash.api.lib import backend_manifest
+from qdash.api.lib.backend_manifest import (
+    FAKE,
+    MANIFEST_ENTRY_POINT_GROUP,
+    QUBEX,
+    BackendManifest,
+    clear_backend_manifest_cache,
+    get_backend_manifest,
+    list_registered_backend_manifests,
+    register_backend_manifest,
+)
+from qdash.common.mux_mapping import MuxMapping
+
+# MUX 0 lists its qubits out of Qubex's slot order.
+_REORDERED = MuxMapping.from_groups({0: ["1", "0", "2", "3"]})
+
+
+def test_default_backend_resolves_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+
+    assert get_backend_manifest() is FAKE
+
+
+def test_qubex_keeps_its_file_tree_session_and_mux_rules() -> None:
+    manifest = get_backend_manifest("qubex")
+
+    assert manifest is QUBEX
+    assert manifest.config_tree
+    assert manifest.parameter_yaml_sync
+    assert manifest.session_readout_duration
+    assert manifest.source_dependencies == ("qubex", "qubecalib")
+    assert manifest.display_name == "Qubex"
+    assert manifest.validate_mux_mapping(_REORDERED)
+
+
+def test_fake_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> None:
+    manifest = get_backend_manifest("fake")
+
+    assert manifest.config_tree
+    assert not manifest.parameter_yaml_sync
+    assert manifest.session_readout_duration
+    assert manifest.validate_mux_mapping(_REORDERED) == []
+
+
+def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+
+    manifest = get_backend_manifest()
+
+    assert manifest.name == "my_backend"
+    assert manifest.display_name == "my_backend"
+    assert not manifest.config_tree
+    assert manifest.config_tree_base() is None
+    assert manifest.wiring_path("chip-1") is None
+    assert not manifest.parameter_yaml_sync
+    assert not manifest.session_readout_duration
+    assert manifest.source_dependencies == ()
+    assert manifest.validate_mux_mapping(_REORDERED) == []
+
+
+@pytest.mark.parametrize("backend", ["qubex", "fake"])
+def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
+    from qdash.backends.qubex.paths import resolve_qubex_config_dir
+    from qdash.workflow.backends.registry import backend_class
+
+    manifest = get_backend_manifest(backend)
+
+    assert manifest.wiring_path("chip-1") == backend_class(backend).resource_wiring_path("chip-1")
+    assert (
+        manifest.wiring_path("chip-1") == resolve_qubex_config_dir() / "chip-1/config/wiring.yaml"
+    )
+
+
+_LAB_MODULE = "tests_lab_manifest"
+_LAB = BackendManifest(name="my_lab", label="My Lab", session_readout_duration=True)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_registry() -> Iterator[None]:
+    clear_backend_manifest_cache()
+    yield
+    clear_backend_manifest_cache()
+
+
+def _publish(monkeypatch: pytest.MonkeyPatch, *claims: tuple[str, str, object]) -> None:
+    """Install ``qdash.manifests`` entry points, one per ``(name, attribute, target)``.
+
+    Each target is exposed as ``attribute`` on an in-memory module the entry point names.
+    """
+    module = ModuleType(_LAB_MODULE)
+    published = []
+    for name, attribute, target in claims:
+        setattr(module, attribute, target)
+        published.append(
+            EntryPoint(
+                name=name, value=f"{_LAB_MODULE}:{attribute}", group=MANIFEST_ENTRY_POINT_GROUP
+            )
+        )
+    monkeypatch.setitem(sys.modules, _LAB_MODULE, module)
+
+    def fake_entry_points(*, group: str) -> list[EntryPoint]:
+        assert group == MANIFEST_ENTRY_POINT_GROUP
+        return published
+
+    monkeypatch.setattr(backend_manifest, "entry_points", fake_entry_points)
+
+
+def test_entry_point_publishes_a_manifest_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
+
+    assert get_backend_manifest("my_lab") is _LAB
+    assert list_registered_backend_manifests() == {"qubex": QUBEX, "fake": FAKE, "my_lab": _LAB}
+
+
+def test_entry_point_publishes_a_manifest_factory(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[None] = []
+
+    def build() -> BackendManifest:
+        calls.append(None)
+        return _LAB
+
+    _publish(monkeypatch, ("my_lab", "build", build))
+
+    assert get_backend_manifest("my_lab") is _LAB
+    assert get_backend_manifest("my_lab") is _LAB
+    assert len(calls) == 1
+
+
+def test_lookup_loads_only_the_requested_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB), ("broken", "BROKEN", object()))
+
+    assert get_backend_manifest("my_lab") is _LAB
+    with pytest.raises(TypeError, match=r"'broken'.*object, not a BackendManifest"):
+        list_registered_backend_manifests()
+
+
+@pytest.mark.parametrize("target", [object(), lambda: "my_lab"])
+def test_entry_point_must_publish_manifest(monkeypatch: pytest.MonkeyPatch, target: object) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", target))
+
+    with pytest.raises(TypeError, match=r"qdash\.manifests entry point"):
+        get_backend_manifest("my_lab")
+
+
+def test_entry_point_name_must_match_the_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, ("other_lab", "MANIFEST", _LAB))
+
+    with pytest.raises(
+        ValueError, match="named 'my_lab', but the entry point is named 'other_lab'"
+    ):
+        get_backend_manifest("other_lab")
+
+
+def test_entry_point_that_cannot_be_imported_names_its_origin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
+    monkeypatch.setattr(
+        backend_manifest,
+        "entry_points",
+        lambda *, group: [EntryPoint(name="my_lab", value=f"{_LAB_MODULE}:MISSING", group=group)],
+    )
+
+    with pytest.raises(ImportError, match=r"could not be loaded from the qdash\.manifests"):
+        get_backend_manifest("my_lab")
+
+
+def test_two_entry_points_may_not_claim_one_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB), ("my_lab", "AGAIN", _LAB))
+
+    with pytest.raises(ValueError, match="claimed by several entry points"):
+        get_backend_manifest("my_lab")
+
+
+def test_entry_point_may_not_claim_a_built_in_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, ("qubex", "MANIFEST", BackendManifest(name="qubex")))
+
+    assert get_backend_manifest("qubex") is QUBEX
+    with pytest.raises(ValueError, match="'qubex' is built in"):
+        list_registered_backend_manifests()
+
+
+def test_registration_replaces_built_in_and_entry_point_manifests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
+    lab = BackendManifest(name="my_lab")
+    qubex = BackendManifest(name="qubex")
+
+    register_backend_manifest(lab)
+    register_backend_manifest(qubex)
+
+    assert get_backend_manifest("my_lab") is lab
+    assert get_backend_manifest("qubex") is qubex
+    assert list_registered_backend_manifests() == {"qubex": qubex, "fake": FAKE, "my_lab": lab}
+
+
+def test_registration_rejects_other_objects() -> None:
+    with pytest.raises(TypeError, match="Expected BackendManifest"):
+        register_backend_manifest(QUBEX.name)  # ty: ignore[invalid-argument-type]
+
+
+def test_clearing_the_cache_drops_registrations_and_rediscovers_entry_points(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    register_backend_manifest(BackendManifest(name="my_lab", config_tree=True))
+    _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
+
+    clear_backend_manifest_cache()
+
+    assert get_backend_manifest("my_lab") is _LAB
+    replacement = BackendManifest(name="my_lab")
+    _publish(monkeypatch, ("my_lab", "MANIFEST", replacement))
+    assert get_backend_manifest("my_lab") is _LAB
+    clear_backend_manifest_cache()
+    assert get_backend_manifest("my_lab") is replacement
+
+
+def test_custom_resolvers_locate_a_plugin_config_tree(tmp_path: Path) -> None:
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab",
+            config_tree=True,
+            config_tree_resolver=lambda: tmp_path,
+            wiring_path_resolver=lambda chip_id: tmp_path / chip_id / "wiring.yaml",
+        )
+    )
+
+    manifest = get_backend_manifest("my_lab")
+
+    assert manifest.config_tree_base() == tmp_path
+    assert manifest.wiring_path("chip-1") == tmp_path / "chip-1/wiring.yaml"
+
+
+def test_built_in_tree_backends_resolve_the_qubex_config_tree() -> None:
+    from qdash.backends.qubex.paths import resolve_qubex_config_dir
+
+    assert QUBEX.config_tree_base() == resolve_qubex_config_dir()
+    assert FAKE.config_tree_base() == resolve_qubex_config_dir()
+
+
+def _raise(error: Exception) -> Callable[[], BackendManifest]:
+    def build() -> BackendManifest:
+        raise error
+
+    return build
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ImportError("no module named my_lab_driver"), ImportError),
+        (RuntimeError("driver offline"), RuntimeError),
+    ],
+)
+def test_factory_failure_names_its_entry_point(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, expected: type[Exception]
+) -> None:
+    _publish(monkeypatch, ("my_lab", "build", _raise(error)))
+
+    with pytest.raises(expected) as raised:
+        get_backend_manifest("my_lab")
+
+    message = str(raised.value)
+    assert "'my_lab'" in message
+    assert f"{MANIFEST_ENTRY_POINT_GROUP} entry point '{_LAB_MODULE}:build'" in message
+    assert "an unknown distribution" in message
+    assert raised.value.__cause__ is error
+
+
+@pytest.mark.parametrize("name", ["", " ", "my lab", "My_Lab", "1lab", "my-lab"])
+def test_registration_rejects_invalid_backend_names(name: str) -> None:
+    with pytest.raises(ValueError, match="Invalid backend name"):
+        register_backend_manifest(BackendManifest(name=name))
+
+    assert name not in list_registered_backend_manifests()
+
+
+@pytest.mark.parametrize("name", ["", " ", "my lab", "My_Lab", "1lab", "my-lab"])
+def test_entry_point_rejects_invalid_backend_names(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _publish(monkeypatch, (name, "MANIFEST", BackendManifest(name=name)))
+
+    with pytest.raises(ValueError, match=r"Invalid backend name .*declared by the qdash\."):
+        list_registered_backend_manifests()

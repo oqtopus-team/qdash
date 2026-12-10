@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.task_catalog import plugins
 from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
@@ -99,10 +99,10 @@ def test_the_catalog_finds_the_task_module_without_importing_it():
 
 
 def test_the_api_treats_the_backend_as_database_only():
-    capabilities = get_backend_capabilities("qibocal_emulator")
-    assert not capabilities.config_tree
-    assert not capabilities.parameter_yaml_sync
-    assert capabilities.wiring_path("emu") is None
+    manifest = get_backend_manifest("qibocal_emulator")
+    assert not manifest.config_tree
+    assert not manifest.parameter_yaml_sync
+    assert manifest.wiring_path("emu") is None
 
 
 def _declared_entry_points():

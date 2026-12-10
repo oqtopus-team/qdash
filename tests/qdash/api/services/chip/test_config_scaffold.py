@@ -1,12 +1,18 @@
 """Tests for ChipConfigScaffolder."""
 
 import errno
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
 import pytest
 import yaml
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.services.chip.config_scaffold import ChipConfigError, ChipConfigScaffolder
 
 TEMPLATES = Path(__file__).resolve().parents[5] / "config" / "domain" / "qubex-params"
@@ -494,3 +500,67 @@ def test_fake_preset_keeps_an_existing_directory(tree):
 def test_unknown_preset_is_rejected(tree):
     with pytest.raises(ChipConfigError, match="Unknown configuration preset"):
         _fake_scaffolder(tree).scaffold(chip_id="x-chip", n_qubits=64, preset="nope")
+
+
+@pytest.fixture
+def plugin_tree(tree: Path) -> Iterator[Path]:
+    """Register a plugin backend whose manifest resolves the tree fixture."""
+    clear_backend_manifest_cache()
+    register_backend_manifest(
+        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: tree)
+    )
+    yield tree
+    clear_backend_manifest_cache()
+
+
+def test_scaffolder_reads_the_tree_a_plugin_backend_resolves(plugin_tree: Path) -> None:
+    scaffolder = ChipConfigScaffolder(
+        templates_dir=TEMPLATES,
+        config_templates_dir=CONFIG_TEMPLATES,
+        deployment_backend=lambda: "my_lab",
+    )
+
+    assert scaffolder.available
+    assert scaffolder.chip_dir("64Qv3") == plugin_tree / "64Qv3"
+    assert {source.system_id for source in scaffolder.list_sources()} == {"144Q-quel3", "64Qv3"}
+
+
+def test_explicit_config_base_wins_over_the_plugin_tree(plugin_tree: Path, tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    scaffolder = ChipConfigScaffolder(
+        config_base=other, templates_dir=TEMPLATES, deployment_backend=lambda: "my_lab"
+    )
+
+    assert scaffolder.chip_dir("64Qv3") == other / "64Qv3"
+    assert not scaffolder.available
+
+
+@pytest.fixture(
+    params=[
+        BackendManifest(name="my_lab", config_tree=True),
+        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: None),
+    ],
+    ids=["no-resolver", "resolver-returns-none"],
+)
+def unresolved_scaffolder(request: pytest.FixtureRequest) -> Iterator[ChipConfigScaffolder]:
+    """A scaffolder for a plugin backend whose configuration tree resolves to nothing."""
+    clear_backend_manifest_cache()
+    register_backend_manifest(request.param)
+    yield ChipConfigScaffolder(
+        templates_dir=TEMPLATES,
+        config_templates_dir=CONFIG_TEMPLATES,
+        deployment_backend=lambda: "my_lab",
+    )
+    clear_backend_manifest_cache()
+
+
+def test_unresolved_plugin_tree_is_unavailable_not_the_qubex_tree(
+    unresolved_scaffolder: ChipConfigScaffolder,
+) -> None:
+    assert unresolved_scaffolder.uses_config_tree
+    assert not unresolved_scaffolder.available
+    assert unresolved_scaffolder.list_sources() == []
+    assert unresolved_scaffolder.scaffold(chip_id="lab_chip", n_qubits=16).status == "skipped"
+    unresolved_scaffolder.remove("lab_chip")
+    with pytest.raises(ChipConfigError, match="'my_lab' backend resolves no configuration tree"):
+        unresolved_scaffolder.chip_dir("lab_chip")

@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.errors import ConflictError, ExternalDependencyError
 from qdash.api.services.orchestration import default_flow_dispatcher
 from qdash.common.config.path_resolver import execution_calib_data_dir
@@ -376,7 +376,7 @@ def _resource_scope(
     return resolve_execution_resource_scope(
         chip_id,
         parameters,
-        wiring_path=get_backend_capabilities().wiring_path(normalized_chip_id),
+        wiring_path=get_backend_manifest().wiring_path(normalized_chip_id),
         mux_mapping=mux_mapping,
     )
 

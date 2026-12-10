@@ -5,8 +5,8 @@ from typing import Any
 
 import numpy as np
 
-from qdash.plugin_sdk import TaskWarning
-from qdash.workflow.calibtasks.quality_warnings import FLOAT_TOLERANCE, frequency_edge_warning
+from qdash.plugin_sdk import TaskWarning, frequency_edge_warning
+from qdash.plugin_sdk.quality_warnings import FLOAT_TOLERANCE
 from qdash.workflow.calibtasks.qubex.cw._control_amplitude.fit import finite
 
 # A coarse control amplitude at or above this is at the drive ceiling.

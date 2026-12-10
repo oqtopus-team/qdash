@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.common.config.backend import (
     get_available_backends,
     get_default_backend,
@@ -181,7 +181,7 @@ async def run_catalog_task(
     readout_duration = (
         run_override_value(run_overrides.get("readout_duration", DEFAULT_READOUT_DURATION))
         if "readout_duration" in task.run_parameters
-        and get_backend_capabilities(backend_name).session_readout_duration
+        and get_backend_manifest(backend_name).session_readout_duration
         else None
     )
     default_run_parameters = (

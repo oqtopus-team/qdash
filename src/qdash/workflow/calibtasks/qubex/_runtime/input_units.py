@@ -5,8 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any, Final
 
-from qdash.common.units import convert_unit
-from qdash.plugin_sdk import Unit, parse_unit, unit_family
+from qdash.plugin_sdk import Unit, convert_unit, parse_unit, unit_family
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

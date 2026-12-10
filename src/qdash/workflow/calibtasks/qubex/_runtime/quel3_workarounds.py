@@ -9,7 +9,7 @@ from collections.abc import Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
-from qdash.workflow.logging_config import run_logger
+from qdash.plugin_sdk import run_logger
 
 logger = logging.getLogger(__name__)
 
