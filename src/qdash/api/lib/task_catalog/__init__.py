@@ -14,7 +14,7 @@ modules, so listing tasks cannot run workflow code:
 - ``plugins``: static location of ``task_modules`` and ``qdash.calibtasks`` entry point sources.
 
 ``scripts/generate_task_catalog.py`` writes the catalog of ``src/qdash/workflow/calibtasks/``
-and of the bundled plugin task packages (``BUNDLED_TASK_MODULES``, such as
+and of the bundled plugin task packages (each manifest's ``bundled_task_module``, such as
 ``qdash_qubex.tasks``) to ``builtin_task_catalog.json`` in this package. ``TaskFileService`` serves the built-in
 tasks from that manifest without reading the workflow sources, and parses sources with
 ``discover_tasks`` only for task directories an operator configures: ``CALIB_TASKS_PATH``
@@ -60,9 +60,9 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_run_parameters,
 )
 from qdash.api.lib.task_catalog.plugins import (
-    BUNDLED_TASK_MODULES,
     PluginTaskSource,
     bundled_task_directories,
+    bundled_task_modules,
     plugin_backends,
     plugin_task_sources,
     resolve_module_source,
@@ -70,7 +70,6 @@ from qdash.api.lib.task_catalog.plugins import (
 
 __all__ = [
     "BUILTIN_TASK_CATALOG_PATH",
-    "BUNDLED_TASK_MODULES",
     "RABI_NORMALIZATION_INPUT_UNITS",
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
@@ -85,6 +84,7 @@ __all__ = [
     "borrow_overlay_tasks",
     "build_task_catalog",
     "bundled_task_directories",
+    "bundled_task_modules",
     "default_import_roots",
     "discover_tasks",
     "evaluate_expression",

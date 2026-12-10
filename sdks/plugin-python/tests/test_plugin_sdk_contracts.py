@@ -271,6 +271,25 @@ def test_manifest_publishes_no_config_presets_by_default() -> None:
     assert BackendManifest(name="plain").config_presets == ()
 
 
+def test_manifest_contributes_no_tasks_or_flow_templates_by_default() -> None:
+    manifest = BackendManifest(name="plain")
+
+    assert manifest.bundled_task_module is None
+    assert manifest.flow_templates_dir_resolver is None
+    assert manifest.resolve_flow_templates_dir() is None
+
+
+def test_manifest_resolves_its_flow_templates_directory(tmp_path: Path) -> None:
+    manifest = BackendManifest(
+        name="lab",
+        bundled_task_module="lab.tasks",
+        flow_templates_dir_resolver=lambda: tmp_path,
+    )
+
+    assert manifest.bundled_task_module == "lab.tasks"
+    assert manifest.resolve_flow_templates_dir() == tmp_path
+
+
 def test_config_preset_carries_its_value_generators() -> None:
     preset = ConfigPreset(
         preset_id="lab_virtual",

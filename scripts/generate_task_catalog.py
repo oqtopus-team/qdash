@@ -1,9 +1,9 @@
 """Generate the API's built-in task catalog manifest from the built-in task sources.
 
-The sources are the task packages of the default workspace plugins, such as
-``qdash_qubex.tasks`` and ``qdash_qubex_emulator.tasks``, and any backend directory of
-``src/qdash/workflow/calibtasks/``. They are parsed
-statically, never imported. The API serves built-in task metadata from the written manifest,
+The sources are the task packages that the installed backend manifests name in
+``bundled_task_module``, such as ``qdash_qubex.tasks`` and ``qdash_qubex_emulator.tasks``,
+and any backend directory of ``src/qdash/workflow/calibtasks/``. They are parsed statically,
+never imported. The API serves built-in task metadata from the written manifest,
 so it never reads these sources at runtime.
 """
 
@@ -14,9 +14,9 @@ from pathlib import Path
 
 from qdash.api.lib.task_catalog import (
     BUILTIN_TASK_CATALOG_PATH,
-    BUNDLED_TASK_MODULES,
-    bundled_task_directories,
     build_task_catalog,
+    bundled_task_directories,
+    bundled_task_modules,
     render_task_catalog,
 )
 
@@ -36,12 +36,13 @@ def main() -> None:
     args = parser.parse_args()
 
     output: Path = args.output.resolve()
+    modules = bundled_task_modules()
     packages = bundled_task_directories()
-    missing = sorted(BUNDLED_TASK_MODULES.keys() - packages.keys())
-    if missing:
-        modules = ", ".join(BUNDLED_TASK_MODULES[backend] for backend in missing)
+    missing = sorted(modules.keys() - packages.keys())
+    if not modules or missing:
+        listed = ", ".join(modules[backend] for backend in missing) or "of the workspace plugins"
         raise SystemExit(
-            f"Cannot locate the bundled task packages {modules}; run this script with "
+            f"Cannot locate the bundled task packages {listed}; run this script with "
             "`uv run --all-packages`"
         )
     rendered = render_task_catalog(build_task_catalog(args.source.resolve(), packages))

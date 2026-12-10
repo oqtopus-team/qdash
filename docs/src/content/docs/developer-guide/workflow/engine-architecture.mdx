@@ -228,8 +228,8 @@ figures, such as which figure indices to pass to `qcal_evaluate`. The post-run t
 execution diagnosis list the guidance of each flagged task that declares it.
 Run `task generate-task-catalog` after editing declarations. It writes the built-in catalog
 manifest, `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, from the task packages
-of the workspace plugins listed in `BUNDLED_TASK_MODULES`, `qdash-qubex` and
-`qdash-qubex-emulator`. The API serves the manifest without reading these sources. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
+of the workspace plugins whose backend manifests set `bundled_task_module`, `qdash-qubex` and
+`qdash-qubex-emulator`, so run it with both plugins installed. The API serves the manifest without reading these sources. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
 `tests/qdash/api/lib/test_task_catalog.py`; manifest drift is tested in
 `tests/qdash/api/lib/test_task_catalog_manifest.py`, and catalog coverage in
 `tests/scripts/test_generate_task_catalog.py`.

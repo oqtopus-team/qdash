@@ -40,6 +40,7 @@ def test_qubex_keeps_its_file_tree_session_and_mux_rules() -> None:
     assert manifest.session_readout_duration
     assert manifest.source_dependencies == ("qdash_qubex", "qubex", "qubecalib")
     assert manifest.display_name == "Qubex"
+    assert manifest.bundled_task_module == "qdash_qubex.tasks"
     assert manifest.validate_mux_mapping(_REORDERED)
 
 
@@ -74,6 +75,7 @@ def test_emulator_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> N
     assert manifest is QUBEX_EMULATOR
     assert manifest.display_name == "Qubex emulator"
     assert manifest.source_dependencies == ("qdash_qubex", "qdash_qubex_emulator")
+    assert manifest.bundled_task_module == "qdash_qubex_emulator.tasks"
     assert manifest.config_tree
     assert not manifest.parameter_yaml_sync
     assert manifest.session_readout_duration

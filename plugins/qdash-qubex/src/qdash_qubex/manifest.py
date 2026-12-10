@@ -45,6 +45,7 @@ MANIFEST: Final = BackendManifest(
     wiring_path_resolver=qubex_wiring_path,
     parameter_yaml_file_names_resolver=resolve_param_yaml_file_names,
     parameter_yaml_applier=_apply_qubex_parameter_yaml,
+    bundled_task_module="qdash_qubex.tasks",
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 

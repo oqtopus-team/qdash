@@ -815,9 +815,21 @@ def test_registry_aliases_follow_relative_imports(tmp_path: Path) -> None:
 
 
 def test_catalog_modules_do_not_import_workflow_code() -> None:
+    """Locating bundled packages reads only the plugins' lightweight manifests, never tasks."""
     import subprocess
     import sys
 
+    forbidden = (
+        "qdash.workflow",
+        "prefect",
+        "qubex",
+        "qubecalib",
+        "qdash_qubex.tasks",
+        "qdash_qubex.backend",
+        "qdash_qubex_emulator.tasks",
+        "qdash_qubex_emulator.backend",
+        "qdash_qubex_emulator.simulator",
+    )
     probe = (
         "import sys\n"
         "import qdash.api.lib.task_catalog\n"
@@ -825,9 +837,10 @@ def test_catalog_modules_do_not_import_workflow_code() -> None:
         "packages = bundled_task_directories()\n"
         "assert set(packages) == {'qubex', 'qubex_emulator'}, packages\n"
         f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}), packages)\n"
+        f"forbidden = {forbidden!r}\n"
         "loaded = [\n"
         "    m for m in sys.modules\n"
-        "    if m.startswith(('qdash.workflow', 'qdash_qubex.', 'qdash_qubex_emulator.'))\n"
+        "    if any(m == name or m.startswith(name + '.') for name in forbidden)\n"
         "]\n"
         "assert not loaded, loaded\n"
     )

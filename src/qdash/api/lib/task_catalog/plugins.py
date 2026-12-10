@@ -7,9 +7,9 @@ registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The 
 the same tasks by parsing those modules' sources, so it must find the files without running
 any plugin code.
 
-The task packages in ``BUNDLED_TASK_MODULES`` belong to workspace plugins, such as
-``qdash_qubex.tasks`` and ``qdash_qubex_emulator.tasks``. ``scripts/generate_task_catalog.py`` parses them into the built-in
-catalog, so their entry points are not parsed again here.
+A workspace plugin names its task package in its manifest's ``bundled_task_module`` (see
+``bundled_task_modules``). ``scripts/generate_task_catalog.py`` parses those packages into the
+built-in catalog, so their entry points are not parsed again here.
 
 ``importlib.util.find_spec("pkg.tasks")`` would import ``pkg``, so only the top-level name
 goes through ``find_spec``, which consults the import finders without executing a module.
@@ -33,11 +33,12 @@ from importlib.metadata import entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator
     from importlib.metadata import EntryPoint
 
 logger = logging.getLogger(__name__)
@@ -46,16 +47,6 @@ ENTRY_POINT_GROUP: Final = "qdash.calibtasks"
 BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
 TASK_MODULE_SOURCE: Final = "task module"
 ENTRY_POINT_SOURCE: Final = f"{ENTRY_POINT_GROUP} entry point"
-
-BUNDLED_TASK_MODULES: Final[Mapping[str, str]] = {
-    "qubex": "qdash_qubex.tasks",
-    "qubex_emulator": "qdash_qubex_emulator.tasks",
-}
-"""The ``qdash.calibtasks`` entry point module of each default workspace plugin, by backend.
-
-The built-in catalog already lists these packages' tasks, so ``plugin_task_sources`` skips
-them, and ``bundled_task_directories`` locates them for the catalog generator.
-"""
 
 
 @dataclass(frozen=True)
@@ -156,6 +147,35 @@ def resolve_module_source(module: str) -> list[tuple[Path, str | None]]:
     return [(location, None) for location in locations]
 
 
+def bundled_task_modules() -> dict[str, str]:
+    """Return the bundled task package of each backend manifest that declares one.
+
+    The built-in catalog already lists these packages' tasks, so ``plugin_task_sources``
+    skips them, and ``bundled_task_directories`` locates them for the catalog generator. A
+    manifest whose ``bundled_task_module`` is not a dotted module name is logged and skipped,
+    and manifests that cannot be loaded leave nothing bundled.
+    """
+    try:
+        manifests = list_registered_backend_manifests()
+    except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+        logger.warning("Cannot load backend manifests to find bundled task modules: %s", exc)
+        return {}
+    modules: dict[str, str] = {}
+    for name, manifest in manifests.items():
+        module = manifest.bundled_task_module
+        if module is None:
+            continue
+        if not is_dotted_module_name(module):
+            logger.warning(
+                "Skipping backend %r bundled task module %r: it must name a Python module",
+                name,
+                module,
+            )
+            continue
+        modules[name] = module
+    return modules
+
+
 def bundled_task_directories() -> dict[str, Path]:
     """Return the package directory of each bundled task module that can be located.
 
@@ -163,7 +183,7 @@ def bundled_task_directories() -> dict[str, Path]:
     importing them. A package that is not installed is left out.
     """
     directories: dict[str, Path] = {}
-    for backend, module in BUNDLED_TASK_MODULES.items():
+    for backend, module in bundled_task_modules().items():
         resolved = resolve_module_source(module)
         if len(resolved) == 1 and resolved[0][1] is None:
             directories[backend] = resolved[0][0]
@@ -187,6 +207,7 @@ def _backend_distributions(backend: str) -> set[str]:
 def _entry_point_modules(backend: str) -> tuple[list[str], list[str]]:
     """Return the backend's own and the other ``qdash.calibtasks`` entry point modules."""
     own_distributions = _backend_distributions(backend)
+    bundled = bundled_task_modules().get(backend)
     own: list[str] = []
     others: list[str] = []
     for entry_point in entry_points(group=ENTRY_POINT_GROUP, name=backend):
@@ -201,7 +222,7 @@ def _entry_point_modules(backend: str) -> tuple[list[str], list[str]]:
                 entry_point.value,
             )
             continue
-        if BUNDLED_TASK_MODULES.get(backend) == module:
+        if bundled == module:
             continue
         is_own = _distribution_name(entry_point) in own_distributions
         (own if is_own else others).append(module)

@@ -366,6 +366,8 @@ my_backend = "my_lab.manifest:MANIFEST"
 | `mux_mapping_validator`, `mux_layout_requirement` | Reject MUX layouts the backend cannot drive, and explain the rule |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `config_presets` | `ConfigPreset` values a deployment of the backend offers when a user creates a chip. A preset writes a virtual device into the configuration tree: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
+| `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
+| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its `qdash.calibtasks` entry point again. Leave it unset in an external plugin, whose task sources the API reads |
 
 QDash core builds in no manifest. Two entry points cannot claim one backend, so a plugin cannot
 claim `qubex` beside `qdash-qubex`; the API reports the conflict with the declaring
