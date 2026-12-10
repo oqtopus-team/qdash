@@ -3,7 +3,8 @@
 :func:`create_emulator_platform` builds a Qibolab ``Platform`` named ``emulator`` with
 qubits ``0`` to ``nqubits - 1``. Its controller, :class:`PhysicsEmulator`, plays the pulse
 sequences and sweeps Qibocal sends through ``Platform.execute`` and returns IQ data from the
-physics in :mod:`qdash_qibocal.emulator_model`. It needs neither QuTiP nor hardware.
+physics in :mod:`qdash_qibocal_emulator.backend.emulator_model`. It needs neither QuTiP nor
+hardware.
 
 Supported sweeps are drive and probe ``frequency`` on channels, and pulse ``amplitude`` and
 ``duration`` (including delays). Acquisition may be ``INTEGRATION`` or ``DISCRIMINATION``,
@@ -38,7 +39,7 @@ from qibolab import (
 from qibolab._core.instruments.abstract import Controller
 from typing_extensions import override
 
-from qdash_qibocal.emulator_model import (
+from qdash_qibocal_emulator.backend.emulator_model import (
     GROUND,
     QubitTruth,
     averaged_iq,

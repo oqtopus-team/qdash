@@ -11,9 +11,12 @@ registers its tasks through a `qdash.calibtasks` entry point, and is enabled in
 to drop a single task file into a deployment, see
 [custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
 
-`experimental/qdash-qibocal/` is the reference plugin. It adds the `qibocal` backend, which runs
-[Qibocal](https://github.com/qiboteam/qibocal) protocols on a Qibolab emulator, and four tasks.
-The examples on this page follow its layout.
+`experimental/qdash-qibocal-emulator/` is the reference plugin. It adds the `qibocal_emulator`
+backend, which runs [Qibocal](https://github.com/qiboteam/qibocal) protocols on a Qibolab
+emulator, and four tasks. Its `qdash_qibocal_emulator` package keeps the backend adapter and its
+hardware runtime in `backend/` and the task classes in `tasks/`, grouped by category such as
+`tasks/one_qubit_coarse/`. `tasks/registry.py` imports every category, so importing the `tasks`
+package registers all of them. The examples on this page follow its layout.
 
 ## How QDash loads a plugin
 
@@ -121,13 +124,13 @@ QDash calls the backend with the session config, a mapping with the keys of
 `BackendSessionConfig`. Read backend settings only from `config.get("backend_options")`: QDash
 fills it with the backend's `options` from `backend.yaml`, overridden key by key by the run's
 own `backend_options`, and omits the key when both are empty. Validate the options in the
-constructor and reject unknown keys, as `QibocalOptions.from_mapping` in
-`qdash_qibocal/backend.py` does, so a typo fails before any hardware work.
+constructor and reject unknown keys, as `QibocalEmulatorOptions.from_mapping` in
+`qdash_qibocal_emulator/backend/adapter.py` does, so a typo fails before any hardware work.
 
 Import the hardware library inside `connect()`, not at module level. The task modules import the
 backend module, so a module-level import would make loading the tasks, and every unit test,
-require the hardware library. `qdash_qibocal/backend.py` imports Qibocal only when it opens a
-session.
+require the hardware library. `qdash_qibocal_emulator/backend/adapter.py` imports Qibocal, through
+`backend/runtime.py`, only when it opens a session.
 
 During an execution, `self.get_qubit_calibration_data(qid)` and
 `self.get_coupling_calibration_data(qid)` return the stored calibration of the execution's chip,
@@ -259,8 +262,9 @@ completed. `figures` accepts any object, but QDash saves only Plotly figures.
 
 A stored value can be in another unit than the declaration, such as `5000` `MHz` for a `GHz`
 input, so convert it with `parse_unit` and `convert_unit(value, from_unit, to_unit)`, which
-handle frequency and time units. `resolve_inputs` in `qdash_qibocal/tasks/base.py` is a complete resolver that also follows
-`parameter_aliases` and `fallback_parameter_names` and honors each input's `resolution`.
+handle frequency and time units. `resolve_inputs` in `qdash_qibocal_emulator/tasks/base.py` is a
+complete resolver that also follows `parameter_aliases` and `fallback_parameter_names` and honors
+each input's `resolution`.
 
 Decorate `batch_run` with `batch_run_stub` until the task supports batch execution;
 `BaseTask.supports_batch_run()` then reports false. The `documentation` fields are described in
@@ -333,7 +337,7 @@ def test_check_t1_reads_the_stored_qubit_frequency() -> None:
 ```
 
 Then call `run` and `postprocess` against the double and assert the output values, their units,
-and the `validation_error` of a failed fit. The `qdash-qibocal` suite does this with the
+and the `validation_error` of a failed fit. The `qdash-qibocal-emulator` suite does this with the
 `CalibrationStore` and `make_backend` fixtures in `tests/conftest.py` and the emulator double in
 `tests/fake_emulator.py`.
 
@@ -341,12 +345,12 @@ Two tests guard the boundaries that keep the plugin loadable:
 
 - An import test checks that the plugin imports only `qdash.plugin_sdk` from QDash and that
   importing the task package does not import the hardware library. See
-  `tests/test_backend.py` in `qdash-qibocal`.
+  `tests/test_backend.py` in `qdash-qibocal-emulator`.
 - A catalog test parses the task package with `discover_tasks` from
   `qdash.api.lib.task_catalog` and checks the task names, units, and defaults the API will list,
   in a fresh interpreter that must not import the plugin. See `tests/test_catalog.py`. This test
   needs the QDash server package in the test environment, unlike the unit tests.
 
-The [plugin's own commands](https://github.com/oqtopus-team/qdash/tree/develop/experimental/qdash-qibocal#develop)
-show how to run these suites from the QDash development environment. The SDK's contract and
+The Develop section of `experimental/qdash-qibocal-emulator/README.md` shows how to run these
+suites from the QDash development environment. The SDK's contract and
 isolation tests are in `sdks/plugin-python/tests/` and run with `task test-plugin-sdk`.

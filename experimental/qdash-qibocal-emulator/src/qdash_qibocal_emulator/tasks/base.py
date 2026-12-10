@@ -1,4 +1,4 @@
-"""Shared behavior of the calibration tasks that run on the ``qibocal`` backend.
+"""Shared behavior of the calibration tasks that run on the ``qibocal_emulator`` backend.
 
 A task resolves its ``input_spec`` from the QDash calibration database in preprocess,
 applies the resolved values to the Qibolab platform just before it runs, runs one
@@ -27,8 +27,8 @@ from qdash.plugin_sdk import (
     parse_unit,
     unit_family,
 )
-from qdash_qibocal.backend import ProtocolOutput, QibocalBackend, QubitTarget
-from qdash_qibocal.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
+from qdash_qibocal_emulator.backend import ProtocolOutput, QibocalEmulatorBackend, QubitTarget
+from qdash_qibocal_emulator.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
 
 
 def _stored_in_declared_unit(
@@ -198,24 +198,26 @@ def iq_magnitude(i: Any, q: Any) -> np.ndarray:
     return np.hypot(np.asarray(i, dtype=float), np.asarray(q, dtype=float))
 
 
-class QibocalTask(BaseTask):
-    """Base class of the ``qibocal`` backend's tasks; registers no task itself."""
+class QibocalEmulatorTask(BaseTask):
+    """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself."""
 
-    backend: str = "qibocal"
+    backend: str = "qibocal_emulator"
     name: str = ""
     # Qibocal protocol each concrete task runs.
     protocol: ClassVar[str] = ""
 
     @staticmethod
-    def qibocal_backend(backend: BaseBackend) -> QibocalBackend:
+    def qibocal_backend(backend: BaseBackend) -> QibocalEmulatorBackend:
         """Return ``backend`` as the Qibocal backend these tasks need.
 
         Raises:
             TypeError: If the task runs on another backend.
 
         """
-        if not isinstance(backend, QibocalBackend):
-            raise TypeError(f"Qibocal tasks need a QibocalBackend, got {type(backend).__name__}")
+        if not isinstance(backend, QibocalEmulatorBackend):
+            raise TypeError(
+                f"Qibocal tasks need a QibocalEmulatorBackend, got {type(backend).__name__}"
+            )
         return backend
 
     @override
@@ -288,3 +290,14 @@ class QibocalTask(BaseTask):
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Qibocal tasks run one qubit at a time."""
         raise NotImplementedError(f"{self.name} does not support batch execution")
+
+
+def finite_or_none(value: Any) -> float | None:
+    """Return ``value`` as a float when it is a finite number, else ``None``."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None

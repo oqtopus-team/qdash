@@ -1,7 +1,7 @@
 """Default Qibocal session: a Qibolab platform driven through a Qibocal ``Executor``.
 
-This module and :mod:`qdash_qibocal.emulator`, which it imports, are the only ones that
-import ``qibocal`` or ``qibolab``; the backend imports this module when it connects. When the
+This module and :mod:`qdash_qibocal_emulator.backend.emulator`, which it imports, are the
+only ones that import ``qibocal`` or ``qibolab``; the backend imports this module when it connects. When the
 configured platform is the default ``emulator`` and neither the runcard folder nor
 ``$QIBOLAB_PLATFORMS`` provides it, the session falls back to the built-in emulator.
 It was written against qibocal 0.2.7 and qibolab 0.2.x, where a
@@ -27,8 +27,13 @@ from qibocal.calibration.calibration import Calibration, QubitCalibration
 from qibocal.protocols import PROTOCOLS
 from qibolab import Platform, create_platform, locate_platform
 
-from qdash_qibocal.backend import DEFAULT_PLATFORM, ProtocolOutput, QibocalOptions, QubitTarget
-from qdash_qibocal.emulator import create_emulator_platform
+from qdash_qibocal_emulator.backend.adapter import (
+    DEFAULT_PLATFORM,
+    ProtocolOutput,
+    QibocalEmulatorOptions,
+    QubitTarget,
+)
+from qdash_qibocal_emulator.backend.emulator import create_emulator_platform
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -163,7 +168,7 @@ def _external_platform_exists(name: str, runcard: str | None) -> bool:
     return True
 
 
-def load_platform(options: QibocalOptions) -> Platform:
+def load_platform(options: QibocalEmulatorOptions) -> Platform:
     """Return the Qibolab platform ``options.platform``.
 
     A platform folder found in ``options.runcard`` or ``$QIBOLAB_PLATFORMS`` always wins,
@@ -179,7 +184,7 @@ def load_platform(options: QibocalOptions) -> Platform:
         return create_platform(options.platform)
 
 
-def open_executor_session(options: QibocalOptions) -> ExecutorSession:
+def open_executor_session(options: QibocalEmulatorOptions) -> ExecutorSession:
     """Load and connect the Qibolab platform ``options.platform``."""
     platform = _calibration_platform(load_platform(options))
     platform.connect()

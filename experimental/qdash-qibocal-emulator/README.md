@@ -1,11 +1,10 @@
-# qdash-qibocal (experimental)
+# qdash-qibocal-emulator (experimental)
 
-`qdash-qibocal` is an experimental QDash plugin that runs calibration tasks as
+`qdash-qibocal-emulator` is an experimental QDash plugin that runs calibration tasks as
 [Qibocal](https://github.com/qiboteam/qibocal) protocols on a
 [Qibolab](https://github.com/qiboteam/qibolab) platform, by default a built-in physics
-emulator. It adds the
-`qibocal` backend and four tasks that take a new qubit from no stored calibration to a T1
-measurement. It is a standalone package: QDash itself does not depend on `qibo`, `qibolab`, or
+emulator. It adds the `qibocal_emulator` backend and four tasks that take a new qubit from no
+stored calibration to a T1 measurement. It is a standalone package: QDash itself does not depend on `qibo`, `qibolab`, or
 `qibocal`, and this package is not part of the QDash `uv` workspace or `uv.lock`. It is written
 against [`qdash-plugin-sdk`](../../sdks/plugin-python/README.md) and imports nothing else from
 QDash.
@@ -18,7 +17,8 @@ QDash.
 | `CheckT1` | `t1_signal` | the four values above | `t1` (μs) |
 
 Values are stored in the QDash canonical units of the Qubex tasks. The backend converts them to
-Qibolab units (Hz, ns) only when it applies them to the platform, in `qdash_qibocal/units.py`.
+Qibolab units (Hz, ns) only when it applies them to the platform, in
+`qdash_qibocal_emulator/units.py`.
 
 ## Install
 
@@ -27,7 +27,7 @@ Install the package into the environment of the QDash workflow worker, together 
 qibo 0.3.7.
 
 ```bash
-uv pip install -e sdks/plugin-python -e experimental/qdash-qibocal
+uv pip install -e sdks/plugin-python -e experimental/qdash-qibocal-emulator
 ```
 
 In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
@@ -49,10 +49,10 @@ Installing the package registers both halves of the plugin through entry points,
 
 | Entry point group | Entry | Registers |
 | --- | --- | --- |
-| `qdash.backends` | `qibocal = "qdash_qibocal.backend:QibocalBackend"` | The `qibocal` backend |
-| `qdash.calibtasks` | `qibocal = "qdash_qibocal.tasks"` | The four tasks |
+| `qdash.backends` | `qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"` | The `qibocal_emulator` backend |
+| `qdash.calibtasks` | `qibocal_emulator = "qdash_qibocal_emulator.tasks"` | The four tasks |
 
-The worker imports neither module until a run selects the `qibocal` backend. The API lists the
+The worker imports neither module until a run selects the `qibocal_emulator` backend. The API lists the
 tasks by parsing their source; it needs the package on its import path but not Qibocal.
 
 ## Configure the backend
@@ -61,9 +61,9 @@ Declare the backend in `config/app/backend.yaml` for both the API and the worker
 options and the tasks to enable:
 
 ```yaml
-default_backend: qibocal      # optional; selects qibocal when a run names no backend
+default_backend: qibocal_emulator  # optional; selects it when a run names no backend
 backends:
-  qibocal:
+  qibocal_emulator:
     description: "Qibocal on a Qibolab emulator (experimental)"
     options:
       platform: emulator      # Qibolab platform name; "dummy" is built in
@@ -78,9 +78,9 @@ backends:
         - CheckT1
 ```
 
-An explicit `adapter` under `qibocal` replaces the installed `qdash.backends` entry point, for
-example to point the name at a subclass of `QibocalBackend`. Without the package installed, set
-`adapter: "qdash_qibocal.backend:QibocalBackend"` and list `qdash_qibocal.tasks` under
+An explicit `adapter` under `qibocal_emulator` replaces the installed `qdash.backends` entry point, for
+example to point the name at a subclass of `QibocalEmulatorBackend`. Without the package installed, set
+`adapter: "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"` and list `qdash_qibocal_emulator.tasks` under
 `task_modules` to load the plugin from `PYTHONPATH` instead.
 
 QDash passes the backend's `options` to it as `backend_options` in the session config, with a
@@ -111,11 +111,13 @@ order:
 
 ### Built-in emulator
 
-`qdash_qibocal/emulator.py` is a Qibolab platform named `emulator` with qubits `0` to `15`,
+`qdash_qibocal_emulator/backend/emulator.py` is a Qibolab platform named `emulator` with qubits
+`0` to `15`,
 driven by a NumPy controller instead of hardware or QuTiP. It simulates each qubit as a
 transmon read out through a dispersively coupled notch resonator, from the pulse sequences,
 channel configurations, and sweepers that Qibocal sends, so the four tasks fit clean curves
-and recover its hidden parameters. The physics lives in `qdash_qibocal/emulator_model.py`.
+and recover its hidden parameters. The physics lives in
+`qdash_qibocal_emulator/backend/emulator_model.py`.
 
 | Hidden parameter | Value for qubit `q` |
 | --- | --- |
@@ -128,7 +130,7 @@ and recover its hidden parameters. The physics lives in `qdash_qibocal/emulator_
 The platform starts with its probe 3 to 6 MHz and its drive 4 to 8 MHz away from the true
 frequencies, inside the default sweeps of the spectroscopy tasks. The values come from a fixed
 seed, and the shot noise is seeded from the qubit and the swept values, so a repeated run
-returns the same data. `qdash_qibocal.emulator.emulator_truths()` returns the hidden values.
+returns the same data. `qdash_qibocal_emulator.backend.emulator.emulator_truths()` returns the hidden values.
 The emulator supports frequency sweeps on channels and amplitude and duration sweeps on pulses,
 which the four protocols use; other sweeps and raw acquisition raise `NotImplementedError`.
 It builds on Qibolab's internal `Controller` base class, so a Qibolab release may break it.
@@ -142,7 +144,7 @@ for each execution.
 
 ## Run a calibration
 
-With a chip of the `qibocal` backend in the database, run the tasks in order with any flow that
+With a chip of the `qibocal_emulator` backend in the database, run the tasks in order with any flow that
 selects the backend, for example:
 
 ```python
@@ -152,7 +154,7 @@ from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_c
 
 @calibration_flow(session_name="Qibocal Emulator Bring-up")
 def qibocal_bringup(username: str, chip_id: str, project_id: str | None = None):
-    context = resolve_calib_context(username, chip_id, project_id=project_id, backend="qibocal")
+    context = resolve_calib_context(username, chip_id, project_id=project_id, backend="qibocal_emulator")
     session = CalibrationSession.from_context(context)
     return session.run(
         targets=QubitTargets(qids=["0"]),
@@ -184,14 +186,26 @@ The tests replace the Qibocal session with an in-memory emulator double, so they
 QDash development environment without Qibocal. From the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest experimental/qdash-qibocal/tests -q
+nix develop -c uv run --no-sync pytest experimental/qdash-qibocal-emulator/tests -q
 nix develop -c uv run --no-sync ruff check experimental
-nix develop -c sh -c 'cd experimental/qdash-qibocal && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+nix develop -c sh -c 'cd experimental/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
-`qdash_qibocal/runtime.py` and `qdash_qibocal/emulator.py` are the only modules that import
-`qibocal` or `qibolab`, and `tests/test_backend.py` checks that the plugin imports only
-`qdash.plugin_sdk` from QDash. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
+The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
+(`adapter.py`), the Qibocal session (`runtime.py`), the conversion of a Qibolab platform into
+`WiringIR` (`wiring.py`), and the built-in emulator (`emulator.py` and `emulator_model.py`).
+`qdash_qibocal_emulator/tasks/` holds the tasks, grouped in category packages named after the
+Qubex task categories; the four tasks here are in `tasks/one_qubit_coarse/`. `tasks/registry.py`
+imports each category package and lists its tasks in `ONE_QUBIT_COARSE_TASKS` and `ALL_TASKS`,
+and `tasks/__init__.py`, the `qdash.calibtasks` entry point, imports the registry so that
+loading the package registers every task. The tasks share their base class (`base.py`) and the
+fit and parameter helpers only the tasks use (`fits.py` and `params.py`). Unit conversion both
+sides share lives in `qdash_qibocal_emulator/units.py`. To add a task category, create its
+package under `tasks/` and add it to `tasks/registry.py`.
+
+`backend/runtime.py` and `backend/emulator.py` are the only modules that import `qibocal` or
+`qibolab`, and `tests/test_backend.py` checks that the plugin imports only `qdash.plugin_sdk`
+from QDash. `tests/test_real_qibocal.py` runs the four tasks against real Qibocal on
 the built-in emulator and checks the fitted values against its hidden parameters; it is skipped
 without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's dependencies,
 with QDash's `plotly` pin dropped:
@@ -199,8 +213,8 @@ with QDash's `plotly` pin dropped:
 ```bash
 nix develop -c sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
   | grep -v -e "^plotly==" -e "^kaleido==" -e "^-e " > /tmp/qdash-reqs.txt'
-PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:experimental/qdash-qibocal/src \
+PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:experimental/qdash-qibocal-emulator/src \
   uv run --python 3.12 --no-project --with-requirements /tmp/qdash-reqs.txt \
   --with qibocal --with qibolab --with "kaleido>=1.0.0" --with pytest \
-  pytest experimental/qdash-qibocal/tests -q
+  pytest experimental/qdash-qibocal-emulator/tests -q
 ```

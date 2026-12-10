@@ -16,19 +16,19 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qibocal import params
-from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.fits import match_sign, principal_component, rabi_amplitude_curve
-from qdash_qibocal.tasks.base import (
-    QibocalTask,
+from qdash_qibocal_emulator.tasks import params
+from qdash_qibocal_emulator.tasks.base import (
+    QibocalEmulatorTask,
+    finite_or_none,
     fitted_entry,
     iq_magnitude,
     qubit_entry,
     signal_figure,
 )
+from qdash_qibocal_emulator.tasks.fits import match_sign, principal_component, rabi_amplitude_curve
 
 
-class CheckRabi(QibocalTask):
+class CheckRabi(QibocalEmulatorTask):
     """Calibrate the pi pulse amplitude with Qibocal ``rabi_amplitude_signal``."""
 
     name: str = "CheckRabi"

@@ -15,20 +15,20 @@ from qdash.plugin_sdk import (
     Unit,
     outputs,
 )
-from qdash_qibocal import params
-from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.fits import resonator_curve
-from qdash_qibocal.tasks.base import (
-    QibocalTask,
+from qdash_qibocal_emulator.tasks import params
+from qdash_qibocal_emulator.tasks.base import (
+    QibocalEmulatorTask,
+    finite_or_none,
     fitted_entry,
     frequency_sweep,
     qubit_entry,
     signal_figure,
 )
-from qdash_qibocal.units import hz_array_to_ghz, hz_to_ghz
+from qdash_qibocal_emulator.tasks.fits import resonator_curve
+from qdash_qibocal_emulator.units import hz_array_to_ghz, hz_to_ghz
 
 
-class CheckResonatorSpectroscopy(QibocalTask):
+class CheckResonatorSpectroscopy(QibocalEmulatorTask):
     """Find the readout resonator with Qibocal ``resonator_spectroscopy``."""
 
     name: str = "CheckResonatorSpectroscopy"
@@ -40,7 +40,7 @@ class CheckResonatorSpectroscopy(QibocalTask):
             "Qibolab platform, fits the resonance, and writes readout_frequency in GHz."
         ),
         when_to_use=(
-            "Run it first on a new chip of the qibocal backend; it needs no stored "
+            "Run it first on a new chip of the qibocal_emulator backend; it needs no stored "
             "calibration. Set frequency_range when the platform's probe frequency is not "
             "near the resonator."
         ),

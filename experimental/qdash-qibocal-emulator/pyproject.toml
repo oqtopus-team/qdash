@@ -1,5 +1,5 @@
 [project]
-name = "qdash-qibocal"
+name = "qdash-qibocal-emulator"
 version = "0.0.1"
 description = "Experimental QDash backend and calibration tasks that run Qibocal protocols on a Qibolab emulator"
 readme = "README.md"
@@ -7,7 +7,7 @@ license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
-# runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
+# backend/runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).
 # qibocal pulls plotly 7, whose static image export (fig.write_image) needs kaleido 1.
 dependencies = [
     "kaleido>=1.0.0",
@@ -19,17 +19,17 @@ dependencies = [
 ]
 
 [project.entry-points."qdash.backends"]
-qibocal = "qdash_qibocal.backend:QibocalBackend"
+qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
 
 [project.entry-points."qdash.calibtasks"]
-qibocal = "qdash_qibocal.tasks"
+qibocal_emulator = "qdash_qibocal_emulator.tasks"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/qdash_qibocal"]
+packages = ["src/qdash_qibocal_emulator"]
 
 # Lint with the QDash settings; tests follow the same relaxations as the root tests/.
 [tool.ruff]
@@ -46,8 +46,9 @@ testpaths = ["tests"]
 addopts = "--tb=short"
 
 # `uv run --project ../.. ty check` from this directory type checks the plugin against the
-# plugin SDK in this checkout; the tests also import the QDash server. Task classes narrow BaseTask's class-level specs on purpose, as QDash's own
-# calibtasks do, and runtime.py and emulator.py need qibocal and qibolab, which QDash's
+# plugin SDK in this checkout; the tests also import the QDash server. Task classes narrow
+# BaseTask's class-level specs on purpose, as QDash's own calibtasks do, and
+# backend/runtime.py and backend/emulator.py need qibocal and qibolab, which QDash's
 # environment does not install.
 [tool.ty.environment]
 python-version = "3.11"
@@ -63,14 +64,17 @@ extra-paths = [
 all = "error"
 
 [[tool.ty.overrides]]
-include = ["src/qdash_qibocal/tasks/**"]
+include = ["src/qdash_qibocal_emulator/tasks/**"]
 
 [tool.ty.overrides.rules]
 incompatible-mutable-override = "ignore"
 incompatible-method-override = "ignore"
 
 [[tool.ty.overrides]]
-include = ["src/qdash_qibocal/runtime.py", "src/qdash_qibocal/emulator.py"]
+include = [
+    "src/qdash_qibocal_emulator/backend/runtime.py",
+    "src/qdash_qibocal_emulator/backend/emulator.py",
+]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"

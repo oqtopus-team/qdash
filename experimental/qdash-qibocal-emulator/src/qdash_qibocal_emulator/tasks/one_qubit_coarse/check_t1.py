@@ -18,11 +18,16 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qibocal import params
-from qdash_qibocal.backend import finite_or_none
-from qdash_qibocal.fits import decay_curve
-from qdash_qibocal.tasks.base import QibocalTask, fitted_entry, qubit_entry, signal_figure
-from qdash_qibocal.units import ns_to_us
+from qdash_qibocal_emulator.tasks import params
+from qdash_qibocal_emulator.tasks.base import (
+    QibocalEmulatorTask,
+    finite_or_none,
+    fitted_entry,
+    qubit_entry,
+    signal_figure,
+)
+from qdash_qibocal_emulator.tasks.fits import decay_curve
+from qdash_qibocal_emulator.units import ns_to_us
 
 
 def _value_and_error(entry: Any) -> tuple[float | None, float | None]:
@@ -34,7 +39,7 @@ def _value_and_error(entry: Any) -> tuple[float | None, float | None]:
     return finite_or_none(entry), None
 
 
-class CheckT1(QibocalTask):
+class CheckT1(QibocalEmulatorTask):
     """Measure the energy relaxation time with Qibocal ``t1_signal``."""
 
     name: str = "CheckT1"

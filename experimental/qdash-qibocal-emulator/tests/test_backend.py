@@ -1,4 +1,4 @@
-"""QibocalBackend contract, options, lifecycle, units, and parameter injection."""
+"""QibocalEmulatorBackend contract, options, lifecycle, units, and parameter injection."""
 
 from __future__ import annotations
 
@@ -11,39 +11,48 @@ import pytest
 from isolation import imported_modules, loaded_modules
 
 from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
-from qdash_qibocal import units
-from qdash_qibocal.backend import MISSING_QIBOCAL_MESSAGE, QibocalBackend, QibocalOptions
+from qdash_qibocal_emulator import units
+from qdash_qibocal_emulator.backend import (
+    MISSING_QIBOCAL_MESSAGE,
+    QibocalEmulatorBackend,
+    QibocalEmulatorOptions,
+)
 
 
 def test_backend_passes_the_registry_contract():
-    assert validate_backend_name(QibocalBackend.name) == "qibocal"
-    assert validate_backend_target("qibocal", QibocalBackend) is QibocalBackend
+    assert validate_backend_name(QibocalEmulatorBackend.name) == "qibocal_emulator"
+    assert (
+        validate_backend_target("qibocal_emulator", QibocalEmulatorBackend)
+        is QibocalEmulatorBackend
+    )
 
 
 def test_backend_is_database_only():
-    assert QibocalBackend.config_repository_layout() is None
-    assert not QibocalBackend.supports_config_sync()
-    assert QibocalBackend.default_wiring_config_path("emu") is None
-    assert QibocalBackend.resource_wiring_path("emu") is None
-    assert not QibocalBackend.requires_mux_mapping
+    assert QibocalEmulatorBackend.config_repository_layout() is None
+    assert not QibocalEmulatorBackend.supports_config_sync()
+    assert QibocalEmulatorBackend.default_wiring_config_path("emu") is None
+    assert QibocalEmulatorBackend.resource_wiring_path("emu") is None
+    assert not QibocalEmulatorBackend.requires_mux_mapping
 
 
 def test_importing_the_plugin_does_not_import_qibocal():
     modules = imported_modules(
         """
-        import qdash_qibocal.backend
-        import qdash_qibocal.emulator_model
-        import qdash_qibocal.fits
-        import qdash_qibocal.tasks
+        import qdash_qibocal_emulator
+        import qdash_qibocal_emulator.backend
+        import qdash_qibocal_emulator.backend.emulator_model
+        import qdash_qibocal_emulator.backend.wiring
+        import qdash_qibocal_emulator.tasks.fits
+        import qdash_qibocal_emulator.tasks
         """
     )
-    assert "qdash_qibocal" in modules
+    assert "qdash_qibocal_emulator" in modules
     assert not modules & {"qibocal", "qibolab", "qibo"}
 
 
 def test_options_default_to_the_emulator_platform():
-    backend = QibocalBackend({"chip_id": "emu"})
-    assert backend.options == QibocalOptions()
+    backend = QibocalEmulatorBackend({"chip_id": "emu"})
+    assert backend.options == QibocalEmulatorOptions()
     assert backend.options.platform == "emulator"
     assert backend.options.nshots == 1024
     assert backend.options.relaxation_time is None
@@ -51,7 +60,7 @@ def test_options_default_to_the_emulator_platform():
 
 
 def test_options_are_read_from_backend_options():
-    backend = QibocalBackend(
+    backend = QibocalEmulatorBackend(
         {
             "backend_options": {
                 "platform": "my_emulator",
@@ -62,7 +71,7 @@ def test_options_are_read_from_backend_options():
             }
         }
     )
-    assert backend.options == QibocalOptions(
+    assert backend.options == QibocalEmulatorOptions(
         platform="my_emulator",
         runcard="/platforms",
         nshots=256,
@@ -77,7 +86,7 @@ def test_options_are_read_from_backend_options():
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        ({"platfrom": "emulator"}, "Unknown qibocal backend_options: platfrom"),
+        ({"platfrom": "emulator"}, "Unknown qibocal_emulator backend_options: platfrom"),
         ({"platform": ""}, "platform must be a non-empty string"),
         ({"nshots": 0}, "nshots must be a positive integer"),
         ({"nshots": True}, "nshots must be a positive integer"),
@@ -88,7 +97,7 @@ def test_options_are_read_from_backend_options():
 )
 def test_invalid_options_are_rejected(options, message):
     with pytest.raises(ValueError, match=message):
-        QibocalBackend({"backend_options": options})
+        QibocalEmulatorBackend({"backend_options": options})
 
 
 def test_connect_opens_one_session_and_disconnect_closes_it(make_backend, sessions):
@@ -114,11 +123,11 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 
 @pytest.mark.skipif(importlib.util.find_spec("qibocal") is not None, reason="qibocal is installed")
 def test_connect_without_qibocal_asks_to_install_the_plugin():
-    backend = QibocalBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match="uv pip install -e experimental/qdash-qibocal"):
+    backend = QibocalEmulatorBackend({"chip_id": "emu"})
+    with pytest.raises(ImportError, match="uv pip install -e experimental/qdash-qibocal-emulator"):
         backend.connect()
     assert not backend.is_connected
-    assert "qdash-qibocal" in MISSING_QIBOCAL_MESSAGE
+    assert "qdash-qibocal-emulator" in MISSING_QIBOCAL_MESSAGE
     assert backend.version() == "qibocal (not installed)"
 
 
@@ -185,12 +194,12 @@ def test_run_protocol_fills_session_defaults(make_backend, sessions):
 
 
 def test_calibration_data_without_a_bound_reader_reads_nothing():
-    assert QibocalBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
+    assert QibocalEmulatorBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
 
 
 def test_calibration_data_reads_the_bound_reader(store):
     store.data["0"] = {"t1": {"value": 40.0, "unit": "μs"}}
-    backend = QibocalBackend({"chip_id": "emu"})
+    backend = QibocalEmulatorBackend({"chip_id": "emu"})
     backend.bind_calibration_data_provider(store)
 
     assert backend.calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
@@ -220,9 +229,9 @@ def test_the_plugin_imports_only_the_plugin_sdk_from_qdash():
 
     loaded = loaded_modules(
         """
-        import qdash_qibocal.backend
-        import qdash_qibocal.params
-        import qdash_qibocal.tasks
+        import qdash_qibocal_emulator.backend
+        import qdash_qibocal_emulator.tasks.params
+        import qdash_qibocal_emulator.tasks
         """
     )
     qdash_modules = {name for name in loaded if name.startswith("qdash.")}
