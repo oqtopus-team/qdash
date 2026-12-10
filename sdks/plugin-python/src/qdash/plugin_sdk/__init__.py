@@ -11,6 +11,13 @@ from qdash.plugin_sdk.backend import (
     CalibrationDataProvider,
     ConfigRepositoryLayout,
 )
+from qdash.plugin_sdk.compatibility import (
+    PLUGIN_SDK_API_VERSION,
+    PluginCompatibilityError,
+    check_sdk_api_compatibility,
+    is_sdk_api_compatible,
+    parse_semver,
+)
 from qdash.plugin_sdk.figures import (
     ALLOWED_FIGURE_ROLES,
     FIGURE_ROLE_META_KEY,
@@ -46,7 +53,19 @@ from qdash.plugin_sdk.parameters import (
     compatible_value_type,
     is_sweep_value_type,
 )
+from qdash.plugin_sdk.params_updater import (
+    ParamsApplyRecord,
+    ParamsFieldUndo,
+    ParamsFileUndo,
+    ParamsRollbackResult,
+    ParamsUpdater,
+)
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
+from qdash.plugin_sdk.protocols import (
+    ExecutionConfigProtocol,
+    MuxMappingProtocol,
+    TaskDescriptorProtocol,
+)
 from qdash.plugin_sdk.quality_warnings import (
     FREQUENCY_EDGE_MARGIN_GHZ,
     FREQUENCY_NEAR_WINDOW_EDGE,
@@ -82,6 +101,7 @@ __all__ = [
     "FREQUENCY_EDGE_MARGIN_GHZ",
     "FREQUENCY_NEAR_WINDOW_EDGE",
     "FREQUENCY_UNITS",
+    "PLUGIN_SDK_API_VERSION",
     "SWEEP_OVERRIDE_VALUE_TYPES",
     "SWEEP_VALUE_TYPES",
     "TIME_UNITS",
@@ -93,9 +113,11 @@ __all__ = [
     "ConfigPreset",
     "ConfigRepositoryLayout",
     "DatabaseResolution",
+    "ExecutionConfigProtocol",
     "InputOverrides",
     "InputParameterModel",
     "InputParameterSpec",
+    "MuxMappingProtocol",
     "OneQubitScheduleInput",
     "OneQubitSchedulerPlugin",
     "OutputParameterModel",
@@ -105,6 +127,12 @@ __all__ = [
     "ParameterModel",
     "ParameterRef",
     "ParameterSpec",
+    "ParamsApplyRecord",
+    "ParamsFieldUndo",
+    "ParamsFileUndo",
+    "ParamsRollbackResult",
+    "ParamsUpdater",
+    "PluginCompatibilityError",
     "PostProcessResult",
     "PreProcessResult",
     "ProgressPlan",
@@ -115,6 +143,7 @@ __all__ = [
     "RunParameterSpec",
     "RunResult",
     "SchedulePlan",
+    "TaskDescriptorProtocol",
     "TaskDocumentation",
     "TaskProgress",
     "TaskType",
@@ -126,15 +155,18 @@ __all__ = [
     "UnitFamily",
     "WiringIR",
     "batch_run_stub",
+    "check_sdk_api_compatibility",
     "compatible_value_type",
     "convert_unit",
     "figure_role_suffix",
     "frequency_edge_warning",
     "inputs",
     "is_frequency_unit",
+    "is_sdk_api_compatible",
     "is_sweep_value_type",
     "is_time_unit",
     "outputs",
+    "parse_semver",
     "parse_unit",
     "run_logger",
     "set_figure_role",

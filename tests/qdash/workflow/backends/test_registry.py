@@ -17,7 +17,7 @@ from typing_extensions import override
 
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
-from qdash.plugin_sdk import BaseBackend
+from qdash.plugin_sdk import BaseBackend, ExecutionConfigProtocol
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
@@ -64,7 +64,7 @@ class CustomBackend(BaseBackend):
         return object()
 
     @override
-    def prepare_for_execution(self, config: CalibConfig, task_manager_id: str) -> None:
+    def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
         self.prepared.append(task_manager_id)
 
 

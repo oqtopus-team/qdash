@@ -2,8 +2,9 @@
 
 A plugin backend subclasses :class:`BaseBackend` and registers through an ``adapter`` entry
 in QDash's ``config/app/plugins.yaml``. Hooks whose arguments are QDash server objects
-(MUX mappings, execution configs, tasks, parameter file writers) type them as ``Any`` so
-this package imports without the QDash server.
+(MUX mappings, execution configs, tasks, parameter file writers) type them with the
+structural protocols of :mod:`qdash.plugin_sdk.protocols` and
+:mod:`qdash.plugin_sdk.params_updater`, so this package imports without the QDash server.
 """
 
 from abc import ABC, abstractmethod
@@ -11,7 +12,13 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, ClassVar, NotRequired, Protocol, TypedDict
 
+from qdash.plugin_sdk.params_updater import ParamsUpdater
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
+from qdash.plugin_sdk.protocols import (
+    ExecutionConfigProtocol,
+    MuxMappingProtocol,
+    TaskDescriptorProtocol,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,12 +114,17 @@ class BaseBackend(ABC):
     # ``validate_mux_mapping`` before it reserves hardware. Without it, an
     # unusable topology only disables MUX-level scheduling.
     requires_mux_mapping: ClassVar[bool] = False
+    # The ``qdash-plugin-sdk`` contract version the backend was built against, as a
+    # literal such as ``"1.0.0"``; QDash refuses to load an incompatible one. ``None``
+    # skips the check. A plugin distributed on its own must not assign the imported
+    # ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
+    sdk_api_version: ClassVar[str | None] = None
     # Bound by QDash before an execution; a class-level default keeps subclasses that do
     # not call ``super().__init__()`` working.
     _calibration_data_provider: CalibrationDataProvider | None = None
 
     @classmethod
-    def validate_mux_mapping(cls, mapping: Any) -> None:
+    def validate_mux_mapping(cls, mapping: MuxMappingProtocol) -> None:
         """Raise ``MuxMappingError`` if this backend cannot drive ``mapping``.
 
         ``mapping`` is QDash's ``qdash.common.mux_mapping.MuxMapping``. The default
@@ -224,22 +236,19 @@ class BaseBackend(ABC):
         msg = "This method should be implemented by subclasses."
         raise NotImplementedError(msg)
 
-    def prepare_for_execution(self, config: Any, task_manager_id: str) -> None:
+    def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
         """Prepare backend state for a calibration execution before the caller connects.
 
         ``config`` is QDash's ``CalibConfig``. Backends that need files or validation in
         place before ``connect()`` override this; the default does nothing.
         """
 
-    def accepts_task(self, task: Any) -> bool:
+    def accepts_task(self, task: TaskDescriptorProtocol) -> bool:
         """Return whether this backend persists the results of ``task``."""
         return task.backend in (self.supported_task_backends or (self.name,))
 
-    def create_params_updater(self, chip_id: str | None = None) -> Any:
-        """Return the writer for this backend's parameter files, or ``None`` if it has none.
-
-        A writer implements QDash's ``qdash.common.config.params_updater.ParamsUpdater``.
-        """
+    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
+        """Return the writer for this backend's parameter files, or ``None`` if it has none."""
         return None
 
     def bind_calibration_data_provider(self, provider: CalibrationDataProvider) -> None:

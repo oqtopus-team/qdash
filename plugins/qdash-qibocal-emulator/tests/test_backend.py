@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from isolation import imported_modules, loaded_modules
 
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION
 from qdash.workflow.backends.registry import validate_backend_name, validate_backend_target
 from qdash_qibocal_emulator import units
 from qdash_qibocal_emulator.backend import (
@@ -25,6 +26,7 @@ def test_backend_passes_the_registry_contract():
         validate_backend_target("qibocal_emulator", QibocalEmulatorBackend)
         is QibocalEmulatorBackend
     )
+    assert QibocalEmulatorBackend.sdk_api_version == PLUGIN_SDK_API_VERSION
 
 
 def test_backend_is_database_only():

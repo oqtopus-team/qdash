@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from qdash.common.config.topology import LEGACY_QUBITS_PER_MUX
-from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.common.mux_mapping import MuxMappingError
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import MuxMappingProtocol
 
 QUBEX_MUX_SIZE = LEGACY_QUBITS_PER_MUX
 """Qubits per MUX that Qubex assumes (``qubex.constants.MUX_SIZE``)."""
 
 
-def qubex_mux_mapping_errors(mapping: MuxMapping) -> list[str]:
+def qubex_mux_mapping_errors(mapping: MuxMappingProtocol) -> list[str]:
     """Ways ``mapping`` disagrees with the MUX layout Qubex derives on its own.
 
     Qubex does not read QDash topologies. It places qubit index ``i`` in MUX
@@ -41,7 +46,7 @@ def qubex_mux_mapping_errors(mapping: MuxMapping) -> list[str]:
     return errors
 
 
-def check_qubex_mux_mapping(mapping: MuxMapping) -> None:
+def check_qubex_mux_mapping(mapping: MuxMappingProtocol) -> None:
     """Raise ``MuxMappingError`` when Qubex would drive different MUXes or slots.
 
     Call this before a Qubex ``Experiment`` is built or connected. Other

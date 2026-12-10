@@ -18,6 +18,7 @@ from qdash.api.lib.backend_manifest import (
     register_backend_manifest,
 )
 from qdash.common.mux_mapping import MuxMapping
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginCompatibilityError, parse_semver
 from qdash_qubex.manifest import MANIFEST as QUBEX
 from qdash_qubex_emulator.manifest import MANIFEST as QUBEX_EMULATOR
 
@@ -360,3 +361,66 @@ def test_entry_point_rejects_invalid_backend_names(
 
     with pytest.raises(ValueError, match=r"Invalid backend name .*declared by the qdash\."):
         list_registered_backend_manifests()
+
+
+def _bumped(*, major: int = 0, minor: int = 0, patch: int = 0) -> str:
+    """``PLUGIN_SDK_API_VERSION`` with each part raised by the given amount."""
+    cur_major, cur_minor, cur_patch = parse_semver(PLUGIN_SDK_API_VERSION)
+    return f"{cur_major + major}.{cur_minor + minor}.{cur_patch + patch}"
+
+
+_INCOMPATIBLE_SDK_API_VERSIONS = [
+    pytest.param(_bumped(major=1), id="newer-major"),
+    pytest.param(_bumped(minor=1), id="newer-minor"),
+    pytest.param(_bumped(patch=1), id="newer-patch"),
+]
+
+
+def test_workspace_manifests_declare_the_current_sdk_api_version() -> None:
+    assert QUBEX.sdk_api_version == PLUGIN_SDK_API_VERSION
+    assert QUBEX_EMULATOR.sdk_api_version == PLUGIN_SDK_API_VERSION
+
+
+@pytest.mark.parametrize("version", _INCOMPATIBLE_SDK_API_VERSIONS)
+def test_entry_point_rejects_an_incompatible_sdk_api_version(
+    monkeypatch: pytest.MonkeyPatch, version: str
+) -> None:
+    _publish(
+        monkeypatch, ("my_lab", "MANIFEST", BackendManifest("my_lab", sdk_api_version=version))
+    )
+
+    with pytest.raises(PluginCompatibilityError) as info:
+        get_backend_manifest("my_lab")
+
+    assert "my_lab" in str(info.value)
+    assert version in str(info.value)
+    assert PLUGIN_SDK_API_VERSION in str(info.value)
+
+
+@pytest.mark.parametrize("version", [None, PLUGIN_SDK_API_VERSION])
+def test_entry_point_accepts_a_compatible_or_missing_sdk_api_version(
+    monkeypatch: pytest.MonkeyPatch, version: str | None
+) -> None:
+    manifest = BackendManifest("my_lab", sdk_api_version=version)
+    _publish(monkeypatch, ("my_lab", "MANIFEST", manifest))
+
+    assert get_backend_manifest("my_lab") is manifest
+
+
+@pytest.mark.parametrize("version", _INCOMPATIBLE_SDK_API_VERSIONS)
+def test_registration_rejects_an_incompatible_sdk_api_version(version: str) -> None:
+    with pytest.raises(PluginCompatibilityError, match="'my_lab'"):
+        register_backend_manifest(BackendManifest("my_lab", sdk_api_version=version))
+
+    assert list_registered_backend_manifests().get("my_lab") is None
+
+
+@pytest.mark.parametrize("version", [None, PLUGIN_SDK_API_VERSION])
+def test_registration_accepts_a_compatible_or_missing_sdk_api_version(
+    version: str | None,
+) -> None:
+    manifest = BackendManifest("my_lab", sdk_api_version=version)
+
+    register_backend_manifest(manifest)
+
+    assert get_backend_manifest("my_lab") is manifest

@@ -82,6 +82,39 @@ API's import path. From a QDash checkout:
 uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin
 ```
 
+### Pin the SDK contract version
+
+`PLUGIN_SDK_API_VERSION` is the `MAJOR.MINOR.PATCH` version of the plugin contract that the
+installed `qdash-plugin-sdk` defines. It changes only when the contract does, independently of
+the package version. Set `sdk_api_version` on the backend class and on the `BackendManifest` to
+the literal value of `PLUGIN_SDK_API_VERSION` the plugin was built and tested against, so QDash
+refuses a plugin built for a contract it does not provide:
+
+```python
+from typing import ClassVar
+
+from qdash.plugin_sdk import BackendManifest, BaseBackend
+
+
+class MyBackend(BaseBackend):
+    sdk_api_version: ClassVar[str | None] = "1.0.0"
+
+
+MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.0.0")
+```
+
+Do not assign the imported `PLUGIN_SDK_API_VERSION` in a plugin distributed on its own: it
+takes the value of whichever SDK is installed, so the plugin would claim every contract and the
+check would never fail. Only the workspace plugins in the QDash repository, which change
+together with the SDK, import it.
+
+QDash loads the plugin when the major versions match and its own version is at least the
+pinned one: a plugin pinned to `1.0.0` loads on `1.2.0`, but not on `2.0.0`, and a plugin
+pinned to `1.3.0` does not load on `1.2.0`. The backend registry raises
+`BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`,
+naming the plugin and both versions. A malformed version fails when the manifest is
+constructed. A plugin that leaves `sdk_api_version` unset (`None`) skips the check.
+
 ## Implement the backend
 
 Subclass `BaseBackend`, set `name` to the backend name, and implement the five abstract members:
@@ -149,6 +182,17 @@ outside an execution both methods return an empty mapping. The optional hooks, s
 `prepare_for_execution`, `create_params_updater`, and the MUX and wiring class hooks, are listed
 in [Add a backend](/developer-guide/workflow/engine-architecture/#add-a-backend); their defaults
 suit a database-only backend.
+
+Hooks that receive QDash server objects type them with structural protocols from
+`qdash.plugin_sdk`, so a plugin type-checks without the server. Annotate overrides with the same
+protocols; narrowing them to a server class such as `CalibConfig` breaks the override contract.
+
+| Hook | Argument or result type | Members a plugin may use |
+| --- | --- | --- |
+| `validate_mux_mapping(mapping)`, `BackendManifest.mux_mapping_validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `label()` |
+| `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` | `username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id` |
+| `accepts_task(task)` | `TaskDescriptorProtocol` | `backend` |
+| `create_params_updater(chip_id)` | `ParamsUpdater \| None` | The writer protocol and its undo records `ParamsApplyRecord`, `ParamsFileUndo`, `ParamsFieldUndo`, and `ParamsRollbackResult` |
 
 ## Declare parameters
 
@@ -367,6 +411,7 @@ my_backend = "my_lab.manifest:MANIFEST"
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `config_presets` | `ConfigPreset` values a deployment of the backend offers when a user creates a chip. A preset writes a virtual device into the configuration tree: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
+| `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its `qdash.calibtasks` entry point again. Leave it unset in an external plugin, whose task sources the API reads |
 
 QDash core builds in no manifest. Two entry points cannot claim one backend, so a plugin cannot
