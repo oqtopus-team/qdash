@@ -8,6 +8,7 @@ instance or at a callable that returns one without arguments.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +41,14 @@ class BackendManifest:
             when ``config_tree`` is set.
         wiring_path_resolver: Returns a chip's ``wiring.yaml`` that execution locks read.
             Used only when ``config_tree`` is set.
+        parameter_yaml_file_names_resolver: Returns the ``params/`` YAML file names that
+            a set of output parameters maps to. Used only when ``parameter_yaml_sync`` is
+            set.
+        parameter_yaml_applier: Returns a context manager that writes output parameters
+            into a chip's ``params/`` directory for one qubit or coupling label, holds the
+            file locks while the caller commits the database, and restores the original
+            files if the block raises. Called with the params directory, the QID, the
+            label, and the parameters. Used only when ``parameter_yaml_sync`` is set.
 
     """
 
@@ -53,6 +62,10 @@ class BackendManifest:
     mux_layout_requirement: str = ""
     config_tree_resolver: Callable[[], Path | None] | None = None
     wiring_path_resolver: Callable[[str], Path | None] | None = None
+    parameter_yaml_file_names_resolver: Callable[[dict[str, Any]], set[str]] | None = None
+    parameter_yaml_applier: (
+        Callable[[Path, str, str, dict[str, Any]], AbstractContextManager[None]] | None
+    ) = None
 
     @property
     def display_name(self) -> str:
@@ -80,3 +93,24 @@ class BackendManifest:
         if not self.config_tree or self.wiring_path_resolver is None:
             return None
         return self.wiring_path_resolver(chip_id)
+
+    def resolve_parameter_yaml_file_names(self, parameters: dict[str, Any]) -> set[str]:
+        """The ``params/`` YAML files ``parameters`` map to; empty without YAML sync."""
+        if not self.parameter_yaml_sync or self.parameter_yaml_file_names_resolver is None:
+            return set()
+        return set(self.parameter_yaml_file_names_resolver(parameters))
+
+    def apply_parameter_yaml_update(
+        self,
+        params_dir: Path,
+        qid: str,
+        label: str,
+        parameters: dict[str, Any],
+    ) -> AbstractContextManager[None]:
+        """Write ``parameters`` to the chip's ``params/`` YAML for the caller's block.
+
+        Returns a no-op context manager when the backend has no YAML sync.
+        """
+        if not self.parameter_yaml_sync or self.parameter_yaml_applier is None:
+            return nullcontext()
+        return self.parameter_yaml_applier(params_dir, qid, label, parameters)

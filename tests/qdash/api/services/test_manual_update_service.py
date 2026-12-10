@@ -1,3 +1,5 @@
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,6 +11,11 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.datamodel.system_info import SystemInfoModel
@@ -245,8 +252,7 @@ def test_save_correction_figure_persists_marker_artifacts(tmp_path) -> None:
 @pytest.fixture
 def manual_backend(tmp_path, init_db, monkeypatch):
     """Use real service/repository code with in-memory MongoDB and temporary YAML."""
-    monkeypatch.setattr("qdash.api.services.manual_update_service.QUBEX_CONFIG_BASE", tmp_path)
-    monkeypatch.setattr("qdash.api.services.calibration_github_service.QUBEX_CONFIG_BASE", tmp_path)
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(
         "qdash.api.services.manual_update_service.get_default_backend", lambda: "qubex"
     )
@@ -349,6 +355,108 @@ def test_disabled_github_never_pushes_even_with_credentials(manual_backend, monk
     with patch("qdash.api.services.calibration_github_service.push_config_files") as push:
         assert service.retry_github_sync(result.task_id, "project").status == "disabled"
     push.assert_not_called()
+
+
+@pytest.fixture
+def lab_backend(tmp_path, init_db, monkeypatch):
+    """A non-Qubex backend that syncs its own params files through manifest hooks."""
+    calls: list[tuple[Any, ...]] = []
+
+    def names(parameters: dict[str, Any]) -> set[str]:
+        return {f"{name}.txt" for name in parameters if name == "readout_frequency"}
+
+    @contextmanager
+    def apply(
+        params_dir: Path, qid: str, label: str, parameters: dict[str, Any]
+    ) -> Generator[None]:
+        calls.append((params_dir, qid, label, sorted(parameters)))
+        target = params_dir / "readout_frequency.txt"
+        original = target.read_text()
+        target.write_text(f"{label}={parameters['readout_frequency']['value']}\n")
+        try:
+            yield
+        except BaseException:
+            target.write_text(original)
+            raise
+
+    def qubex_must_not_run(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("a custom backend's manifest must not reach qdash_qubex")
+
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater.YamlParamsUpdater.applied", qubex_must_not_run
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater.resolve_param_yaml_file_names", qubex_must_not_run
+    )
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    monkeypatch.setattr(
+        "qdash.api.services.manual_update_service.get_default_backend", lambda: "my_lab"
+    )
+    tree = tmp_path / "lab-tree"
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab",
+            config_tree=True,
+            parameter_yaml_sync=True,
+            config_tree_resolver=lambda: tree,
+            parameter_yaml_file_names_resolver=names,
+            parameter_yaml_applier=apply,
+        )
+    )
+    ChipDocument(
+        project_id="project",
+        chip_id="16Q",
+        username="tester",
+        size=16,
+        system_info=SystemInfoModel(),
+    ).insert()
+    QubitDocument(
+        project_id="project",
+        chip_id="16Q",
+        qid="4",
+        username="tester",
+        data={"readout_frequency": {"value": 9.0, "unit": "GHz"}},
+        system_info=SystemInfoModel(),
+    ).insert()
+    params_dir = tree / "16Q" / "params"
+    params_dir.mkdir(parents=True)
+    path = params_dir / "readout_frequency.txt"
+    path.write_text("Q04=9.0\n")
+    service = ManualUpdateService()
+    monkeypatch.setattr(service, "_validate_source_task", lambda request, project_id: _source())
+    yield service, path, calls
+    clear_backend_manifest_cache()
+
+
+def test_custom_backend_syncs_its_params_through_manifest_hooks(lab_backend, monkeypatch):
+    service, path, calls = lab_backend
+    monkeypatch.setattr(
+        "qdash.api.services.calibration_github_service.config_github_credentials_available",
+        lambda: True,
+    )
+    push = Mock(return_value="abc123")
+    monkeypatch.setattr("qdash.api.services.calibration_github_service.push_config_files", push)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    assert path.read_text() == "Q04=10.123\n"
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert result.github_sync.status == "synced"
+    assert push.call_args.args[0] == {"16Q/params/readout_frequency.txt": b"Q04=10.123\n"}
+
+
+def test_custom_backend_restores_its_params_when_the_database_write_fails(lab_backend, monkeypatch):
+    service, path, _ = lab_backend
+    monkeypatch.setattr(
+        service, "_persist_calibration_values", Mock(side_effect=RuntimeError("db down"))
+    )
+
+    with pytest.raises(RuntimeError, match="db down"):
+        service.update_parameters(_request(), "project", "tester")
+
+    assert path.read_text() == "Q04=9.0\n"
+    assert _qubit_data()["readout_frequency"]["value"] == 9.0
 
 
 def _qubit_data():

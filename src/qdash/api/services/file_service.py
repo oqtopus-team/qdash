@@ -1,6 +1,6 @@
 """Service for a git-backed file workspace: browsing, editing, pull, and push as a PR.
 
-Two workspaces are served: the Qubex config tree (``CONFIG_REPO_URL``) and the
+Two workspaces are served: the backend's config tree (``CONFIG_REPO_URL``) and the
 task knowledge repository (``KNOWLEDGE_REPO_URL``). The same service drives
 both; the workspace sets the directory, the repository, and what happens after
 a save or a pull.
@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from git import Repo
 from git.exc import GitCommandError
 
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.confined_tree import ConfinedTree
 from qdash.api.lib.errors import (
     AppError,
@@ -42,8 +43,11 @@ from qdash.api.schemas.file import (
 )
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
+    resolve_runtime_base_path,
     resolve_served_calib_data_path,
 )
+from qdash.common.config.paths import CONFIG_DIR
+from qdash.common.config.plugins import get_default_backend
 from qdash.common.infrastructure.config_github import (
     NO_CHANGES,
     NO_FILES,
@@ -58,12 +62,32 @@ from qdash.common.infrastructure.config_github import (
     validated_repo_url,
 )
 from qdash.common.utils.datetime import now_iso
-from qdash_qubex.config.paths import resolve_qubex_config_dir
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 logger = logging.getLogger(__name__)
+
+# Where compose.yaml mounts ``CONFIG_PATH``; served when the backend names no tree.
+_MOUNTED_CONFIG_TREE = CONFIG_DIR / "qubex-config"
+_REPO_LOCAL_CONFIG_TREE = Path("config/qubex-config")
+
+
+def _default_config_tree() -> Path:
+    """The config workspace: the default backend's tree, else the ``CONFIG_PATH`` mount.
+
+    A database-only backend has no tree, so the workspace keeps serving the directory
+    ``CONFIG_PATH`` is mounted at instead of exposing QDash's own ``config/``.
+    """
+    base = get_backend_manifest(get_default_backend()).config_tree_base()
+    if base is not None:
+        return base
+    return resolve_runtime_base_path(
+        env_name="CONFIG_PATH",
+        container_path=_MOUNTED_CONFIG_TREE,
+        repo_local_path=_REPO_LOCAL_CONFIG_TREE,
+    )
+
 
 # Codes of unexpected workspace file failures; the handler logs the cause under an error ID.
 FILE_READ_FAILED = "file_read_failed"
@@ -97,8 +121,8 @@ class FileService:
         Parameters
         ----------
         config_base_path : Path | None
-            Base path of the workspace. Defaults to the configuration tree
-            (``CONFIG_PATH``, else the mounted ``qubex-config`` directory).
+            Base path of the workspace. Defaults to the default backend's
+            configuration tree; see :func:`_default_config_tree`.
         label : str
             Workspace name used in branch names, PR text, and messages.
         repo_url_env : str
@@ -114,7 +138,7 @@ class FileService:
             ``github.branch`` in ``config/app/workflow.yaml``, else ``main``.
 
         """
-        self._base_path = config_base_path or resolve_qubex_config_dir()
+        self._base_path = config_base_path or _default_config_tree()
         self._label = label
         self._repo_url_env = repo_url_env
         self._after_save = after_save
