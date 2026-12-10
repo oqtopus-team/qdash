@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import importlib.util
 import math
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
+    BackendManifest,
     BaseBackend,
     BaseTask,
     InputParameterSpec,
@@ -31,7 +34,7 @@ from qdash.plugin_sdk import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
 QUBIT_FREQUENCY = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Frequency")
 T1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
@@ -246,3 +249,53 @@ def test_post_process_result_accepts_any_figure_object() -> None:
     assert result.output_parameters["t1"].value == 40.0
     second.figures.append(figure)
     assert PostProcessResult(output_parameters={}).figures == []
+
+
+def _yaml_hooks(calls: list[tuple[object, ...]]) -> dict[str, Any]:
+    def names(parameters: dict[str, Any]) -> list[str]:
+        return [f"{name}.yaml" for name in parameters]
+
+    @contextmanager
+    def apply(
+        params_dir: Path, qid: str, label: str, parameters: dict[str, Any]
+    ) -> Generator[None]:
+        calls.append(("enter", params_dir, qid, label, parameters))
+        yield
+        calls.append(("exit",))
+
+    return {"parameter_yaml_file_names_resolver": names, "parameter_yaml_applier": apply}
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        BackendManifest(name="plain"),
+        BackendManifest(name="sync_without_hooks", parameter_yaml_sync=True),
+        BackendManifest(name="hooks_without_sync", **_yaml_hooks([])),
+    ],
+)
+def test_manifest_without_yaml_sync_maps_no_files_and_writes_nothing(
+    manifest: BackendManifest,
+) -> None:
+    parameters = {"readout_frequency": {"value": 10.0}}
+
+    assert manifest.resolve_parameter_yaml_file_names(parameters) == set()
+    with manifest.apply_parameter_yaml_update(Path("params"), "4", "Q04", parameters):
+        pass
+
+
+def test_manifest_with_yaml_sync_delegates_to_its_hooks() -> None:
+    calls: list[tuple[object, ...]] = []
+    manifest = BackendManifest(name="lab", parameter_yaml_sync=True, **_yaml_hooks(calls))
+    parameters = {"readout_frequency": {"value": 10.0}}
+
+    names = manifest.resolve_parameter_yaml_file_names(parameters)
+    with manifest.apply_parameter_yaml_update(Path("params"), "4", "Q04", parameters):
+        calls.append(("body",))
+
+    assert names == {"readout_frequency.yaml"}
+    assert calls == [
+        ("enter", Path("params"), "4", "Q04", parameters),
+        ("body",),
+        ("exit",),
+    ]

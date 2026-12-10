@@ -1,6 +1,7 @@
 """Manual parameter update service.
 
-Applies UI edits to the calibration database and mapped Qubex YAML files,
+Applies UI edits to the calibration database and, when the default backend syncs
+parameter YAML, to the mapped files in its configuration tree,
 with provenance tracking for audit trail.
 """
 
@@ -48,8 +49,6 @@ from qdash.repository.task_result_history import (
     TaskResultHistoryRecord,
 )
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
-from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
-from qdash_qubex.config.paths import QUBEX_CONFIG_BASE
 
 logger = logging.getLogger(__name__)
 
@@ -312,9 +311,12 @@ class ManualUpdateService:
         project_id: str,
         parameters: dict[str, Any],
     ) -> AbstractContextManager[None]:
-        """Use the same YAML mapping and shared files as the workflow worker."""
+        """Use the backend's YAML mapping and the same shared files as the workflow worker."""
         manifest = get_backend_manifest(get_default_backend())
-        if not manifest.parameter_yaml_sync or not resolve_param_yaml_file_names(parameters):
+        if not manifest.parameter_yaml_sync:
+            return nullcontext()
+        config_base = manifest.config_tree_base()
+        if config_base is None or not manifest.resolve_parameter_yaml_file_names(parameters):
             return nullcontext()
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", request.chip_id):
             raise HTTPException(status_code=400, detail="Invalid chip ID")
@@ -322,9 +324,8 @@ class ManualUpdateService:
         if chip is None:
             raise HTTPException(status_code=404, detail="Chip not found in this project")
         label = "-".join(qid_to_label(qid, chip.size) for qid in request.qid.split("-"))
-        params_dir = QUBEX_CONFIG_BASE / request.chip_id / "params"
-        updater = YamlParamsUpdater(params_dir=params_dir, label=label)
-        return updater.applied(request.qid, parameters)
+        params_dir = config_base / request.chip_id / "params"
+        return manifest.apply_parameter_yaml_update(params_dir, request.qid, label, parameters)
 
     def _persist_calibration_values(
         self,

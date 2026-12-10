@@ -359,7 +359,9 @@ my_backend = "my_lab.manifest:MANIFEST"
 | `config_tree` | Chips have a `<chip_id>/` directory in a configuration tree; the resolvers apply only when it is set |
 | `config_tree_resolver` | Returns the tree's root directory |
 | `wiring_path_resolver` | Returns the chip's `wiring.yaml` that execution locks read; match `BaseBackend.resource_wiring_path` |
-| `parameter_yaml_sync` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository |
+| `parameter_yaml_sync` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs a configuration tree and both hooks below |
+| `parameter_yaml_file_names_resolver` | Returns the `params/` file names that a set of output parameters maps to |
+| `parameter_yaml_applier` | Returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
 | `session_readout_duration` | The session opens with one `readout_duration` for every task in the run |
 | `mux_mapping_validator`, `mux_layout_requirement` | Reject MUX layouts the backend cannot drive, and explain the rule |
 | `source_dependencies` | Installed packages the Agent may read source from |

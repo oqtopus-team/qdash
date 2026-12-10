@@ -7,11 +7,27 @@ imports only the configuration tree layer.
 
 from __future__ import annotations
 
-from typing import Final
+from typing import TYPE_CHECKING, Any, Final
 
 from qdash.plugin_sdk import BackendManifest
 from qdash_qubex.config.mux_mapping import qubex_mux_mapping_errors
+from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+    from pathlib import Path
+
+
+def _apply_qubex_parameter_yaml(
+    params_dir: Path,
+    qid: str,
+    label: str,
+    parameters: dict[str, Any],
+) -> AbstractContextManager[None]:
+    """Write ``parameters`` to the Qubex params YAML with the workflow worker's locks."""
+    return YamlParamsUpdater(params_dir=params_dir, label=label).applied(qid, parameters)
+
 
 MANIFEST: Final = BackendManifest(
     name="qubex",
@@ -27,6 +43,8 @@ MANIFEST: Final = BackendManifest(
     ),
     config_tree_resolver=resolve_qubex_config_dir,
     wiring_path_resolver=qubex_wiring_path,
+    parameter_yaml_file_names_resolver=resolve_param_yaml_file_names,
+    parameter_yaml_applier=_apply_qubex_parameter_yaml,
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 

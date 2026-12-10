@@ -262,6 +262,38 @@ def test_custom_resolvers_locate_a_plugin_config_tree(tmp_path: Path) -> None:
     assert manifest.wiring_path("chip-1") == tmp_path / "chip-1/wiring.yaml"
 
 
+def test_qubex_maps_and_writes_params_yaml(tmp_path: Path) -> None:
+    from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
+
+    parameters = {"readout_frequency": {"value": 10.5, "unit": "GHz"}, "unmapped": {"value": 1}}
+    params_dir = tmp_path / "params"
+    params_dir.mkdir()
+    path = params_dir / "readout_frequency.yaml"
+    path.write_text("data:\n  Q04: 9.0\n")
+
+    names = QUBEX.resolve_parameter_yaml_file_names(parameters)
+    with QUBEX.apply_parameter_yaml_update(params_dir, "4", "Q04", parameters):
+        pass
+
+    assert names == resolve_param_yaml_file_names(parameters) == {"readout_frequency.yaml"}
+    assert "Q04: 10.5" in path.read_text()
+
+
+@pytest.mark.parametrize("manifest", [QUBEX_EMULATOR, BackendManifest(name="my_backend")])
+def test_backends_without_yaml_sync_leave_params_yaml_alone(
+    manifest: BackendManifest, tmp_path: Path
+) -> None:
+    parameters = {"readout_frequency": {"value": 10.5, "unit": "GHz"}}
+    path = tmp_path / "readout_frequency.yaml"
+    path.write_text("data:\n  Q04: 9.0\n")
+
+    with manifest.apply_parameter_yaml_update(tmp_path, "4", "Q04", parameters):
+        pass
+
+    assert manifest.resolve_parameter_yaml_file_names(parameters) == set()
+    assert path.read_text() == "data:\n  Q04: 9.0\n"
+
+
 def test_tree_backends_resolve_the_qubex_config_tree() -> None:
     from qdash_qubex.config.paths import resolve_qubex_config_dir
 

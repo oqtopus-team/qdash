@@ -19,8 +19,6 @@ from qdash.common.infrastructure.config_github import (
     push_config_files,
 )
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
-from qdash_qubex.config.paths import QUBEX_CONFIG_BASE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,11 +28,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _params_directory(chip_id: str) -> Path:
-    """Return the chip's qubex-config params directory, rejecting unsafe chip IDs."""
+def _params_directory(config_base: Path, chip_id: str) -> Path:
+    """Return the chip's params directory in the configuration tree, rejecting unsafe IDs."""
     if not re.fullmatch(r"[a-zA-Z0-9_-]+", chip_id):
         raise ValueError("Invalid chip ID")
-    return QUBEX_CONFIG_BASE / chip_id / "params"
+    return config_base / chip_id / "params"
 
 
 class CalibrationGitHubService:
@@ -44,17 +42,18 @@ class CalibrationGitHubService:
         sync = CalibrationGitHubSync()
         try:
             settings = config_github_settings()
-            if (
-                settings.get("enabled", True) is not True
-                or not get_backend_manifest(get_default_backend()).parameter_yaml_sync
-            ):
+            manifest = get_backend_manifest(get_default_backend())
+            if settings.get("enabled", True) is not True or not manifest.parameter_yaml_sync:
+                return sync
+            config_base = manifest.config_tree_base()
+            if config_base is None:
                 return sync
             if not config_github_credentials_available():
                 return sync
-            names = sorted(resolve_param_yaml_file_names(result.output_parameters))
+            names = sorted(manifest.resolve_parameter_yaml_file_names(result.output_parameters))
             if not names:
                 return sync
-            directory = _params_directory(result.chip_id)
+            directory = _params_directory(config_base, result.chip_id)
             # Serialize publication and hold the same file locks as YAML writers.
             # Retries deliberately publish current accepted files, never old values.
             with FileLock(directory / ".github-sync.lock", timeout=10), ExitStack() as stack:

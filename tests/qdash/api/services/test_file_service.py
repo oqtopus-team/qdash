@@ -8,6 +8,11 @@ from typing import Any
 import pytest
 from git import Repo
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.lib.errors import AppError, OperationFailedError, ValidationError
 from qdash.api.services.file_service import FileService
 from qdash.common.config.loader import ConfigLoader
@@ -87,6 +92,38 @@ def test_falls_back_to_repo_local_config_path_when_container_path_is_missing(
     service = FileService()
 
     assert service._base_path == (Path.cwd() / "config/qubex-config").resolve()
+
+
+def test_database_only_backend_serves_the_config_path_mount(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+
+    assert FileService()._base_path == tmp_path.resolve()
+
+
+def test_database_only_backend_falls_back_to_the_repo_local_mount(monkeypatch) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.delenv("CONFIG_PATH", raising=False)
+    monkeypatch.chdir(Path(__file__).parents[4])
+    monkeypatch.setattr(
+        "qdash.api.services.file_service._MOUNTED_CONFIG_TREE", Path("/missing/qubex-config")
+    )
+
+    assert FileService()._base_path == (Path.cwd() / "config/qubex-config").resolve()
+
+
+def test_defaults_to_the_tree_a_custom_backend_manifest_resolves(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "ignored"))
+    register_backend_manifest(
+        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: tmp_path)
+    )
+    try:
+        assert FileService()._base_path == tmp_path
+    finally:
+        clear_backend_manifest_cache()
 
 
 def test_explicit_config_base_path_takes_precedence(monkeypatch, tmp_path: Path) -> None:
