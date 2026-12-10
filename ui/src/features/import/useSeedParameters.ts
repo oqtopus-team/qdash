@@ -10,6 +10,7 @@ import type { SeedImportSource } from "@/schemas";
 
 import {
   calibrationValue,
+  normalizeImportValue,
   parseImportValue,
   valuesEqual,
   type CompareData,
@@ -324,7 +325,9 @@ export function useSeedParameters() {
             const paramSelected = selectedQubits[paramName];
             if (!paramSelected || !paramSelected.has(qid)) return;
           }
-          const value = edited ? parseImportValue(editedRaw) : qubitData.yaml_value;
+          const value = edited
+            ? parseImportValue(editedRaw)
+            : normalizeImportValue(qubitData.yaml_value);
           if (value === null) return;
           entries.push({
             parameterName: paramName,

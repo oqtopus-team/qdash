@@ -326,6 +326,76 @@ class TestSeedImportServiceImportFromManual:
         assert result.imported_count == 1  # Only Q0
         assert result.skipped_count == 2  # Q0-Q1 and Q1-Q2
 
+    @pytest.mark.parametrize(
+        "invalid_value",
+        [
+            "8,2655",
+            "5.0",
+            True,
+            float("nan"),
+            float("inf"),
+            10**400,
+            {"value": "8,2655", "unit": "GHz"},
+            {"value": False, "unit": "GHz"},
+        ],
+    )
+    def test_import_from_manual_rejects_non_numeric_values(self, service, mock_deps, invalid_value):
+        """Invalid values fail the whole request before any provenance or qubit write."""
+        request = SeedImportRequest(
+            chip_id="chip001",
+            source=SeedImportSource.MANUAL,
+            manual_data={"control_frequency": {"Q0": 5.0, "Q1": invalid_value}},
+        )
+
+        with pytest.raises(ValueError, match=r"control_frequency.*'Q1'.*finite number"):
+            service._import_from_manual(request, "project-001", "user001")
+
+        mock_deps["activity"].return_value.create_activity.assert_not_called()
+        mock_deps["qubit_doc"].find_one.assert_not_called()
+        mock_deps["qubit_doc"].assert_not_called()
+
+    def test_import_from_manual_rejects_dict_without_value(self, service, mock_deps):
+        """A dict entry must carry a 'value' key instead of being stored as-is."""
+        request = SeedImportRequest(
+            chip_id="chip001",
+            source=SeedImportSource.MANUAL,
+            manual_data={"control_frequency": {"Q0": {"unit": "GHz"}}},
+        )
+
+        with pytest.raises(ValueError, match=r"Missing 'value'.*control_frequency.*'Q0'"):
+            service._import_from_manual(request, "project-001", "user001")
+
+        mock_deps["activity"].return_value.create_activity.assert_not_called()
+        mock_deps["qubit_doc"].find_one.assert_not_called()
+
+    def test_import_from_manual_skips_dict_with_null_value(self, service, mock_deps):
+        """An explicit null value inside a dict is skipped like a bare null."""
+        request = SeedImportRequest(
+            chip_id="chip001",
+            source=SeedImportSource.MANUAL,
+            manual_data={"control_frequency": {"Q0": 5, "Q1": {"value": None, "unit": "GHz"}}},
+        )
+
+        result = service._import_from_manual(request, "project-001", "user001")
+
+        assert result.imported_count == 1
+        assert result.skipped_count == 1
+
+    def test_import_from_manual_ignores_invalid_values_outside_import_scope(
+        self, service, mock_deps
+    ):
+        """Entries filtered out by qids or the coupling rule are not validated."""
+        request = SeedImportRequest(
+            chip_id="chip001",
+            source=SeedImportSource.MANUAL,
+            manual_data={"control_amplitude": {"Q0": 97.0, "Q1": "bad", "Q0-Q1": "bad"}},
+            qids=["Q0"],
+        )
+
+        result = service._import_from_manual(request, "project-001", "user001")
+
+        assert result.imported_count == 1
+
 
 class TestSeedImportServiceImportFromQubex:
     """Tests for _import_from_qubex method."""
