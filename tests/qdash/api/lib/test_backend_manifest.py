@@ -80,6 +80,18 @@ def test_emulator_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> N
     assert manifest.validate_mux_mapping(_REORDERED) == []
 
 
+def test_only_the_emulator_publishes_a_config_preset() -> None:
+    from qdash_qubex_emulator import device
+
+    [preset] = QUBEX_EMULATOR.config_presets
+    assert preset.preset_id == "qubex_emulator"
+    assert preset.deployment_backend == "qubex_emulator"
+    assert preset.topology_id == device.EMULATOR_DEVICE_TOPOLOGY_ID
+    assert preset.n_qubits == device.EMULATOR_DEVICE_QUBITS
+    assert preset.mux_count == device.EMULATOR_DEVICE_MUXES
+    assert QUBEX.config_presets == ()
+
+
 def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
 

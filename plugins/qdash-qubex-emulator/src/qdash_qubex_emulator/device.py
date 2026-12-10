@@ -1,10 +1,10 @@
 """The virtual device simulated by the ``qubex_emulator`` backend.
 
-The backend's simulator (``QubexEmulatorExperiment``) and the ``qubex_emulator`` chip setup
-preset of the API's chip configuration scaffolder describe the same 16-qubit, 4-MUX device.
-Both read its values from this module so the configuration a preset writes always names the
-device the simulator runs. The module is pure Python, so the API imports it without the
-simulator or the workflow.
+The backend's simulator (``QubexEmulatorExperiment``) and the ``qubex_emulator`` configuration
+preset that :mod:`qdash_qubex_emulator.manifest` publishes describe the same 16-qubit, 4-MUX
+device. Both read its values from this module so the configuration a preset writes always names
+the device the simulator runs. The module is pure Python, so the API loads the manifest without
+the simulator or the workflow.
 
 Per-qubit values are a pattern of ``EMULATOR_DEVICE_PATTERN_LENGTH`` entries indexed by physical
 qubit number: qubit ``n`` takes entry ``n % EMULATOR_DEVICE_PATTERN_LENGTH``, so the four qubits of
