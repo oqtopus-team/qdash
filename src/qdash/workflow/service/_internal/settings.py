@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import override
 
 from qdash.common.execution_resources import ExecutionResourceScope
+from qdash.common.infrastructure.config_github import config_github_settings, configured_branch
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
@@ -98,19 +99,12 @@ class GitHubPolicy(BaseModel):
         whose ``supports_config_sync()`` holds reads and writes the configuration
         repository, so every other backend, such as ``qubex_emulator``, gets :meth:`disabled`.
         """
-        from qdash.common.config.loader import ConfigLoader
-
-        github_settings = ConfigLoader.load_workflow().get("github") or {}
-        if not isinstance(github_settings, dict):
-            raise ValueError("workflow.github must be a mapping")  # noqa: TRY004  # invalid config value, like the branch check
+        github_settings = config_github_settings()
         if github_settings.get("enabled", True) is not True:
             return cls.disabled()
         if not backend_class(backend_name).supports_config_sync():
             return cls.disabled()
-        branch = github_settings.get("branch", "main")
-        if not isinstance(branch, str) or not branch:
-            raise ValueError("workflow.github.branch must be a non-empty string")
-        return cls.pull_and_push(branch=branch)
+        return cls.pull_and_push(branch=configured_branch(github_settings))
 
 
 class ReservationScope(BaseModel):
