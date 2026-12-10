@@ -32,12 +32,12 @@ def test_load_settings_expands_environment_variables(monkeypatch, tmp_path):
     ConfigLoader.clear_cache()
 
 
-def test_load_backend_reads_app_yaml(monkeypatch, tmp_path):
-    _write_yaml(tmp_path / "app" / "backend.yaml", "default_backend: qubex_emulator\n")
+def test_load_plugins_reads_app_yaml(monkeypatch, tmp_path):
+    _write_yaml(tmp_path / "app" / "plugins.yaml", "default_backend: qubex_emulator\n")
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path)
     ConfigLoader.clear_cache()
 
-    assert ConfigLoader.load_backend() == {"default_backend": "qubex_emulator"}
+    assert ConfigLoader.load_plugins() == {"default_backend": "qubex_emulator"}
 
     ConfigLoader.clear_cache()
 

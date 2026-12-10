@@ -38,7 +38,7 @@ from qdash.api.services.manual_round_checks import (
     check_rounds,
     load_chip_round_model,
 )
-from qdash.common.config.backend import (
+from qdash.common.config.plugins import (
     get_available_backends,
     get_default_backend,
     get_tasks,

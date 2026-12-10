@@ -2,8 +2,8 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.config.backend import get_backend_options
 from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.common.config.plugins import get_backend_options
 from qdash.plugin_sdk import BackendSessionConfig, BaseBackend, RunParameterModel, TaskTypes
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
@@ -44,7 +44,7 @@ def build_session_config(config: "CalibConfig", task_manager_id: str) -> Backend
     """Build the backend session config for a calibration execution.
 
     ``backend_options`` starts from the backend's deployment-level ``options``
-    in ``config/app/backend.yaml``; keys in ``config.backend_options`` override
+    in ``config/app/plugins.yaml``; keys in ``config.backend_options`` override
     them. The key is omitted when the merged options are empty.
     """
     note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
@@ -71,7 +71,7 @@ def build_session_config(config: "CalibConfig", task_manager_id: str) -> Backend
 
 
 def merge_backend_options(backend: str, options: Mapping[str, Any] | None) -> dict[str, Any]:
-    """Merge ``options`` over the backend's deployment-level ``backend.yaml`` options.
+    """Merge ``options`` over the backend's deployment-level ``plugins.yaml`` options.
 
     Top-level keys in ``options`` win. The result is a new dict, so neither
     ``options`` nor the cached configuration is mutated.
@@ -109,7 +109,7 @@ def create_backend(
     declare a ``mux_mapping`` parameter. The Qubex backend rejects a mapping it
     cannot drive (see ``QubexBackend.ensure_mux_mapping_compatible``).
 
-    The backend's ``options`` from ``config/app/backend.yaml`` become defaults
+    The backend's ``options`` from ``config/app/plugins.yaml`` become defaults
     for ``config["backend_options"]``; the key is omitted when both are empty.
     ``config`` itself is never mutated.
     """

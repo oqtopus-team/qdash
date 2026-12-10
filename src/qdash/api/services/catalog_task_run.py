@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException, status
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
-from qdash.common.config.backend import (
+from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
+from qdash.common.config.plugins import (
     get_available_backends,
     get_default_backend,
     is_task_available,
 )
-from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk import compatible_value_type
 
 if TYPE_CHECKING:

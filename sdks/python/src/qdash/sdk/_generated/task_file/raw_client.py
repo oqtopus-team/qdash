@@ -113,7 +113,7 @@ class RawTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[BackendConfigResponse]:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -327,7 +327,7 @@ class AsyncRawTaskFileClient:
         self, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[BackendConfigResponse]:
         """
-        Get backend configuration from config/app/backend.yaml.
+        Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------

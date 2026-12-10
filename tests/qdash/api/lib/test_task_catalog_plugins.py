@@ -19,8 +19,8 @@ from qdash.api.lib.task_catalog.plugins import (
     plugin_task_sources,
     resolve_module_source,
 )
-from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -30,7 +30,7 @@ PREFIX = "qdash_catalog_plugin_probe"
 
 
 class PluginEnv:
-    """A private ``backend.yaml``, import root, and entry point list for one test."""
+    """A private ``plugins.yaml``, import root, and entry point list for one test."""
 
     def __init__(self, root: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.root = root
@@ -44,8 +44,8 @@ class PluginEnv:
         importlib.invalidate_caches()
         return path
 
-    def backend_yaml(self, content: str) -> None:
-        (self.config_dir / "backend.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
+    def plugins_yaml(self, content: str) -> None:
+        (self.config_dir / "plugins.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
         clear_cache()
 
     def entry_points(self, specs: list[tuple[str, str]]) -> None:
@@ -145,7 +145,7 @@ def test_sources_follow_task_modules_then_entry_points(plugin_env: PluginEnv) ->
     plugin_env.write(f"{PREFIX}/__init__.py")
     plugin_env.write(f"{PREFIX}/configured.py")
     plugin_env.write(f"{PREFIX}/entry/__init__.py")
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:
@@ -173,7 +173,7 @@ def test_invalid_and_missing_sources_are_skipped_with_a_warning(
     plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
 ) -> None:
     plugin_env.write(f"{PREFIX}_ok.py")
-    plugin_env.backend_yaml(
+    plugin_env.plugins_yaml(
         f"""
         backends:
           lab:

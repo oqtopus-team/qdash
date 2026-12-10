@@ -13,7 +13,7 @@ from typing_extensions import override
 import qdash_qubex.tasks as qubex_tasks
 from qdash.analysis.spectroscopy import QubitFrequencyWindowResult, ResonatorCandidate
 from qdash.api.lib.task_catalog import load_builtin_task_catalog
-from qdash.common.config.backend import get_tasks
+from qdash.common.config.plugins import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
 from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalog
-from qdash.common.config.backend import get_tasks
+from qdash.common.config.plugins import get_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -123,7 +123,7 @@ def inherit_configured_tasks(discovered: dict[str, dict[str, TaskInfo]]) -> None
     Raises
     ------
     TaskCatalogError
-        If ``backend.yaml`` lists a qubex_emulator task that no qubex source defines.
+        If ``plugins.yaml`` lists a qubex_emulator task that no qubex source defines.
 
     """
     inherited_tasks = discovered.get(INHERITED_BACKEND, {})
@@ -134,7 +134,7 @@ def inherit_configured_tasks(discovered: dict[str, dict[str, TaskInfo]]) -> None
         inherited = inherited_tasks.get(task_name)
         if inherited is None:
             raise TaskCatalogError(
-                f"backend.yaml lists '{task_name}' for the {INHERITING_BACKEND} backend, "
+                f"plugins.yaml lists '{task_name}' for the {INHERITING_BACKEND} backend, "
                 f"but no {INHERITED_BACKEND} task defines it"
             )
         inheriting_tasks[task_name] = inherited.model_copy(deep=True)

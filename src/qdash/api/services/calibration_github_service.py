@@ -11,8 +11,8 @@ from filelock import FileLock
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import CalibrationGitHubSync
-from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import get_default_backend
 from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     push_config_files,

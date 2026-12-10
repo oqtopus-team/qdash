@@ -12,8 +12,8 @@ import plotly.graph_objects as go
 import pytest
 import qubex.contrib
 
-from qdash.common.config.backend import is_task_available
 from qdash.common.config.metrics import load_metrics_config
+from qdash.common.config.plugins import is_task_available
 from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
 from qdash_qubex.tasks.measurement.check_gef_relaxation import (
     CheckGEFRelaxation,

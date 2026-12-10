@@ -147,7 +147,7 @@ export class TaskFileClient {
     }
 
     /**
-     * Get backend configuration from config/app/backend.yaml.
+     * Get backend configuration from config/app/plugins.yaml.
      *
      * Returns
      * -------

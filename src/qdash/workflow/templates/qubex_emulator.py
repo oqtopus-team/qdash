@@ -56,7 +56,7 @@ from qdash.calibration import (
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 # Tasks the template runs when none are given; every name is listed for the qubex_emulator backend in
-# config/app/backend.yaml and resolves its inputs from the tasks before it.
+# config/app/plugins.yaml and resolves its inputs from the tasks before it.
 QUBEX_EMULATOR_CALIBRATION_TASKS: list[TaskCall] = [
     TaskCall(name="QubexEmulatorBringUp"),
     TaskCall(name="CheckChevron"),
@@ -107,7 +107,7 @@ def qubex_emulator_calibration(
         tasks: Task calls to run, e.g. [TaskCall(name="CheckRabi")]; flow runs pass
             [{"name": "CheckRabi"}]. Default: QUBEX_EMULATOR_CALIBRATION_TASKS.
         backend_name: Backend to use ("qubex_emulator" for testing, "qubex" for production,
-                      None for default from config/app/backend.yaml)
+                      None for default from config/app/plugins.yaml)
         tags: Flow tags
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
@@ -137,7 +137,7 @@ def qubex_emulator_calibration(
     ]
 
     # The backend is part of the execution context; the default comes from
-    # config/app/backend.yaml.
+    # config/app/plugins.yaml.
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)
     session = CalibrationSession.from_context(context)
     return session.run(targets=targets, steps=steps, tags=tags)

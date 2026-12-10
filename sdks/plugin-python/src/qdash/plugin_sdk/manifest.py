@@ -21,7 +21,7 @@ class BackendManifest:
     """The API-side behavior of one backend.
 
     Attributes:
-        name: Backend name as configured in ``backend.yaml``.
+        name: Backend name as configured in ``plugins.yaml``.
         label: Name used in messages; defaults to ``name``.
         config_tree: Chips have a ``<chip_id>/`` directory in the configuration tree
             (``config/``, ``params/``) that QDash scaffolds, lists, and imports seeds from.

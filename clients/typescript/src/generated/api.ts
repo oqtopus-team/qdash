@@ -3149,7 +3149,7 @@ const getTaskEvaluationPrompts = (
  *     The task service instance.
  * backend : str | None
  *     The backend name. Omitted means the configured default backend
- *     (``DEFAULT_BACKEND`` or ``backend.yaml``). Task knowledge is not
+ *     (``DEFAULT_BACKEND`` or ``plugins.yaml``). Task knowledge is not
  *     backend-specific, so the value does not change the response.
  *
  * Returns
@@ -3204,7 +3204,7 @@ const listTaskFileBackends = (
     }
 
 /**
- * Get backend configuration from config/app/backend.yaml.
+ * Get backend configuration from config/app/plugins.yaml.
  *
  * Returns
  * -------

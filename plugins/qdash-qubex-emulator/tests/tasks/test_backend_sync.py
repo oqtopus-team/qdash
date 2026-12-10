@@ -1,7 +1,7 @@
 """The ``qubex_emulator`` backend stays in step with the qubex task set.
 
 The backend runs the qubex task implementations on a simulator. These tests fail when
-``config/app/backend.yaml`` lists an emulator task that qubex no longer defines, when a stale
+``config/app/plugins.yaml`` lists an emulator task that qubex no longer defines, when a stale
 emulator implementation shadows a qubex task, or when the default emulator calibration chain
 can no longer resolve the inputs its tasks require from the tasks before them.
 """
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.common.config.backend import get_tasks
+from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded
 from qdash.workflow.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS

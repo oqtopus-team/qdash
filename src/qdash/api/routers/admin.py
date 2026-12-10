@@ -59,7 +59,7 @@ def reload_config_caches(
             "agent/config.yaml",
             "agent/chat.yaml",
             "agent/evaluation.yaml",
-            "app/backend.yaml",
+            "app/plugins.yaml",
             "app/workflow.yaml",
         ]
     )

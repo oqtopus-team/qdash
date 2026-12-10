@@ -1,18 +1,5 @@
 """Common utilities shared between API and Workflow modules."""
 
-from qdash.common.config.backend import (
-    BackendConfig,
-    BackendDefinition,
-    get_available_backends,
-    get_default_backend,
-    get_task_category,
-    get_tasks,
-    is_task_available,
-    load_backend_config,
-)
-from qdash.common.config.backend import (
-    clear_cache as clear_backend_cache,
-)
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
@@ -21,6 +8,19 @@ from qdash.common.config.paths import (
     SERVICE_DIR,
     TEMPLATES_DIR,
     WORKFLOW_DIR,
+)
+from qdash.common.config.plugins import (
+    BackendDefinition,
+    PluginsConfig,
+    get_available_backends,
+    get_default_backend,
+    get_task_category,
+    get_tasks,
+    is_task_available,
+    load_plugins_config,
+)
+from qdash.common.config.plugins import (
+    clear_cache as clear_plugins_cache,
 )
 
 __all__ = [
@@ -31,16 +31,16 @@ __all__ = [
     "SERVICE_DIR",
     "TEMPLATES_DIR",
     "WORKFLOW_DIR",
-    # Backend config
-    "BackendConfig",
+    # Plugin config
     "BackendDefinition",
     # Config loader
     "ConfigLoader",
-    "clear_backend_cache",
+    "PluginsConfig",
+    "clear_plugins_cache",
     "get_available_backends",
     "get_default_backend",
     "get_task_category",
     "get_tasks",
     "is_task_available",
-    "load_backend_config",
+    "load_plugins_config",
 ]

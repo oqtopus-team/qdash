@@ -19,7 +19,7 @@
 #
 # The one emulator-only task, QubexEmulatorBringUp, seeds a fresh project with the
 # simulator's device parameters. The emulator task set is the `qubex_emulator` section of
-# backend.yaml.
+# plugins.yaml.
 
 # =============================================================================
 # UI Settings

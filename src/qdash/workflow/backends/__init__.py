@@ -39,8 +39,8 @@ create_backend
 register_backend / available_backends / backend_class (``backends/registry.py``)
     Contract-validated registry; QDash core builds in no backend. A backend comes
     from a ``qdash.backends`` entry point of an installed package (such as
-    ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/backend.yaml``.
-    An explicit ``adapter`` replaces an entry point; a ``backend.yaml`` entry for a
+    ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/plugins.yaml``.
+    An explicit ``adapter`` replaces an entry point; a ``plugins.yaml`` entry for a
     backend an entry point already provides may omit it. In process,
     ``register_backend()`` enables a backend under any name.
     ``backend_class()`` returns the class whose class-level hooks describe a
@@ -96,7 +96,7 @@ Adding a New Backend
 1. Implement the ``BaseBackend`` interface in an importable module and override
    the hooks it needs. Its constructor (or a factory function) takes the session
    config mapping.
-2. Enable it under its name in ``config/app/backend.yaml``; no packaging or
+2. Enable it under its name in ``config/app/plugins.yaml``; no packaging or
    change to QDash is needed::
 
        backends:

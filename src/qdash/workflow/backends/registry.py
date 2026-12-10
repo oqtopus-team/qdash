@@ -11,9 +11,9 @@ The sources, in increasing precedence, are:
    The workspace plugins shipped with QDash provide their backends this way.
    Two entry points may not claim the same name.
 2. An explicit ``adapter`` under ``backends.<name>`` in
-   ``config/app/backend.yaml``, or an in-process :func:`register_backend`
+   ``config/app/plugins.yaml``, or an in-process :func:`register_backend`
    call. Either replaces an entry point of the same name, so a deployment can
-   always override an installed package. ``backend.yaml`` and
+   always override an installed package. ``plugins.yaml`` and
    :func:`register_backend` must not claim the same name.
 
 Entry point and adapter values are parsed when the backends are listed, but
@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
 
-from qdash.common.config.backend import get_default_backend, load_backend_config
+from qdash.common.config.plugins import get_default_backend, load_plugins_config
 from qdash.plugin_sdk import BaseBackend
 
 if TYPE_CHECKING:
@@ -169,7 +169,7 @@ def validate_backend_target(name: str, target: object) -> _CheckedTarget:
 def register_backend(name: str, target: BackendFactory, *, overwrite: bool = False) -> None:
     """Register a backend under ``name`` for this process.
 
-    Deployments enable a backend with an ``adapter`` in ``config/app/backend.yaml``
+    Deployments enable a backend with an ``adapter`` in ``config/app/plugins.yaml``
     or by installing a package with a ``qdash.backends`` entry point; this is for
     tests and code that embeds QDash. A registration replaces an entry point of
     the same name, and an existing registration is replaced only with
@@ -185,10 +185,10 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
 
 
 def _configured_adapters() -> dict[str, str]:
-    """Return the ``adapter`` of each ``backend.yaml`` entry that sets one."""
+    """Return the ``adapter`` of each ``plugins.yaml`` entry that sets one."""
     return {
         name: definition.adapter
-        for name, definition in load_backend_config().backends.items()
+        for name, definition in load_plugins_config().backends.items()
         if definition.adapter is not None
     }
 
@@ -237,7 +237,7 @@ def _entry_point_sources() -> dict[str, _BackendSource]:
 def _backend_sources() -> dict[str, _BackendSource]:
     """Collect every backend source, rejecting conflicting names.
 
-    ``backend.yaml`` adapters and ``register_backend()`` targets replace
+    ``plugins.yaml`` adapters and ``register_backend()`` targets replace
     ``qdash.backends`` entry points, and must not claim the same name as each
     other. Adapters are parsed here but imported only when their backend is
     created.
@@ -251,7 +251,7 @@ def _backend_sources() -> dict[str, _BackendSource]:
         )
     for name, adapter in _configured_adapters().items():
         validate_backend_name(name)
-        origin = f"backend.yaml adapter {adapter!r}"
+        origin = f"plugins.yaml adapter {adapter!r}"
         source = _adapter_source(name, adapter, origin)
         if name in registered:
             msg = f"Backend {name!r} {origin} conflicts with register_backend()"

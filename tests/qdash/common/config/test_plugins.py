@@ -1,0 +1,145 @@
+"""Tests for the ``plugins.yaml`` loader."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from typing import TYPE_CHECKING
+
+import pytest
+
+from qdash.common.config import plugins as plugins_config
+from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import PluginsConfig, clear_cache, load_plugins_config
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+WritePluginsYaml = Callable[[str], None]
+
+
+@pytest.fixture
+def write_plugins_yaml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[WritePluginsYaml]:
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path)
+
+    def write(content: str) -> None:
+        path = tmp_path / "app" / "plugins.yaml"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        plugins_config.clear_cache()
+
+    yield write
+    plugins_config.clear_cache()
+
+
+def test_options_are_parsed(write_plugins_yaml: WritePluginsYaml) -> None:
+    write_plugins_yaml(
+        "backends:\n"
+        "  lab:\n"
+        "    adapter: my_lab.backend:MyBackend\n"
+        "    options:\n"
+        "      rack: B\n"
+        "      limits:\n"
+        "        shots_cap: 1024\n"
+    )
+
+    assert plugins_config.get_backend_options("lab") == {
+        "rack": "B",
+        "limits": {"shots_cap": 1024},
+    }
+
+
+def test_options_default_to_empty(write_plugins_yaml: WritePluginsYaml) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    description: no options\n")
+
+    assert plugins_config.load_plugins_config().backends["lab"].options == {}
+    assert plugins_config.get_backend_options("lab") == {}
+
+
+def test_unknown_backend_has_no_options(write_plugins_yaml: WritePluginsYaml) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    options:\n      rack: B\n")
+
+    assert plugins_config.get_backend_options("missing") == {}
+
+
+def test_returned_options_do_not_alias_the_cached_config(
+    write_plugins_yaml: WritePluginsYaml,
+) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    options:\n      limits:\n        shots_cap: 1024\n")
+
+    options = plugins_config.get_backend_options("lab")
+    options["rack"] = "C"
+    options["limits"]["shots_cap"] = 1
+
+    assert plugins_config.get_backend_options("lab") == {"limits": {"shots_cap": 1024}}
+
+
+@pytest.fixture
+def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path)
+    clear_cache()
+    yield tmp_path
+    clear_cache()
+
+
+def test_task_modules_default_to_empty() -> None:
+    config = PluginsConfig(backends={"qubex": {"description": "hw"}})
+
+    assert config.backends["qubex"].task_modules == []
+    assert config.default_backend == "qubex"
+
+
+def test_task_modules_are_read_in_order_from_plugins_yaml(config_dir: Path) -> None:
+    path = config_dir / "app" / "plugins.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "backends:\n"
+        "  lab:\n"
+        "    adapter: my_lab.backend:LabBackend\n"
+        "    task_modules:\n"
+        "      - my_lab.tasks.one_qubit\n"
+        "      - my_lab.tasks.two_qubit\n",
+        encoding="utf-8",
+    )
+
+    definition = load_plugins_config().backends["lab"]
+
+    assert definition.adapter == "my_lab.backend:LabBackend"
+    assert definition.task_modules == ["my_lab.tasks.one_qubit", "my_lab.tasks.two_qubit"]
+
+
+def test_task_modules_must_be_a_list_of_strings(config_dir: Path) -> None:
+    path = config_dir / "app" / "plugins.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("backends:\n  lab:\n    task_modules: my_lab.tasks\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Invalid plugin configuration"):
+        load_plugins_config()
+
+
+def test_legacy_backend_yaml_without_plugins_yaml_raises(config_dir: Path) -> None:
+    legacy = config_dir / "app" / "backend.yaml"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("default_backend: qubex_emulator\n", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError, match=r"Rename 'config/app/backend\.yaml' to 'config/app/plugins\.yaml'"
+    ):
+        load_plugins_config()
+
+
+def test_plugins_yaml_wins_over_a_leftover_backend_yaml(config_dir: Path) -> None:
+    app = config_dir / "app"
+    app.mkdir(parents=True)
+    (app / "backend.yaml").write_text("default_backend: stale\n", encoding="utf-8")
+    (app / "plugins.yaml").write_text("default_backend: qubex_emulator\n", encoding="utf-8")
+
+    assert load_plugins_config().default_backend == "qubex_emulator"
+
+
+def test_missing_config_files_load_the_defaults(config_dir: Path) -> None:
+    config = load_plugins_config()
+
+    assert config.backends == {}
+    assert config.default_backend == "qubex"

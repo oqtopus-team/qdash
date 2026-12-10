@@ -6,7 +6,7 @@ when an operator configures them, each through its ``task_catalog.json`` if pres
 its sources, parsed statically and never imported:
 
 - ``CALIB_TASKS_PATH`` (or an explicit ``calibtasks_base_path``) replaces the built-in tasks.
-- The backend's plugin task modules, the ``task_modules`` of its ``backend.yaml`` entry and then
+- The backend's plugin task modules, the ``task_modules`` of its ``plugins.yaml`` entry and then
   its ``qdash.calibtasks`` entry points, are overlaid on the base tasks in that order. Their
   sources are located with ``qdash.api.lib.task_catalog.plugins`` without importing them, so
   the API needs none of a plugin's dependencies. A plugin source that cannot be found is
@@ -53,19 +53,19 @@ from qdash.api.schemas.task_file import (
     TaskFileSettings,
     TaskInfo,
 )
-from qdash.common.config.backend import (
-    BackendConfig,
-    get_default_backend,
-    get_task_category,
-    get_task_groups,
-    get_tasks,
-    load_backend_config,
-)
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.path_resolver import (
     is_extension_module_name,
     resolve_custom_calibtasks_path,
     resolve_extra_calibtasks_paths,
+)
+from qdash.common.config.plugins import (
+    PluginsConfig,
+    get_default_backend,
+    get_task_category,
+    get_task_groups,
+    get_tasks,
+    load_plugins_config,
 )
 
 if TYPE_CHECKING:
@@ -81,16 +81,16 @@ class CatalogUnavailableError(ValueError):
 
 
 def _fallback_default_backend() -> str:
-    """The default backend when ``backend.yaml`` cannot be loaded.
+    """The default backend when ``plugins.yaml`` cannot be loaded.
 
     ``DEFAULT_BACKEND`` still wins because ``get_default_backend`` reads it
     before the file; only when the file is the failing source does the
-    built-in ``BackendConfig`` default apply.
+    built-in ``PluginsConfig`` default apply.
     """
     try:
         return get_default_backend()
     except Exception:
-        return BackendConfig().default_backend
+        return PluginsConfig().default_backend
 
 
 def _catalog_backend_tasks(catalog: TaskCatalog, backend: str) -> list[TaskInfo]:
@@ -231,7 +231,7 @@ class TaskFileService:
         )
 
     def get_backend_config(self) -> BackendConfigResponse:
-        """Get backend configuration from config/app/backend.yaml.
+        """Get backend configuration from config/app/plugins.yaml.
 
         Returns
         -------
@@ -240,7 +240,7 @@ class TaskFileService:
 
         """
         try:
-            config = load_backend_config()
+            config = load_plugins_config()
             default_backend = get_default_backend()
             return BackendConfigResponse(
                 default_backend=default_backend,
@@ -269,7 +269,7 @@ class TaskFileService:
         sort_order : str | None
             Sort order for tasks.
         enabled_only : bool
-            If True, only return tasks enabled in config/app/backend.yaml.
+            If True, only return tasks enabled in config/app/plugins.yaml.
 
         Returns
         -------

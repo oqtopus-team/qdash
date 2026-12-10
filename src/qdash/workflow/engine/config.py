@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.config.backend import get_default_backend
+from qdash.common.config.plugins import get_default_backend
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.paths import get_path_resolver
 
@@ -26,7 +26,7 @@ class CalibConfig:
         execution_id: Unique execution identifier (e.g., "20240101-001")
         backend_name: Backend name: 'qubex', 'qubex_emulator', or a registered plugin backend.
             Omitted means the configured default backend, resolved when the
-            config is created (``DEFAULT_BACKEND`` or ``backend.yaml``).
+            config is created (``DEFAULT_BACKEND`` or ``plugins.yaml``).
         flow_name: Flow name for display
         tags: Tags for categorization
         note: Additional notes
@@ -41,7 +41,7 @@ class CalibConfig:
         backend_options: Backend-specific session settings. They reach the
             backend as ``backend_options`` in its session config, merged over
             the backend's deployment-level ``options`` in
-            ``config/app/backend.yaml``; top-level keys here override those
+            ``config/app/plugins.yaml``; top-level keys here override those
             defaults
         task_parameters: Task-scoped run parameters, input overrides, and
             ``update_calibration_parameters`` in the canonical form of

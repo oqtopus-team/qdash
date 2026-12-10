@@ -54,7 +54,8 @@ name, so rename it wherever the deployment configures it before you update:
 | Setting | Before | After |
 | --- | --- | --- |
 | `DEFAULT_BACKEND` in `.env` | `fake` | `qubex_emulator` |
-| Backend section in `config/app/backend.yaml` | `fake:` | `qubex_emulator:` |
+| Backend configuration file | `config/app/backend.yaml` | `config/app/plugins.yaml` |
+| Backend section in that file | `fake:` | `qubex_emulator:` |
 | Bring-up task in that section and in saved flows | `FakeBringUp` | `QubexEmulatorBringUp` |
 | Template function called by a saved flow | `fake_calibration` | `qubex_emulator_calibration` |
 | `backend_name` passed by a saved flow or client | `"fake"` | `"qubex_emulator"` |

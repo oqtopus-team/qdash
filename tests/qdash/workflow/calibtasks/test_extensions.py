@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from qdash.api.services.task_file_service import TaskFileService
-from qdash.common.config.backend import get_tasks
+from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions
 from qdash.workflow.calibtasks.extensions import (

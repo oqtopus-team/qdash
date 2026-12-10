@@ -49,8 +49,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
-from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import get_default_backend
 from qdash.common.utils.chip_id import CHIP_ID_PATTERN, RESERVED_CHIP_IDS, validate_chip_id
 from qdash_qubex_emulator import device as emulator_device
 

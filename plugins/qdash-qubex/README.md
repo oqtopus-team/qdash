@@ -21,7 +21,7 @@ The workflow image installs the `qubex` extra unless it is built with
 `--build-arg WORKFLOW_UV_EXTRAS=""`. That image still has `qdash-qubex` but not the Qubex library,
 so the `qubex` backend reports that Qubex is not installed when a run selects it.
 
-Installing the package registers the plugin through three entry points, so `config/app/backend.yaml`
+Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
 needs no `adapter` or `task_modules` entry for `qubex`:
 
 | Entry point group | Entry | Registers |
@@ -30,7 +30,7 @@ needs no `adapter` or `task_modules` entry for `qubex`:
 | `qdash.backends` | `qubex = "qdash_qubex.backend:QubexBackend"` | The `qubex` backend of the worker |
 | `qdash.calibtasks` | `qubex = "qdash_qubex.tasks"` | The Qubex calibration tasks |
 
-A `backend.yaml` written for an earlier QDash release may still set
+A `config/app/plugins.yaml` renamed from an earlier release's `backend.yaml` may still set
 `adapter: qdash.workflow.backends.qubex:QubexBackend`. That module no longer exists: delete the
 line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit entry.
 

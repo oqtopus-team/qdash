@@ -47,7 +47,7 @@ def _get_task_names_cached() -> tuple[str, ...]:
     Returns a tuple for cache compatibility.
     """
     from qdash.api.dependencies import get_task_file_service
-    from qdash.common.config.backend import get_default_backend
+    from qdash.common.config.plugins import get_default_backend
 
     try:
         default_backend = get_default_backend()

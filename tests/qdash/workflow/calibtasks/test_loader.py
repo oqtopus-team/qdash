@@ -241,9 +241,9 @@ def _task_source(class_name: str, task_name: str, backend: str, origin: str) -> 
 
 @pytest.fixture
 def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[types.SimpleNamespace]:
-    """Give a test its own ``backend.yaml``, plugin import root, and loader state."""
-    from qdash.common.config.backend import clear_cache
+    """Give a test its own ``plugins.yaml``, plugin import root, and loader state."""
     from qdash.common.config.loader import ConfigLoader
+    from qdash.common.config.plugins import clear_cache
 
     config_dir = tmp_path / "config"
     plugin_root = tmp_path / "site-packages"
@@ -264,7 +264,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
     clear_cache()
 
     def write_backend_yaml(content: str) -> None:
-        (config_dir / "app" / "backend.yaml").write_text(textwrap.dedent(content))
+        (config_dir / "app" / "plugins.yaml").write_text(textwrap.dedent(content))
         clear_cache()
 
     def write_module(dotted: str, source: str) -> None:
@@ -800,7 +800,7 @@ def test_plugin_backend_adapter_and_task_modules_run_without_qubex(tmp_path: Pat
     (package / "tasks.py").write_text(_PLUGIN_TASK)
     config_dir = tmp_path / "config"
     (config_dir / "app").mkdir(parents=True)
-    (config_dir / "app" / "backend.yaml").write_text(
+    (config_dir / "app" / "plugins.yaml").write_text(
         textwrap.dedent(
             """
             default_backend: lab

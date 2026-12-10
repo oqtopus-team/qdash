@@ -10,9 +10,9 @@ registers the tasks of the backend's task sources in this order:
    QDash core builds in no task package; the workspace plugins ``qdash-qubex`` and
    ``qdash-qubex-emulator`` provide the ``qubex`` and ``qubex_emulator`` backends and their
    tasks this way.
-2. The ``task_modules`` of the backend's ``backend.yaml`` entry, in the listed order.
+2. The ``task_modules`` of the backend's ``plugins.yaml`` entry, in the listed order.
 3. The other ``qdash.calibtasks`` entry points named after the backend, so a pip-installed
-   plugin provides tasks without a ``backend.yaml`` change.
+   plugin provides tasks without a ``plugins.yaml`` change.
 4. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories.
 
 A later source replaces a task of the same backend and name from an earlier one, so a site's
@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Final
 
-from qdash.common.config.backend import load_backend_config
+from qdash.common.config.plugins import load_plugins_config
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends.registry import is_dotted_identifier
 from qdash.workflow.calibtasks.extensions import TASK_LOAD_LOCK, load_custom_tasks
@@ -83,7 +83,7 @@ def validate_task_module(backend: str, module: str) -> str:
 
 
 def _configured_task_modules(backend: str) -> list[_TaskModule]:
-    definition = load_backend_config().backends.get(backend)
+    definition = load_plugins_config().backends.get(backend)
     if definition is None:
         return []
     return [

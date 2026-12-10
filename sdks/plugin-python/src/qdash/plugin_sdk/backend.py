@@ -1,7 +1,7 @@
 """The backend contract QDash executes calibration tasks through.
 
 A plugin backend subclasses :class:`BaseBackend` and registers through an ``adapter`` entry
-in QDash's ``config/app/backend.yaml``. Hooks whose arguments are QDash server objects
+in QDash's ``config/app/plugins.yaml``. Hooks whose arguments are QDash server objects
 (MUX mappings, execution configs, tasks, parameter file writers) type them as ``Any`` so
 this package imports without the QDash server.
 """
@@ -26,7 +26,7 @@ class BackendSessionConfig(TypedDict):
     ``muxes``, ``configuration_mode`` and ``backend_options`` are omitted, never
     set to ``None``, when the execution does not set them. ``backend_options``
     carries backend-specific settings: the backend's ``options`` from
-    ``config/app/backend.yaml``, with ``CalibConfig.backend_options`` keys
+    ``config/app/plugins.yaml``, with ``CalibConfig.backend_options`` keys
     overriding them. Backends read their config as a plain mapping, so callers outside
     an execution may pass any subset of these keys plus backend-specific ones
     such as ``config_dir`` or ``params_dir``.

@@ -1,4 +1,4 @@
-"""QDash finds the plugin through its entry points and ``backend.yaml``."""
+"""QDash finds the plugin through its entry points and ``plugins.yaml``."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import pytest
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.task_catalog import plugins
-from qdash.common.config.backend import clear_cache
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend
@@ -29,7 +29,7 @@ TASK_NAMES = {"CheckResonatorSpectroscopy", "CheckQubitSpectroscopy", "CheckRabi
 def qibocal_emulator_deployment(tmp_path, monkeypatch):
     app = tmp_path / "config" / "app"
     app.mkdir(parents=True)
-    (app / "backend.yaml").write_text(
+    (app / "plugins.yaml").write_text(
         textwrap.dedent(
             """
             default_backend: qubex
@@ -123,7 +123,7 @@ def test_the_package_declares_backend_and_task_entry_points():
 def test_the_backend_entry_point_builds_the_backend_without_an_adapter(tmp_path, monkeypatch):
     app = tmp_path / "config" / "app"
     app.mkdir(parents=True)
-    (app / "backend.yaml").write_text(
+    (app / "plugins.yaml").write_text(
         textwrap.dedent(
             """
             default_backend: qibocal_emulator
