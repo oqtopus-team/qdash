@@ -20,7 +20,7 @@ __all__ = [
     "parse_semver",
 ]
 
-PLUGIN_SDK_API_VERSION: Final[str] = "1.0.0"
+PLUGIN_SDK_API_VERSION: Final[str] = "1.1.0"
 """The ``MAJOR.MINOR.PATCH`` version of the plugin contract this package defines."""
 
 _SEMVER_PATTERN: Final = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")

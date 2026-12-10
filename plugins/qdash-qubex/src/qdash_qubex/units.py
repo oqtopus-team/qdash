@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.common.units.convert import convert_unit, require_finite_number, scaled_unit
-from qdash.plugin_sdk import FREQUENCY_UNITS, Unit
+from qdash.plugin_sdk import (
+    FREQUENCY_UNITS,
+    Unit,
+    convert_unit,
+    require_finite_number,
+    scaled_unit,
+)
 
 # Qubex ConfigLoader recognizes "us" and the micro sign (U+00B5), not Greek mu (U+03BC).
 _QUBEX_UNRECOGNIZED_FILE_UNITS: Final[frozenset[str]] = frozenset({"μs"})

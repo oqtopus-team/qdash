@@ -7,7 +7,15 @@ from typing import Any, Final
 
 import pint
 
-from qdash.plugin_sdk import FREQUENCY_UNITS, TIME_UNITS, Unit
+from qdash.plugin_sdk.units import Unit, require_finite_number, scaled_unit
+
+__all__ = [
+    "convert_unit",
+    "pint_unit_name",
+    "require_finite_number",
+    "scaled_unit",
+    "ureg",
+]
 
 ureg: Any = pint.UnitRegistry()
 """Shared registry; QDash count units are separate dimensions so they never convert to time."""
@@ -33,12 +41,6 @@ _PINT_REPLACEMENTS: Final[tuple[tuple[str, str], ...]] = (
     ("KHz", "kHz"),
 )
 
-# Case-insensitive spellings of the frequency and time units, as params files may write them.
-_SCALED_UNITS_BY_KEY: Final[dict[str, Unit]] = {
-    **{unit.value.lower(): unit for unit in FREQUENCY_UNITS | TIME_UNITS},
-    "us": Unit.us,
-    "µs": Unit.us,
-}
 # Logarithmic units convert only to themselves: QDash stores dB without saying whether it is
 # a power ratio (10 log10) or an amplitude ratio (20 log10), so a linear value is ambiguous.
 _LOGARITHMIC_PINT_UNITS: Final[frozenset[str]] = frozenset({"dB"})
@@ -69,20 +71,6 @@ def _scale(value: float, factor: float) -> float:
     return value * factor
 
 
-def require_finite_number(value: float) -> float:
-    """Return ``value`` as a float.
-
-    Raises:
-        ValueError: If ``value`` is a bool, not a number, or not finite.
-    """
-    # bool is an int subclass; True must not convert as 1.
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"Expected a finite number, got {value!r}")  # noqa: TRY004 - invalid value; callers expect ValueError
-    if not math.isfinite(value):
-        raise ValueError(f"Expected a finite number, got {value!r}")
-    return float(value)
-
-
 def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> float:
     """Convert ``value`` from ``from_unit`` to ``to_unit``.
 
@@ -108,11 +96,3 @@ def convert_unit(value: float, from_unit: Unit | str, to_unit: Unit | str) -> fl
     except (pint.errors.UndefinedUnitError, AttributeError, TypeError) as exc:
         raise ValueError(f"Unknown unit in {from_unit!r} -> {to_unit!r}: {exc}") from None
     return _scale(number, factor)
-
-
-def scaled_unit(unit: Unit | str) -> Unit | None:
-    """Return the frequency or time unit ``unit`` names, matching case-insensitively.
-
-    ``None`` means ``unit`` is neither a frequency nor a time unit.
-    """
-    return _SCALED_UNITS_BY_KEY.get(unit.strip().lower())

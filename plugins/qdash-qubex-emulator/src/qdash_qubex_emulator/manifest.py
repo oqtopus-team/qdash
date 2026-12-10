@@ -8,6 +8,7 @@ pure-Python device description in :mod:`qdash_qubex_emulator.device`.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Final
 
 from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, ConfigPreset
@@ -44,6 +45,15 @@ EMULATOR_PRESET: Final = ConfigPreset(
 )
 """The 16-qubit, 4-MUX virtual device the simulator runs, offered when a chip is created."""
 
+FLOW_TEMPLATES_DIR: Final = Path(__file__).resolve().parent / "templates"
+"""The emulator's flow templates and their ``templates.json`` index."""
+
+
+def flow_templates_dir() -> Path:
+    """Return the directory of the flow templates this backend contributes."""
+    return FLOW_TEMPLATES_DIR
+
+
 MANIFEST: Final = BackendManifest(
     name="qubex_emulator",
     label="Qubex emulator",
@@ -54,6 +64,7 @@ MANIFEST: Final = BackendManifest(
     wiring_path_resolver=qubex_wiring_path,
     config_presets=(EMULATOR_PRESET,),
     bundled_task_module="qdash_qubex_emulator.tasks",
+    flow_templates_dir_resolver=flow_templates_dir,
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex_emulator`` backend.
@@ -62,4 +73,4 @@ The simulator reads the same Qubex configuration tree as hardware, but its resul
 written back to the tree or published, and it drives any MUX layout.
 """
 
-__all__ = ["EMULATOR_PRESET", "MANIFEST"]
+__all__ = ["EMULATOR_PRESET", "FLOW_TEMPLATES_DIR", "MANIFEST", "flow_templates_dir"]

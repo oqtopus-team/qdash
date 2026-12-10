@@ -10,7 +10,15 @@ structural protocols of :mod:`qdash.plugin_sdk.protocols` and
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
-from typing import TYPE_CHECKING, Any, ClassVar, NotRequired, Protocol, TypedDict
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    NotRequired,
+    Protocol,
+    TypedDict,
+    runtime_checkable,
+)
 
 from qdash.plugin_sdk.params_updater import ParamsUpdater
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
@@ -95,6 +103,30 @@ class CalibrationDataProvider(Protocol):
 
     def get_coupling_calibration_data(self, qid: str) -> Mapping[str, Any]:
         """Stored calibration parameters of coupling ``qid``."""
+        ...
+
+
+class TaskResultParameters(TypedDict):
+    """The parameters a stored task result recorded.
+
+    Each maps a parameter name to a mapping with at least ``value``.
+    """
+
+    input_parameters: Mapping[str, Any]
+    run_parameters: Mapping[str, Any]
+
+
+@runtime_checkable
+class TaskResultProvider(Protocol):
+    """Read access to the stored task results of the project an execution runs in.
+
+    A :class:`CalibrationDataProvider` may also implement this protocol; QDash's
+    database-backed provider does. A test provider implements it only when the code
+    under test reads earlier task results.
+    """
+
+    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None:
+        """Recorded parameters of task result ``task_id``, or ``None`` when it is unknown."""
         ...
 
 
@@ -274,6 +306,17 @@ class BaseBackend(ABC):
         """
         provider = self._calibration_data_provider
         return {} if provider is None else provider.get_coupling_calibration_data(qid)
+
+    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None:
+        """Return the parameters stored task result ``task_id`` recorded.
+
+        ``None`` means the task result is unknown, no provider is bound, or the bound
+        provider does not implement :class:`TaskResultProvider`.
+        """
+        provider = self._calibration_data_provider
+        if not isinstance(provider, TaskResultProvider):
+            return None
+        return provider.get_task_result_parameters(task_id)
 
     def before_task_run(self, task_name: str, qid: str) -> None:
         """Run just before a task measures; a backend may refuse the run by raising.

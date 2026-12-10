@@ -2,7 +2,6 @@
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import MagicMock
 
 import plotly.graph_objects as go
 import pytest
@@ -52,8 +51,12 @@ def _configured_task() -> CreateHPIPulse:
     return task
 
 
-def _backend_for(exp: object) -> SimpleNamespace:
-    return SimpleNamespace(config={"project_id": "project-1"}, get_instance=lambda: exp)
+def _backend_for(exp: object, source_task: object = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        config={"project_id": "project-1"},
+        get_instance=lambda: exp,
+        get_task_result_parameters=lambda _task_id: source_task,
+    )
 
 
 class RecordingExperiment:
@@ -90,21 +93,12 @@ class PulseCalibrationData:
 def test_run_restores_same_rabi_context_for_same_and_split_sessions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source_task = SimpleNamespace(
-        run_parameters={"readout_duration": {"value": 1024}},
-        input_parameters={},
-    )
-    repository = MagicMock()
-    repository.find.return_value = [source_task]
-    monkeypatch.setattr(
-        "qdash_qubex.tasks.base.MongoTaskResultHistoryRepository",
-        MagicMock(return_value=repository),
-    )
+    source_task = {"run_parameters": {"readout_duration": {"value": 1024}}, "input_parameters": {}}
     contexts = []
     for initial_context in ({"Q01": "same-session-value"}, {}):
         task = _configured_task()
         exp = RecordingExperiment(initial_context)
-        backend = _backend_for(exp)
+        backend = _backend_for(exp, source_task)
         monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
 
         task.run(cast("QubexBackend", backend), "1")

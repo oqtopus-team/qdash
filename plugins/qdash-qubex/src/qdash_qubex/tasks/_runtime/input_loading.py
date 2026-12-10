@@ -1,30 +1,30 @@
 """Resolve declared Qubex task inputs from stored calibration data.
 
-The functions here are free of repository access: ``QubexTask`` fetches the
-calibration documents and passes them in as role-keyed data sources.
+The functions here are free of repository access: ``QubexTask`` reads the stored
+calibration through its backend and passes it in as role-keyed data sources.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterModel, Unit
 from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 
-RoleDataSources = dict[str, list[dict[str, Any]]]
+RoleDataSources = Mapping[str, Sequence[Mapping[str, Any]]]
 InputDeclaration = InputParameterSpec | ParameterModel | None
 
 _COPIED_METADATA = ("unit", "description", "calibrated_at", "execution_id", "task_id")
 
 
-def qubit_role_data_sources(calib_data: dict[str, Any]) -> RoleDataSources:
+def qubit_role_data_sources(calib_data: Mapping[str, Any]) -> RoleDataSources:
     """Return the data sources searched for a single-qubit task."""
     return {"": [calib_data], "self": [calib_data]}
 
 
 def coupling_role_data_sources(
-    control_data: dict[str, Any],
-    target_data: dict[str, Any],
-    coupling_data: dict[str, Any],
+    control_data: Mapping[str, Any],
+    target_data: Mapping[str, Any],
+    coupling_data: Mapping[str, Any],
 ) -> RoleDataSources:
     """Return the data sources searched for a coupling task, keyed by ``qid_role``.
 
@@ -71,7 +71,7 @@ def populate_input_parameters(
 
 
 def _find_stored_value(
-    sources: list[dict[str, Any]],
+    sources: Sequence[Mapping[str, Any]],
     primary_keys: tuple[str, ...],
     fallback_keys: tuple[str, ...],
 ) -> tuple[Any, str]:

@@ -14,12 +14,14 @@ that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | `qdash-api`, `qdash-workflow`, and `qdash-qubex-emulator` |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-api`, and `qdash-qubex-emulator` |
 | `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
 
-The workflow image installs the `qubex` extra unless it is built with
-`--build-arg WORKFLOW_UV_EXTRAS=""`. That image still has `qdash-qubex` but not the Qubex library,
-so the `qubex` backend reports that Qubex is not installed when a run selects it.
+QDash core does not require the package: the root project, `qdash-api`, and `qdash-workflow` list
+it only in their `qubex` extra. The API and workflow images install that extra unless they are
+built with `--build-arg API_UV_EXTRAS=""` or `--build-arg WORKFLOW_UV_EXTRAS=""`; an image built
+without it has neither plugin and serves only backends that other plugins or
+`config/app/plugins.yaml` provide.
 
 Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
 needs no `adapter` or `task_modules` entry for `qubex`:

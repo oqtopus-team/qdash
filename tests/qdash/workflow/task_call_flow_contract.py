@@ -20,7 +20,6 @@ It prints one JSON object: the calls it sent and a result per template module.
 
 from __future__ import annotations
 
-import importlib
 import json
 from typing import Any
 
@@ -33,6 +32,7 @@ from qdash.api.schemas.flow import ExecuteFlowRequest
 from qdash.datamodel.task_call import StepCalls
 from qdash.workflow.service._internal.settings import WorkerSpec
 from qdash.workflow.service.definitions import runtime_steps
+from tests.qdash.workflow.template_modules import import_template
 
 CALLS: list[dict[str, Any]] = [
     {
@@ -98,7 +98,7 @@ def _call_step(steps: list[Any]) -> Any:
 
 
 def check(module_name: str, function: str, required: dict[str, Any]) -> dict[str, Any]:
-    module = importlib.import_module(f"qdash.workflow.templates.{module_name}")
+    module = import_template(module_name)
     flow = getattr(module, function)
     assert isinstance(flow, Flow), f"{module_name}.{function} is not a Prefect flow"
     module.CalibrationSession = _RecordingCalibrationSession  # ty: ignore[missing-attribute]

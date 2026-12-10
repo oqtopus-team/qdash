@@ -10,7 +10,8 @@ import type { JourneyProgress } from "@/features/first-calibration/journeyProgre
 import type { JourneyState } from "@/lib/firstCalibrationJourney";
 
 const EMULATOR: ChipSetupMode = {
-  kind: "qubex_emulator",
+  kind: "preset",
+  backend: "qubex_emulator",
   configAvailable: true,
   preset: {
     preset_id: "qubex_emulator",

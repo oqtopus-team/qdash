@@ -1,25 +1,23 @@
 import type { ConfigPresetResponse, ListConfigSourcesResponse } from "@/schemas";
 
-/** Preset (and deployment backend) of the Qubex emulator's virtual device. */
-export const QUBEX_EMULATOR_PRESET_ID = "qubex_emulator";
-
 /**
  * How the Create Chip dialog sets up a new chip on this deployment.
  *
  * - `pending`: the deployment is not known yet (loading, or the check failed); show no setup
- *   controls, so an emulator deployment never shows hardware controls.
+ *   controls, so a preset deployment never shows hardware controls.
  * - `hardware`: the deployment calibrates real devices; choose the topology and wiring.
- * - `qubex_emulator`: the deployment runs the Qubex emulator backend; every chip is its fixed
- *   virtual device and QDash generates the configuration. `preset` is null when the API does not
- *   offer it, and `configAvailable` is false when no configuration tree is mounted; both block
- *   creation.
+ * - `preset`: the deployment backend publishes a configuration preset, such as the Qubex
+ *   emulator's virtual device; every chip is that device and QDash generates the configuration.
+ *   `configAvailable` is false when no configuration tree is mounted, which blocks creation.
  */
 export type ChipSetupMode =
   | { kind: "pending"; failed: boolean }
   | { kind: "hardware" }
   | {
-      kind: "qubex_emulator";
-      preset: ConfigPresetResponse | null;
+      kind: "preset";
+      /** The deployment backend, which runs the preset's flow template. */
+      backend: string;
+      preset: ConfigPresetResponse;
       configAvailable: boolean;
     };
 
@@ -29,18 +27,20 @@ export function resolveChipSetupMode(
 ): ChipSetupMode {
   if (isError) return { kind: "pending", failed: true };
   if (!data) return { kind: "pending", failed: false };
-  const preset = data.presets?.find((item) => item.preset_id === QUBEX_EMULATOR_PRESET_ID) ?? null;
-  if (data.deployment_backend === QUBEX_EMULATOR_PRESET_ID || preset) {
-    return { kind: "qubex_emulator", preset, configAvailable: data.available };
+  // The API lists only the presets of the deployment backend, in the manifest's order.
+  const preset = data.presets?.[0];
+  if (preset && data.deployment_backend) {
+    return {
+      kind: "preset",
+      backend: data.deployment_backend,
+      preset,
+      configAvailable: data.available,
+    };
   }
   return { kind: "hardware" };
 }
 
-/** Whether an emulator deployment can create its virtual chip now. */
-export function canCreateEmulatorChip(mode: ChipSetupMode): mode is {
-  kind: "qubex_emulator";
-  preset: ConfigPresetResponse;
-  configAvailable: true;
-} {
-  return mode.kind === "qubex_emulator" && mode.preset !== null && mode.configAvailable;
+/** Whether a preset deployment can create its chip now. */
+export function canCreatePresetChip(mode: ChipSetupMode): boolean {
+  return mode.kind === "preset" && mode.configAvailable;
 }

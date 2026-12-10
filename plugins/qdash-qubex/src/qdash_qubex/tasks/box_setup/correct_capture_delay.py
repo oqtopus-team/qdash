@@ -25,7 +25,18 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from typing_extensions import override
 
-from qdash.analysis.capture_delay import (
+from qdash.plugin_sdk import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    PostProcessResult,
+    RunParameterSpec,
+    RunResult,
+    TaskDocumentation,
+    Unit,
+    outputs,
+    set_figure_role,
+)
+from qdash_qubex.analysis.capture_delay import (
     MARGIN_NS,
     QUEL1_RESOLUTION_NS,
     QUEL3_RESOLUTION_NS,
@@ -39,17 +50,6 @@ from qdash.analysis.capture_delay import (
     select_delay,
     split_total_delay,
     total_delay_ns,
-)
-from qdash.plugin_sdk import (
-    InputParameterSpec,
-    OutputParameterSpec,
-    PostProcessResult,
-    RunParameterSpec,
-    RunResult,
-    TaskDocumentation,
-    Unit,
-    outputs,
-    set_figure_role,
 )
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter

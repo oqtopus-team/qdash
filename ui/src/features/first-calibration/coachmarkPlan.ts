@@ -190,7 +190,7 @@ function chipSteps(input: CoachmarkPlanInput): CoachmarkStep[] {
         side: "bottom",
         align: "start",
       },
-      ...(setup.kind === "qubex_emulator"
+      ...(setup.kind === "preset"
         ? []
         : [
             {
@@ -211,8 +211,8 @@ function chipSteps(input: CoachmarkPlanInput): CoachmarkStep[] {
         kind: "action",
         title: "Create the chip",
         description:
-          setup.kind === "qubex_emulator"
-            ? "Select Create Chip. The virtual device is configured for it; no hardware is contacted."
+          setup.kind === "preset"
+            ? `Select Create Chip. The ${setup.preset.name} is configured for it.`
             : "Check the topology and configuration, then select Create Chip.",
         targets: [COACHMARK_TARGETS.createChipSubmit],
         optional: true,
@@ -265,8 +265,8 @@ function flowSteps(input: CoachmarkPlanInput, label: string | null): CoachmarkSt
         kind: "info",
         title: "Review the calibration",
         description:
-          setup.kind === "qubex_emulator"
-            ? "The editor holds the Qubex Emulator Calibration. This summary lists its tasks in run order and the MUXes they target. A first run can use it unchanged."
+          setup.kind === "preset"
+            ? `The editor holds the ${setup.preset.workflow_template_id} template. This summary lists its tasks in run order and the MUXes they target. A first run can use it unchanged.`
             : `Choose a template for ${chipId} under Template, then check its tasks and targets. A first run can use it unchanged.`,
         // The summary of the code in the editor, or the template choice while no summary is shown.
         targets: [COACHMARK_TARGETS.flowSummaryReady, COACHMARK_TARGETS.flowTemplateReady],

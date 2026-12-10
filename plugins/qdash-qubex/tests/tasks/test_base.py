@@ -1,6 +1,5 @@
 """Tests for QubexTask._load_parameters_from_db."""
 
-from types import SimpleNamespace
 from typing import Any, ClassVar, cast
 from unittest.mock import MagicMock, call, patch
 
@@ -131,15 +130,10 @@ def test_restore_ef_context_uses_transition_label(monkeypatch: pytest.MonkeyPatc
             "ef_pi_duration": 32.0,
         }.items()
     }
-    source_task = SimpleNamespace(
-        run_parameters={"readout_duration": {"value": 1024.0}}, input_parameters={}
-    )
-    repository = MagicMock()
-    repository.find.return_value = [source_task]
-    monkeypatch.setattr(
-        "qdash_qubex.tasks.base.MongoTaskResultHistoryRepository",
-        MagicMock(return_value=repository),
-    )
+    source_task = {
+        "run_parameters": {"readout_duration": {"value": 1024.0}},
+        "input_parameters": {},
+    }
     exp = MagicMock()
     exp.readout_duration = 1024.0
     exp.get_qubit_label.return_value = "Q00"
@@ -147,6 +141,7 @@ def test_restore_ef_context_uses_transition_label(monkeypatch: pytest.MonkeyPatc
     backend = MagicMock()
     backend.config = {"project_id": "project"}
     backend.get_instance.return_value = exp
+    backend.get_task_result_parameters.return_value = source_task
 
     task.prepare_run(backend, "0")
 
@@ -205,10 +200,16 @@ def test_readout_duration_is_restored_for_legacy_snapshot() -> None:
     assert task.run_parameters["readout_duration"].value == 1024.0
 
 
-def _make_backend(project_id: str = "proj1", chip_id: str = "chip1") -> MagicMock:
-    """Create a mock QubexBackend with config."""
+def _make_backend(
+    qubits: dict[str, dict[str, Any]] | None = None,
+    coupling: dict[str, Any] | None = None,
+) -> MagicMock:
+    """A mock QubexBackend whose bound provider holds ``qubits`` by qid and ``coupling``."""
+    stored_qubits = qubits or {}
     backend = MagicMock()
-    backend.config = {"project_id": project_id, "chip_id": chip_id}
+    backend.config = {"project_id": "proj1", "chip_id": "chip1"}
+    backend.get_qubit_calibration_data.side_effect = lambda qid: stored_qubits.get(qid, {})
+    backend.get_coupling_calibration_data.return_value = coupling or {}
     return backend
 
 
@@ -235,10 +236,7 @@ class TestLoadParametersFromDbQubitTask:
             },
         }
 
-        backend = _make_backend()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo:
-            MockQubitRepo.return_value.get_calibration_data.return_value = qubit_data
-            task._load_parameters_from_db(backend, "0")
+        task._load_parameters_from_db(_make_backend(qubits={"0": qubit_data}), "0")
 
         param = task.input_parameters["control_qubit_frequency"]
         assert param is not None
@@ -349,10 +347,7 @@ class TestLoadParametersFromDbQubitTask:
             "qubit_frequency": {"value": 4.8, "unit": "GHz"},
         }
 
-        backend = _make_backend()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo:
-            MockQubitRepo.return_value.get_calibration_data.return_value = qubit_data
-            task._load_parameters_from_db(backend, "0")
+        task._load_parameters_from_db(_make_backend(qubits={"0": qubit_data}), "0")
 
         param = task.input_parameters["qubit_frequency"]
         assert param is not None
@@ -369,10 +364,8 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = RequiredInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {}
-            with pytest.raises(ValueError, match="Required input parameter 'frequency'"):
-                task._load_parameters_from_db(_make_backend(), "0")
+        with pytest.raises(ValueError, match="Required input parameter 'frequency'"):
+            task._load_parameters_from_db(_make_backend(), "0")
 
     def test_database_or_default_uses_explicit_default(self):
         class DefaultInputTask(ConcreteQubexTask):
@@ -386,9 +379,7 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = DefaultInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {}
-            task._load_parameters_from_db(_make_backend(), "0")
+        task._load_parameters_from_db(_make_backend(), "0")
 
         assert task.input_parameters["amplitude"].value == 0.25
 
@@ -399,9 +390,7 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = OptionalInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {}
-            task._load_parameters_from_db(_make_backend(), "0")
+        task._load_parameters_from_db(_make_backend(), "0")
 
         parameter = task.input_parameters["anharmonicity"]
         assert parameter.value is None
@@ -413,11 +402,9 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = OptionalInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {
-                "anharmonicity": {"value": -0.3, "unit": "GHz"}
-            }
-            task._load_parameters_from_db(_make_backend(), "0")
+        task._load_parameters_from_db(
+            _make_backend(qubits={"0": {"anharmonicity": {"value": -0.3, "unit": "GHz"}}}), "0"
+        )
 
         parameter = task.input_parameters["anharmonicity"]
         assert parameter.value == -0.3
@@ -433,11 +420,9 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = GroupedInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {
-                "reference": {"value": 0.25}
-            }
-            task._load_parameters_from_db(_make_backend(), "0")
+        task._load_parameters_from_db(
+            _make_backend(qubits={"0": {"reference": {"value": 0.25}}}), "0"
+        )
 
         parameter = task.input_parameters["reference"]
         assert parameter.ui_group == "Normalization"
@@ -455,9 +440,7 @@ class TestLoadParametersFromDbQubitTask:
             }
 
         task = FixedInputTask()
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            mock_repo.return_value.get_calibration_data.return_value = {"length": {"value": 200}}
-            task._load_parameters_from_db(_make_backend(), "0")
+        task._load_parameters_from_db(_make_backend(qubits={"0": {"length": {"value": 200}}}), "0")
 
         assert task.input_parameters["length"].value == 100
 
@@ -466,10 +449,10 @@ class TestLoadParametersFromDbQubitTask:
         task.input_parameters = {"frequency": ParameterModel(value=5.1, unit="GHz")}
         task.input_parameters_from_snapshot = True
 
-        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_repo:
-            result = task.preprocess(_make_backend(), "0")
+        backend = _make_backend()
+        result = task.preprocess(backend, "0")
 
-        mock_repo.assert_not_called()
+        backend.get_qubit_calibration_data.assert_not_called()
         assert result.input_parameters["frequency"].value == 5.1
 
 
@@ -494,19 +477,10 @@ class TestLoadParametersFromDbCouplingTask:
         }
         coupling_data: dict[str, Any] = {}
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         param = task.input_parameters["control_qubit_frequency"]
         assert param is not None
@@ -528,19 +502,10 @@ class TestLoadParametersFromDbCouplingTask:
         }
         coupling_data: dict[str, Any] = {}
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         param = task.input_parameters["target_qubit_frequency"]
         assert param is not None
@@ -564,19 +529,10 @@ class TestLoadParametersFromDbCouplingTask:
             "cr_amplitude": {"value": 0.45, "unit": "a.u."},
         }
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         param = task.input_parameters["cr_amplitude"]
         assert param is not None
@@ -598,19 +554,10 @@ class TestLoadParametersFromDbCouplingTask:
             "zx_rotation_rate": {"value": 1.23, "unit": "a.u."},
         }
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         param = task.input_parameters["zx_rotation_rate"]
         assert param is not None
@@ -625,19 +572,10 @@ class TestLoadParametersFromDbCouplingTask:
         target_qubit_data: dict[str, Any] = {}
         coupling_data: dict[str, Any] = {}
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         result = task.input_parameters["missing_param"]
         assert isinstance(result, BaseParameterModel)
@@ -649,18 +587,8 @@ class TestLoadParametersFromDbCouplingTask:
             "missing_param": ParameterModel(source="database", required=True, value=None),
         }
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as mock_qubit_repo,
-            patch(
-                "qdash_qubex.tasks.base.MongoCouplingCalibrationRepository"
-            ) as mock_coupling_repo,
-        ):
-            mock_qubit_repo.return_value.get_calibration_data.side_effect = [{}, {}]
-            mock_coupling_repo.return_value.get_calibration_data.return_value = {}
-
-            with pytest.raises(ValueError, match="Required input parameter 'missing_param'"):
-                task._load_parameters_from_db(backend, "0-1")
+        with pytest.raises(ValueError, match="Required input parameter 'missing_param'"):
+            task._load_parameters_from_db(_make_backend(), "0-1")
 
     def test_mixed_parameters_from_multiple_sources(self):
         """A coupling task with parameters from all three sources should load
@@ -688,19 +616,10 @@ class TestLoadParametersFromDbCouplingTask:
             "cr_amplitude": {"value": 0.3},
         }
 
-        backend = _make_backend()
-        with (
-            patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as MockQubitRepo,
-            patch("qdash_qubex.tasks.base.MongoCouplingCalibrationRepository") as MockCouplingRepo,
-        ):
-            qubit_repo = MockQubitRepo.return_value
-            qubit_repo.get_calibration_data.side_effect = [
-                control_qubit_data,
-                target_qubit_data,
-            ]
-            MockCouplingRepo.return_value.get_calibration_data.return_value = coupling_data
-
-            task._load_parameters_from_db(backend, "0-1")
+        backend = _make_backend(
+            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        )
+        task._load_parameters_from_db(backend, "0-1")
 
         p1 = task.input_parameters["control_qubit_frequency"]
         assert p1 is not None

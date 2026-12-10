@@ -2,8 +2,7 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
-from qdash.common.domain.qubit import qid_to_label
-from qdash.plugin_sdk import BaseTask, RunResult, batch_run_stub
+from qdash.plugin_sdk import BaseTask, RunResult, batch_run_stub, qid_to_label
 
 if TYPE_CHECKING:
     from qdash_qubex_emulator.backend import QubexEmulatorBackend

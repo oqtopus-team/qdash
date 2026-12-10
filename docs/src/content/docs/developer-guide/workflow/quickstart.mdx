@@ -10,8 +10,11 @@ For the editor procedure, see [Creating Workflows](/user-guide/creating-workflow
 
 Copy the closest file in `src/qdash/workflow/templates/`. Keep its context parameters, target
 validation, and terminal hooks. Register new editor templates in `templates/templates.json`
-with the backend they support. For a hardware-free first change, start with `qubex_emulator.py`
-and `tests/qdash/workflow/test_qubex_emulator_template.py`. Change its task list or targets, then run:
+with the backend they support. A backend plugin ships its own templates and `templates.json` in
+the directory its manifest's `flow_templates_dir_resolver` returns. For a hardware-free first
+change, start with the Qubex emulator plugin's
+`plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/templates/qubex_emulator.py` and
+`tests/qdash/workflow/test_qubex_emulator_template.py`. Change its task list or targets, then run:
 
 ```bash
 uv run pytest tests/qdash/workflow/test_qubex_emulator_template.py -v

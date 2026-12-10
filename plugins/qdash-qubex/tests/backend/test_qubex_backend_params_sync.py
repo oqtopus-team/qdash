@@ -8,15 +8,18 @@ from unittest.mock import MagicMock
 from qdash_qubex.backend import QubexBackend
 
 
-class FakeQubitRepo:
-    """Fake qubit repository returning DB-shaped calibration data."""
+class RecordingProvider:
+    """Calibration data provider returning DB-shaped calibration data."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, str, str]] = []
+        self.calls: list[str] = []
 
-    def get_calibration_data(self, *, project_id: str, chip_id: str, qid: str) -> dict[str, Any]:
-        self.calls.append((project_id, chip_id, qid))
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, Any]:
+        self.calls.append(qid)
         return {"control_amplitude": {"value": float(qid)}}
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, Any]:
+        return {}
 
 
 class RecordingUpdater:
@@ -31,13 +34,9 @@ class RecordingUpdater:
 
 def test_sync_qubit_params_from_db_splits_coupling_qids(monkeypatch) -> None:
     """Coupling sessions must sync each participating qubit before Qubex connects."""
-    repo = FakeQubitRepo()
+    provider = RecordingProvider()
     updater = RecordingUpdater()
 
-    monkeypatch.setattr(
-        "qdash.repository.qubit.MongoQubitCalibrationRepository",
-        lambda: repo,
-    )
     backend = QubexBackend(
         {
             "project_id": "project-1",
@@ -45,16 +44,12 @@ def test_sync_qubit_params_from_db_splits_coupling_qids(monkeypatch) -> None:
             "qids": ["47-46", "44-45"],
         }
     )
+    backend.bind_calibration_data_provider(provider)
     monkeypatch.setattr(backend, "create_params_updater", lambda chip_id=None: updater)
 
-    backend._sync_qubit_params_from_db(project_id="project-1", chip_id="64Qv2")
+    backend._sync_qubit_params_from_db(chip_id="64Qv2")
 
-    assert repo.calls == [
-        ("project-1", "64Qv2", "44"),
-        ("project-1", "64Qv2", "45"),
-        ("project-1", "64Qv2", "46"),
-        ("project-1", "64Qv2", "47"),
-    ]
+    assert provider.calls == ["44", "45", "46", "47"]
     assert updater.calls == [
         ("44", {"control_amplitude": {"value": 44.0}}),
         ("45", {"control_amplitude": {"value": 45.0}}),

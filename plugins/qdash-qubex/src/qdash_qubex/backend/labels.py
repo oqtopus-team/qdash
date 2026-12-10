@@ -3,7 +3,7 @@
 import logging
 from functools import lru_cache
 
-from qdash.common.domain.qubit import DEFAULT_NUM_QUBITS, qid_to_label
+from qdash.plugin_sdk import DEFAULT_NUM_QUBITS, qid_to_label
 from qdash.repository import MongoChipRepository
 
 logger = logging.getLogger(__name__)

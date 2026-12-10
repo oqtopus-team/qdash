@@ -1713,18 +1713,10 @@ class Backend(StrEnum):
     quel3 = "quel3"
 
 
-class PresetEnum(StrEnum):
+class Preset(RootModel[str]):
+    root: Annotated[str, Field(min_length=1, title="Preset")]
     """
-    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
-    """
-
-    qubex_emulator = "qubex_emulator"
-
-
-class Preset(RootModel[PresetEnum | None]):
-    root: Annotated[PresetEnum | None, Field(title="Preset")] = None
-    """
-    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
     """
 
 
@@ -1747,7 +1739,7 @@ class ChipConfigOptions(BaseModel):
     """
     preset: Annotated[Preset | None, Field(title="Preset")] = None
     """
-    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
     """
 
 

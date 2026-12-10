@@ -1,21 +1,14 @@
 """Calibration data, note, qubit, and coupling repository protocols."""
 
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 
-
-@runtime_checkable
-class NetCDFArtifact(Protocol):
-    """A raw-data artifact that writes itself as one NetCDF file (a Qubex ``DataModel``)."""
-
-    def save_netcdf(self, path: Path) -> object:
-        """Write the artifact to ``path``."""
-        ...
+# NetCDFArtifact lives in the plugin SDK so plugins can produce raw data without the server.
+from qdash.plugin_sdk.raw_data import NetCDFArtifact
 
 
 @runtime_checkable

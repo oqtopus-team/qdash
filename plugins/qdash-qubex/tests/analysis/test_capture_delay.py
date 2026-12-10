@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from qdash.analysis.capture_delay import (
+from qdash_qubex.analysis.capture_delay import (
     QUEL3_RESOLUTION_NS,
     EdgeResult,
     SelectionReport,

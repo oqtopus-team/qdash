@@ -24,16 +24,8 @@ if TYPE_CHECKING:
 
 
 def stored_calibration(backend: QubexBackend, qid: str) -> Mapping[str, Any]:
-    """The qubit's stored calibration values, or an empty mapping without a chip."""
-    project_id = backend.config.get("project_id")
-    chip_id = backend.config.get("chip_id")
-    if not project_id or not chip_id:
-        return {}
-    from qdash.repository.qubit import MongoQubitCalibrationRepository
-
-    return MongoQubitCalibrationRepository().get_calibration_data(
-        project_id=project_id, chip_id=chip_id, qid=qid
-    )
+    """The qubit's stored calibration values, or an empty mapping when none is bound."""
+    return backend.get_qubit_calibration_data(qid)
 
 
 def resolve_batch_inputs(

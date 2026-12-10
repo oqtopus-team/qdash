@@ -70,20 +70,21 @@ class BaseTask(ABC):
     # values are not published to the calibration note.
     persist_calibration_note: ClassVar[bool] = True
     timeout = 60 * 120  # Default timeout of 2 hours
-    backend = "qubex"
+    # Name of the backend that executes this task. Concrete tasks must set it,
+    # usually by inheriting from their backend's task base class.
+    backend: str = ""
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        backend = getattr(cls, "backend", None)
-        if backend is None:
-            raise ValueError(f"{cls.__name__} に backend を定義してください")
-        task_name = getattr(cls, "name", cls.__name__)
-
-        # Skip registration for intermediate base classes (those with empty name)
-        # Only concrete task implementations should be registered
-        if task_name:
-            BaseTask.registry.setdefault(backend, {})[task_name] = cls
+        task_name = cls.name
+        # Intermediate base classes (empty name) are neither validated nor registered.
+        if not task_name:
+            return
+        backend = cls.backend
+        if not isinstance(backend, str) or not backend:
+            raise ValueError(f"{cls.__name__} must define a non-empty 'backend' class attribute")
+        BaseTask.registry.setdefault(backend, {})[task_name] = cls
 
     def __init__(self, params: dict[str, Any] | None = None) -> None:
         """Initialize task with parameters.

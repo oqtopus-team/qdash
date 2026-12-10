@@ -17,16 +17,17 @@ dependencies = [
     "qdash-api",
     # Ships qdash.plugin_sdk, the backend and task contracts the server shares with plugins.
     "qdash-plugin-sdk",
-    # The default workspace plugin: the qubex backend manifest, configuration tree rules and
-    # calibration tasks. The worker adds its backend extra (qdash-workflow's qubex extra).
-    "qdash-qubex",
-    # The Qubex emulator backend: its manifest, virtual device, simulator and seed task.
-    "qdash-qubex-emulator",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
     "typing-extensions>=4.12.0",
 ]
+
+[project.optional-dependencies]
+# The default workspace plugins: the qubex backend manifest, configuration tree rules and
+# calibration tasks, and the Qubex emulator backend. Core QDash runs without them; the worker
+# adds the qubex library through qdash-workflow's qubex extra.
+qubex = ["qdash-qubex", "qdash-qubex-emulator"]
 
 [build-system]
 requires = ["hatchling"]

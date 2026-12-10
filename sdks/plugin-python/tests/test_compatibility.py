@@ -14,7 +14,7 @@ from qdash.plugin_sdk import (
 
 
 def test_sdk_api_version_is_a_strict_semver() -> None:
-    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 0, 0)
+    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 1, 0)
 
 
 @pytest.mark.parametrize(

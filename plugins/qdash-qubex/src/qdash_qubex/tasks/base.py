@@ -5,8 +5,8 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from typing_extensions import override
 
-from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk import (
+    DEFAULT_READOUT_DURATION,
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
@@ -16,11 +16,8 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
     batch_run_stub,
+    resolve_qid,
 )
-from qdash.repository.coupling import MongoCouplingCalibrationRepository
-from qdash.repository.qubit import MongoQubitCalibrationRepository
-from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-from qdash.workflow.engine.task.provenance_recorder import resolve_qid
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
@@ -217,17 +214,14 @@ class QubexTask(BaseTask):
                 f"{self.name} cannot validate {labels.context_name} readout duration "
                 "without project_id"
             )
-        source_tasks = MongoTaskResultHistoryRepository().find(
-            {"project_id": project_id, "task_id": source_task_id},
-            limit=1,
-        )
-        if not source_tasks:
+        source_task = backend.get_task_result_parameters(source_task_id)
+        if source_task is None:
             raise ValueError(
                 f"{self.name} cannot find source {labels.context_name} task {source_task_id} "
                 f"for qid {role_qid}"
             )
         source_duration = context_restore.recorded_readout_duration(
-            self.name, source_task_id, source_tasks[0]
+            self.name, source_task_id, source_task
         )
         context_restore.require_matching_readout_duration(
             self.name,
@@ -294,23 +288,13 @@ class QubexTask(BaseTask):
         if not project_id or not chip_id:
             return
 
-        qubit_repo = MongoQubitCalibrationRepository()
         if "-" in qid:
-            control_data = qubit_repo.get_calibration_data(
-                project_id=project_id, chip_id=chip_id, qid=resolve_qid(qid, "control")
-            )
-            target_data = qubit_repo.get_calibration_data(
-                project_id=project_id, chip_id=chip_id, qid=resolve_qid(qid, "target")
-            )
-            coupling_data = MongoCouplingCalibrationRepository().get_calibration_data(
-                project_id=project_id, chip_id=chip_id, qid=qid
-            )
+            control_data = backend.get_qubit_calibration_data(resolve_qid(qid, "control"))
+            target_data = backend.get_qubit_calibration_data(resolve_qid(qid, "target"))
+            coupling_data = backend.get_coupling_calibration_data(qid)
             role_data_sources = coupling_role_data_sources(control_data, target_data, coupling_data)
         else:
-            calib_data = qubit_repo.get_calibration_data(
-                project_id=project_id, chip_id=chip_id, qid=qid
-            )
-            role_data_sources = qubit_role_data_sources(calib_data)
+            role_data_sources = qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
         self._populate_parameters(role_data_sources)
 
     @override
@@ -329,10 +313,9 @@ class QubexTask(BaseTask):
         chip_id = backend.config.get("chip_id")
         if not declarations or not project_id or not chip_id or not qid or "-" in qid:
             return {}
-        calib_data = MongoQubitCalibrationRepository().get_calibration_data(
-            project_id=project_id, chip_id=chip_id, qid=qid
+        return resolve_available_inputs(
+            declarations, qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
         )
-        return resolve_available_inputs(declarations, qubit_role_data_sources(calib_data))
 
     def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
         """Return the class input_spec, or the instance parameters of a legacy task.

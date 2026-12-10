@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.lib.task_catalog import (
     build_task_catalog,
     bundled_task_directories,
@@ -123,6 +124,15 @@ TEMPLATE_DIR = ROOT / "src/qdash/workflow/templates"
 SKILL_DIR = ROOT / "packages/pi-qdash/skills"
 
 
+def _template_dirs() -> list[Path]:
+    """The core template directory and every directory a backend plugin contributes."""
+    plugin_dirs = (
+        manifest.resolve_flow_templates_dir()
+        for manifest in list_registered_backend_manifests().values()
+    )
+    return [TEMPLATE_DIR, *(path for path in plugin_dirs if path is not None)]
+
+
 def _packaged_catalog() -> dict[str, dict[str, Any]]:
     """Packaged catalog entries keyed by task name; fake entries fill qubex gaps."""
     backends = load_builtin_task_catalog()["backends"]
@@ -165,8 +175,9 @@ def _used_task_names() -> set[str]:
     defaults = [*BRINGUP_TASKS, *CHECK_1Q_TASKS, *FULL_1Q_TASKS, *FULL_2Q_TASKS]
     # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
     names = {call.name for call in defaults} | {"Configure", CONFIGURE_ALL_CALL.name}
-    for path in TEMPLATE_DIR.glob("*.py"):
-        names |= _template_task_names(path.read_text(encoding="utf-8"))
+    for template_dir in _template_dirs():
+        for path in template_dir.glob("*.py"):
+            names |= _template_task_names(path.read_text(encoding="utf-8"))
     words: set[str] = set()
     for path in SKILL_DIR.glob("*/SKILL.md"):
         words |= set(re.findall(r"\b[A-Z]\w+\b", path.read_text(encoding="utf-8")))

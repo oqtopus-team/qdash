@@ -8,7 +8,8 @@ import { journeyStorageKey } from "@/lib/firstCalibrationJourney";
 import { createTestRouter } from "@/test/router";
 
 const EMULATOR_SETUP = {
-  kind: "qubex_emulator",
+  kind: "preset",
+  backend: "qubex_emulator",
   configAvailable: true,
   preset: {
     preset_id: "qubex_emulator",

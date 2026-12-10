@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import inspect
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast, get_type_hints
@@ -21,6 +20,7 @@ from qdash.workflow.service.steps import (
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
+from tests.qdash.workflow.template_modules import import_template
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
@@ -142,7 +142,7 @@ TEMPLATES = {
 
 
 def _flow(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
-    module = importlib.import_module(f"qdash.workflow.templates.{name}")
+    module = import_template(name)
     fake = install_fake_session(monkeypatch, module)
     original_run = fake.run
 

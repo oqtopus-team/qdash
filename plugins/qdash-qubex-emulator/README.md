@@ -14,8 +14,11 @@ the `backend` extra adds the Qubex library and the simulation packages the simul
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | `qdash-api` and `qdash-workflow` |
+| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `qubex` extra of `qdash-api` and `qdash-workflow` |
 | `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `qubex` extra of `qdash-workflow` installs the same packages |
+
+QDash core does not require the package; an API or workflow image built with an empty
+`API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS` build argument ships without it.
 
 Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
 needs no `adapter` or `task_modules` entry for `qubex_emulator`:
@@ -59,6 +62,7 @@ Results recorded under the `fake` backend keep that backend name.
 | `qdash_qubex_emulator.device` | The 16-qubit, 4-MUX virtual device shared by the simulator and the API's chip setup preset | Nothing outside the standard library |
 | `qdash_qubex_emulator.backend` | `QubexEmulatorBackend` (`adapter.py`), validation faults (`faults.py`), and the simulator (`simulator/`) | `qdash_qubex`, and `qubex` when a session connects |
 | `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp`, `registry.py`, and the `on_tasks_loaded` hook | The QDash workflow |
+| `qdash_qubex_emulator/templates/` | The `qubex_emulator_calibration` flow template and its `templates.json` index, which the manifest's `flow_templates_dir_resolver` lists in the API and the user's saved flows copy | The QDash workflow, when a saved flow runs |
 
 The API imports the first two modules. `tests/test_emulator_api_layer_isolation.py` imports them in a fresh
 interpreter that refuses `qubex`, `prefect`, `qdash.api`, `qdash.workflow`, and the backend and task

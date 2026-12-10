@@ -43,20 +43,11 @@ import {
   changedPaths,
   gitStatusEntries,
 } from "./WorkspaceChangesView";
+import { parseParamsFilePath } from "./paramsFilePath";
 import { useGitWorkspace } from "./useGitWorkspace";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 
 const Editor = lazyComponent(() => import("@monaco-editor/react"));
-
-// Helper to check if file is a params YAML that can be imported
-function parseParamsFilePath(path: string): { chipId: string; paramName: string } | null {
-  // Match pattern: config/qubex/{chip_id}/params/{param_name}.yaml
-  const match = path.match(/^config\/qubex\/([^/]+)\/params\/([^/]+)\.ya?ml$/);
-  if (match) {
-    return { chipId: match[1], paramName: match[2] };
-  }
-  return null;
-}
 
 type MarkdownView = "code" | "split" | "preview";
 

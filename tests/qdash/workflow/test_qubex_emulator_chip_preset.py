@@ -12,7 +12,6 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
-from qdash.workflow.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
 from qdash_qubex_emulator.device import (
     EMULATOR_DEVICE_MUXES,
     EMULATOR_DEVICE_QUBITS,
@@ -20,6 +19,7 @@ from qdash_qubex_emulator.device import (
     EMULATOR_READOUT_FREQUENCIES,
     emulator_device_value,
 )
+from qdash_qubex_emulator.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 
 if TYPE_CHECKING:
@@ -265,7 +265,7 @@ class _RecordingStageSession:
 
 def _template_run(monkeypatch: pytest.MonkeyPatch, **params: Any) -> tuple[Any, Any]:
     """The targets and the single step the Qubex Emulator Calibration template builds."""
-    from qdash.workflow.templates import qubex_emulator
+    from qdash_qubex_emulator.templates import qubex_emulator
 
     fake = install_fake_session(monkeypatch, qubex_emulator)
     original_run = fake.run

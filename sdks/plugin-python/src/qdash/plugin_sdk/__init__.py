@@ -10,7 +10,10 @@ from qdash.plugin_sdk.backend import (
     BaseBackend,
     CalibrationDataProvider,
     ConfigRepositoryLayout,
+    TaskResultParameters,
+    TaskResultProvider,
 )
+from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
 from qdash.plugin_sdk.compatibility import (
     PLUGIN_SDK_API_VERSION,
     PluginCompatibilityError,
@@ -71,6 +74,22 @@ from qdash.plugin_sdk.quality_warnings import (
     FREQUENCY_NEAR_WINDOW_EDGE,
     frequency_edge_warning,
 )
+from qdash.plugin_sdk.qubit import (
+    DEFAULT_NUM_QUBITS,
+    MuxMappingError,
+    canonical_qid,
+    normalize_qid,
+    qid_number,
+    qid_to_label,
+    resolve_qid,
+)
+from qdash.plugin_sdk.raw_data import (
+    ArrayRawData,
+    NDArray,
+    NetCDFArtifact,
+    NetCDFDataModel,
+    PreFitRawData,
+)
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
 from qdash.plugin_sdk.scheduler import (
     OneQubitScheduleInput,
@@ -91,12 +110,16 @@ from qdash.plugin_sdk.units import (
     is_frequency_unit,
     is_time_unit,
     parse_unit,
+    require_finite_number,
+    scaled_unit,
     unit_family,
 )
 from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
     "ALLOWED_FIGURE_ROLES",
+    "DEFAULT_NUM_QUBITS",
+    "DEFAULT_READOUT_DURATION",
     "FIGURE_ROLE_META_KEY",
     "FREQUENCY_EDGE_MARGIN_GHZ",
     "FREQUENCY_NEAR_WINDOW_EDGE",
@@ -105,6 +128,7 @@ __all__ = [
     "SWEEP_OVERRIDE_VALUE_TYPES",
     "SWEEP_VALUE_TYPES",
     "TIME_UNITS",
+    "ArrayRawData",
     "BackendManifest",
     "BackendSessionConfig",
     "BaseBackend",
@@ -117,7 +141,11 @@ __all__ = [
     "InputOverrides",
     "InputParameterModel",
     "InputParameterSpec",
+    "MuxMappingError",
     "MuxMappingProtocol",
+    "NDArray",
+    "NetCDFArtifact",
+    "NetCDFDataModel",
     "OneQubitScheduleInput",
     "OneQubitSchedulerPlugin",
     "OutputParameterModel",
@@ -134,6 +162,7 @@ __all__ = [
     "ParamsUpdater",
     "PluginCompatibilityError",
     "PostProcessResult",
+    "PreFitRawData",
     "PreProcessResult",
     "ProgressPlan",
     "ProgressReporter",
@@ -146,6 +175,8 @@ __all__ = [
     "TaskDescriptorProtocol",
     "TaskDocumentation",
     "TaskProgress",
+    "TaskResultParameters",
+    "TaskResultProvider",
     "TaskType",
     "TaskTypes",
     "TaskWarning",
@@ -155,6 +186,7 @@ __all__ = [
     "UnitFamily",
     "WiringIR",
     "batch_run_stub",
+    "canonical_qid",
     "check_sdk_api_compatibility",
     "compatible_value_type",
     "convert_unit",
@@ -165,10 +197,16 @@ __all__ = [
     "is_sdk_api_compatible",
     "is_sweep_value_type",
     "is_time_unit",
+    "normalize_qid",
     "outputs",
     "parse_semver",
     "parse_unit",
+    "qid_number",
+    "qid_to_label",
+    "require_finite_number",
+    "resolve_qid",
     "run_logger",
+    "scaled_unit",
     "set_figure_role",
     "unit_family",
 ]

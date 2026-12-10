@@ -60,7 +60,6 @@ from qdash.common.config.path_resolver import (
     resolve_extra_calibtasks_paths,
 )
 from qdash.common.config.plugins import (
-    PluginsConfig,
     get_default_backend,
     get_task_category,
     get_task_groups,
@@ -84,13 +83,13 @@ def _fallback_default_backend() -> str:
     """The default backend when ``plugins.yaml`` cannot be loaded.
 
     ``DEFAULT_BACKEND`` still wins because ``get_default_backend`` reads it
-    before the file; only when the file is the failing source does the
-    built-in ``PluginsConfig`` default apply.
+    before the file; when the file is the failing source, no backend is
+    known and the result is empty.
     """
     try:
         return get_default_backend()
     except Exception:
-        return PluginsConfig().default_backend
+        return ""
 
 
 def _catalog_backend_tasks(catalog: TaskCatalog, backend: str) -> list[TaskInfo]:

@@ -146,6 +146,21 @@ def test_backend_config_fallback_keeps_default_backend_from_environment(
     assert (response.default_backend, response.backends) == ("custom_sim", {})
 
 
+def test_backend_config_fallback_is_empty_without_a_default_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken_config() -> None:
+        raise ValueError("Invalid plugin configuration")
+
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    monkeypatch.setattr("qdash.api.services.task_file_service.load_plugins_config", broken_config)
+    monkeypatch.setattr("qdash.common.config.plugins.load_plugins_config", broken_config)
+
+    response = TaskFileService().get_backend_config()
+
+    assert (response.default_backend, response.backends) == ("", {})
+
+
 def test_get_task_names_lists_db_only_default_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     requested: list[str] = []
 

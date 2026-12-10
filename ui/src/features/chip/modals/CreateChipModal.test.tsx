@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CreateChipModal } from "@/features/chip/modals/CreateChipModal";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 const EMULATOR_PRESET = {
@@ -479,12 +480,13 @@ describe("CreateChipModal", () => {
       expect(screen.queryByLabelText("Wiring")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
       // The fixed device is shown as information
-      expect(screen.getByText("Qubex emulator")).toBeTruthy();
-      expect(screen.getByTestId("emulator-device-topology")).toHaveTextContent(
+      expect(screen.getByText("Virtual Qubex emulator device")).toBeTruthy();
+      expect(screen.getByText("qubex_emulator")).toBeTruthy();
+      expect(screen.getByTestId("preset-device-topology")).toHaveTextContent(
         "16-qubit lattice square-lattice-mux-16",
       );
       expect(screen.getByText("16 qubits, 4 MUX")).toBeTruthy();
-      expect(screen.getByText(/Qubex Emulator Calibration/)).toBeTruthy();
+      expect(screen.getByText("qubex_emulator_calibration")).toBeTruthy();
 
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
         target: { value: " emu-16q " },
@@ -507,7 +509,7 @@ describe("CreateChipModal", () => {
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       // Create new is the default and creates the virtual device from its preset.
-      expect(screen.getByText("Qubex emulator")).toBeTruthy();
+      expect(screen.getByText("Virtual Qubex emulator device")).toBeTruthy();
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
         target: { value: "emu-16q" },
       });
@@ -525,31 +527,10 @@ describe("CreateChipModal", () => {
       mocks.mutate.mockReset();
 
       fireEvent.click(screen.getByRole("tab", { name: "Use existing config" }));
-      expect(screen.queryByText("Qubex emulator")).toBeNull();
+      expect(screen.queryByText("Virtual Qubex emulator device")).toBeNull();
       expect(screen.getByLabelText("Existing configuration")).toHaveValue("64Qv3");
       expect(screen.getByLabelText("Topology Template")).toHaveValue("square-lattice-mux-64");
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
-      await waitFor(() =>
-        expect(mocks.mutate).toHaveBeenCalledWith({
-          data: {
-            chip_id: "64Qv3",
-            size: 64,
-            topology_id: "square-lattice-mux-64",
-            config: { create: false },
-          },
-        }),
-      );
-    });
-
-    it("registers an existing configuration even without the virtual device preset", async () => {
-      mocks.configSources.deployment_backend = "qubex_emulator";
-      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
-      expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
-
-      fireEvent.click(screen.getByRole("tab", { name: "Use existing config" }));
-      const submit = screen.getByRole("button", { name: "Create Chip" });
-      expect(submit).not.toBeDisabled();
-      fireEvent.click(submit);
       await waitFor(() =>
         expect(mocks.mutate).toHaveBeenCalledWith({
           data: {
@@ -585,25 +566,10 @@ describe("CreateChipModal", () => {
       fireEvent.change(input, { target: { value: "emu-16q" } });
 
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "the virtual configuration cannot be generated",
+        "the preset's configuration cannot be generated",
       );
       expect(screen.queryByLabelText("Topology Template")).toBeNull();
       expect(screen.queryByText(/only the chip record is created/)).toBeNull();
-      expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
-      await act(async () => {
-        fireEvent.submit(input.closest("form")!);
-      });
-      expect(mocks.mutate).not.toHaveBeenCalled();
-    });
-
-    it("blocks creation when the API does not offer the virtual device", async () => {
-      mocks.configSources.deployment_backend = "qubex_emulator";
-      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
-      const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
-      fireEvent.change(input, { target: { value: "emu-16q" } });
-
-      expect(screen.getByRole("alert")).toHaveTextContent("runs the Qubex emulator backend");
-      expect(screen.queryByLabelText("Topology Template")).toBeNull();
       expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
       await act(async () => {
         fireEvent.submit(input.closest("form")!);
@@ -662,6 +628,71 @@ describe("CreateChipModal", () => {
 
       // The message stays; its shortcut, which would open the editor outside the guide, does not.
       expect(mocks.toastSuccess).toHaveBeenCalledWith(config.message, undefined);
+    });
+  });
+
+  describe("on a deployment whose backend publishes another preset", () => {
+    const SIMULATOR_PRESET = {
+      preset_id: "my_sim_preset",
+      name: "Lab simulator device",
+      description: "8 simulated qubits.",
+      topology_id: "square-lattice-mux-16",
+      n_qubits: 16,
+      mux_count: 4,
+      workflow_template_id: "my_sim_calibration",
+    };
+
+    function simulatorDeployment() {
+      mocks.configSources.deployment_backend = "my_sim";
+      mocks.configSources.presets = [SIMULATOR_PRESET];
+    }
+
+    it("creates the preset's chip and names its backend and template", async () => {
+      simulatorDeployment();
+      renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
+
+      expect(screen.queryByLabelText("Topology Template")).toBeNull();
+      expect(screen.getByText("Lab simulator device")).toBeTruthy();
+      expect(screen.getByText("my_sim")).toBeTruthy();
+      expect(screen.getByText("my_sim_calibration")).toBeTruthy();
+      await expectNoA11yViolations();
+
+      fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
+        target: { value: "sim-16q" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
+      await waitFor(() =>
+        expect(mocks.mutate).toHaveBeenCalledWith({
+          data: {
+            chip_id: "sim-16q",
+            size: 16,
+            topology_id: "square-lattice-mux-16",
+            config: { preset: "my_sim_preset" },
+          },
+        }),
+      );
+    });
+
+    it("offers the preset's template on its backend for the created chip", () => {
+      simulatorDeployment();
+      const { navigate } = renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
+      const config = {
+        status: "created",
+        path: "sim-16q",
+        preset: "my_sim_preset",
+        files: [],
+        message: "Created sim-16q/.",
+      };
+
+      act(() => mocks.mutationOptions?.onSuccess({ data: { chip_id: "sim-16q", config } }));
+
+      const [, options] = mocks.toastSuccess.mock.calls[0];
+      options.action.onClick();
+      expect(navigate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          href: "/workflow/new?backend=my_sim&template=my_sim_calibration&chip_id=sim-16q",
+        }),
+      );
     });
   });
 });

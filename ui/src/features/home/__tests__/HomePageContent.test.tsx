@@ -342,7 +342,7 @@ describe("HomePageContent", () => {
     const { navigate } = renderPage();
 
     expect(screen.getByRole("heading", { name: "First calibration" })).toBeTruthy();
-    expect(screen.getByText(/16-qubit virtual device/)).toBeTruthy();
+    expect(screen.getByText(/Virtual Qubex emulator device \(16 qubits\)/)).toBeTruthy();
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
       expect.arrayContaining([expect.stringContaining("Prepare a chip")]),
     );
@@ -516,22 +516,6 @@ describe("HomePageContent", () => {
       expect(refetchConfig).toHaveBeenCalled();
       expect(refetchChips).toHaveBeenCalled();
       expect(storedJourney()).toBeNull();
-    });
-
-    it("does not fall back to hardware when an emulator deployment offers no virtual device", () => {
-      mockConfigSources.mockReturnValue({
-        data: {
-          data: { available: true, sources: [], deployment_backend: "qubex_emulator", presets: [] },
-        },
-        isError: false,
-      });
-
-      renderPage();
-      fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
-
-      expect(screen.getByRole("alert").textContent).toContain("does not offer its virtual device");
-      expect(screen.queryByLabelText("Chip to calibrate")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     });
 
     it("offers no chip creation when the emulator device's configuration is not mounted", () => {

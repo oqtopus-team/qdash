@@ -1,12 +1,14 @@
 """Tests for building the session backend of a calibration execution."""
 
 from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import get_type_hints
 from unittest.mock import MagicMock, patch
 
 import pytest
 from typing_extensions import override
 
+from qdash.datamodel.task import TaskResultInputParameterModel
 from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.factory import (
@@ -304,6 +306,43 @@ def test_bound_reader_returns_the_project_chip_calibration() -> None:
     couplings.get_calibration_data.assert_called_once_with(
         project_id="project-1", chip_id="chip-1", qid="0-1"
     )
+
+
+def test_bound_reader_returns_the_project_task_result_parameters() -> None:
+    task_results = MagicMock()
+    task_results.find.return_value = [
+        SimpleNamespace(
+            input_parameters={
+                "readout_duration": TaskResultInputParameterModel(value=512.0, unit="ns")
+            },
+            run_parameters={"readout_duration": {"value": 1024.0, "unit": "ns"}},
+        )
+    ]
+    backend = _RecordingBackend({})
+    backend.bind_calibration_data_provider(
+        MongoCalibrationDataProvider(
+            project_id="project-1", chip_id="chip-1", task_results=task_results
+        )
+    )
+
+    parameters = backend.get_task_result_parameters("rabi-task")
+
+    assert parameters is not None
+    assert parameters["run_parameters"] == {"readout_duration": {"value": 1024.0, "unit": "ns"}}
+    assert parameters["input_parameters"]["readout_duration"]["value"] == 512.0
+    task_results.find.assert_called_once_with(
+        {"project_id": "project-1", "task_id": "rabi-task"}, limit=1
+    )
+
+
+def test_bound_reader_has_no_parameters_for_an_unknown_task_result() -> None:
+    task_results = MagicMock()
+    task_results.find.return_value = []
+    provider = MongoCalibrationDataProvider(
+        project_id="project-1", chip_id="chip-1", task_results=task_results
+    )
+
+    assert provider.get_task_result_parameters("missing") is None
 
 
 def test_execution_without_a_project_binds_no_calibration_reader(

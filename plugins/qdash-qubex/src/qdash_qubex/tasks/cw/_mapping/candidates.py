@@ -15,8 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from qdash.analysis.spectroscopy import ResonatorCandidate
-from qdash.common.mux_mapping import canonical_qid
-from qdash.plugin_sdk import run_logger
+from qdash.plugin_sdk import canonical_qid, run_logger
 from qdash_qubex.tasks._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,

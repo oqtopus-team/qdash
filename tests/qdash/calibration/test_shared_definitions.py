@@ -7,7 +7,6 @@ JSON and the worker's conversion of the same definitions agree, for every bundle
 
 from __future__ import annotations
 
-import importlib
 from typing import Any
 
 import pytest
@@ -30,6 +29,7 @@ from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow import sweep as workflow_sweep
 from qdash.workflow.service.definitions import runtime_steps
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
+from tests.qdash.workflow.template_modules import import_template
 
 SERVER_STEPS: dict[str, type[BaseModel]] = {
     "ConfigureAll": server.ConfigureAllStep,
@@ -168,7 +168,7 @@ def test_every_template_writes_a_spec_the_server_accepts(
     monkeypatch: pytest.MonkeyPatch, module_name: str
 ) -> None:
     """A template's definitions are a valid pipeline spec, so the SDK could send them."""
-    module = importlib.import_module(f"qdash.workflow.templates.{module_name}")
+    module = import_template(module_name)
     fake = install_fake_session(monkeypatch, module)
     function, parameters = TEMPLATES[module_name]
     flow = getattr(module, function)

@@ -54,12 +54,13 @@ class ChipConfigOptions(BaseModel):
         default=None,
         description="Backend of the new system; taken from the source system when one is given",
     )
-    preset: Literal["qubex_emulator"] | None = Field(
+    preset: str | None = Field(
         default=None,
+        min_length=1,
         description=(
-            "Write a complete virtual configuration instead of hardware files. "
-            "'qubex_emulator' is offered only when the deployment backend is qubex_emulator "
-            "and needs its preset topology"
+            "Write a complete virtual configuration instead of hardware files. Accepts a "
+            "preset_id the deployment backend publishes in listChipConfigSources; the chip "
+            "must use the preset's topology"
         ),
     )
 

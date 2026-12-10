@@ -124,10 +124,14 @@ def _make_task(
 
 
 def _empty_backend() -> QubexBackend:
-    """A backend without project context: no stored calibration is read."""
+    """A backend without a bound calibration provider: it holds no stored calibration."""
     return cast(
         "QubexBackend",
-        SimpleNamespace(config={}, ensure_mux_mapping_compatible=MuxMapping.legacy),
+        SimpleNamespace(
+            config={},
+            ensure_mux_mapping_compatible=MuxMapping.legacy,
+            get_qubit_calibration_data=lambda _qid: {},
+        ),
     )
 
 
