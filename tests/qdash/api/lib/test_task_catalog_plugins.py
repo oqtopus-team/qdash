@@ -15,12 +15,15 @@ from qdash.api.lib.task_catalog import discover_tasks, plugins
 from qdash.api.lib.task_catalog.plugins import (
     ENTRY_POINT_GROUP,
     PluginTaskSource,
+    bundled_task_directories,
+    bundled_task_modules,
     plugin_backends,
     plugin_task_sources,
     resolve_module_source,
 )
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
+from qdash.plugin_sdk import BackendManifest
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -51,6 +54,13 @@ class PluginEnv:
     def entry_points(self, specs: list[tuple[str, str]]) -> None:
         self._monkeypatch.setattr(plugins, "entry_points", entry_points_from(specs))
 
+    def manifests(self, *manifests: BackendManifest) -> None:
+        self._monkeypatch.setattr(
+            plugins,
+            "list_registered_backend_manifests",
+            lambda: {manifest.name: manifest for manifest in manifests},
+        )
+
 
 def entry_points_from(specs: list[tuple[str, str]]) -> Callable[..., EntryPoints]:
     """Stand in for ``importlib.metadata.entry_points`` with ``(name, value)`` pairs."""
@@ -75,6 +85,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Plug
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.syspath_prepend(str(root))
     monkeypatch.setattr(plugins, "entry_points", entry_points_from([]))
+    monkeypatch.setattr(plugins, "list_registered_backend_manifests", dict)
     clear_cache()
     yield PluginEnv(root, config_dir / "app", monkeypatch)
     clear_cache()
@@ -271,3 +282,58 @@ def test_tasks_declared_with_the_plugin_sdk_are_read_statically(plugin_env: Plug
     assert task.output_parameters == ["t1"]
     assert task.run_parameters["shots"]["value"] == 1024
     assert not [name for name in sys.modules if name.startswith(PREFIX)]
+
+
+def test_bundled_task_modules_come_from_backend_manifests(
+    plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py")
+    plugin_env.manifests(
+        BackendManifest(name="lab", bundled_task_module=f"{PREFIX}.tasks"),
+        BackendManifest(name="missing_lab", bundled_task_module=f"{PREFIX}_missing.tasks"),
+        BackendManifest(name="broken_lab", bundled_task_module="not a module"),
+        BackendManifest(name="external_lab"),
+    )
+
+    with caplog.at_level(logging.WARNING):
+        modules = bundled_task_modules()
+
+    assert modules == {"lab": f"{PREFIX}.tasks", "missing_lab": f"{PREFIX}_missing.tasks"}
+    assert "'broken_lab' bundled task module 'not a module'" in caplog.text
+    assert bundled_task_directories() == {"lab": plugin_env.root / PREFIX / "tasks"}
+
+
+def test_without_manifests_nothing_is_bundled(plugin_env: PluginEnv) -> None:
+    assert bundled_task_modules() == {}
+    assert bundled_task_directories() == {}
+
+
+def test_unloadable_manifests_bundle_nothing(
+    plugin_env: PluginEnv, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail() -> dict[str, BackendManifest]:
+        raise ImportError("broken manifest entry point")
+
+    monkeypatch.setattr(plugins, "list_registered_backend_manifests", fail)
+
+    with caplog.at_level(logging.WARNING):
+        assert bundled_task_modules() == {}
+
+    assert "Cannot load backend manifests" in caplog.text
+
+
+def test_bundled_task_module_entry_point_is_not_parsed_again(plugin_env: PluginEnv) -> None:
+    plugin_env.write(f"{PREFIX}/__init__.py")
+    plugin_env.write(f"{PREFIX}/tasks/__init__.py")
+    plugin_env.write(f"{PREFIX}/extra.py")
+    plugin_env.entry_points([("lab", f"{PREFIX}.tasks"), ("lab", f"{PREFIX}.extra")])
+
+    assert [source.module for source in plugin_task_sources("lab")] == [
+        f"{PREFIX}.tasks",
+        f"{PREFIX}.extra",
+    ]
+
+    plugin_env.manifests(BackendManifest(name="lab", bundled_task_module=f"{PREFIX}.tasks"))
+
+    assert [source.module for source in plugin_task_sources("lab")] == [f"{PREFIX}.extra"]

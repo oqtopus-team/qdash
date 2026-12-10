@@ -1,8 +1,10 @@
 """Task documentation in the generated task catalog."""
 
 import ast
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +13,50 @@ import pytest
 from qdash.api.lib.task_catalog import (
     build_task_catalog,
     bundled_task_directories,
+    bundled_task_modules,
     load_builtin_task_catalog,
 )
 from qdash.plugin_sdk import BaseTask, TaskDocumentation
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_workspace_plugin_manifests_name_their_bundled_task_packages() -> None:
+    assert bundled_task_modules() == {
+        "qubex": "qdash_qubex.tasks",
+        "qubex_emulator": "qdash_qubex_emulator.tasks",
+    }
+    assert bundled_task_directories() == {
+        "qubex": ROOT / "plugins/qdash-qubex/src/qdash_qubex/tasks",
+        "qubex_emulator": ROOT / "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/tasks",
+    }
+
+
+@pytest.mark.parametrize(
+    ("modules", "directories"),
+    [({}, {}), ({"lab": "lab.tasks"}, {})],
+)
+def test_generator_refuses_to_run_without_the_bundled_packages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    modules: dict[str, str],
+    directories: dict[str, Path],
+) -> None:
+    spec = importlib.util.spec_from_file_location(
+        "generate_task_catalog_probe", ROOT / "scripts/generate_task_catalog.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    monkeypatch.setattr(script, "bundled_task_modules", lambda: modules)
+    monkeypatch.setattr(script, "bundled_task_directories", lambda: directories)
+    monkeypatch.setattr(sys, "argv", ["generate", "--output", str(tmp_path / "catalog.json")])
+
+    with pytest.raises(SystemExit, match="Cannot locate the bundled task packages"):
+        script.main()
+
+    assert not (tmp_path / "catalog.json").exists()
 
 
 def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:

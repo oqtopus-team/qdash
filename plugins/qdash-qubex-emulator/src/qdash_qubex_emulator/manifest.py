@@ -53,6 +53,7 @@ MANIFEST: Final = BackendManifest(
     config_tree_resolver=resolve_qubex_config_dir,
     wiring_path_resolver=qubex_wiring_path,
     config_presets=(EMULATOR_PRESET,),
+    bundled_task_module="qdash_qubex_emulator.tasks",
 )
 """Manifest of the ``qubex_emulator`` backend.
 

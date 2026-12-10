@@ -10,7 +10,9 @@ import pytest
 
 from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.schemas.flow import FlowTemplate, FlowTemplateWithCode
+from qdash.api.services.flow import templates as templates_module
 from qdash.api.services.flow.templates import TemplateCatalog
+from qdash.plugin_sdk import BackendManifest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -144,6 +146,16 @@ class TestGetTemplate:
 
         assert exc_info.value.status_code == 404
         assert "Template 't1' not found" in str(exc_info.value.detail)
+
+    def test_directory_code_file_raises_404(self, tmp_path: Path):
+        catalog, templates_dir, _ = _catalog(tmp_path)
+        _write_index(templates_dir, [{**TEMPLATE, "filename": "flows"}])
+        (templates_dir / "flows").mkdir()
+
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_template("daily")
+
+        assert exc_info.value.status_code == 404
 
     def test_missing_code_file_raises_404(self, tmp_path: Path, caplog):
         catalog, templates_dir, _ = _catalog(tmp_path)
@@ -293,3 +305,249 @@ def test_metadata_file_points_at_the_index(tmp_path: Path):
     catalog, templates_dir, _ = _catalog(tmp_path)
 
     assert catalog.metadata_file == templates_dir / "templates.json"
+
+
+PLUGIN_TEMPLATE = {
+    **TEMPLATE,
+    "id": "lab_daily",
+    "name": "Lab daily",
+    "backend": "my_lab",
+    "filename": "lab_daily.py",
+    "function_name": "lab_daily",
+}
+
+
+def _plugin_dir(root: Path, entries: list[dict[str, Any]], files: dict[str, str]) -> Path:
+    root.mkdir(parents=True)
+    _write_index(root, entries)
+    for name, code in files.items():
+        (root / name).write_text(code, encoding="utf-8")
+    return root
+
+
+def _install_plugins(monkeypatch: pytest.MonkeyPatch, *manifests: BackendManifest) -> None:
+    monkeypatch.setattr(
+        templates_module,
+        "list_registered_backend_manifests",
+        lambda: {manifest.name: manifest for manifest in manifests},
+    )
+
+
+def _manifest(name: str, templates_dir: Path | None) -> BackendManifest:
+    return BackendManifest(name=name, flow_templates_dir_resolver=lambda: templates_dir)
+
+
+def _plugin_catalog(tmp_path: Path, core: list[dict[str, Any]]) -> TemplateCatalog:
+    templates_dir = tmp_path / "templates"
+    templates_dir.mkdir()
+    _write_index(templates_dir, core)
+    (templates_dir / "daily.py").write_text("# core flow\n", encoding="utf-8")
+    return TemplateCatalog(
+        templates_dir=templates_dir, helpers_dir=tmp_path, include_plugin_templates=True
+    )
+
+
+class TestPluginTemplates:
+    """Backend plugins contribute templates through their manifest's templates directory."""
+
+    def test_explicit_templates_dir_ignores_plugins_by_default(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        plugin_dir = _plugin_dir(tmp_path / "lab", [PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog, templates_dir, _ = _catalog(tmp_path)
+        _write_index(templates_dir, [TEMPLATE])
+
+        assert [template.id for template in catalog.list_templates()] == ["daily"]
+
+    def test_lists_and_reads_plugin_templates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        plugin_dir = _plugin_dir(tmp_path / "lab", [PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"})
+        _install_plugins(
+            monkeypatch, _manifest("my_lab", plugin_dir), BackendManifest(name="plain")
+        )
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        assert [template.id for template in catalog.list_templates()] == ["daily", "lab_daily"]
+        assert [template.id for template in catalog.list_templates("my_lab")] == ["lab_daily"]
+        assert [template.id for template in catalog.list_templates("qubex")] == ["daily"]
+        template = catalog.get_template("lab_daily")
+        assert template.backend == "my_lab"
+        assert template.code == "# lab\n"
+        assert catalog.get_template("daily").code == "# core flow\n"
+
+    def test_plugin_templates_are_listed_without_a_core_index(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        plugin_dir = _plugin_dir(tmp_path / "lab", [PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = TemplateCatalog(
+            templates_dir=tmp_path / "missing",
+            helpers_dir=tmp_path,
+            include_plugin_templates=True,
+        )
+
+        assert [template.id for template in catalog.list_templates()] == ["lab_daily"]
+        assert catalog.get_template("lab_daily").code == "# lab\n"
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_template("daily")
+        assert "Templates metadata file not found" in str(exc_info.value.detail)
+
+    def test_entry_for_another_backend_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+    ):
+        spoofed = {**PLUGIN_TEMPLATE, "id": "spoofed", "backend": "qubex"}
+        plugin_dir = _plugin_dir(
+            tmp_path / "lab", [spoofed, PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"}
+        )
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            listed = [template.id for template in catalog.list_templates()]
+
+        assert listed == ["daily", "lab_daily"]
+        assert "it declares backend 'qubex'" in caplog.text
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_template("spoofed")
+        assert exc_info.value.status_code == 404
+
+    @pytest.mark.parametrize("filename", ["../core/daily.py", "/etc/passwd", "sub/../.."])
+    def test_file_outside_the_plugin_directory_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, filename: str
+    ):
+        escaping = {**PLUGIN_TEMPLATE, "id": "escape", "filename": filename}
+        plugin_dir = _plugin_dir(tmp_path / "lab", [escaping], {})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            assert [template.id for template in catalog.list_templates()] == ["daily"]
+
+        assert "is outside" in caplog.text
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_template("escape")
+        assert exc_info.value.status_code == 404
+
+    @pytest.mark.parametrize(
+        ("filename", "reason"),
+        [
+            ("loop.py", "cannot be resolved"),
+            ("bad\x00.py", "cannot be resolved"),
+            ("subdir", "is not a regular file"),
+            (".", "is not a regular file"),
+            ("missing.py", "is not a regular file"),
+        ],
+    )
+    def test_unreadable_file_is_skipped_without_hiding_other_templates(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog,
+        filename: str,
+        reason: str,
+    ):
+        broken = {**PLUGIN_TEMPLATE, "id": "broken", "filename": filename}
+        plugin_dir = _plugin_dir(
+            tmp_path / "lab", [broken, PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"}
+        )
+        (plugin_dir / "loop.py").symlink_to(plugin_dir / "loop.py")
+        (plugin_dir / "subdir").mkdir()
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            listed = [template.id for template in catalog.list_templates()]
+
+        assert listed == ["daily", "lab_daily"]
+        assert reason in caplog.text
+        assert catalog.get_template("lab_daily").code == "# lab\n"
+        assert catalog.get_template("daily").code == "# core flow\n"
+        with pytest.raises(AppError) as exc_info:
+            catalog.get_template("broken")
+        assert exc_info.value.status_code == 404
+
+    def test_core_template_wins_over_a_plugin_with_the_same_id(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        clash = {**PLUGIN_TEMPLATE, "id": "daily", "filename": "lab_daily.py"}
+        plugin_dir = _plugin_dir(tmp_path / "lab", [clash], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("my_lab", plugin_dir))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        templates = catalog.list_templates()
+
+        assert [(template.id, template.backend) for template in templates] == [("daily", "qubex")]
+        assert catalog.get_template("daily").code == "# core flow\n"
+        assert catalog.list_templates("my_lab") == []
+
+    def test_first_plugin_by_backend_name_keeps_a_shared_id(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+    ):
+        code = {"lab_daily.py": "# lab\n"}
+        first = _plugin_dir(tmp_path / "a", [{**PLUGIN_TEMPLATE, "backend": "a_lab"}], code)
+        second = _plugin_dir(tmp_path / "b", [{**PLUGIN_TEMPLATE, "backend": "b_lab"}], code)
+        _install_plugins(monkeypatch, _manifest("b_lab", second), _manifest("a_lab", first))
+        catalog = _plugin_catalog(tmp_path, [])
+
+        with caplog.at_level(logging.WARNING):
+            templates = catalog.list_templates()
+
+        assert [(template.id, template.backend) for template in templates] == [
+            ("lab_daily", "a_lab")
+        ]
+        assert "another backend plugin already contributes that ID" in caplog.text
+
+    @pytest.mark.parametrize(
+        "index",
+        ["not json", '{"id": "x"}', json.dumps([{"id": "incomplete"}])],
+    )
+    def test_malformed_plugin_index_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog, index: str
+    ):
+        broken = tmp_path / "broken"
+        broken.mkdir()
+        (broken / "templates.json").write_text(index, encoding="utf-8")
+        healthy = _plugin_dir(tmp_path / "lab", [PLUGIN_TEMPLATE], {"lab_daily.py": "# lab\n"})
+        _install_plugins(monkeypatch, _manifest("broken", broken), _manifest("my_lab", healthy))
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            listed = [template.id for template in catalog.list_templates()]
+
+        assert listed == ["daily", "lab_daily"]
+        assert "'broken'" in caplog.text
+
+    def test_missing_plugin_index_or_failing_resolver_is_skipped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+    ):
+        def fail() -> Path:
+            raise RuntimeError("boom")
+
+        _install_plugins(
+            monkeypatch,
+            _manifest("empty_lab", tmp_path / "nowhere"),
+            BackendManifest(name="failing_lab", flow_templates_dir_resolver=fail),
+        )
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            assert [template.id for template in catalog.list_templates()] == ["daily"]
+
+        assert "flow templates index not found" in caplog.text
+        assert "could not be resolved" in caplog.text
+
+    def test_unloadable_manifests_leave_core_templates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog
+    ):
+        def fail() -> dict[str, BackendManifest]:
+            raise ImportError("broken entry point")
+
+        monkeypatch.setattr(templates_module, "list_registered_backend_manifests", fail)
+        catalog = _plugin_catalog(tmp_path, [TEMPLATE])
+
+        with caplog.at_level(logging.WARNING):
+            assert [template.id for template in catalog.list_templates()] == ["daily"]
+
+        assert "Cannot load backend manifests" in caplog.text

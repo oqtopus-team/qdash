@@ -86,6 +86,17 @@ class BackendManifest:
         config_presets: Configuration presets a deployment of this backend offers when a
             chip is created. Writing one needs ``config_tree`` and a mounted tree. Each
             preset's ``deployment_backend`` must equal ``name``.
+        bundled_task_module: Dotted path of the backend's task package, such as
+            ``"qdash_qubex.tasks"``, when the package ships with the QDash workspace and
+            ``builtin_task_catalog.json`` already indexes its tasks. The task catalog
+            generator parses it into the built-in catalog, and the API does not parse its
+            ``qdash.calibtasks`` entry point again. Leave it ``None`` for an external
+            plugin, whose tasks the API reads from their sources.
+        flow_templates_dir_resolver: Returns the directory of flow templates this backend
+            contributes, or ``None`` when it has none. The directory holds a
+            ``templates.json`` index in the same format as the core one and the template
+            files it names. Every entry's ``backend`` must equal ``name``, and every
+            ``filename`` must stay inside the directory.
 
     """
 
@@ -104,6 +115,8 @@ class BackendManifest:
         Callable[[Path, str, str, dict[str, Any]], AbstractContextManager[None]] | None
     ) = None
     config_presets: tuple[ConfigPreset, ...] = ()
+    bundled_task_module: str | None = None
+    flow_templates_dir_resolver: Callable[[], Path | None] | None = None
 
     def __post_init__(self) -> None:
         """Reject presets that another backend's deployment would have to offer.
@@ -146,6 +159,12 @@ class BackendManifest:
         if not self.config_tree or self.wiring_path_resolver is None:
             return None
         return self.wiring_path_resolver(chip_id)
+
+    def resolve_flow_templates_dir(self) -> Path | None:
+        """The directory of flow templates this backend contributes, or ``None``."""
+        if self.flow_templates_dir_resolver is None:
+            return None
+        return self.flow_templates_dir_resolver()
 
     def resolve_parameter_yaml_file_names(self, parameters: dict[str, Any]) -> set[str]:
         """The ``params/`` YAML files ``parameters`` map to; empty without YAML sync."""
