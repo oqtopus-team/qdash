@@ -229,7 +229,7 @@ class PluginSpec:
         name: Human-readable plugin name.
         version: The plugin's own release version.
         sdk_api_version: The ``qdash-plugin-sdk`` contract version the plugin was built
-            against, as a literal such as ``"1.12.0"``. Required: QDash refuses a plugin whose
+            against, as a literal such as ``"1.0.0"``. Required: QDash refuses a plugin whose
             version it cannot honor. A plugin distributed on its own must not assign the
             imported ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
         description: One-sentence summary.

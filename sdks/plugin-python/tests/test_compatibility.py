@@ -2,72 +2,22 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
-
 import pytest
 
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     PluginCompatibilityError,
     check_sdk_api_compatibility,
-    compatibility,
     is_sdk_api_compatible,
     parse_semver,
 )
-from qdash.plugin_sdk.compatibility import (
-    installed_sdk_api_version,
-    sdk_api_version_from_package_version,
-)
 
 
-def test_sdk_api_version_is_the_release_part_of_the_package_version() -> None:
-    parse_semver(PLUGIN_SDK_API_VERSION)
-    assert (
-        sdk_api_version_from_package_version(version("qdash-plugin-sdk")) == PLUGIN_SDK_API_VERSION
-    )
-
-
-@pytest.mark.parametrize(
-    ("package_version", "expected"),
-    [
-        ("1.11.0", "1.11.0"),
-        ("1.11.0.dev3", "1.11.0"),
-        ("1.11.0rc1", "1.11.0"),
-        ("1.11.0a2", "1.11.0"),
-        ("1.11.0.post1.dev1654", "1.11.0"),
-        ("1.11.0+g1234abc", "1.11.0"),
-        ("v2.0.1", "2.0.1"),
-        ("01.02.03", "1.2.3"),
-        ("0.0.0", "0.0.0"),
-        ("1.11", "0.0.0"),
-        ("dev", "0.0.0"),
-        ("", "0.0.0"),
-        (None, "0.0.0"),
-    ],
-)
-def test_package_version_normalizes_to_major_minor_patch(
-    package_version: str | None, expected: str
-) -> None:
-    assert sdk_api_version_from_package_version(package_version) == expected
-
-
-def test_sdk_api_version_falls_back_without_package_metadata(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def missing(name: str) -> str:
-        raise PackageNotFoundError(name)
-
-    monkeypatch.setattr(compatibility, "version", missing)
-
-    assert installed_sdk_api_version() == "0.0.0"
-
-
-def test_installed_sdk_api_version_reads_the_package_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(compatibility, "version", lambda name: "1.11.0.dev3")
-
-    assert installed_sdk_api_version() == "1.11.0"
+def test_sdk_api_version_is_the_fixed_contract_version() -> None:
+    # The contract version is independent of the package version release tags set; raise
+    # it only when the plugin contract changes.
+    assert PLUGIN_SDK_API_VERSION == "1.0.0"
+    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 0, 0)
 
 
 @pytest.mark.parametrize(

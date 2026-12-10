@@ -85,11 +85,12 @@ uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin
 
 ### Pin the SDK contract version
 
-`PLUGIN_SDK_API_VERSION` is the plugin contract version that the installed `qdash-plugin-sdk`
-provides: the `MAJOR.MINOR.PATCH` part of the package version, which QDash release tags set for
-all of its Python packages. The SDK of QDash `v1.12.0` provides `1.12.0`, and a development build
-such as `1.12.0.dev3` provides `1.12.0`. Without package metadata, such as when the SDK source is
-imported without being installed, it is `0.0.0`. Print the value of the SDK you build against:
+`PLUGIN_SDK_API_VERSION` is the version of the plugin contract that the installed
+`qdash-plugin-sdk` defines, currently `1.0.0`. It is a fixed constant, independent of the package
+version: the `qdash-plugin-sdk` package version follows the QDash release tags like every QDash
+Python package, but the contract version changes only when the plugin contract does. A QDash
+update, including a new major QDash release, that leaves the contract unchanged keeps loading
+the plugins built for it. Print the value of the SDK you build against:
 
 ```bash
 uv run python -c "from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION; print(PLUGIN_SDK_API_VERSION)"
@@ -105,10 +106,10 @@ from qdash.plugin_sdk import BackendManifest, BaseBackend
 
 
 class MyBackend(BaseBackend):
-    sdk_api_version: ClassVar[str | None] = "1.12.0"
+    sdk_api_version: ClassVar[str | None] = "1.0.0"
 
 
-MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.12.0")
+MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.0.0")
 ```
 
 Do not assign the imported `PLUGIN_SDK_API_VERSION` in a plugin distributed on its own: it
@@ -116,9 +117,9 @@ takes the value of whichever SDK is installed, so the plugin would claim every c
 check would never fail. Only the workspace plugins in the QDash repository, which are released
 together with the SDK, import it.
 
-QDash loads the plugin when the major versions match and its own version is at least the
-pinned one: a plugin pinned to `1.10.0` loads on `1.12.0`, but not on `2.0.0`, and a plugin
-pinned to `1.12.0` does not load on `1.11.0`. The backend registry raises
+QDash loads the plugin when the major versions match and its own contract version is at least
+the pinned one: a plugin pinned to `1.0.0` loads on contract `1.2.0`, but not on `2.0.0`, and a
+plugin pinned to `1.2.0` does not load on `1.0.0`. The backend registry raises
 `BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`,
 naming the plugin and both versions. A malformed version fails when the manifest is
 constructed. A plugin that leaves `sdk_api_version` unset (`None`) skips the check.
@@ -358,7 +359,7 @@ PLUGIN = PluginSpec(
     id="my-lab",
     name="My Lab",
     version="0.3.0",
-    sdk_api_version="1.12.0",
+    sdk_api_version="1.0.0",
     backends=(
         BackendSpec(
             name="my_backend",
@@ -401,7 +402,7 @@ PLUGIN = PluginSpec(
     id="my-lab-extras",
     name="My Lab extra tasks",
     version="0.1.0",
-    sdk_api_version="1.12.0",
+    sdk_api_version="1.0.0",
     tasks=(TaskSpec(backend="qubex", modules=("my_lab_extras.tasks",)),),
 )
 ```
@@ -463,7 +464,7 @@ MANIFEST = BackendManifest(
         root_resolver=lambda: CONFIG_ROOT,
         wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
     ),
-    sdk_api_version="1.12.0",
+    sdk_api_version="1.0.0",
 )
 ```
 
@@ -478,7 +479,7 @@ spec's own fields are optional; a resolver left `None` resolves nothing.
 | `session_readout_duration` | The session opens with one `readout_duration` for every task in the run |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
-| `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.12.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
+| `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its task module again. Leave it unset in an external plugin, whose task sources the API reads |
 
 The manifest also exposes `config_presets` and `mux_layout_requirement`, read from its specs,
@@ -503,7 +504,7 @@ PLUGIN = PluginSpec(
     id="my-lab-notify",
     name="My Lab notifications",
     version="0.1.0",
-    sdk_api_version="1.12.0",
+    sdk_api_version="1.0.0",
     hooks=(
         HookSpec(
             name="failed-tasks",

@@ -186,7 +186,7 @@ PLUGIN = PluginSpec(
     id="my-lab",
     name="My Lab",
     version="0.1.0",
-    sdk_api_version="1.12.0",
+    sdk_api_version="1.0.0",
     backends=(
         BackendSpec(
             name="my_backend",

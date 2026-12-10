@@ -130,7 +130,7 @@ class BackendManifest:
             files it names. Every entry's ``backend`` must equal ``name``, and every
             ``filename`` must stay inside the directory.
         sdk_api_version: The ``qdash-plugin-sdk`` contract version the manifest was
-            built against, such as ``"1.11.0"``. QDash refuses to load a manifest whose
+            built against, such as ``"1.0.0"``. QDash refuses to load a manifest whose
             version it cannot honor; ``None`` skips the check. A plugin distributed on its
             own must write it as a literal rather than assign the imported
             ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.

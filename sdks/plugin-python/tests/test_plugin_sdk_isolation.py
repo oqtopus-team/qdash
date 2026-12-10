@@ -10,10 +10,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from importlib.metadata import version
 from pathlib import Path
-
-from qdash.plugin_sdk.compatibility import sdk_api_version_from_package_version
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SDK_SRC = REPO_ROOT / "sdks/plugin-python/src"
@@ -188,7 +185,7 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "edge_warning": "frequency_near_window_edge",
         "plugin": "isolated",
         "event": "task.failed",
-        "sdk_api_version": sdk_api_version_from_package_version(version("qdash-plugin-sdk")),
+        "sdk_api_version": "1.0.0",
         "specs": "any layout",
         "loaded": [],
     }

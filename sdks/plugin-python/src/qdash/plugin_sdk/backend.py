@@ -147,7 +147,7 @@ class BaseBackend(ABC):
     # unusable topology only disables MUX-level scheduling.
     requires_mux_mapping: ClassVar[bool] = False
     # The ``qdash-plugin-sdk`` contract version the backend was built against, as a
-    # literal such as ``"1.12.0"``; QDash refuses to load an incompatible one. ``None``
+    # literal such as ``"1.0.0"``; QDash refuses to load an incompatible one. ``None``
     # skips the check. A plugin distributed on its own must not assign the imported
     # ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
     sdk_api_version: ClassVar[str | None] = None
