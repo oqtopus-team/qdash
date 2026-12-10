@@ -1,4 +1,4 @@
-"""In-app and Slack notifications for Forum activity."""
+"""In-app, Slack, and plugin hook notifications for Forum activity."""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.services.forum.queries import find_live_post
+from qdash.common.plugins import emit_event
+from qdash.plugin_sdk import ForumPostCreatedEvent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 def _run_now_or_later(
     background_tasks: BackgroundTasks | None,
-    func: Callable[..., None],
+    func: Callable[..., object],
     **kwargs: Any,
 ) -> None:
     """Run *func* after the response when background tasks are available, else inline."""
@@ -59,6 +61,21 @@ class ForumNotifier:
             actor_username=actor_username,
             title=root_post.title,
             parent_author=root_doc.username if root_doc is not None else None,
+        )
+        # Plugin hooks are fail-open; run them after the response like the Slack calls.
+        _run_now_or_later(
+            background_tasks,
+            emit_event,
+            event=ForumPostCreatedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                title=root_post.title or "",
+                content=doc.content,
+                author=actor_username,
+                category=root_post.category,
+                target=doc.target_id,
+            ),
         )
         if self._slack is None:
             return

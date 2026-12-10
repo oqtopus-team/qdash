@@ -5,8 +5,8 @@ rounds that run one after another, each holding targets that may run at the same
 QDash builds the request from the chip topology and the backend's :class:`WiringIR`, so
 one plugin serves every backend that can describe its wiring.
 
-A plugin registers through a ``qdash.schedulers`` entry point naming a plugin instance, a
-class that builds one without arguments, or such a factory. A backend may also return one
+A plugin registers through a ``SchedulerContribution`` of its ``PluginSpec``, whose target
+names a plugin instance, a class that builds one without arguments, or such a factory. A backend may also return one
 from ``BaseBackend.default_one_qubit_scheduler_plugin`` or
 ``BaseBackend.default_two_qubit_scheduler_plugin``.
 

@@ -25,7 +25,7 @@ default_backend: qubex
 # module the workflow worker can import. The module is imported only when the
 # backend is selected. A target that declares a `mux_mapping` parameter also
 # receives the chip's MUX mapping. A backend that an installed package provides
-# through a `qdash.backends` entry point may omit `adapter`: qubex comes from
+# through a `qdash.plugins` plugin may omit `adapter`: qubex comes from
 # the default workspace plugin qdash-qubex (qdash_qubex.backend:QubexBackend),
 # and qubex_emulator from the workspace plugin qdash-qubex-emulator
 # (qdash_qubex_emulator.backend:QubexEmulatorBackend). QDash core builds in no backend.
@@ -131,7 +131,7 @@ backends:
   # ---------------------------------------------------------------------------
   # Qubex Emulator Backend (Testing - No Hardware Required)
   # ---------------------------------------------------------------------------
-  # Provided by the workspace plugin qdash-qubex-emulator through its entry points,
+  # Provided by the workspace plugin qdash-qubex-emulator through its qdash.plugins entry point,
   # so it needs no `adapter`.
   qubex_emulator:
     description: "Testing backend that runs the qubex task implementations on a simulator"

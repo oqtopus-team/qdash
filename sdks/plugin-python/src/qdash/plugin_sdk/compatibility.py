@@ -1,29 +1,71 @@
 """The contract version handshake between QDash and its plugins.
 
-A plugin that pins ``sdk_api_version`` on its ``BackendManifest`` or ``BaseBackend``
-states the ``qdash-plugin-sdk`` contract it was built against. QDash loads the plugin
-only when its own :data:`PLUGIN_SDK_API_VERSION` has the same major version and is at
-least as new. The contract version changes only when the plugin contract does, so it is
-independent of the package version that release tags set.
+A plugin that pins ``sdk_api_version`` on its ``PluginSpec``, ``BackendManifest`` or
+``BaseBackend`` states the ``qdash-plugin-sdk`` contract it was built against. QDash loads
+the plugin only when its own :data:`PLUGIN_SDK_API_VERSION` has the same major version and is at
+least as new.
+
+The contract version is the ``MAJOR.MINOR.PATCH`` part of the installed ``qdash-plugin-sdk``
+package version, which QDash release tags set for every Python package together. A plugin
+built against QDash ``v1.11.0`` therefore declares ``"1.11.0"``, and a development build such as
+``1.11.0.dev3`` provides contract ``1.11.0``.
 """
 
 from __future__ import annotations
 
 import re
+from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
 __all__ = [
     "PLUGIN_SDK_API_VERSION",
     "PluginCompatibilityError",
     "check_sdk_api_compatibility",
+    "installed_sdk_api_version",
     "is_sdk_api_compatible",
     "parse_semver",
+    "sdk_api_version_from_package_version",
 ]
 
-PLUGIN_SDK_API_VERSION: Final[str] = "1.1.0"
-"""The ``MAJOR.MINOR.PATCH`` version of the plugin contract this package defines."""
+DISTRIBUTION_NAME: Final = "qdash-plugin-sdk"
+FALLBACK_SDK_API_VERSION: Final = "0.0.0"
+"""The contract version when the package metadata is missing or has no release number."""
 
 _SEMVER_PATTERN: Final = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+_RELEASE_PREFIX: Final = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?![0-9])")
+
+
+def sdk_api_version_from_package_version(package_version: str | None) -> str:
+    """Return the ``MAJOR.MINOR.PATCH`` contract version of a ``qdash-plugin-sdk`` version.
+
+    Pre-release, post-release, development, and local suffixes are dropped, so
+    ``"1.11.0.dev3"`` and ``"1.11.0rc1"`` give ``"1.11.0"``. ``None`` or a version that does not
+    start with three release numbers gives :data:`FALLBACK_SDK_API_VERSION`.
+    """
+    if package_version is None:
+        return FALLBACK_SDK_API_VERSION
+    match = _RELEASE_PREFIX.match(package_version.strip().removeprefix("v"))
+    if match is None:
+        return FALLBACK_SDK_API_VERSION
+    return ".".join(str(int(part)) for part in match.groups())
+
+
+def installed_sdk_api_version() -> str:
+    """Return the contract version of the installed ``qdash-plugin-sdk`` package.
+
+    Without package metadata, such as when the source tree is imported without installing
+    it, this is :data:`FALLBACK_SDK_API_VERSION`.
+    """
+    try:
+        package_version = version(DISTRIBUTION_NAME)
+    except PackageNotFoundError:
+        package_version = None
+    return sdk_api_version_from_package_version(package_version)
+
+
+PLUGIN_SDK_API_VERSION: Final[str] = installed_sdk_api_version()
+"""The plugin contract version this package provides: the ``MAJOR.MINOR.PATCH`` part of the
+installed ``qdash-plugin-sdk`` version, or ``"0.0.0"`` without package metadata."""
 
 
 class PluginCompatibilityError(ValueError):

@@ -1,25 +1,30 @@
-"""The ``qdash.schedulers`` registry discovers, validates and resolves scheduler plugins."""
+"""The scheduler registry discovers, validates and resolves scheduler plugins."""
 
 from __future__ import annotations
 
 import importlib
 import sys
 import uuid
-from collections.abc import Callable
-from importlib.metadata import EntryPoint, PathDistribution
+from collections.abc import Callable, Iterator
+from importlib.metadata import EntryPoints
 from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
 from typing_extensions import override
 
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
+from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
     BaseBackend,
     OneQubitScheduleInput,
     OneQubitSchedulerPlugin,
+    PluginSpec,
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
     SchedulePlan,
+    SchedulerContribution,
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
@@ -108,43 +113,42 @@ class NeedsArguments:
         self.strategy = strategy
 
 
-InstallEntryPoints = Callable[..., None]
-
-
-def _fake_entry_points(installed: list[EntryPoint]) -> Callable[..., list[EntryPoint]]:
-    def select(*, group: str) -> list[EntryPoint]:
-        return [entry_point for entry_point in installed if entry_point.group == group]
-
-    return select
+InstallPlugins = Callable[..., None]
 
 
 @pytest.fixture(autouse=True)
-def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start each test with no registrations, no entry points and a test plugin module."""
+def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Start each test with no registrations, no plugins and a test scheduler module."""
     monkeypatch.setattr(registry, "_registered", {})
-    monkeypatch.setattr(registry, "entry_points", _fake_entry_points([]))
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
     module = ModuleType(PLUGINS)
     module.LabOneQubit = LabOneQubit  # ty: ignore[missing-attribute]
     module.lab_two_qubit = LabTwoQubit()  # ty: ignore[missing-attribute]
     module.NeedsArguments = NeedsArguments  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, PLUGINS, module)
+    yield
+    clear_plugin_registry_cache()
 
 
 @pytest.fixture
-def install_entry_points(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InstallEntryPoints:
-    """Install fake distributions, each given as ``(dist_name, {plugin: value})``."""
+def install_plugins() -> InstallPlugins:
+    """Register plugins, each given as ``(plugin_id, {scheduler: target})``."""
 
-    def install(*distributions: tuple[str, Mapping[str, str]]) -> None:
-        installed: list[EntryPoint] = []
-        for dist_name, plugins in distributions:
-            info = tmp_path / "site" / f"{dist_name}-{uuid.uuid4().hex}.dist-info"
-            info.mkdir(parents=True)
-            (info / "METADATA").write_text(f"Name: {dist_name}\n", encoding="utf-8")
-            lines = [f"[{registry.ENTRY_POINT_GROUP}]"]
-            lines += [f"{name} = {value}" for name, value in plugins.items()]
-            (info / "entry_points.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            installed.extend(PathDistribution(info).entry_points)
-        monkeypatch.setattr(registry, "entry_points", _fake_entry_points(installed))
+    def install(*plugins: tuple[str, Mapping[str, str]]) -> None:
+        for plugin_id, schedulers in plugins:
+            register_plugin(
+                PluginSpec(
+                    id=plugin_id,
+                    name=plugin_id,
+                    version="1",
+                    sdk_api_version=PLUGIN_SDK_API_VERSION,
+                    schedulers=tuple(
+                        SchedulerContribution(name=name, target=target)
+                        for name, target in schedulers.items()
+                    ),
+                )
+            )
 
     return install
 
@@ -163,10 +167,10 @@ def test_built_in_plugins_are_the_generic_ir_schedulers() -> None:
     )
 
 
-def test_entry_points_are_listed_without_importing_them(
-    install_entry_points: InstallEntryPoints,
+def test_contributions_are_listed_without_importing_them(
+    install_plugins: InstallPlugins,
 ) -> None:
-    install_entry_points(("my-lab", {"lazy-1q": "qdash_missing_scheduler_module:Plugin"}))
+    install_plugins(("my-lab", {"lazy-1q": "qdash_missing_scheduler_module:Plugin"}))
 
     assert available_scheduler_plugins() == (
         "resource-conflict-1q",
@@ -174,12 +178,12 @@ def test_entry_points_are_listed_without_importing_them(
         "lazy-1q",
     )
     assert "qdash_missing_scheduler_module" not in sys.modules
-    with pytest.raises(ImportError, match="from distribution 'my-lab'"):
+    with pytest.raises(ImportError, match="plugin 'my-lab'"):
         get_scheduler_plugin("lazy-1q")
 
 
-def test_entry_points_load_classes_and_instances(install_entry_points: InstallEntryPoints) -> None:
-    install_entry_points(
+def test_contributions_load_classes_and_instances(install_plugins: InstallPlugins) -> None:
+    install_plugins(
         ("my-lab", {"lab-1q": f"{PLUGINS}:LabOneQubit", "lab-2q": f"{PLUGINS}:lab_two_qubit"})
     )
 
@@ -187,40 +191,30 @@ def test_entry_points_load_classes_and_instances(install_entry_points: InstallEn
     assert get_scheduler_plugin("lab-2q") is sys.modules[PLUGINS].lab_two_qubit
 
 
-@pytest.mark.parametrize(
-    ("plugins", "message"),
-    [
-        ({"resource-conflict-1q": f"{PLUGINS}:LabOneQubit"}, "is built in"),
-        ({"Bad Name": f"{PLUGINS}:LabOneQubit"}, "Invalid scheduler plugin name"),
-        ({"lab-1q": "not an adapter"}, "is malformed"),
-    ],
-)
-def test_invalid_entry_points_name_their_distribution(
-    install_entry_points: InstallEntryPoints, plugins: Mapping[str, str], message: str
-) -> None:
-    install_entry_points(("my-lab", plugins))
+def test_a_plugin_cannot_claim_a_built_in_name(install_plugins: InstallPlugins) -> None:
+    install_plugins(("my-lab", {"resource-conflict-1q": f"{PLUGINS}:LabOneQubit"}))
 
-    with pytest.raises(SchedulerRegistrationError, match=message) as excinfo:
+    with pytest.raises(SchedulerRegistrationError, match="is built in") as excinfo:
         available_scheduler_plugins()
     assert "'my-lab'" in str(excinfo.value)
 
 
-def test_two_distributions_cannot_claim_one_name(install_entry_points: InstallEntryPoints) -> None:
-    install_entry_points(
+def test_two_plugins_cannot_claim_one_name(install_plugins: InstallPlugins) -> None:
+    install_plugins(
         ("lab-a", {"lab-1q": f"{PLUGINS}:LabOneQubit"}),
         ("lab-b", {"lab-1q": f"{PLUGINS}:LabOneQubit"}),
     )
 
-    with pytest.raises(SchedulerRegistrationError, match="several entry points") as excinfo:
+    with pytest.raises(SchedulerRegistrationError, match="is claimed by") as excinfo:
         available_scheduler_plugins()
     assert "'lab-a'" in str(excinfo.value)
     assert "'lab-b'" in str(excinfo.value)
 
 
-def test_entry_point_targets_are_validated_when_loaded(
-    install_entry_points: InstallEntryPoints,
+def test_contribution_targets_are_validated_when_loaded(
+    install_plugins: InstallPlugins,
 ) -> None:
-    install_entry_points(
+    install_plugins(
         (
             "my-lab",
             {"needs-args": f"{PLUGINS}:NeedsArguments", "missing": f"{PLUGINS}:Missing"},
@@ -233,8 +227,8 @@ def test_entry_point_targets_are_validated_when_loaded(
         get_scheduler_plugin("missing")
 
 
-def test_registration_replaces_an_entry_point(install_entry_points: InstallEntryPoints) -> None:
-    install_entry_points(("my-lab", {"lab-1q": f"{PLUGINS}:LabOneQubit"}))
+def test_registration_replaces_a_contribution(install_plugins: InstallPlugins) -> None:
+    install_plugins(("my-lab", {"lab-1q": f"{PLUGINS}:LabOneQubit"}))
     replacement = LabOneQubit()
 
     register_scheduler_plugin("lab-1q", replacement)
@@ -349,12 +343,12 @@ def test_an_unannotated_override_keeps_the_kind_of_its_base(
         resolve_one_qubit_scheduler_plugin("any", "unannotated-2q")
 
 
-def test_a_wrong_kind_entry_point_names_its_distribution(
-    monkeypatch: pytest.MonkeyPatch, install_entry_points: InstallEntryPoints
+def test_a_wrong_kind_contribution_names_its_plugin(
+    monkeypatch: pytest.MonkeyPatch, install_plugins: InstallPlugins
 ) -> None:
     _use_backend(monkeypatch, BaseBackend)
-    install_entry_points(("my-lab", {"lab-2q": f"{PLUGINS}:lab_two_qubit"}))
+    install_plugins(("my-lab", {"lab-2q": f"{PLUGINS}:lab_two_qubit"}))
 
     with pytest.raises(SchedulerRegistrationError, match="plans TwoQubitScheduleInput") as excinfo:
         resolve_one_qubit_scheduler_plugin("any", "lab-2q")
-    assert "from distribution 'my-lab'" in str(excinfo.value)
+    assert "plugin 'my-lab'" in str(excinfo.value)

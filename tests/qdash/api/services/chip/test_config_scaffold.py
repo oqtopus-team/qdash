@@ -18,6 +18,7 @@ from qdash.api.services.chip.config_scaffold import (
     ChipConfigScaffolder,
     ConfigPreset,
 )
+from qdash.plugin_sdk import ConfigTreeSpec
 
 TEMPLATES = Path(__file__).resolve().parents[5] / "config" / "domain" / "qubex-params"
 CONFIG_TEMPLATES = TEMPLATES.parent / "qubex-config"
@@ -523,7 +524,7 @@ def plugin_tree(tree: Path) -> Iterator[Path]:
     """Register a plugin backend whose manifest resolves the tree fixture."""
     clear_backend_manifest_cache()
     register_backend_manifest(
-        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: tree)
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: tree))
     )
     yield tree
     clear_backend_manifest_cache()
@@ -553,8 +554,8 @@ def test_explicit_config_base_wins_over_the_plugin_tree(plugin_tree: Path, tmp_p
 
 @pytest.fixture(
     params=[
-        BackendManifest(name="my_lab", config_tree=True),
-        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: None),
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec()),
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: None)),
     ],
     ids=["no-resolver", "resolver-returns-none"],
 )
@@ -602,9 +603,7 @@ def lab_preset_scaffolder(tree: Path) -> Iterator[ChipConfigScaffolder]:
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
-            config_tree=True,
-            config_tree_resolver=lambda: tree,
-            config_presets=(_LAB_PRESET,),
+            config_tree=ConfigTreeSpec(root_resolver=lambda: tree, presets=(_LAB_PRESET,)),
         )
     )
     yield ChipConfigScaffolder(

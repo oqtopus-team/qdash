@@ -1,0 +1,282 @@
+"""Registry of the plugins that publish a ``PluginSpec``.
+
+A plugin publishes one :class:`~qdash.plugin_sdk.PluginSpec` through a ``qdash.plugins``
+entry point named after the spec's ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The
+entry point names a ``PluginSpec`` instance or a callable that returns one without
+arguments. An in-process :func:`register_plugin` call replaces an entry point of the same id.
+
+``qdash.plugins`` is the only entry point group QDash reads. The subsystem registries read the
+contributions from here: backends (``qdash.workflow.backends.registry``), manifests
+(``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
+``qdash.api.lib.task_catalog.plugins``), and schedulers
+(``qdash.workflow.engine.scheduler.registry``).
+
+Loading a spec imports only the module that defines it; the adapters, schedulers, and hooks
+it names are imported by their subsystems when used. Loaded entry points are cached until
+:func:`clear_plugin_registry_cache`. This module is imported by the API and the worker, so
+it depends on nothing but the plugin SDK.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections import defaultdict
+from dataclasses import dataclass
+from functools import cache
+from importlib.metadata import EntryPoint, entry_points
+from typing import Final
+
+from qdash.plugin_sdk import (
+    BackendContribution,
+    HookContribution,
+    PluginSpec,
+    SchedulerContribution,
+    TaskContribution,
+    check_sdk_api_compatibility,
+)
+
+__all__ = [
+    "PLUGIN_ENTRY_POINT_GROUP",
+    "PluginLoadError",
+    "PluginRegistrationError",
+    "clear_plugin_registry_cache",
+    "discover_plugins",
+    "discover_plugins_with_errors",
+    "get_plugin",
+    "iter_backend_contributions",
+    "iter_hook_contributions",
+    "iter_scheduler_contributions",
+    "iter_task_contributions",
+    "plugin_origin",
+    "plugin_source",
+    "register_plugin",
+    "unregister_plugin",
+]
+
+PLUGIN_ENTRY_POINT_GROUP: Final[str] = "qdash.plugins"
+"""The entry point group through which an installed package publishes its ``PluginSpec``."""
+
+_registered: dict[str, PluginSpec] = {}
+# Guards _registered so registration and discovery may run on different threads.
+_registry_lock = threading.Lock()
+
+
+class PluginRegistrationError(ValueError):
+    """A ``qdash.plugins`` entry point or registration violates the plugin contract."""
+
+
+def _entry_point_origin(entry_point: EntryPoint) -> str:
+    dist = entry_point.dist
+    declared_by = f"distribution {dist.name!r}" if dist is not None else "an unknown distribution"
+    return f"{PLUGIN_ENTRY_POINT_GROUP} entry point {entry_point.value!r} from {declared_by}"
+
+
+def plugin_origin(spec: PluginSpec) -> str:
+    """Describe the plugin ``spec`` for error messages of the subsystem registries."""
+    return f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r} ({spec.name} {spec.version})"
+
+
+def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
+    """Load, check, and return the spec ``entry_point`` publishes.
+
+    Raises:
+        ImportError: The module cannot be imported, or the factory raised ``ImportError``.
+        RuntimeError: The factory raised another exception.
+        TypeError: The entry point names neither a spec nor a callable returning one.
+        PluginRegistrationError: The spec's ``id`` differs from the entry point name.
+        PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
+    """
+    origin = _entry_point_origin(entry_point)
+    try:
+        target = entry_point.load()
+    except (ImportError, AttributeError) as e:
+        msg = f"Plugin {entry_point.name!r} could not be loaded from the {origin}"
+        raise ImportError(msg) from e
+    spec = target
+    if not isinstance(spec, PluginSpec) and callable(spec):
+        try:
+            spec = spec()
+        except ImportError as e:
+            msg = f"Plugin {entry_point.name!r} factory from the {origin} failed to import"
+            raise ImportError(msg) from e
+        except Exception as e:
+            msg = f"Plugin {entry_point.name!r} factory from the {origin} raised {e!r}"
+            raise RuntimeError(msg) from e
+    if not isinstance(spec, PluginSpec):
+        msg = (
+            f"Plugin {entry_point.name!r} from the {origin} is {type(spec).__name__}, not a "
+            "PluginSpec or a callable returning one"
+        )
+        raise TypeError(msg)
+    if spec.id != entry_point.name:
+        msg = (
+            f"Plugin from the {origin} has id {spec.id!r}, but the entry point is named "
+            f"{entry_point.name!r}"
+        )
+        raise PluginRegistrationError(msg)
+    check_sdk_api_compatibility(spec.sdk_api_version, plugin_name=f"{spec.id} ({origin})")
+    return spec
+
+
+@cache
+def _entry_point_claims() -> dict[str, tuple[EntryPoint, ...]]:
+    """Return the ``qdash.plugins`` entry points claiming each plugin id, without loading them."""
+    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
+    for entry_point in entry_points(group=PLUGIN_ENTRY_POINT_GROUP):
+        claims[entry_point.name].append(entry_point)
+    return {plugin_id: tuple(claimants) for plugin_id, claimants in claims.items()}
+
+
+@cache
+def _entry_point_plugin(plugin_id: str) -> PluginSpec:
+    """Load the spec of the one ``qdash.plugins`` entry point claiming ``plugin_id``.
+
+    Raises:
+        PluginRegistrationError: Several entry points claim ``plugin_id``.
+    """
+    claimants = _entry_point_claims()[plugin_id]
+    if len(claimants) > 1:
+        listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
+        msg = f"Plugin {plugin_id!r} is claimed by several entry points: {listed}"
+        raise PluginRegistrationError(msg)
+    return _load_entry_point(claimants[0])
+
+
+def register_plugin(spec: PluginSpec, *, overwrite: bool = False) -> None:
+    """Register ``spec`` for this process, replacing an entry point of the same id.
+
+    Deployments install a package with a ``qdash.plugins`` entry point; this is for tests
+    and code that embeds QDash. An existing registration is replaced only with
+    ``overwrite=True``.
+
+    Raises:
+        TypeError: ``spec`` is not a ``PluginSpec``.
+        PluginRegistrationError: The id is registered already and ``overwrite`` is false.
+        PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
+    """
+    if not isinstance(spec, PluginSpec):
+        msg = f"Expected PluginSpec, got {type(spec).__name__}"
+        raise TypeError(msg)
+    check_sdk_api_compatibility(spec.sdk_api_version, plugin_name=spec.id)
+    with _registry_lock:
+        if spec.id in _registered and not overwrite:
+            msg = f"Plugin {spec.id!r} is already registered; pass overwrite=True to replace it"
+            raise PluginRegistrationError(msg)
+        _registered[spec.id] = spec
+
+
+def unregister_plugin(plugin_id: str) -> None:
+    """Forget the in-process registration of ``plugin_id``, if any."""
+    with _registry_lock:
+        _registered.pop(plugin_id, None)
+
+
+def clear_plugin_registry_cache() -> None:
+    """Forget registrations and loaded entry points, so the next lookup rediscovers them."""
+    with _registry_lock:
+        _registered.clear()
+    _entry_point_claims.cache_clear()
+    _entry_point_plugin.cache_clear()
+
+
+def discover_plugins() -> tuple[PluginSpec, ...]:
+    """Return every known plugin spec, sorted by id.
+
+    A registration replaces an entry point of the same id, which is then never loaded, so
+    registering a working spec masks a broken entry point.
+    """
+    with _registry_lock:
+        plugins = dict(_registered)
+    for plugin_id in _entry_point_claims():
+        if plugin_id not in plugins:
+            plugins[plugin_id] = _entry_point_plugin(plugin_id)
+    return tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
+
+
+@dataclass(frozen=True)
+class PluginLoadError:
+    """A plugin that :func:`discover_plugins_with_errors` could not load.
+
+    ``plugin_id`` is ``"*"`` when listing the ``qdash.plugins`` entry points failed.
+    """
+
+    plugin_id: str
+    origin: str
+    error: Exception
+
+
+def _claims_origin(plugin_id: str) -> str:
+    claimants = _entry_point_claims().get(plugin_id, ())
+    return "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
+
+
+def discover_plugins_with_errors() -> tuple[tuple[PluginSpec, ...], tuple[PluginLoadError, ...]]:
+    """Return every plugin spec that loads, sorted by id, and the error of each that does not.
+
+    Unlike :func:`discover_plugins`, one broken entry point does not hide the others: each is
+    loaded on its own and any ``Exception`` it raises is collected. A registration replaces an
+    entry point of the same id, which is then never loaded.
+    """
+    with _registry_lock:
+        plugins = dict(_registered)
+    errors: list[PluginLoadError] = []
+    try:
+        claimed = sorted(_entry_point_claims())
+    except Exception as error:
+        claimed = []
+        errors.append(PluginLoadError("*", f"{PLUGIN_ENTRY_POINT_GROUP} entry points", error))
+    for plugin_id in claimed:
+        if plugin_id in plugins:
+            continue
+        try:
+            plugins[plugin_id] = _entry_point_plugin(plugin_id)
+        except Exception as error:
+            errors.append(PluginLoadError(plugin_id, _claims_origin(plugin_id), error))
+    specs = tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
+    return specs, tuple(errors)
+
+
+def plugin_source(plugin_id: str) -> str:
+    """Describe where the spec of ``plugin_id`` comes from, without loading it.
+
+    Returns ``"register_plugin()"`` for an in-process registration, the declaring entry
+    point for an installed plugin, and an empty string for an unknown id.
+    """
+    with _registry_lock:
+        if plugin_id in _registered:
+            return "register_plugin()"
+    return _claims_origin(plugin_id)
+
+
+def get_plugin(plugin_id: str) -> PluginSpec | None:
+    """Return the spec of ``plugin_id``, or ``None`` when no plugin has that id.
+
+    Only the entry point of ``plugin_id`` is loaded, and only when no registration replaces it.
+    """
+    with _registry_lock:
+        registered = _registered.get(plugin_id)
+    if registered is not None:
+        return registered
+    if plugin_id not in _entry_point_claims():
+        return None
+    return _entry_point_plugin(plugin_id)
+
+
+def iter_backend_contributions() -> tuple[tuple[PluginSpec, BackendContribution], ...]:
+    """Return each backend contribution with its plugin, in plugin id order."""
+    return tuple((spec, backend) for spec in discover_plugins() for backend in spec.backends)
+
+
+def iter_task_contributions() -> tuple[tuple[PluginSpec, TaskContribution], ...]:
+    """Return each contribution of tasks to another backend with its plugin, in plugin id order."""
+    return tuple((spec, tasks) for spec in discover_plugins() for tasks in spec.tasks)
+
+
+def iter_scheduler_contributions() -> tuple[tuple[PluginSpec, SchedulerContribution], ...]:
+    """Return each scheduler contribution with its plugin, in plugin id order."""
+    return tuple((spec, scheduler) for spec in discover_plugins() for scheduler in spec.schedulers)
+
+
+def iter_hook_contributions() -> tuple[tuple[PluginSpec, HookContribution], ...]:
+    """Return each hook contribution with its plugin, in plugin id order."""
+    return tuple((spec, hook) for spec in discover_plugins() for hook in spec.hooks)

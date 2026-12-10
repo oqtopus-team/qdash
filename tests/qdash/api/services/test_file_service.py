@@ -16,6 +16,7 @@ from qdash.api.lib.backend_manifest import (
 from qdash.api.lib.errors import AppError, OperationFailedError, ValidationError
 from qdash.api.services.file_service import FileService
 from qdash.common.config.loader import ConfigLoader
+from qdash.plugin_sdk import ConfigTreeSpec
 from tests.qdash._config_remote import (
     PARAMS,
     TOKEN,
@@ -118,7 +119,7 @@ def test_defaults_to_the_tree_a_custom_backend_manifest_resolves(
     monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
     monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "ignored"))
     register_backend_manifest(
-        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: tmp_path)
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: tmp_path))
     )
     try:
         assert FileService()._base_path == tmp_path

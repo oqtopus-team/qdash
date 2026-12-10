@@ -5,15 +5,15 @@ from ``qdash.plugin_sdk``. Plugins come from these sources in increasing precede
 
 1. The built-in generic plugins ``resource-conflict-1q`` and ``resource-conflict-2q``,
    which plan from the backend's ``WiringIR``.
-2. ``qdash.schedulers`` entry points of installed packages, named after the plugin, such
-   as ``my-lab-1q = "my_lab.scheduling:MyLabScheduler"``. An entry point may not claim a
-   built-in name, and two entry points may not claim the same name.
-3. An in-process :func:`register_scheduler_plugin` call, which replaces an entry point of
-   the same name.
+2. The ``SchedulerContribution`` entries of installed ``qdash.plugins`` plugins (see
+   ``qdash.common.plugins``). None may claim a built-in name, and no two may claim the
+   same name.
+3. An in-process :func:`register_scheduler_plugin` call, which replaces a plugin's
+   scheduler of the same name.
 
-An entry point names a plugin instance, a class that builds one without arguments, or
-such a factory. Listing the plugins parses the entry points without importing them; a
-module is imported only when its plugin is requested.
+A contribution's target names a plugin instance, a class that builds one without
+arguments, or such a factory. Listing the plugins imports no target module; a module is
+imported only when its plugin is requested.
 """
 
 from __future__ import annotations
@@ -22,12 +22,11 @@ import inspect
 import re
 import threading
 import typing
-from collections import defaultdict
 from dataclasses import dataclass
-from importlib.metadata import EntryPoint, entry_points
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, cast
 
+from qdash.common.plugins import iter_scheduler_contributions, plugin_origin
 from qdash.plugin_sdk import (
     OneQubitScheduleInput,
     OneQubitSchedulerPlugin,
@@ -41,7 +40,6 @@ from qdash.workflow.backends.registry import (
     AdapterSpec,
     BackendRegistrationError,
     backend_class,
-    is_dotted_identifier,
 )
 
 if TYPE_CHECKING:
@@ -53,8 +51,6 @@ SchedulerPlugin = OneQubitSchedulerPlugin | TwoQubitSchedulerPlugin
 SchedulerPluginTarget = SchedulerPlugin | typing.Callable[[], SchedulerPlugin]
 """A plugin instance, or a class or factory that builds one without arguments."""
 
-ENTRY_POINT_GROUP: Final = "qdash.schedulers"
-"""The entry point group through which an installed package provides scheduler plugins."""
 
 DEFAULT_ONE_QUBIT_SCHEDULER: Final = ResourceConflictOneQubitScheduler.name
 DEFAULT_TWO_QUBIT_SCHEDULER: Final = ResourceConflictTwoQubitScheduler.name
@@ -134,9 +130,9 @@ def register_scheduler_plugin(
 ) -> None:
     """Register a scheduler plugin under ``name`` for this process.
 
-    Deployments add a plugin by installing a package with a ``qdash.schedulers`` entry
-    point; this is for tests and code that embeds QDash. A registration replaces an entry
-    point of the same name. Built-in names cannot be replaced, and an existing
+    Deployments add a plugin by installing a ``qdash.plugins`` plugin that contributes it;
+    this is for tests and code that embeds QDash. A registration replaces a plugin's
+    scheduler of the same name. Built-in names cannot be replaced, and an existing
     registration is replaced only with ``overwrite=True``.
     """
     validate_scheduler_plugin_name(name)
@@ -156,49 +152,25 @@ def register_scheduler_plugin(
         _registered[name] = target
 
 
-def _entry_point_origin(entry_point: EntryPoint) -> str:
-    """Describe ``entry_point`` with the distribution that declares it, for error messages."""
-    dist = entry_point.dist
-    declared_by = f"distribution {dist.name!r}" if dist is not None else "an unknown distribution"
-    return f"{ENTRY_POINT_GROUP} entry point {entry_point.value!r} from {declared_by}"
+def _contributed_sources() -> dict[str, _PluginSource]:
+    """Return a source for each scheduler a ``qdash.plugins`` plugin contributes.
 
-
-def _parse_entry_point(name: str, entry_point: EntryPoint) -> AdapterSpec:
-    module, sep, attribute = entry_point.value.partition(":")
-    if not sep or not is_dotted_identifier(module) or not is_dotted_identifier(attribute):
-        msg = (
-            f"Scheduler plugin {name!r} entry point {entry_point.value!r} is malformed: "
-            "expected '<module.path>:<AttributeName>' (declared by the "
-            f"{_entry_point_origin(entry_point)})"
-        )
-        raise SchedulerRegistrationError(msg)
-    return AdapterSpec(module=module, attribute=attribute)
-
-
-def _entry_point_sources() -> dict[str, _PluginSource]:
-    """Return a source for each ``qdash.schedulers`` entry point, without importing it."""
-    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
-    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
-        try:
-            name = validate_scheduler_plugin_name(entry_point.name)
-        except SchedulerRegistrationError as e:
-            msg = f"{e} (declared by the {_entry_point_origin(entry_point)})"
-            raise SchedulerRegistrationError(msg) from e
-        claims[name].append(entry_point)
+    No target is imported. A built-in name, or a name two plugins claim, is rejected.
+    """
     sources: dict[str, _PluginSource] = {}
-    for name, claimants in claims.items():
+    for plugin, contribution in iter_scheduler_contributions():
+        name = contribution.name
+        origin = f"{plugin_origin(plugin)} scheduler contribution"
         if name in _BUILTIN_PLUGINS:
-            origin = _entry_point_origin(claimants[0])
             msg = f"Scheduler plugin {name!r} is built in; the {origin} cannot claim it"
             raise SchedulerRegistrationError(msg)
-        if len(claimants) > 1:
-            listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
-            msg = f"Scheduler plugin {name!r} is claimed by several entry points: {listed}"
+        claimed = sources.get(name)
+        if claimed is not None:
+            msg = f"Scheduler plugin {name!r} is claimed by the {claimed.origin} and the {origin}"
             raise SchedulerRegistrationError(msg)
-        spec = _parse_entry_point(name, claimants[0])
-        sources[name] = _PluginSource(
-            name=name, origin=_entry_point_origin(claimants[0]), load=spec.load
-        )
+        module, _, attribute = contribution.target.partition(":")
+        target = AdapterSpec(module=module, attribute=attribute)
+        sources[name] = _PluginSource(name=name, origin=origin, load=target.load)
     return sources
 
 
@@ -207,7 +179,7 @@ def _plugin_sources() -> dict[str, _PluginSource]:
         name: _PluginSource(name=name, origin="built-in plugin", load=lambda f=factory: f)
         for name, factory in _BUILTIN_PLUGINS.items()
     }
-    sources.update(_entry_point_sources())
+    sources.update(_contributed_sources())
     with _registry_lock:
         registered = dict(_registered)
     for name, target in registered.items():
@@ -224,7 +196,7 @@ def _ordered_names(sources: Mapping[str, _PluginSource]) -> tuple[str, ...]:
 def available_scheduler_plugins() -> tuple[str, ...]:
     """Return the built-in plugin names followed by the other plugin names in order.
 
-    Entry points are listed without importing their modules.
+    Plugin targets are listed without importing their modules.
     """
     return _ordered_names(_plugin_sources())
 

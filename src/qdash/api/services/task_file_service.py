@@ -6,8 +6,9 @@ when an operator configures them, each through its ``task_catalog.json`` if pres
 its sources, parsed statically and never imported:
 
 - ``CALIB_TASKS_PATH`` (or an explicit ``calibtasks_base_path``) replaces the built-in tasks.
-- The backend's plugin task modules, the ``task_modules`` of its ``plugins.yaml`` entry and then
-  its ``qdash.calibtasks`` entry points, are overlaid on the base tasks in that order. Their
+- The backend's plugin task modules, its own ``qdash.plugins`` task modules, the
+  ``task_modules`` of its ``plugins.yaml`` entry, and then the ``TaskContribution`` modules
+  of other plugins, are overlaid on the base tasks in that order. Their
   sources are located with ``qdash.api.lib.task_catalog.plugins`` without importing them, so
   the API needs none of a plugin's dependencies. A plugin source that cannot be found is
   logged and skipped.

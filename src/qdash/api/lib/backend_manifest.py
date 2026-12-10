@@ -11,12 +11,10 @@ can drive, and which installed packages the Agent may read.
 QDash core builds in no manifest. Manifests come from these sources in increasing
 precedence:
 
-1. ``qdash.manifests`` entry points of installed packages, named after the
-   backend, such as ``my_lab = "my_lab.manifest:MANIFEST"``. The entry point
-   names a ``BackendManifest`` instance or a callable that returns one without
-   arguments. Two entry points may not claim the same name. The workspace plugins
-   ``qdash-qubex`` and ``qdash-qubex-emulator`` publish the ``qubex`` and
-   ``qubex_emulator`` manifests this way.
+1. The ``manifest`` of each ``BackendContribution`` of an installed ``qdash.plugins``
+   plugin (see ``qdash.common.plugins``). The workspace plugins ``qdash-qubex`` and
+   ``qdash-qubex-emulator`` publish the ``qubex`` and ``qubex_emulator`` manifests this
+   way. A backend whose manifest two plugins publish is rejected.
 2. An in-process :func:`register_backend_manifest` call.
 
 Any other backend, such as a lab adapter enabled in ``plugins.yaml`` that publishes no
@@ -28,25 +26,19 @@ from __future__ import annotations
 
 import re
 import threading
-from collections import defaultdict
-from functools import cache
-from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
 from qdash.common.config.plugins import get_default_backend
+from qdash.common.plugins import iter_backend_contributions, plugin_origin
 from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
 
 __all__ = [
-    "MANIFEST_ENTRY_POINT_GROUP",
     "BackendManifest",
     "clear_backend_manifest_cache",
     "get_backend_manifest",
     "list_registered_backend_manifests",
     "register_backend_manifest",
 ]
-
-MANIFEST_ENTRY_POINT_GROUP: Final[str] = "qdash.manifests"
-"""The entry point group through which an installed package publishes a backend manifest."""
 
 # The rule of ``validate_backend_name`` in ``qdash.workflow.backends.registry``, which the
 # API cannot import.
@@ -68,90 +60,38 @@ def _check_backend_name(name: object) -> str:
     return name
 
 
-def _entry_point_origin(entry_point: EntryPoint) -> str:
-    """Describe ``entry_point`` with the distribution that declares it, for error messages."""
-    dist = entry_point.dist
-    declared_by = f"distribution {dist.name!r}" if dist is not None else "an unknown distribution"
-    return f"{MANIFEST_ENTRY_POINT_GROUP} entry point {entry_point.value!r} from {declared_by}"
+def _plugin_manifests() -> dict[str, BackendManifest]:
+    """Return the manifest each ``qdash.plugins`` backend contribution publishes, by name.
 
-
-@cache
-def _entry_points_by_name() -> dict[str, EntryPoint]:
-    """Return the manifest entry point of each backend, without importing it.
+    The plugin registry caches the loaded specs, so this does not import plugins again.
 
     Raises:
-        ValueError: An entry point has an invalid backend name, or several claim one name.
-    """
-    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
-    for entry_point in entry_points(group=MANIFEST_ENTRY_POINT_GROUP):
-        try:
-            name = _check_backend_name(entry_point.name)
-        except ValueError as e:
-            msg = f"{e} (declared by the {_entry_point_origin(entry_point)})"
-            raise ValueError(msg) from e
-        claims[name].append(entry_point)
-    found: dict[str, EntryPoint] = {}
-    for name, claimants in claims.items():
-        if len(claimants) > 1:
-            listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
-            msg = f"Backend manifest {name!r} is claimed by several entry points: {listed}"
-            raise ValueError(msg)
-        found[name] = claimants[0]
-    return found
-
-
-@cache
-def _load_entry_point(name: str) -> BackendManifest:
-    """Load and check the manifest that backend ``name``'s entry point publishes.
-
-    Raises:
-        ImportError: The entry point's module cannot be imported, or its factory raised
-            ``ImportError``.
-        RuntimeError: The entry point's factory raised another exception.
-        TypeError: The entry point names neither a manifest nor a callable returning one.
-        ValueError: The manifest carries another backend's name.
-        PluginCompatibilityError: The manifest's ``sdk_api_version`` is incompatible with
+        ValueError: Two plugins publish the manifest of the same backend.
+        PluginCompatibilityError: A manifest's ``sdk_api_version`` is incompatible with
             this QDash's ``PLUGIN_SDK_API_VERSION``.
     """
-    entry_point = _entry_points_by_name()[name]
-    origin = _entry_point_origin(entry_point)
-    try:
-        target = entry_point.load()
-    except (ImportError, AttributeError) as e:
-        msg = f"Backend manifest {name!r} could not be loaded from the {origin}"
-        raise ImportError(msg) from e
-    manifest = target
-    if not isinstance(manifest, BackendManifest) and callable(manifest):
-        try:
-            manifest = manifest()
-        except ImportError as e:
-            msg = f"Backend manifest {name!r} factory from the {origin} failed to import"
-            raise ImportError(msg) from e
-        except Exception as e:
-            msg = f"Backend manifest {name!r} factory from the {origin} raised {e!r}"
-            raise RuntimeError(msg) from e
-    if not isinstance(manifest, BackendManifest):
-        msg = (
-            f"Backend manifest {name!r} from the {origin} is "
-            f"{type(manifest).__name__}, not a BackendManifest or a callable "
-            "returning one"
-        )
-        raise TypeError(msg)
-    if manifest.name != name:
-        msg = (
-            f"Backend manifest from the {origin} is named {manifest.name!r}, "
-            f"but the entry point is named {name!r}"
-        )
-        raise ValueError(msg)
-    check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=f"{name} ({origin})")
-    return manifest
+    found: dict[str, BackendManifest] = {}
+    origins: dict[str, str] = {}
+    for spec, contribution in iter_backend_contributions():
+        manifest = contribution.manifest
+        if manifest is None:
+            continue
+        name = contribution.name
+        origin = plugin_origin(spec)
+        if name in found:
+            msg = f"Backend manifest {name!r} is published by the {origins[name]} and the {origin}"
+            raise ValueError(msg)
+        check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name=f"{name} ({origin})")
+        found[name] = manifest
+        origins[name] = origin
+    return found
 
 
 def register_backend_manifest(manifest: BackendManifest) -> None:
     """Register ``manifest`` for this process, replacing any other source of its name.
 
-    Deployments publish manifests through a ``qdash.manifests`` entry point;
-    this is for tests and code that embeds QDash.
+    Deployments publish manifests from the ``BackendContribution`` of a ``qdash.plugins``
+    plugin; this is for tests and code that embeds QDash.
 
     Raises:
         TypeError: ``manifest`` is not a ``BackendManifest``.
@@ -169,31 +109,31 @@ def register_backend_manifest(manifest: BackendManifest) -> None:
 
 
 def clear_backend_manifest_cache() -> None:
-    """Forget registrations and loaded entry points, so the next lookup rediscovers them."""
+    """Forget the in-process registrations.
+
+    Plugin specs are cached by ``qdash.common.plugins``; clear them with
+    ``clear_plugin_registry_cache``.
+    """
     with _registry_lock:
         _registered.clear()
-    _entry_points_by_name.cache_clear()
-    _load_entry_point.cache_clear()
 
 
 def list_registered_backend_manifests() -> dict[str, BackendManifest]:
     """Return the manifest of every known backend, keyed by backend name.
 
-    Entry points come first, then registrations, each registration replacing an entry
-    point of the same name. Every entry point is loaded.
+    ``qdash.plugins`` manifests come first, then registrations, each registration
+    replacing a manifest of the same name.
     """
-    merged: dict[str, BackendManifest] = {}
-    for name in sorted(_entry_points_by_name()):
-        merged[name] = _load_entry_point(name)
+    merged = _plugin_manifests()
     with _registry_lock:
         merged.update(_registered)
-    return merged
+    return {name: merged[name] for name in sorted(merged)}
 
 
 def get_backend_manifest(backend: str | None = None) -> BackendManifest:
     """Return the manifest of ``backend``, or of the deployment's default backend.
 
-    Only the entry point of the requested backend is loaded. A backend without a
+    ``qdash.plugins`` specs are loaded once per process by ``qdash.common.plugins``. A backend without a
     manifest from any source is database-only: no configuration tree, no YAML
     write-back, no session-wide ``readout_duration``, and no MUX layout rule.
     """
@@ -202,6 +142,7 @@ def get_backend_manifest(backend: str | None = None) -> BackendManifest:
         registered = _registered.get(name)
     if registered is not None:
         return registered
-    if name in _entry_points_by_name():
-        return _load_entry_point(name)
+    plugin_manifest = _plugin_manifests().get(name)
+    if plugin_manifest is not None:
+        return plugin_manifest
     return BackendManifest(name=name)

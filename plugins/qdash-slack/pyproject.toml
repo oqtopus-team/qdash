@@ -1,0 +1,51 @@
+[project]
+name = "qdash-slack"
+version = "0.1.0"
+description = "QDash plugin that posts calibration and Forum lifecycle events to Slack"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.13"
+# The plugin needs only the plugin SDK: incoming webhooks are posted with the standard
+# library. The bot extra adds slack-sdk for posting with a bot token instead.
+dependencies = ["qdash-plugin-sdk"]
+
+[project.optional-dependencies]
+bot = ["slack-sdk>=3.33.0"]
+
+[project.entry-points."qdash.plugins"]
+slack = "qdash_slack.plugin:PLUGIN"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_slack"]
+
+# Lint with the QDash settings; tests follow the same relaxations as the root tests/, and may
+# start the current interpreter (S603) to see what an import loads in a fresh process.
+[tool.ruff]
+extend = "../../pyproject.toml"
+src = ["src", "../../sdks/plugin-python/src"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["ANN", "S101", "S105", "S106", "S603", "T201"]
+
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
+
+# `uv run --project ../.. ty check src tests` from this directory type checks the plugin
+# against the plugin SDK alone (`task ci-typecheck` runs it). QDash's own src/ is left off the
+# path on purpose, so an import of a QDash internal fails the check.
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src", "../../sdks/plugin-python/src"]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true

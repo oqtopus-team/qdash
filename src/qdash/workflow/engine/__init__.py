@@ -35,7 +35,7 @@ The engine is organized into layers:
    - Lives outside the engine; the engine depends only on ``BaseBackend``
      and the backend factory
    - QubexBackend (real hardware) and QubexEmulatorBackend (simulation) load
-     through the same ``qdash.backends`` entry points as custom backends
+     through ``qdash.plugins`` plugins, like custom backends
 
 Component Relationships
 -----------------------

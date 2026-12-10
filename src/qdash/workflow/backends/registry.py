@@ -5,19 +5,17 @@ implementations may stand behind a backend name. Every backend is loaded from
 an ``"<module>:<attribute>"`` adapter reference; QDash core builds in no backend.
 The sources, in increasing precedence, are:
 
-1. ``qdash.backends`` entry points of installed packages, named after the
-   backend, such as
-   ``qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"``.
-   The workspace plugins shipped with QDash provide their backends this way.
-   Two entry points may not claim the same name.
+1. The ``BackendContribution`` entries of installed ``qdash.plugins`` plugins (see
+   ``qdash.common.plugins``). The workspace plugins shipped with QDash provide their
+   backends this way. Two plugins may not claim the same name.
 2. An explicit ``adapter`` under ``backends.<name>`` in
    ``config/app/plugins.yaml``, or an in-process :func:`register_backend`
-   call. Either replaces an entry point of the same name, so a deployment can
+   call. Either replaces a plugin's backend of the same name, so a deployment can
    always override an installed package. ``plugins.yaml`` and
    :func:`register_backend` must not claim the same name.
 
-Entry point and adapter values are parsed when the backends are listed, but
-their modules are imported only when a backend is built or its class is read.
+Adapter values are parsed when the backends are listed, but their modules are
+imported only when a backend is built or its class is read.
 
 An adapter or registered target is either a concrete ``BaseBackend`` subclass
 or a factory callable. QDash calls it with the session config mapping, adds
@@ -32,15 +30,14 @@ import inspect
 import keyword
 import re
 import threading
-from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from importlib.metadata import EntryPoint, entry_points
 from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
+from qdash.common.plugins import iter_backend_contributions, plugin_origin
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
 
 if TYPE_CHECKING:
@@ -53,9 +50,6 @@ BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 
 # A validated target whose result is checked when the backend is created.
 _CheckedTarget = Callable[..., object]
-
-ENTRY_POINT_GROUP: Final = "qdash.backends"
-"""The entry point group through which an installed package provides backends."""
 
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -185,8 +179,8 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
     """Register a backend under ``name`` for this process.
 
     Deployments enable a backend with an ``adapter`` in ``config/app/plugins.yaml``
-    or by installing a package with a ``qdash.backends`` entry point; this is for
-    tests and code that embeds QDash. A registration replaces an entry point of
+    or by installing a ``qdash.plugins`` plugin that contributes it; this is for
+    tests and code that embeds QDash. A registration replaces a plugin's backend of
     the same name, and an existing registration is replaced only with
     ``overwrite=True``.
     """
@@ -213,51 +207,34 @@ def _adapter_source(name: str, adapter: str, origin: str) -> _BackendSource:
     return _BackendSource(name=name, origin=origin, load=spec.load, adapter=spec)
 
 
-def _entry_point_origin(entry_point: EntryPoint) -> str:
-    """Describe ``entry_point`` with the distribution that declares it, for error messages."""
-    dist = entry_point.dist
-    declared_by = f"distribution {dist.name!r}" if dist is not None else "an unknown distribution"
-    return f"{ENTRY_POINT_GROUP} entry point {entry_point.value!r} from {declared_by}"
+def _plugin_sources() -> dict[str, _BackendSource]:
+    """Return a source for each backend a ``qdash.plugins`` plugin contributes.
 
-
-def _entry_point_source(name: str, entry_point: EntryPoint) -> _BackendSource:
-    origin = _entry_point_origin(entry_point)
-    try:
-        return _adapter_source(name, entry_point.value, origin)
-    except BackendRegistrationError as e:
-        msg = f"{e} (declared by the {origin})"
-        raise BackendRegistrationError(msg) from e
-
-
-def _entry_point_sources() -> dict[str, _BackendSource]:
-    """Return a source for each ``qdash.backends`` entry point, without importing it."""
-    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
-    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
-        try:
-            name = validate_backend_name(entry_point.name)
-        except BackendRegistrationError as e:
-            msg = f"{e} (declared by the {_entry_point_origin(entry_point)})"
-            raise BackendRegistrationError(msg) from e
-        claims[name].append(entry_point)
+    Adapters are parsed but not imported. A name two plugins claim is rejected.
+    """
     sources: dict[str, _BackendSource] = {}
-    for name, claimants in claims.items():
-        if len(claimants) > 1:
-            listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
-            msg = f"Backend {name!r} is claimed by several entry points: {listed}"
+    for spec, contribution in iter_backend_contributions():
+        origin = f"{plugin_origin(spec)} backend contribution"
+        claimed = sources.get(contribution.name)
+        if claimed is not None:
+            msg = (
+                f"Backend {contribution.name!r} is claimed by the {claimed.origin} and the {origin}"
+            )
             raise BackendRegistrationError(msg)
-        sources[name] = _entry_point_source(name, claimants[0])
+        sources[contribution.name] = _adapter_source(
+            contribution.name, contribution.adapter, origin
+        )
     return sources
 
 
 def _backend_sources() -> dict[str, _BackendSource]:
     """Collect every backend source, rejecting conflicting names.
 
-    ``plugins.yaml`` adapters and ``register_backend()`` targets replace
-    ``qdash.backends`` entry points, and must not claim the same name as each
-    other. Adapters are parsed here but imported only when their backend is
-    created.
+    ``plugins.yaml`` adapters and ``register_backend()`` targets replace the backends
+    of ``qdash.plugins`` plugins, and must not claim the same name as each other.
+    Adapters are parsed here but imported only when their backend is created.
     """
-    sources = _entry_point_sources()
+    sources = _plugin_sources()
     with _registry_lock:
         registered = dict(_registered)
     for name, factory in registered.items():

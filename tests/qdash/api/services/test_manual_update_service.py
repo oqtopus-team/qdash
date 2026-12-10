@@ -26,6 +26,7 @@ from qdash.dbmodel.provenance import ParameterVersionDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec
 
 
 @pytest.fixture(autouse=True)
@@ -396,11 +397,8 @@ def lab_backend(tmp_path, init_db, monkeypatch):
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
-            config_tree=True,
-            parameter_yaml_sync=True,
-            config_tree_resolver=lambda: tree,
-            parameter_yaml_file_names_resolver=names,
-            parameter_yaml_applier=apply,
+            config_tree=ConfigTreeSpec(root_resolver=lambda: tree),
+            parameter_yaml_sync=ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
         )
     )
     ChipDocument(

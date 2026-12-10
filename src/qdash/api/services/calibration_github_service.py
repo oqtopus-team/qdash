@@ -43,7 +43,7 @@ class CalibrationGitHubService:
         try:
             settings = config_github_settings()
             manifest = get_backend_manifest(get_default_backend())
-            if settings.get("enabled", True) is not True or not manifest.parameter_yaml_sync:
+            if settings.get("enabled", True) is not True or manifest.parameter_yaml_sync is None:
                 return sync
             config_base = manifest.config_tree_base()
             if config_base is None:

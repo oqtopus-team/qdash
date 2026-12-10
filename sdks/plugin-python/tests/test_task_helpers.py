@@ -15,6 +15,8 @@ from qdash.plugin_sdk import (
     FIGURE_ROLE_META_KEY,
     FREQUENCY_NEAR_WINDOW_EDGE,
     BackendManifest,
+    ConfigTreeSpec,
+    MuxLayoutSpec,
     TaskWarning,
     figure_role_suffix,
     frequency_edge_warning,
@@ -45,8 +47,8 @@ def test_manifest_default_to_a_database_only_backend() -> None:
     manifest = BackendManifest(name="my_lab")
 
     assert manifest.display_name == "my_lab"
-    assert not manifest.config_tree
-    assert not manifest.parameter_yaml_sync
+    assert manifest.config_tree is None
+    assert manifest.parameter_yaml_sync is None
     assert not manifest.session_readout_duration
     assert manifest.source_dependencies == ()
     assert manifest.mux_layout_requirement == ""
@@ -67,7 +69,7 @@ def test_manifest_report_what_the_mux_validator_returns() -> None:
         return ["MUX 0 is out of order"]
 
     mapping = _EmptyMuxMapping()
-    manifest = BackendManifest(name="my_lab", mux_mapping_validator=validator)
+    manifest = BackendManifest(name="my_lab", mux_layout=MuxLayoutSpec(validator=validator))
 
     assert manifest.validate_mux_mapping(mapping) == ["MUX 0 is out of order"]
     assert seen == [mapping]
@@ -77,28 +79,18 @@ def test_manifest_resolve_the_tree_and_wiring_with_a_config_tree() -> None:
     root = Path("/srv/config")
     manifest = BackendManifest(
         name="my_lab",
-        config_tree=True,
-        config_tree_resolver=lambda: root,
-        wiring_path_resolver=lambda chip_id: root / chip_id / "config/wiring.yaml",
+        config_tree=ConfigTreeSpec(
+            root_resolver=lambda: root,
+            wiring_path_resolver=lambda chip_id: root / chip_id / "config/wiring.yaml",
+        ),
     )
 
     assert manifest.config_tree_base() == root
     assert manifest.wiring_path("chip-1") == root / "chip-1/config/wiring.yaml"
 
 
-def test_manifest_ignore_resolvers_without_a_config_tree() -> None:
-    manifest = BackendManifest(
-        name="my_lab",
-        config_tree_resolver=lambda: Path("/srv/config"),
-        wiring_path_resolver=lambda chip_id: Path("/srv/config") / chip_id,
-    )
-
-    assert manifest.config_tree_base() is None
-    assert manifest.wiring_path("chip-1") is None
-
-
 def test_manifest_without_resolvers_have_no_tree_paths() -> None:
-    manifest = BackendManifest(name="my_lab", config_tree=True)
+    manifest = BackendManifest(name="my_lab", config_tree=ConfigTreeSpec())
 
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("chip-1") is None

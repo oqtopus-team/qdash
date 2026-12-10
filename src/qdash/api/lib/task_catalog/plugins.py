@@ -1,15 +1,15 @@
 """Locate the sources of plugin task modules without importing them.
 
-The workflow loader imports the ``qdash.calibtasks`` entry points that the distribution
-providing a backend declares for it, then the ``task_modules`` the backend's ``plugins.yaml``
-entry lists, then the other ``qdash.calibtasks`` entry points named after the backend, and
+The workflow loader imports the ``task_modules`` of the backend's ``qdash.plugins``
+``BackendContribution``, then the ``task_modules`` the backend's ``plugins.yaml`` entry lists,
+then the ``modules`` of other plugins' ``TaskContribution`` entries for the backend, and
 registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The catalog lists
 the same tasks by parsing those modules' sources, so it must find the files without running
 any plugin code.
 
 A workspace plugin names its task package in its manifest's ``bundled_task_module`` (see
 ``bundled_task_modules``). ``scripts/generate_task_catalog.py`` parses those packages into the
-built-in catalog, so their entry points are not parsed again here.
+built-in catalog, so they are not parsed again here.
 
 ``importlib.util.find_spec("pkg.tasks")`` would import ``pkg``, so only the top-level name
 goes through ``find_spec``, which consults the import finders without executing a module.
@@ -18,8 +18,8 @@ search locations, as the path finder does: a regular package (a directory with
 ``__init__.py``) wins over a ``.py`` module, which wins over a namespace directory. A
 package is parsed whole, including its ``__init__.py`` files; a module is parsed alone.
 
-A malformed name, an entry point that names an attribute, or a module whose source cannot
-be found is logged and skipped, so one broken plugin does not hide the other tasks.
+A malformed ``plugins.yaml`` module name, a plugin that cannot be loaded, or a module whose
+source cannot be found is logged and skipped, so one broken plugin does not hide the other tasks.
 """
 
 from __future__ import annotations
@@ -27,26 +27,26 @@ from __future__ import annotations
 import importlib.util
 import keyword
 import logging
-import re
 from dataclasses import dataclass
-from importlib.metadata import entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.backend_manifest import list_registered_backend_manifests
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
+from qdash.common.plugins import iter_backend_contributions, iter_task_contributions
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from importlib.metadata import EntryPoint
 
 logger = logging.getLogger(__name__)
 
-ENTRY_POINT_GROUP: Final = "qdash.calibtasks"
-BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
 TASK_MODULE_SOURCE: Final = "task module"
-ENTRY_POINT_SOURCE: Final = f"{ENTRY_POINT_GROUP} entry point"
+"""Source label of a ``plugins.yaml`` ``task_modules`` entry."""
+PLUGIN_TASK_MODULE_SOURCE: Final = "qdash.plugins task module"
+"""Source label of a ``BackendContribution.task_modules`` entry."""
+TASK_CONTRIBUTION_SOURCE: Final = "qdash.plugins task contribution"
+"""Source label of a ``TaskContribution.modules`` entry."""
 
 
 @dataclass(frozen=True)
@@ -85,9 +85,9 @@ def is_dotted_module_name(name: object) -> bool:
 def plugin_task_sources(backend: str) -> list[PluginTaskSource]:
     """Return the resolvable plugin task sources of ``backend`` in the workflow's load order.
 
-    The ``qdash.calibtasks`` entry points of the distribution that provides ``backend`` come
-    first, then the configured ``task_modules`` in the listed order, then the other
-    ``qdash.calibtasks`` entry points named ``backend``. The bundled task package of a
+    The ``task_modules`` of the plugin that provides ``backend`` come first, then the
+    configured ``task_modules`` in the listed order, then the ``TaskContribution`` modules of
+    other plugins. The bundled task package of a
     default workspace plugin is served from the built-in catalog and is never listed.
     """
     sources: list[PluginTaskSource] = []
@@ -113,7 +113,9 @@ def plugin_backends() -> set[str]:
     candidates = {
         name for name, definition in _backend_definitions().items() if definition.task_modules
     }
-    candidates.update(entry_point.name for entry_point in entry_points(group=ENTRY_POINT_GROUP))
+    own, others = _plugin_task_modules()
+    candidates.update(own)
+    candidates.update(others)
     return {backend for backend in candidates if plugin_task_sources(backend)}
 
 
@@ -190,49 +192,53 @@ def bundled_task_directories() -> dict[str, Path]:
     return directories
 
 
-def _distribution_name(entry_point: EntryPoint) -> str | None:
-    dist = entry_point.dist
-    return None if dist is None else re.sub(r"[-_.]+", "-", dist.name).lower()
+def _plugin_task_modules() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Return the ``qdash.plugins`` task modules by backend: the own ones, then the others.
+
+    The own modules are the ``task_modules`` of each ``BackendContribution``; the others the
+    ``modules`` of each ``TaskContribution``. Plugins that cannot be loaded are logged and
+    leave nothing, so one broken plugin does not hide the other tasks.
+    """
+    try:
+        backends = iter_backend_contributions()
+        tasks = iter_task_contributions()
+    except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+        logger.warning("Cannot load qdash.plugins plugins to find their task modules: %s", exc)
+        return {}, {}
+    own: dict[str, list[str]] = {}
+    for _, contribution in backends:
+        if contribution.task_modules:
+            own.setdefault(contribution.name, []).extend(contribution.task_modules)
+    others: dict[str, list[str]] = {}
+    for _, contribution in tasks:
+        others.setdefault(contribution.backend, []).extend(contribution.modules)
+    return own, others
 
 
-def _backend_distributions(backend: str) -> set[str]:
-    """Return the distributions that declare a ``qdash.backends`` entry point for ``backend``."""
-    names = (
-        _distribution_name(entry_point)
-        for entry_point in entry_points(group=BACKEND_ENTRY_POINT_GROUP, name=backend)
-    )
-    return {name for name in names if name is not None}
+def _backend_task_modules(backend: str) -> tuple[list[str], list[str]]:
+    """Return the backend's own and the other plugin task modules, each without repeats.
 
-
-def _entry_point_modules(backend: str) -> tuple[list[str], list[str]]:
-    """Return the backend's own and the other ``qdash.calibtasks`` entry point modules."""
-    own_distributions = _backend_distributions(backend)
+    The bundled task module is left out of both, and a module in the own list is dropped
+    from the other list.
+    """
     bundled = bundled_task_modules().get(backend)
-    own: list[str] = []
-    others: list[str] = []
-    for entry_point in entry_points(group=ENTRY_POINT_GROUP, name=backend):
-        # EntryPoint.module and .attr raise on a value that does not match the entry point
-        # syntax, so read the value itself; an attribute (":") fails the dotted-name check.
-        module = entry_point.value.partition("[")[0].strip()
-        if not is_dotted_module_name(module):
-            logger.warning(
-                "Skipping backend %r %s %r: it must name a Python module",
-                backend,
-                ENTRY_POINT_SOURCE,
-                entry_point.value,
-            )
-            continue
-        if bundled == module:
-            continue
-        is_own = _distribution_name(entry_point) in own_distributions
-        (own if is_own else others).append(module)
+    own_by_backend, others_by_backend = _plugin_task_modules()
+    own = [module for module in own_by_backend.get(backend, []) if module != bundled]
+    own = list(dict.fromkeys(own))
+    # A module that is also the backend's own is listed only there, ahead of plugins.yaml's
+    # task_modules, as the worker loads it.
+    others = [
+        module
+        for module in dict.fromkeys(others_by_backend.get(backend, []))
+        if module not in own and module != bundled
+    ]
     return own, others
 
 
 def _declared_modules(backend: str) -> Iterator[tuple[str, str]]:
-    own, others = _entry_point_modules(backend)
+    own, others = _backend_task_modules(backend)
     for module in own:
-        yield module, ENTRY_POINT_SOURCE
+        yield module, PLUGIN_TASK_MODULE_SOURCE
     definition = _backend_definitions().get(backend)
     for module in definition.task_modules if definition is not None else []:
         if is_dotted_module_name(module):
@@ -240,7 +246,7 @@ def _declared_modules(backend: str) -> Iterator[tuple[str, str]]:
         else:
             logger.warning("Skipping malformed backend %r task module %r", backend, module)
     for module in others:
-        yield module, ENTRY_POINT_SOURCE
+        yield module, TASK_CONTRIBUTION_SOURCE
 
 
 def _backend_definitions() -> dict[str, BackendDefinition]:

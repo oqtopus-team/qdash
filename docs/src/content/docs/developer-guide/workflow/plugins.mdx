@@ -5,7 +5,8 @@ description: "How to write, package, register, and test an out-of-tree backend a
 
 A plugin is a separately installed Python package that adds a backend, calibration tasks, or
 both to QDash without changing the QDash source. It is written against `qdash-plugin-sdk`,
-registers its tasks through a `qdash.calibtasks` entry point, and is enabled in
+declares its backend and tasks in one `PluginSpec` published through a `qdash.plugins` entry
+point, and is enabled in
 `config/app/plugins.yaml`. To add a task to the built-in package instead, see
 [Add a calibration task](/developer-guide/workflow/engine-architecture/#add-a-calibration-task);
 to drop a single task file into a deployment, see
@@ -20,7 +21,7 @@ package registers all of them. The examples on this page follow its layout.
 
 `plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that every
 QDash install includes. It provides the `qubex` backend, its manifest, and the Qubex tasks through
-the same three entry points as any other plugin, with the same `backend/` and `tasks/` layout. Its
+a `qdash.plugins` entry point like any other plugin, with the same `backend/` and `tasks/` layout. Its
 base install holds only the modules the API imports, and its `backend` extra adds the `qubex`
 library; see [The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
 `plugins/qdash-qubex-emulator/` provides the `qubex_emulator` backend the same way and reuses the
@@ -38,7 +39,7 @@ flowchart LR
     W["Workflow worker"]
     A["API task catalog"]
     P -->|"adapter imported by create_backend"| W
-    P -->|"qdash.calibtasks entry point imported by the task loader"| W
+    P -->|"task modules of its qdash.plugins spec imported by the task loader"| W
     P -->|"source parsed, not imported"| A
     Y --> W
     Y --> A
@@ -66,8 +67,8 @@ plugin task registers in the worker's task registry.
 [project]
 dependencies = ["qdash-plugin-sdk"]
 
-[project.entry-points."qdash.calibtasks"]
-my_backend = "my_lab.tasks"
+[project.entry-points."qdash.plugins"]
+my-lab = "my_lab.plugin:PLUGIN"
 ```
 
 Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.workflow`, or
@@ -84,11 +85,18 @@ uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin
 
 ### Pin the SDK contract version
 
-`PLUGIN_SDK_API_VERSION` is the `MAJOR.MINOR.PATCH` version of the plugin contract that the
-installed `qdash-plugin-sdk` defines. It changes only when the contract does, independently of
-the package version. Set `sdk_api_version` on the backend class and on the `BackendManifest` to
-the literal value of `PLUGIN_SDK_API_VERSION` the plugin was built and tested against, so QDash
-refuses a plugin built for a contract it does not provide:
+`PLUGIN_SDK_API_VERSION` is the plugin contract version that the installed `qdash-plugin-sdk`
+provides: the `MAJOR.MINOR.PATCH` part of the package version, which QDash release tags set for
+all of its Python packages. The SDK of QDash `v1.12.0` provides `1.12.0`, and a development build
+such as `1.12.0.dev3` provides `1.12.0`. Without package metadata, such as when the SDK source is
+imported without being installed, it is `0.0.0`. Print the value of the SDK you build against:
+
+```bash
+uv run python -c "from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION; print(PLUGIN_SDK_API_VERSION)"
+```
+
+Set `sdk_api_version` on the `PluginSpec`, the backend class, and the `BackendManifest` to that
+value as a literal, so QDash refuses a plugin built for a newer SDK than it provides:
 
 ```python
 from typing import ClassVar
@@ -97,20 +105,20 @@ from qdash.plugin_sdk import BackendManifest, BaseBackend
 
 
 class MyBackend(BaseBackend):
-    sdk_api_version: ClassVar[str | None] = "1.1.0"
+    sdk_api_version: ClassVar[str | None] = "1.12.0"
 
 
-MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.1.0")
+MANIFEST = BackendManifest(name="my_backend", sdk_api_version="1.12.0")
 ```
 
 Do not assign the imported `PLUGIN_SDK_API_VERSION` in a plugin distributed on its own: it
 takes the value of whichever SDK is installed, so the plugin would claim every contract and the
-check would never fail. Only the workspace plugins in the QDash repository, which change
+check would never fail. Only the workspace plugins in the QDash repository, which are released
 together with the SDK, import it.
 
 QDash loads the plugin when the major versions match and its own version is at least the
-pinned one: a plugin pinned to `1.0.0` loads on `1.2.0`, but not on `2.0.0`, and a plugin
-pinned to `1.3.0` does not load on `1.2.0`. The backend registry raises
+pinned one: a plugin pinned to `1.10.0` loads on `1.12.0`, but not on `2.0.0`, and a plugin
+pinned to `1.12.0` does not load on `1.11.0`. The backend registry raises
 `BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`,
 naming the plugin and both versions. A malformed version fails when the manifest is
 constructed. A plugin that leaves `sdk_api_version` unset (`None`) skips the check.
@@ -192,7 +200,7 @@ protocols; narrowing them to a server class such as `CalibConfig` breaks the ove
 
 | Hook | Argument or result type | Members a plugin may use |
 | --- | --- | --- |
-| `validate_mux_mapping(mapping)`, `BackendManifest.mux_mapping_validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `label()` |
+| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `label()` |
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` | `username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` | `backend` |
 | `create_params_updater(chip_id)` | `ParamsUpdater \| None` | The writer protocol and its undo records `ParamsApplyRecord`, `ParamsFileUndo`, `ParamsFieldUndo`, and `ParamsRollbackResult` |
@@ -337,10 +345,71 @@ Decorate `batch_run` with `batch_run_stub` until the task supports batch executi
 
 ## Register the plugin
 
-The `qdash.calibtasks` entry point in `pyproject.toml` names the backend and a module whose
-import registers the tasks, such as a `tasks` package whose `__init__.py` imports every task
-module. An entry point that names an attribute, such as `my_lab.tasks:register`, is rejected.
-Entry points of other backends are not loaded.
+A plugin declares all of its contributions in one `PluginSpec` in a module that imports nothing
+but `qdash.plugin_sdk` and its manifest, and publishes it through a single `qdash.plugins` entry
+point named after the spec's `id`. `qdash.plugins` is the only entry point group QDash reads.
+
+```python title="my_lab/plugin.py"
+from qdash.plugin_sdk import BackendContribution, PluginSpec, SchedulerContribution
+
+from my_lab.manifest import MANIFEST
+
+PLUGIN = PluginSpec(
+    id="my-lab",
+    name="My Lab",
+    version="0.3.0",
+    sdk_api_version="1.12.0",
+    backends=(
+        BackendContribution(
+            name="my_backend",
+            adapter="my_lab.backend:MyBackend",
+            manifest=MANIFEST,
+            task_modules=("my_lab.tasks",),
+        ),
+    ),
+    schedulers=(SchedulerContribution(name="my-lab-1q", target="my_lab.scheduling:MyScheduler"),),
+)
+```
+
+```toml title="pyproject.toml"
+[project.entry-points."qdash.plugins"]
+my-lab = "my_lab.plugin:PLUGIN"
+```
+
+The entry point names a `PluginSpec` or a callable that returns one without arguments. Loading
+the spec imports only the module that defines it: QDash imports an adapter, task module, or
+scheduler only when it uses that contribution. `sdk_api_version` is required on a `PluginSpec`,
+and QDash refuses a spec whose version it cannot honor with `PluginCompatibilityError`.
+
+| Contribution | Field | Meaning |
+| --- | --- | --- |
+| `BackendContribution` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks |
+| `TaskContribution` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendContribution.task_modules` instead |
+| `SchedulerContribution` | `schedulers` | A scheduler plugin: its `name` and the `target` class or instance |
+| `HookContribution` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
+
+Each task module is a dotted module path whose import registers the tasks, such as a `tasks`
+package whose `__init__.py` imports every task module; `my_lab.tasks:register` is rejected when
+the spec is constructed. The worker loads the backend's own modules, then the `plugins.yaml`
+`task_modules`, then the `TaskContribution` modules, then the custom task directories, so a later
+source overrides a task of the same name. Modules contributed to other backends are not loaded.
+
+```python title="my_lab_extras/plugin.py"
+from qdash.plugin_sdk import PluginSpec, TaskContribution
+
+PLUGIN = PluginSpec(
+    id="my-lab-extras",
+    name="My Lab extra tasks",
+    version="0.1.0",
+    sdk_api_version="1.12.0",
+    tasks=(TaskContribution(backend="qubex", modules=("my_lab_extras.tasks",)),),
+)
+```
+
+A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails
+when QDash lists that kind of contribution, and a plugin cannot claim a built-in scheduler. A
+`plugins.yaml` `adapter` and the in-process `register_backend()`, `register_backend_manifest()`,
+`register_scheduler_plugin()`, and `register_plugin()` replace a plugin's contribution.
 
 Enable the backend for both the API and the worker in `config/app/plugins.yaml`:
 
@@ -351,7 +420,7 @@ backends:
     description: "Lab backend"
     adapter: "my_lab.backend:MyBackend"
     task_modules:
-      - my_lab.tasks   # optional when the entry point is installed
+      - my_lab.tasks   # optional when the plugin is installed
     options:
       shots_cap: 1024
     tasks:
@@ -363,7 +432,7 @@ backends:
 | --- | --- |
 | `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used |
 | `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
-| `task_modules` | Dotted module paths imported to register tasks, before the entry points; use it where the package metadata is not installed |
+| `task_modules` | Dotted module paths imported to register tasks, after the backend's own plugin task modules and before `TaskContribution` modules; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
 | `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
 
@@ -376,51 +445,130 @@ the rename; once `plugins.yaml` exists, QDash ignores a leftover `backend.yaml`.
 
 The API never imports the backend, so it treats an unknown backend as database-only: no
 configuration tree, no parameter YAML write-back, no session-wide `readout_duration`, and no MUX
-layout rule. To change that, publish a `BackendManifest` through a
-`qdash.manifests` entry point named after the backend. The entry point names an
-instance or a callable that returns one without arguments, and the instance's `name` must equal
-the entry point name, a lowercase identifier such as `my_backend`.
+layout rule. To change that, set the `manifest` of the backend's `BackendContribution` to a
+`BackendManifest` whose `name` equals the contribution's `name`, a lowercase identifier such as
+`my_backend`.
 
 ```python title="my_lab/manifest.py"
 from pathlib import Path
 
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import BackendManifest, ConfigTreeSpec
 
 CONFIG_ROOT = Path("/srv/my_lab/config")
 
 MANIFEST = BackendManifest(
     name="my_backend",
     label="My Lab",
-    config_tree=True,
-    config_tree_resolver=lambda: CONFIG_ROOT,
-    wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
+    config_tree=ConfigTreeSpec(
+        root_resolver=lambda: CONFIG_ROOT,
+        wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
+    ),
+    sdk_api_version="1.12.0",
 )
 ```
 
-```toml title="pyproject.toml"
-[project.entry-points."qdash.manifests"]
-my_backend = "my_lab.manifest:MANIFEST"
-```
+Each optional behavior is one field that holds a spec, or `None` to leave the behavior off. A
+spec's own fields are optional; a resolver left `None` resolves nothing.
 
 | Field | Meaning |
 | --- | --- |
-| `config_tree` | Chips have a `<chip_id>/` directory in a configuration tree; the resolvers apply only when it is set |
-| `config_tree_resolver` | Returns the tree's root directory |
-| `wiring_path_resolver` | Returns the chip's `wiring.yaml` that execution locks read; match `BaseBackend.resource_wiring_path` |
-| `parameter_yaml_sync` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs a configuration tree and both hooks below |
-| `parameter_yaml_file_names_resolver` | Returns the `params/` file names that a set of output parameters maps to |
-| `parameter_yaml_applier` | Returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
+| `config_tree` | A `ConfigTreeSpec`: chips have a `<chip_id>/` directory in a configuration tree. `root_resolver` returns the tree's root directory; `wiring_path_resolver` returns the chip's `wiring.yaml` that execution locks read, matching `BaseBackend.resource_wiring_path`; `presets` lists `ConfigPreset` values a deployment of the backend offers when a user creates a chip. A preset writes a virtual device into the configuration tree: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
+| `parameter_yaml_sync` | A `ParameterYamlSyncSpec`: manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs a configuration tree. `file_names_resolver` returns the `params/` file names that a set of output parameters maps to; `applier` returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
+| `mux_layout` | A `MuxLayoutSpec`: `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
 | `session_readout_duration` | The session opens with one `readout_duration` for every task in the run |
-| `mux_mapping_validator`, `mux_layout_requirement` | Reject MUX layouts the backend cannot drive, and explain the rule |
 | `source_dependencies` | Installed packages the Agent may read source from |
-| `config_presets` | `ConfigPreset` values a deployment of the backend offers when a user creates a chip. A preset writes a virtual device into the configuration tree: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
-| `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
-| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its `qdash.calibtasks` entry point again. Leave it unset in an external plugin, whose task sources the API reads |
+| `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.12.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
+| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its task module again. Leave it unset in an external plugin, whose task sources the API reads |
 
-QDash core builds in no manifest. Two entry points cannot claim one backend, so a plugin cannot
-claim `qubex` beside `qdash-qubex`; the API reports the conflict with the declaring
-distributions. Install the plugin in the API's environment so the API finds the entry point.
+The manifest also exposes `config_presets` and `mux_layout_requirement`, read from its specs,
+and a spec of the wrong type fails when the manifest is constructed.
+
+QDash core builds in no manifest. Two plugins cannot publish the manifest of one backend, so a
+plugin cannot claim `qubex` beside `qdash-qubex`; the API reports the conflict with both plugins.
+Install the plugin in the API's environment so the API finds its spec.
+
+### Subscribe to lifecycle events
+
+A `HookContribution` subscribes the plugin to lifecycle events,
+such as to notify a chat service or write an audit log. Its `target` names a callable that takes
+one event, or a class or object with an `on_event(event)` method; QDash instantiates a class
+without arguments. `events` lists the `event_type` values the hook receives; leave it empty or
+use `"*"` to receive every event.
+
+```python title="my_lab/plugin.py"
+from qdash.plugin_sdk import HookContribution, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab-notify",
+    name="My Lab notifications",
+    version="0.1.0",
+    sdk_api_version="1.12.0",
+    hooks=(
+        HookContribution(
+            name="failed-tasks",
+            target="my_lab.hooks:on_task_failed",
+            events=("task.failed",),
+        ),
+    ),
+)
+```
+
+| Event | `event_type` | Emitted by |
+| --- | --- | --- |
+| `TaskCompletedEvent` | `task.completed` | The worker, when a task completes for one qubit or coupling |
+| `TaskFailedEvent` | `task.failed` | The worker, when a task fails for one qubit or coupling |
+| `ParametersUpdatedEvent` | `parameters.updated` | The API, after a manual parameter edit is saved |
+| `ForumPostCreatedEvent` | `forum.post.created` | The API, after a Forum thread or reply is created |
+
+The SDK also defines `ExecutionStartedEvent` and `ExecutionCompletedEvent`, which QDash does not
+emit yet. Install the plugin in each process whose events it needs: the worker for task events
+and the API for the others.
+
+QDash imports a hook's module the first time it emits an event the hook subscribes to, and calls
+hooks synchronously in the emitting process, after the action has happened. A hook cannot change
+or stop that action: an exception from importing or calling it is logged and the remaining hooks
+still run. Hand slow work, such as an HTTP request, to a thread or queue.
+
+`plugins/qdash-slack/` is the reference plugin for an external integration. It imports nothing
+from QDash except `qdash.plugin_sdk`, and its `slack-events` hook posts task, parameter, and
+Forum events to Slack from a background thread. It is the root project's `slack` extra and does
+nothing until `QDASH_SLACK_WEBHOOK_URL`, or `QDASH_SLACK_BOT_TOKEN` with
+`QDASH_SLACK_CHANNEL_ID`, is set; `plugins/qdash-slack/README.md` lists the settings. QDash's
+built-in Slack notifications are separate and work without it.
+
+### Check the installed plugins
+
+Run the plugin diagnostics in the environment of the API or the worker, from the repository
+root or the container's working directory, so they read the same `config/app/plugins.yaml` and
+installed packages. `list` prints the plugin contract version, the backends `plugins.yaml`
+configures, and each `qdash.plugins` plugin with its contributions:
+
+```bash
+uv run python -m qdash.common.plugins list
+```
+
+`doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
+problem is an error. Add `--check-modules` to also check that every adapter, task module,
+scheduler, and hook module that a plugin or `plugins.yaml` names is well formed and can be found,
+without importing it:
+
+```bash
+uv run python -m qdash.common.plugins doctor --check-modules
+```
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `plugins_config_error` | error | `config/app/plugins.yaml` cannot be loaded |
+| `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, is not a `PluginSpec`, or pins an incompatible `sdk_api_version` |
+| `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
+| `invalid_reference` | error | With `--check-modules`, an adapter, scheduler, or hook is not `<module.path>:<attribute>`, or a task module is not a dotted module path |
+| `module_not_found` | error | With `--check-modules`, a named module cannot be found, including a `TaskContribution` module or a submodule inside a zip archive on `sys.path` |
+| `default_backend_unconfigured` | warning | The default backend is not configured under `backends` |
+| `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
+| `task_backend_missing` | warning | A `TaskContribution` names a backend that no plugin provides and `plugins.yaml` does not configure |
+
+Both commands accept `--json` for scripts and CI.
 
 ## Test the plugin
 

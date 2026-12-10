@@ -1,6 +1,6 @@
 """The API-side behavior of the ``qubex_emulator`` backend.
 
-``qdash-qubex-emulator`` publishes :data:`MANIFEST` through its ``qdash.manifests`` entry point.
+``qdash-qubex-emulator`` publishes :data:`MANIFEST` in its ``qdash.plugins`` spec.
 The API reads it without importing the backend adapter, the simulator, or the ``qubex``
 library, so this module imports only the ``qdash_qubex`` configuration tree layer and the
 pure-Python device description in :mod:`qdash_qubex_emulator.device`.
@@ -11,7 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, ConfigPreset
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    BackendManifest,
+    ConfigPreset,
+    ConfigTreeSpec,
+)
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash_qubex_emulator import device
 
@@ -57,12 +62,13 @@ def flow_templates_dir() -> Path:
 MANIFEST: Final = BackendManifest(
     name="qubex_emulator",
     label="Qubex emulator",
-    config_tree=True,
     session_readout_duration=True,
     source_dependencies=("qdash_qubex", "qdash_qubex_emulator"),
-    config_tree_resolver=resolve_qubex_config_dir,
-    wiring_path_resolver=qubex_wiring_path,
-    config_presets=(EMULATOR_PRESET,),
+    config_tree=ConfigTreeSpec(
+        root_resolver=resolve_qubex_config_dir,
+        wiring_path_resolver=qubex_wiring_path,
+        presets=(EMULATOR_PRESET,),
+    ),
     bundled_task_module="qdash_qubex_emulator.tasks",
     flow_templates_dir_resolver=flow_templates_dir,
     sdk_api_version=PLUGIN_SDK_API_VERSION,

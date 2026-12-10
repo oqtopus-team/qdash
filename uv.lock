@@ -17,6 +17,7 @@ members = [
     "qdash-qubex",
     "qdash-qubex-emulator",
     "qdash-sdk",
+    "qdash-slack",
     "qdash-workflow",
 ]
 
@@ -3341,6 +3342,9 @@ qubex = [
     { name = "qdash-qubex" },
     { name = "qdash-qubex-emulator" },
 ]
+slack = [
+    { name = "qdash-slack" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -3377,9 +3381,10 @@ requires-dist = [
     { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
     { name = "qdash-sdk", editable = "sdks/python" },
+    { name = "qdash-slack", marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
-provides-extras = ["qubex"]
+provides-extras = ["qubex", "slack"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3632,6 +3637,26 @@ dev = [
     { name = "ruff", specifier = "==0.15.14" },
     { name = "ty", specifier = "==1.0.0" },
 ]
+
+[[package]]
+name = "qdash-slack"
+version = "0.1.0"
+source = { editable = "plugins/qdash-slack" }
+dependencies = [
+    { name = "qdash-plugin-sdk" },
+]
+
+[package.optional-dependencies]
+bot = [
+    { name = "slack-sdk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
+    { name = "slack-sdk", marker = "extra == 'bot'", specifier = ">=3.33.0" },
+]
+provides-extras = ["bot"]
 
 [[package]]
 name = "qdash-workflow"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import textwrap
 import tomllib
-from importlib.metadata import EntryPoint
+from importlib.metadata import EntryPoints
 from pathlib import Path
 
 import pytest
@@ -13,12 +13,14 @@ from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.task_catalog import plugins
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
+from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import BaseTask
-from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
 from qdash_qibocal_emulator.backend import QibocalEmulatorBackend
+from qdash_qibocal_emulator.plugin import PLUGIN
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 TASKS_DIR = PLUGIN_ROOT / "src" / "qdash_qibocal_emulator" / "tasks"
@@ -90,7 +92,7 @@ def test_the_task_loader_registers_the_task_module():
 @pytest.mark.usefixtures("qibocal_emulator_deployment")
 def test_the_catalog_finds_the_task_module_without_importing_it():
     sources = plugins.plugin_task_sources("qibocal_emulator")
-    # An installed plugin also adds its entry point; both name the same package.
+    # An installed plugin also declares the module as its own; both name the same package.
     assert sources
     assert {(source.module, source.directory) for source in sources} == {
         ("qdash_qibocal_emulator.tasks", TASKS_DIR)
@@ -100,27 +102,28 @@ def test_the_catalog_finds_the_task_module_without_importing_it():
 
 def test_the_api_treats_the_backend_as_database_only():
     manifest = get_backend_manifest("qibocal_emulator")
-    assert not manifest.config_tree
-    assert not manifest.parameter_yaml_sync
+    assert manifest.config_tree is None
+    assert manifest.parameter_yaml_sync is None
     assert manifest.wiring_path("emu") is None
 
 
-def _declared_entry_points():
+def test_the_package_declares_only_the_plugin_entry_point():
     pyproject = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    return pyproject["project"]["entry-points"]
-
-
-def test_the_package_declares_backend_and_task_entry_points():
-    declared = _declared_entry_points()
-    assert declared[registry.ENTRY_POINT_GROUP] == {
-        "qibocal_emulator": "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
-    }
-    assert declared[loader.ENTRY_POINT_GROUP] == {
-        "qibocal_emulator": "qdash_qibocal_emulator.tasks"
+    assert pyproject["project"]["entry-points"] == {
+        "qdash.plugins": {"qibocal_emulator": "qdash_qibocal_emulator.plugin:PLUGIN"}
     }
 
 
-def test_the_backend_entry_point_builds_the_backend_without_an_adapter(tmp_path, monkeypatch):
+def test_the_plugin_spec_contributes_the_backend_and_its_tasks():
+    [backend] = PLUGIN.backends
+    assert PLUGIN.id == "qibocal_emulator"
+    assert backend.name == "qibocal_emulator"
+    assert backend.adapter == "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
+    assert backend.manifest is None
+    assert backend.task_modules == ("qdash_qibocal_emulator.tasks",)
+
+
+def test_the_plugin_builds_the_backend_without_an_adapter(tmp_path, monkeypatch):
     app = tmp_path / "config" / "app"
     app.mkdir(parents=True)
     (app / "plugins.yaml").write_text(
@@ -136,11 +139,9 @@ def test_the_backend_entry_point_builds_the_backend_without_an_adapter(tmp_path,
         encoding="utf-8",
     )
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
-    installed = [
-        EntryPoint(name=name, value=value, group=registry.ENTRY_POINT_GROUP)
-        for name, value in _declared_entry_points()[registry.ENTRY_POINT_GROUP].items()
-    ]
-    monkeypatch.setattr(registry, "entry_points", lambda *, group: installed)
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
+    register_plugin(PLUGIN)
     clear_cache()
     try:
         assert "qibocal_emulator" in available_backends()
@@ -149,4 +150,5 @@ def test_the_backend_entry_point_builds_the_backend_without_an_adapter(tmp_path,
         assert isinstance(backend, QibocalEmulatorBackend)
         assert backend.options.platform == "dummy"
     finally:
+        clear_plugin_registry_cache()
         clear_cache()

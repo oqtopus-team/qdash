@@ -20,14 +20,16 @@ the `backend` extra adds the Qubex library and the simulation packages the simul
 QDash core does not require the package; an API or workflow image built with an empty
 `API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS` build argument ships without it.
 
-Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
-needs no `adapter` or `task_modules` entry for `qubex_emulator`:
+Installing the package registers the plugin through the `qdash.plugins` entry point
+`qubex_emulator = "qdash_qubex_emulator.plugin:PLUGIN"`, so `config/app/plugins.yaml` needs no
+`adapter` or `task_modules` entry for `qubex_emulator`. `qdash_qubex_emulator.plugin` imports only
+the plugin SDK and the manifest, and its `PluginSpec` contributes one backend:
 
-| Entry point group | Entry | Registers |
+| `BackendContribution` field | Value | Registers |
 | --- | --- | --- |
-| `qdash.manifests` | `qubex_emulator = "qdash_qubex_emulator.manifest:MANIFEST"` | The backend manifest the API reads: the Qubex configuration tree, without parameter YAML sync |
-| `qdash.backends` | `qubex_emulator = "qdash_qubex_emulator.backend:QubexEmulatorBackend"` | The `qubex_emulator` backend of the worker |
-| `qdash.calibtasks` | `qubex_emulator = "qdash_qubex_emulator.tasks"` | `QubexEmulatorBringUp`, and the routing of the configured `qubex` tasks |
+| `manifest` | `qdash_qubex_emulator.manifest.MANIFEST` | The backend manifest the API reads: the Qubex configuration tree, without parameter YAML sync |
+| `adapter` | `qdash_qubex_emulator.backend:QubexEmulatorBackend` | The `qubex_emulator` backend of the worker |
+| `task_modules` | `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp`, and the routing of the configured `qubex` tasks |
 
 ## Tasks
 

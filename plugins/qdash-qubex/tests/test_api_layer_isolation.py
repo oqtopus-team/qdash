@@ -45,8 +45,17 @@ import qdash_qubex.config.params_updater
 import qdash_qubex.config.paths
 import qdash_qubex.units
 from qdash_qubex.manifest import MANIFEST
+from qdash_qubex.plugin import PLUGIN
 
-print(json.dumps({"name": MANIFEST.name, "config_tree": MANIFEST.config_tree}))
+print(
+    json.dumps(
+        {
+            "name": MANIFEST.name,
+            "config_tree": MANIFEST.config_tree is not None,
+            "plugin_manifest": PLUGIN.backends[0].manifest is MANIFEST,
+        }
+    )
+)
 """
 
 
@@ -63,4 +72,5 @@ def test_api_layer_imports_without_backend_runtime_or_qdash_layers() -> None:
     assert json.loads(result.stdout.strip().splitlines()[-1]) == {
         "name": "qubex",
         "config_tree": True,
+        "plugin_manifest": True,
     }

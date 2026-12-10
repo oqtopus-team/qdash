@@ -5,14 +5,14 @@ non-Qubex backend never imports ``qubex``. Every runtime entry point that reads
 ``BaseTask.registry[backend]`` calls ``ensure_backend_tasks_loaded(backend)`` first, which
 registers the tasks of the backend's task sources in this order:
 
-1. The backend's own tasks: the ``qdash.calibtasks`` entry points named after the backend
-   that the distribution providing the backend's ``qdash.backends`` entry point declares.
-   QDash core builds in no task package; the workspace plugins ``qdash-qubex`` and
-   ``qdash-qubex-emulator`` provide the ``qubex`` and ``qubex_emulator`` backends and their
-   tasks this way.
+1. The backend's own tasks: the ``task_modules`` of the ``BackendContribution`` of the
+   ``qdash.plugins`` plugin that provides the backend. QDash core builds in no task package;
+   the workspace plugins ``qdash-qubex`` and ``qdash-qubex-emulator`` provide the ``qubex``
+   and ``qubex_emulator`` backends and their tasks this way.
 2. The ``task_modules`` of the backend's ``plugins.yaml`` entry, in the listed order.
-3. The other ``qdash.calibtasks`` entry points named after the backend, so a pip-installed
-   plugin provides tasks without a ``plugins.yaml`` change.
+3. The ``modules`` of every ``TaskContribution`` of other ``qdash.plugins`` plugins for the
+   backend, in plugin id order, so an installed plugin adds tasks without a ``plugins.yaml``
+   change. A module that is also one of the backend's own is skipped here.
 4. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories.
 
 A later source replaces a task of the same backend and name from an earlier one, so a site's
@@ -26,13 +26,11 @@ loads ``qubex`` completely, a no-op when it is already loaded, and routes the co
 the same whichever backend loads first. ``TASK_LOAD_LOCK`` is re-entrant, so a hook may call
 ``ensure_backend_tasks_loaded`` for another backend.
 
-Each ``task_modules`` module and entry point module, with its loaded submodules, registers
-again the tasks it defines after its import, so the declared order holds even when an earlier
-module imports a later one. A ``qdash.calibtasks`` entry point must name a module, not an
-attribute.
+Each plugin task module, with its loaded submodules, registers again the tasks it defines
+after its import, so the declared order holds even when an earlier module imports a later one.
 
-A malformed ``task_modules`` entry or an entry point that names an attribute raises
-``ValueError`` before any module is imported. A plugin module that fails to import rolls back
+A malformed ``plugins.yaml`` ``task_modules`` entry raises ``ValueError`` before any module is
+imported. A plugin module that fails to import rolls back
 every registration the plugin modules made and raises; ``ImportError`` gains the backend and
 module in its message. The backend then stays unloaded and the next call tries again.
 """
@@ -40,23 +38,23 @@ module in its message. The backend then stays unloaded and the next call tries a
 from __future__ import annotations
 
 import importlib
-import re
 import sys
 from dataclasses import dataclass
-from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Final
 
 from qdash.common.config.plugins import load_plugins_config
+from qdash.common.plugins import (
+    iter_backend_contributions,
+    iter_task_contributions,
+    plugin_origin,
+)
 from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends.registry import is_dotted_identifier
 from qdash.workflow.calibtasks.extensions import TASK_LOAD_LOCK, load_custom_tasks
 
 if TYPE_CHECKING:
-    from importlib.metadata import EntryPoint
     from types import ModuleType
 
-ENTRY_POINT_GROUP: Final = "qdash.calibtasks"
-_BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
 _TASKS_LOADED_HOOK: Final = "on_tasks_loaded"
 
 _loaded_backends: set[str] = set()
@@ -92,43 +90,44 @@ def _configured_task_modules(backend: str) -> list[_TaskModule]:
     ]
 
 
-def _distribution_name(entry_point: EntryPoint) -> str | None:
-    """Return the normalized name of the distribution declaring ``entry_point``, if known."""
-    dist = entry_point.dist
-    return None if dist is None else re.sub(r"[-_.]+", "-", dist.name).lower()
+def _plugin_task_modules(backend: str) -> tuple[list[_TaskModule], list[_TaskModule]]:
+    """Return the ``qdash.plugins`` task modules of ``backend``: its own, then the others.
 
-
-def _backend_distributions(backend: str) -> set[str]:
-    """Return the distributions that declare a ``qdash.backends`` entry point for ``backend``."""
-    names = (
-        _distribution_name(entry_point)
-        for entry_point in entry_points(group=_BACKEND_ENTRY_POINT_GROUP, name=backend)
-    )
-    return {name for name in names if name is not None}
-
-
-def _entry_point_task_modules(backend: str) -> tuple[list[_TaskModule], list[_TaskModule]]:
-    """Return the ``qdash.calibtasks`` entry points named ``backend``, and no others.
-
-    The first list holds the backend's own tasks, declared by the distribution that also
-    provides the backend; the second holds every other plugin's tasks.
+    The first list holds the ``task_modules`` of the backend's ``BackendContribution``; the
+    second the ``modules`` of the ``TaskContribution`` entries for the backend. A module is
+    kept once, at its first position, and a module in the first list is dropped from the
+    second.
     """
-    own_distributions = _backend_distributions(backend)
-    own: list[_TaskModule] = []
-    others: list[_TaskModule] = []
-    for entry_point in entry_points(group=ENTRY_POINT_GROUP, name=backend):
-        if entry_point.attr is not None:
-            msg = (
-                f"Backend {backend!r} {ENTRY_POINT_GROUP} entry point {entry_point.value!r} "
-                f"names an attribute: a {ENTRY_POINT_GROUP} entry point must reference a "
-                "Python module whose import registers tasks, such as 'my_lab.tasks'"
-            )
-            raise ValueError(msg)
-        source = f"{ENTRY_POINT_GROUP} entry point"
-        module = _TaskModule(backend, entry_point.module, source)
-        is_own = _distribution_name(entry_point) in own_distributions
-        (own if is_own else others).append(module)
+    own = _deduplicated(
+        [
+            _TaskModule(backend, module, f"{plugin_origin(spec)} task module")
+            for spec, contribution in iter_backend_contributions()
+            if contribution.name == backend
+            for module in contribution.task_modules
+        ]
+    )
+    others = [
+        _TaskModule(backend, module, f"{plugin_origin(spec)} task contribution")
+        for spec, contribution in iter_task_contributions()
+        if contribution.backend == backend
+        for module in contribution.modules
+    ]
+    own_names = {item.module for item in own}
+    # A module that is also the backend's own must not load again after plugins.yaml's
+    # task_modules, or it would replace the tasks those modules override.
+    others = [item for item in _deduplicated(others) if item.module not in own_names]
     return own, others
+
+
+def _deduplicated(modules: list[_TaskModule]) -> list[_TaskModule]:
+    """Keep the first declaration of each module, so a module is imported once per list."""
+    seen: set[str] = set()
+    unique: list[_TaskModule] = []
+    for item in modules:
+        if item.module not in seen:
+            seen.add(item.module)
+            unique.append(item)
+    return unique
 
 
 def _is_within(name: str, root: str) -> bool:
@@ -245,8 +244,8 @@ def ensure_backend_tasks_loaded(backend: str) -> None:
         if backend in _loaded_backends:
             return
         # Validate every entry before importing anything, so a typo fails without side effects.
-        own_modules, entry_point_modules = _entry_point_task_modules(backend)
-        plugin_modules = [*_configured_task_modules(backend), *entry_point_modules]
+        own_modules, contributed_modules = _plugin_task_modules(backend)
+        plugin_modules = [*_configured_task_modules(backend), *contributed_modules]
         _import_plugin_modules(own_modules)
         _import_plugin_modules(plugin_modules)
         load_custom_tasks(backends=frozenset({backend}))

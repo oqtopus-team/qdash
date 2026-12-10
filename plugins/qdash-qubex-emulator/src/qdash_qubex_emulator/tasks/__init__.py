@@ -1,6 +1,7 @@
 """Calibration tasks of the ``qubex_emulator`` backend.
 
-This package is the ``qdash.calibtasks`` entry point of ``qdash-qubex-emulator``. The backend
+This package is the own task module of the ``qubex_emulator`` backend in the
+``qdash-qubex-emulator`` plugin spec. The backend
 runs the production Qubex task implementations against ``QubexEmulatorExperiment``, a
 Qubex-compatible simulator, so an emulator execution exercises the same task code, parameter
 declarations and result shapes as a hardware run. The only task the package implements itself
@@ -66,7 +67,7 @@ def route_qubex_tasks_to_emulator_backend(backend: str = QubexEmulatorTask.backe
 def on_tasks_loaded(backend: str) -> None:
     """Borrow the ``qubex`` tasks once every task source of ``backend`` has loaded.
 
-    The QDash task loader calls this hook of an own ``qdash.calibtasks`` module after it has
+    The QDash task loader calls this hook of an own task module after it has
     loaded the backend's own, plugin, and custom tasks. The ``qubex`` backend is loaded
     completely first, a no-op when it is already loaded, so its local overrides keep winning
     and the registry is the same whichever backend loads first.

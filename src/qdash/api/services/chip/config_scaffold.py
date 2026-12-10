@@ -289,7 +289,7 @@ class ChipConfigScaffolder:
     @property
     def uses_config_tree(self) -> bool:
         """Whether this deployment's backend keeps chip configuration in a directory tree."""
-        return get_backend_manifest(self.deployment_backend).config_tree
+        return get_backend_manifest(self.deployment_backend).config_tree is not None
 
     @property
     def available(self) -> bool:

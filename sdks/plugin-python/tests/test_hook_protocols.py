@@ -13,6 +13,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BaseBackend,
     ExecutionConfigProtocol,
+    MuxLayoutSpec,
     MuxMappingProtocol,
     ParamsApplyRecord,
     ParamsFieldUndo,
@@ -199,7 +200,7 @@ def test_manifest_validator_receives_a_mux_mapping_protocol() -> None:
         return [f"MUX {mux} is empty" for mux in mapping.mux_ids if not mapping.qids_of(mux)]
 
     mapping = _Mapping(groups={0: ("0", "1"), 1: ()})
-    manifest = BackendManifest(name="my_lab", mux_mapping_validator=validator)
+    manifest = BackendManifest(name="my_lab", mux_layout=MuxLayoutSpec(validator=validator))
 
     assert manifest.validate_mux_mapping(mapping) == ["MUX 1 is empty"]
     assert seen == [mapping]
