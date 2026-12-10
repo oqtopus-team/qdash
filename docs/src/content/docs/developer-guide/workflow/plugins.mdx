@@ -11,7 +11,7 @@ registers its tasks through a `qdash.calibtasks` entry point, and is enabled in
 to drop a single task file into a deployment, see
 [custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
 
-`experimental/qdash-qibocal-emulator/` is the reference plugin. It adds the `qibocal_emulator`
+`plugins/qdash-qibocal-emulator/` is the reference plugin. It adds the `qibocal_emulator`
 backend, which runs [Qibocal](https://github.com/qiboteam/qibocal) protocols on a Qibolab
 emulator, and four tasks. Its `qdash_qibocal_emulator` package keeps the backend adapter and its
 hardware runtime in `backend/` and the task classes in `tasks/`, grouped by category such as
@@ -351,6 +351,6 @@ Two tests guard the boundaries that keep the plugin loadable:
   in a fresh interpreter that must not import the plugin. See `tests/test_catalog.py`. This test
   needs the QDash server package in the test environment, unlike the unit tests.
 
-The Develop section of `experimental/qdash-qibocal-emulator/README.md` shows how to run these
+The Develop section of `plugins/qdash-qibocal-emulator/README.md` shows how to run these
 suites from the QDash development environment. The SDK's contract and
 isolation tests are in `sdks/plugin-python/tests/` and run with `task test-plugin-sdk`.

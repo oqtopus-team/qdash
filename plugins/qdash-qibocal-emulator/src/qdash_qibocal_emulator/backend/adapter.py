@@ -26,8 +26,8 @@ from qdash_qibocal_emulator.units import to_qibolab_parameters
 DEFAULT_PLATFORM: Final = "emulator"
 DEFAULT_NSHOTS: Final = 1024
 MISSING_QIBOCAL_MESSAGE: Final = (
-    "The qibocal_emulator backend needs qibocal and qibolab. Install the experimental plugin with "
-    "`uv pip install -e experimental/qdash-qibocal-emulator` into the worker environment."
+    "The qibocal_emulator backend needs qibocal and qibolab. Install the plugin with "
+    "`uv pip install -e plugins/qdash-qibocal-emulator` into the worker environment."
 )
 
 QubitTarget = int | str

@@ -124,7 +124,7 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 @pytest.mark.skipif(importlib.util.find_spec("qibocal") is not None, reason="qibocal is installed")
 def test_connect_without_qibocal_asks_to_install_the_plugin():
     backend = QibocalEmulatorBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match="uv pip install -e experimental/qdash-qibocal-emulator"):
+    with pytest.raises(ImportError, match="uv pip install -e plugins/qdash-qibocal-emulator"):
         backend.connect()
     assert not backend.is_connected
     assert "qdash-qibocal-emulator" in MISSING_QIBOCAL_MESSAGE

@@ -1,6 +1,6 @@
-# qdash-qibocal-emulator (experimental)
+# qdash-qibocal-emulator
 
-`qdash-qibocal-emulator` is an experimental QDash plugin that runs calibration tasks as
+`qdash-qibocal-emulator` is an optional QDash plugin that runs calibration tasks as
 [Qibocal](https://github.com/qiboteam/qibocal) protocols on a
 [Qibolab](https://github.com/qiboteam/qibolab) platform, by default a built-in physics
 emulator. It adds the `qibocal_emulator` backend and four tasks that take a new qubit from no
@@ -27,7 +27,7 @@ Install the package into the environment of the QDash workflow worker, together 
 qibo 0.3.7.
 
 ```bash
-uv pip install -e sdks/plugin-python -e experimental/qdash-qibocal-emulator
+uv pip install -e sdks/plugin-python -e plugins/qdash-qibocal-emulator
 ```
 
 In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
@@ -64,7 +64,7 @@ options and the tasks to enable:
 default_backend: qibocal_emulator  # optional; selects it when a run names no backend
 backends:
   qibocal_emulator:
-    description: "Qibocal on a Qibolab emulator (experimental)"
+    description: "Qibocal on a Qibolab emulator"
     options:
       platform: emulator      # Qibolab platform name; "dummy" is built in
       runcard: /opt/qibolab-platforms
@@ -186,9 +186,9 @@ The tests replace the Qibocal session with an in-memory emulator double, so they
 QDash development environment without Qibocal. From the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest experimental/qdash-qibocal-emulator/tests -q
-nix develop -c uv run --no-sync ruff check experimental
-nix develop -c sh -c 'cd experimental/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+nix develop -c uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
+nix develop -c uv run --no-sync ruff check plugins
+nix develop -c sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
@@ -213,8 +213,8 @@ with QDash's `plotly` pin dropped:
 ```bash
 nix develop -c sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
   | grep -v -e "^plotly==" -e "^kaleido==" -e "^-e " > /tmp/qdash-reqs.txt'
-PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:experimental/qdash-qibocal-emulator/src \
+PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:plugins/qdash-qibocal-emulator/src \
   uv run --python 3.12 --no-project --with-requirements /tmp/qdash-reqs.txt \
   --with qibocal --with qibolab --with "kaleido>=1.0.0" --with pytest \
-  pytest experimental/qdash-qibocal-emulator/tests -q
+  pytest plugins/qdash-qibocal-emulator/tests -q
 ```
