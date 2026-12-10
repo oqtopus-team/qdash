@@ -37,7 +37,7 @@ class MockTask:
         name: str = "CheckRabi",
         task_type: str = "qubit",
         r2_threshold: float = 0.7,
-        backend: str = "fake",
+        backend: str = "qubex_emulator",
     ) -> None:
         self.name = name
         self._task_type = task_type
@@ -356,7 +356,7 @@ class TestTaskExecutorExecuteTask:
         execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
         execution_record.merge_calib_data.return_value = execution_record
         backend: Any = MagicMock()
-        backend.name = "fake"
+        backend.name = "qubex_emulator"
 
         with (
             patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,

@@ -5,15 +5,15 @@ import { formatMuxIds, summarizeFlowCode } from "@/lib/flowCodeSummary";
 describe("summarizeFlowCode", () => {
   it("reads a multi-line task list and a range of MUX IDs", () => {
     const code = [
-      "FAKE_CALIBRATION_TASKS: list[str] = [",
-      '    "FakeBringUp",  # seeds the simulator',
+      "QUBEX_EMULATOR_CALIBRATION_TASKS: list[str] = [",
+      '    "QubexEmulatorBringUp",  # seeds the simulator',
       "    'CheckRabi',",
       "]",
       "# MUX 0 to 15",
       "MUX_IDS: list[int] = list(range(16))",
     ].join("\n");
     expect(summarizeFlowCode(code)).toEqual({
-      tasks: ["FakeBringUp", "CheckRabi"],
+      tasks: ["QubexEmulatorBringUp", "CheckRabi"],
       muxIds: Array.from({ length: 16 }, (_, index) => index),
     });
   });

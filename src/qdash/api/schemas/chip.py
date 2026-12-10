@@ -54,11 +54,12 @@ class ChipConfigOptions(BaseModel):
         default=None,
         description="Backend of the new system; taken from the source system when one is given",
     )
-    preset: Literal["fake"] | None = Field(
+    preset: Literal["qubex_emulator"] | None = Field(
         default=None,
         description=(
-            "Write a complete virtual configuration instead of hardware files. 'fake' is "
-            "offered only when the deployment backend is fake and needs its preset topology"
+            "Write a complete virtual configuration instead of hardware files. "
+            "'qubex_emulator' is offered only when the deployment backend is qubex_emulator "
+            "and needs its preset topology"
         ),
     )
 
@@ -149,13 +150,16 @@ class ListConfigSourcesResponse(BaseModel):
     sources: list[ConfigSourceResponse]
     deployment_backend: str | None = Field(
         default=None,
-        description="Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake",
+        description=(
+            "Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or "
+            "qubex_emulator"
+        ),
     )
     presets: list[ConfigPresetResponse] = Field(
         default_factory=list,
         description=(
             "Presets of the deployment backend, listed even when no tree is mounted; "
-            "the fake preset only on the fake backend"
+            "the qubex_emulator preset only on the qubex_emulator backend"
         ),
     )
 

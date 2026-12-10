@@ -1,11 +1,11 @@
 /**
- * Opt-in validation of the real-model calibration loop against a local fake-backend QDash.
+ * Opt-in validation of the real-model calibration loop against a local Qubex emulator QDash.
  *
  *   QDASH_BASE_URL=http://127.0.0.1:5715 QDASH_API_TOKEN=... QDASH_PROJECT_ID=... \
  *     bun agent-runtime/validation/fake-loop/run.ts --chip-id agentval-loop --qid 4 \
  *       --create-chip --setup --config-path ../qdash/config/qubex-config
  *
- * The harness proves the target is a local fake deployment, prepares one qubit of a
+ * The harness proves the target is an local emulator deployment, prepares one qubit of a
  * disposable `agentval-*` chip, then sends each scenario's natural-language request to
  * the configured chat model in a pi CLI process (RPC mode) with the production
  * pi-qdash tools and skills. It answers pi's approval dialogs as the user, answers the
@@ -50,7 +50,7 @@ import {
   calibrationCapabilities,
   CHIP_ID_PATTERN,
   collectSession,
-  createFakeChip,
+  createEmulatorChip,
   getCalibrationSession,
   getExecution,
   getPipelinePlan,
@@ -197,9 +197,9 @@ const qubitValue = (qubit: Json, name: string): number | undefined => {
 
 const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
-/** The fault file the fake backend reads (src/qdash/workflow/backends/fake/faults.py). */
+/** The fault file the Qubex emulator backend reads (plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/backend/faults.py). */
 export function faultPath(configPath: string, chipId: string): string {
-  return join(configPath, chipId, "validation", "fake-fault.json");
+  return join(configPath, chipId, "validation", "emulator-fault.json");
 }
 
 export interface FaultSpec {
@@ -246,7 +246,7 @@ function realDirectory(path: string, label: string): boolean {
 }
 
 /**
- * Create the fault file the fake backend reads, exclusively.
+ * Create the fault file the Qubex emulator backend reads, exclusively.
  *
  * The chip directory must already exist under the configuration tree as a real directory, and
  * the `validation` directory must be a real directory inside it (it is created when absent).
@@ -319,7 +319,7 @@ export function armFault(configPath: string, spec: FaultSpec, now = new Date()):
 /**
  * Remove the fault file only when it is still the file `armFault` created, then close its
  * descriptor. A file or link that replaced it is left in place. `absent` is whether nothing is
- * left at the path, which is what disarms the fault for the fake backend. A later call removes
+ * left at the path, which is what disarms the fault for the Qubex emulator backend. A later call removes
  * nothing and reports only `absent`. When the check or the removal fails, the descriptor stays
  * open so a retry still recognizes the file. The check and the removal are separate path
  * operations, so a replacement made between them is not detected.
@@ -869,7 +869,7 @@ export async function main(
     (name) => !env[name],
   );
   if (missing.length > 0)
-    return finish("blocked", `set ${missing.join(", ")} for the local fake deployment`);
+    return finish("blocked", `set ${missing.join(", ")} for the local emulator deployment`);
   const baseUrl = String(env.QDASH_BASE_URL);
   try {
     report.target.qdash = new URL(baseUrl).host;
@@ -886,16 +886,16 @@ export async function main(
   report.preflight = checked.checks;
   report.versions = collectVersions(checked.apiVersion);
   if (!checked.ok || !checked.username)
-    return finish("blocked", "the target could not be established as a local fake deployment");
+    return finish("blocked", "the target could not be established as an local emulator deployment");
 
   try {
     if (checked.chipExists === false) {
       if (!options.createChip)
         return finish(
           "blocked",
-          `chip ${options.chipId} does not exist; pass --create-chip to create it with the fake preset`,
+          `chip ${options.chipId} does not exist; pass --create-chip to create it with the qubex_emulator preset`,
         );
-      await createFakeChip(api, options.chipId);
+      await createEmulatorChip(api, options.chipId);
       report.setup.chip_created = true;
     }
     await getQubit(api, options.chipId, options.qid);

@@ -8,16 +8,16 @@ written back to that tree's parameter YAML and published to the config repositor
 whether the session takes the task's ``readout_duration``, which MUX layouts the backend
 can drive, and which installed packages the Agent may read.
 
-Manifests come from these sources in increasing precedence:
+QDash core builds in no manifest. Manifests come from these sources in increasing
+precedence:
 
-1. The built-in ``fake`` manifest.
-2. ``qdash.manifests`` entry points of installed packages, named after the
+1. ``qdash.manifests`` entry points of installed packages, named after the
    backend, such as ``my_lab = "my_lab.manifest:MANIFEST"``. The entry point
    names a ``BackendManifest`` instance or a callable that returns one without
-   arguments. An entry point may not claim a built-in name, and two entry points may not
-   claim the same name. The default workspace plugin ``qdash-qubex`` publishes the
-   ``qubex`` manifest this way.
-3. An in-process :func:`register_backend_manifest` call.
+   arguments. Two entry points may not claim the same name. The workspace plugins
+   ``qdash-qubex`` and ``qdash-qubex-emulator`` publish the ``qubex`` and
+   ``qubex_emulator`` manifests this way.
+2. An in-process :func:`register_backend_manifest` call.
 
 Any other backend, such as a lab adapter enabled in ``backend.yaml`` that publishes no
 manifest, gets the defaults of ``BackendManifest``: its chips live only in
@@ -35,10 +35,8 @@ from typing import Final
 
 from qdash.common.config.backend import get_default_backend
 from qdash.plugin_sdk import BackendManifest
-from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 
 __all__ = [
-    "FAKE",
     "MANIFEST_ENTRY_POINT_GROUP",
     "BackendManifest",
     "clear_backend_manifest_cache",
@@ -49,18 +47,6 @@ __all__ = [
 
 MANIFEST_ENTRY_POINT_GROUP: Final[str] = "qdash.manifests"
 """The entry point group through which an installed package publishes a backend manifest."""
-
-# The fake backend simulates Qubex from the same configuration tree, but its results are
-# never written back to the tree or published, and it drives any MUX layout.
-FAKE = BackendManifest(
-    name="fake",
-    config_tree=True,
-    session_readout_duration=True,
-    source_dependencies=("qdash_qubex", "qubex", "qubecalib"),
-    config_tree_resolver=resolve_qubex_config_dir,
-    wiring_path_resolver=qubex_wiring_path,
-)
-_BUILTIN: Final[dict[str, BackendManifest]] = {FAKE.name: FAKE}
 
 # The rule of ``validate_backend_name`` in ``qdash.workflow.backends.registry``, which the
 # API cannot import.
@@ -94,8 +80,7 @@ def _entry_points_by_name() -> dict[str, EntryPoint]:
     """Return the manifest entry point of each backend, without importing it.
 
     Raises:
-        ValueError: An entry point has an invalid backend name or claims a built-in
-            backend, or several claim one name.
+        ValueError: An entry point has an invalid backend name, or several claim one name.
     """
     claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
     for entry_point in entry_points(group=MANIFEST_ENTRY_POINT_GROUP):
@@ -107,10 +92,6 @@ def _entry_points_by_name() -> dict[str, EntryPoint]:
         claims[name].append(entry_point)
     found: dict[str, EntryPoint] = {}
     for name, claimants in claims.items():
-        if name in _BUILTIN:
-            origin = _entry_point_origin(claimants[0])
-            msg = f"Backend manifest {name!r} is built in; the {origin} cannot claim it"
-            raise ValueError(msg)
         if len(claimants) > 1:
             listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
             msg = f"Backend manifest {name!r} is claimed by several entry points: {listed}"
@@ -192,10 +173,10 @@ def clear_backend_manifest_cache() -> None:
 def list_registered_backend_manifests() -> dict[str, BackendManifest]:
     """Return the manifest of every known backend, keyed by backend name.
 
-    Built-in manifests come first, then entry points, then registrations, each later
-    source replacing an earlier one of the same name. Every entry point is loaded.
+    Entry points come first, then registrations, each registration replacing an entry
+    point of the same name. Every entry point is loaded.
     """
-    merged = dict(_BUILTIN)
+    merged: dict[str, BackendManifest] = {}
     for name in sorted(_entry_points_by_name()):
         merged[name] = _load_entry_point(name)
     with _registry_lock:
@@ -215,9 +196,6 @@ def get_backend_manifest(backend: str | None = None) -> BackendManifest:
         registered = _registered.get(name)
     if registered is not None:
         return registered
-    builtin = _BUILTIN.get(name)
-    if builtin is not None:
-        return builtin
     if name in _entry_points_by_name():
         return _load_entry_point(name)
     return BackendManifest(name=name)

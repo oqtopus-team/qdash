@@ -22,9 +22,12 @@ dependencies = [
     # Not imported directly; keeps the security floor on pydantic-settings' python-dotenv.
     "python-dotenv>=1.2.2",
     "typing-extensions>=4.12.0",
-    # The default workspace plugin. The fake backend reuses its configuration tree rules and
-    # calibration tasks, so the worker always installs it; the qubex library is the extra.
+    # The default workspace plugin. The qubex_emulator backend reuses its configuration tree
+    # rules and calibration tasks, so the worker always installs it; the qubex library is the
+    # extra.
     "qdash-qubex",
+    # The Qubex emulator backend; its simulator needs the qubex library of the qubex extra.
+    "qdash-qubex-emulator",
 ]
 
 [project.optional-dependencies]

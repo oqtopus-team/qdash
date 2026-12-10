@@ -75,7 +75,9 @@ async def test_execute_pipeline_records_the_launch_in_a_worker_thread(
     monkeypatch.setattr(calibration_pipeline, "RunLedger", _Ledger)
     monkeypatch.setattr(calibration_pipeline, "record_pipeline_launch", record)
     origin = ReportedLaunchOrigin(source=LaunchSource.AGENT_TOOL, tool="qdash_run_pipeline")
-    validated = ValidatePipelineResponse(valid=True, backend_name="fake", spec={"name": "p"})
+    validated = ValidatePipelineResponse(
+        valid=True, backend_name="qubex_emulator", spec={"name": "p"}
+    )
 
     response = await calibration_pipeline.execute_pipeline(
         request=ExecutePipelineRequest(

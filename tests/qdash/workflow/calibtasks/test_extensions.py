@@ -21,7 +21,7 @@ from qdash.workflow.calibtasks.extensions import (
     extension_package_name,
     load_custom_tasks,
 )
-from qdash.workflow.calibtasks.fake import route_qubex_tasks_to_fake_backend
+from qdash_qubex_emulator.tasks import route_qubex_tasks_to_emulator_backend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 def task_source(
     class_name: str, task_name: str, *, base: str = "QubexTask", description: str = "Task."
 ) -> str:
-    package = "qdash_qubex.tasks" if base == "QubexTask" else "qdash.workflow.calibtasks.fake"
+    package = "qdash_qubex.tasks" if base == "QubexTask" else "qdash_qubex_emulator.tasks"
     return textwrap.dedent(
         f"""
         from {package}.base import {base}
@@ -62,7 +62,7 @@ def write(path: Path, content: str) -> Path:
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Restore the task registry and drop extension modules a test imported."""
-    ensure_backend_tasks_loaded("fake")
+    ensure_backend_tasks_loaded("qubex_emulator")
     snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     monkeypatch.setattr(extensions, "_failed_modules", set())
     monkeypatch.delenv("CALIB_TASKS_EXTRA_PATHS", raising=False)
@@ -77,20 +77,23 @@ def test_registers_tasks_from_each_root_under_their_backend(tmp_path: Path) -> N
     first = tmp_path / "first"
     second = tmp_path / "second"
     write(first / "qubex" / "lab" / "sweep.py", task_source("LabSweep", "LabSweep"))
-    write(second / "fake" / "probe.py", task_source("LabProbe", "LabProbe", base="FakeTask"))
+    write(
+        second / "qubex_emulator" / "probe.py",
+        task_source("LabProbe", "LabProbe", base="QubexEmulatorTask"),
+    )
 
     load = load_custom_tasks([first, second])
 
     assert BaseTask.registry["qubex"]["LabSweep"].__name__ == "LabSweep"
-    assert BaseTask.registry["fake"]["LabProbe"].__name__ == "LabProbe"
+    assert BaseTask.registry["qubex_emulator"]["LabProbe"].__name__ == "LabProbe"
     assert load.roots == [first.resolve(), second.resolve()]
     assert load.modules == [
         f"{extension_package_name(first.resolve())}.qubex.lab.sweep",
-        f"{extension_package_name(second.resolve())}.fake.probe",
+        f"{extension_package_name(second.resolve())}.qubex_emulator.probe",
     ]
     assert [(item.backend, item.name, item.replaced) for item in load.registrations] == [
         ("qubex", "LabSweep", None),
-        ("fake", "LabProbe", None),
+        ("qubex_emulator", "LabProbe", None),
     ]
     assert not any(name.startswith("qdash.workflow.calibtasks.") for name in load.modules)
 
@@ -130,12 +133,15 @@ def test_missing_and_empty_roots_load_nothing(
 
 def test_backends_limit_loading_to_their_directories(tmp_path: Path) -> None:
     write(tmp_path / "qubex" / "scoped.py", task_source("ScopedQubex", "ScopedQubex"))
-    write(tmp_path / "fake" / "scoped.py", task_source("ScopedFake", "ScopedFake", base="FakeTask"))
+    write(
+        tmp_path / "qubex_emulator" / "scoped.py",
+        task_source("ScopedEmulator", "ScopedEmulator", base="QubexEmulatorTask"),
+    )
 
-    fake_only = load_custom_tasks([tmp_path], backends={"fake"})
+    emulator_only = load_custom_tasks([tmp_path], backends={"qubex_emulator"})
     rest = load_custom_tasks([tmp_path])
 
-    assert [item.name for item in fake_only.registrations] == ["ScopedFake"]
+    assert [item.name for item in emulator_only.registrations] == ["ScopedEmulator"]
     assert [item.name for item in rest.registrations] == ["ScopedQubex"]
 
 
@@ -152,19 +158,21 @@ def test_loading_twice_imports_each_module_once(tmp_path: Path) -> None:
     assert BaseTask.registry["qubex"]["OnceTask"] is registered
 
 
-def test_custom_task_replaces_built_in_task_and_fake_backend_follows(tmp_path: Path) -> None:
-    borrowed = next(name for name in get_tasks("fake") if name in BaseTask.registry["qubex"])
+def test_custom_task_replaces_built_in_task_and_emulator_backend_follows(tmp_path: Path) -> None:
+    borrowed = next(
+        name for name in get_tasks("qubex_emulator") if name in BaseTask.registry["qubex"]
+    )
     built_in = BaseTask.registry["qubex"][borrowed]
     write(tmp_path / "qubex" / "override.py", task_source("Override", borrowed))
 
     load = load_custom_tasks([tmp_path])
-    route_qubex_tasks_to_fake_backend()
+    route_qubex_tasks_to_emulator_backend()
 
     custom = BaseTask.registry["qubex"][borrowed]
     assert custom is not built_in
     assert load.overrides[0].replaced == f"{built_in.__module__}.{built_in.__qualname__}"
-    assert BaseTask.registry["fake"][borrowed] is custom
-    assert BaseTask.registry["fake"]["FakeBringUp"].backend == "fake"
+    assert BaseTask.registry["qubex_emulator"][borrowed] is custom
+    assert BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"].backend == "qubex_emulator"
 
 
 def test_later_root_replaces_earlier_root(tmp_path: Path) -> None:
@@ -340,7 +348,7 @@ def test_new_backend_directory_creates_its_registry(tmp_path: Path) -> None:
 def test_task_under_another_backend_directory_is_reported(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    write(tmp_path / "fake" / "misplaced.py", task_source("Misplaced", "Misplaced"))
+    write(tmp_path / "qubex_emulator" / "misplaced.py", task_source("Misplaced", "Misplaced"))
 
     with caplog.at_level(logging.WARNING, logger=extensions.__name__):
         load_custom_tasks([tmp_path])

@@ -175,7 +175,7 @@ def _should_skip_task_for_qid(
     Args:
         task_name: Name of the task
         qid: Qubit ID
-        backend_name: Backend name (e.g., 'qubex', 'fake')
+        backend_name: Backend name (e.g., 'qubex', 'qubex_emulator')
         session: Session whose MUX mapping decides the representative
 
     Returns:

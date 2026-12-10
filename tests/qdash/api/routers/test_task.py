@@ -105,7 +105,7 @@ async def test_catalog_run_source_is_provenance_only(
     monkeypatch: pytest.MonkeyPatch, source_error: str | None
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -124,7 +124,7 @@ async def test_catalog_run_source_is_provenance_only(
     kwargs: dict[str, Any] = {
         "task_name": "CheckRabi",
         "body": QuickRunTaskRequest(
-            chip_id="chip-1", qid="0", backend_name="fake", source_task_id="source-1"
+            chip_id="chip-1", qid="0", backend_name="qubex_emulator", source_task_id="source-1"
         ),
         "ctx": _project_context(),
         "flow_service": SimpleNamespace(execute_single_task_from_snapshot=execute),
@@ -156,7 +156,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -168,7 +168,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
         body=QuickRunTaskRequest(
             chip_id="chip-1",
             qid="0",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             run_parameter_overrides={"readout_duration": 2048},
         ),
         ctx=_project_context(),
@@ -189,7 +189,7 @@ async def test_quick_run_passes_readout_duration_to_task_and_session(
 async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPatch) -> None:
     """A sweep parameter may run in another form; the type travels with the value."""
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -201,7 +201,7 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
         body=QuickRunTaskRequest(
             chip_id="chip-1",
             qid="0",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             run_parameter_overrides={
                 "frequency_range": {"value": [5.75, 6.75, 11], "value_type": "np.linspace"},
                 "resonator_assignment_order": [3, 0, 2, 1],
@@ -231,7 +231,7 @@ async def test_quick_run_passes_sweep_form_to_task(monkeypatch: pytest.MonkeyPat
 @pytest.mark.asyncio
 async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: False
@@ -241,7 +241,7 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
     with pytest.raises(HTTPException, match="not enabled") as exc_info:
         await quick_run_task(
             task_name="DisabledTask",
-            body=QuickRunTaskRequest(chip_id="chip-1", qid="0", backend_name="fake"),
+            body=QuickRunTaskRequest(chip_id="chip-1", qid="0", backend_name="qubex_emulator"),
             ctx=_project_context(),
             flow_service=flow_service,
             task_service=_stub(),
@@ -257,9 +257,11 @@ async def test_quick_run_task_rejects_disabled_task(monkeypatch: pytest.MonkeyPa
 async def test_quick_run_task_resolves_and_validates_default_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("qdash.api.services.catalog_task_run.get_default_backend", lambda: "fake")
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_default_backend", lambda: "qubex_emulator"
+    )
+    monkeypatch.setattr(
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -290,7 +292,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
     execute.assert_awaited_once()
     # The worker stamps the recorded run on the execution.
     assert execute.await_args_list[0].kwargs["calibration_run"] == _Sessions.identity
-    assert execute.await_args_list[0].kwargs["backend_name"] == "fake"
+    assert execute.await_args_list[0].kwargs["backend_name"] == "qubex_emulator"
 
 
 @pytest.mark.asyncio
@@ -301,7 +303,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"typo": 1.0},
             ),
             "unknown input parameters: typo",
@@ -310,7 +312,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"shotz": 100},
             ),
             "unknown run parameters: shotz",
@@ -319,7 +321,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"readout_duration": 1024},
             ),
             "unknown input parameters: readout_duration",
@@ -328,7 +330,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 input_parameter_overrides={"qubit_frequency": "5.0"},
                 run_parameter_overrides={"shots": 100.5},
             ),
@@ -338,7 +340,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"resonator_assignment_order": "[3, 0, 2, 1]"},
             ),
             "invalid parameter types: run.resonator_assignment_order must be list",
@@ -347,7 +349,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"frequency_range": [5.75, 6.75]},
             ),
             "invalid parameter types: run.frequency_range must be np.arange",
@@ -356,7 +358,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={
                     "frequency_range": {"value": [5.75, 6.75], "value_type": "np.linspace"}
                 },
@@ -367,7 +369,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"shots": {"value": [0, 1, 2], "value_type": "range"}},
             ),
             "invalid parameter types: run.shots declares int and cannot take range",
@@ -376,7 +378,7 @@ async def test_quick_run_task_resolves_and_validates_default_backend(
             QuickRunTaskRequest(
                 chip_id="chip-1",
                 qid="0",
-                backend_name="fake",
+                backend_name="qubex_emulator",
                 run_parameter_overrides={"frequency_range": {"value": 6.0, "value_type": "float"}},
             ),
             "invalid parameter types: run.frequency_range declares np.arange and cannot take float",
@@ -389,7 +391,7 @@ async def test_quick_run_task_rejects_invalid_overrides(
     message: str,
 ) -> None:
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -755,7 +757,7 @@ def _quick_run_client(
     from qdash.api.routers.task import router
 
     monkeypatch.setattr(
-        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["fake"]
+        "qdash.api.services.catalog_task_run.get_available_backends", lambda: ["qubex_emulator"]
     )
     monkeypatch.setattr(
         "qdash.api.services.catalog_task_run.is_task_available", lambda *_args: True
@@ -798,7 +800,7 @@ def test_quick_run_on_busy_hardware_records_nothing(
     ensure = _busy()
     client = _quick_run_client(execute, monkeypatch, ensure)
 
-    body: dict[str, Any] = {"chip_id": "chip-1", "qid": "0", "backend_name": "fake"}
+    body: dict[str, Any] = {"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator"}
     if key is not None:
         body["idempotency_key"] = key
     response = client.post("/tasks/CheckRabi/execute", json=body)
@@ -822,7 +824,12 @@ def test_quick_run_on_free_hardware_is_recorded_and_dispatched(
 
     response = client.post(
         "/tasks/CheckRabi/execute",
-        json={"chip_id": "chip-1", "qid": "4", "backend_name": "fake", "idempotency_key": "k"},
+        json={
+            "chip_id": "chip-1",
+            "qid": "4",
+            "backend_name": "qubex_emulator",
+            "idempotency_key": "k",
+        },
     )
 
     assert response.status_code == 200, response.text
@@ -845,7 +852,7 @@ def test_quick_run_invalid_overrides_are_refused_before_the_hardware_check(
         json={
             "chip_id": "chip-1",
             "qid": "0",
-            "backend_name": "fake",
+            "backend_name": "qubex_emulator",
             "run_parameter_overrides": {"shotz": 1},
         },
     )
@@ -929,7 +936,7 @@ def test_quick_run_resolves_update_calibration_parameters(
     with caplog.at_level("WARNING", logger="qdash.api.schemas.task"):
         response = client.post(
             "/tasks/CheckRabi/execute",
-            json={"chip_id": "chip-1", "qid": "0", "backend_name": "fake", **fields},
+            json={"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator", **fields},
         )
 
     assert response.status_code == 200, response.text
@@ -954,7 +961,7 @@ def test_quick_run_rejects_conflicting_update_aliases(
 
     response = client.post(
         "/tasks/CheckRabi/execute",
-        json={"chip_id": "chip-1", "qid": "0", "backend_name": "fake", **fields},
+        json={"chip_id": "chip-1", "qid": "0", "backend_name": "qubex_emulator", **fields},
     )
 
     assert response.status_code == 422

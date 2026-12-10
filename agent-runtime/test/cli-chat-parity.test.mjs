@@ -214,7 +214,7 @@ function timeseries(params) {
 // The plan the fixture stores for any creation: QDash's answer, with MUX 0 and 1 expanded.
 const FIXTURE_PLAN = {
   plan_id: "cpp-fixture",
-  backend_name: "fake",
+  backend_name: "qubex_emulator",
   created_by: "fixture",
   created_at: "2026-11-26T00:00:00Z",
   expires_at: "2999-01-01T00:00:00Z",
@@ -330,7 +330,7 @@ function startFixture() {
         }
         json(200, {
           valid: true,
-          backend_name: "fake",
+          backend_name: "qubex_emulator",
           spec: body.spec,
           targets: body.spec.targets,
           task_run_count: 1,
@@ -886,7 +886,7 @@ test("a script composes a spec with qdash.calibration and plans it through qdash
       result,
       {
         valid: true,
-        backend: "fake",
+        backend: "qubex_emulator",
         local: "TypeError: filterByMetric: needs threshold",
         // Scripts are sloppy-mode code: the assignment is ignored, and the helpers stay.
         frozen: "frozen",

@@ -31,9 +31,9 @@ def test_default_backend_is_resolved_per_config_not_at_import(
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "custom_sim")
     first = _config()
-    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
 
-    assert (first.backend_name, _config().backend_name) == ("custom_sim", "fake")
+    assert (first.backend_name, _config().backend_name) == ("custom_sim", "qubex_emulator")
 
 
 def test_explicit_backend_name_wins_over_default_backend(

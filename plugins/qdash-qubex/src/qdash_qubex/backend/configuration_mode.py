@@ -1,4 +1,4 @@
-"""Control layout selection shared by the Qubex and Qubex-compatible fake backends."""
+"""Control layout selection shared by the Qubex and Qubex emulator backends."""
 
 from __future__ import annotations
 

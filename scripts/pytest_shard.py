@@ -24,7 +24,7 @@ MEASURED_SECONDS = {
     "tests/qdash/api/routers/test_metric_script.py": 15.0,
     "tests/qdash/api/metric_runtime/test_worker.py": 10.0,
     "tests/scripts/test_scan_local_leaks.py": 9.0,
-    "tests/qdash/workflow/test_calibration_run_grouping_fake_e2e.py": 7.0,
+    "tests/qdash/workflow/test_calibration_run_grouping_emulator_e2e.py": 7.0,
     "tests/qdash/api/metric_runtime/test_series.py": 7.0,
     "tests/qdash/workflow/test_task_call_flow_parameters.py": 5.5,
     "tests/scripts/test_generate_python_client_models.py": 4.0,

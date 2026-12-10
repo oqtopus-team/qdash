@@ -166,7 +166,7 @@ class RawTaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 
@@ -380,7 +380,7 @@ class AsyncRawTaskFileClient:
 
         Args:
         ----
-            backend: Backend name (e.g., "qubex", "fake")
+            backend: Backend name (e.g., "qubex", "qubex_emulator")
             sort_order: Sort order for tasks
             enabled_only: If True, only return tasks that are enabled
 

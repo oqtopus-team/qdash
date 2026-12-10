@@ -54,6 +54,10 @@ TEST_LOCATIONS = (
     ("sdks/python/src/qdash/calibration/", ("sdks/python/tests/",)),
     ("sdks/plugin-python/src/qdash/plugin_sdk/", ("sdks/plugin-python/tests/",)),
     ("plugins/qdash-qubex/src/qdash_qubex/", ("plugins/qdash-qubex/tests/",)),
+    (
+        "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/",
+        ("plugins/qdash-qubex-emulator/tests/",),
+    ),
 )
 # Changing one of these files runs the package's own checks.
 PACKAGE_TASKS = (

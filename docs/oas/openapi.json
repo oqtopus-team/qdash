@@ -7549,7 +7549,7 @@
           "chip"
         ],
         "summary": "Create a new chip",
-        "description": "Create a new chip in the current project.\n\nBesides the database records, this creates ``<chip_id>/`` in the Qubex\nconfiguration tree (``system_id == chip_id``) unless ``config.create`` is\nfalse or the directory already exists. Wiring and hardware files are copied\nfrom ``config.source_system_id`` when given; parameter files always start\nfrom QDash's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; the ``fake`` preset is accepted only when the\ndeployment backend is fake and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nscaffolder : ChipConfigScaffolder\n    Writer of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
+        "description": "Create a new chip in the current project.\n\nBesides the database records, this creates ``<chip_id>/`` in the Qubex\nconfiguration tree (``system_id == chip_id``) unless ``config.create`` is\nfalse or the directory already exists. Wiring and hardware files are copied\nfrom ``config.source_system_id`` when given; parameter files always start\nfrom QDash's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; the ``qubex_emulator`` preset is accepted only when\nthe deployment backend is qubex_emulator and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nscaffolder : ChipConfigScaffolder\n    Writer of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
         "operationId": "createChip",
         "security": [
           {
@@ -9727,7 +9727,7 @@
           "task-file"
         ],
         "summary": "List all tasks in a backend",
-        "description": "List all task definitions found in a backend directory.\n\nArgs:\n----\n    backend: Backend name (e.g., \"qubex\", \"fake\")\n    sort_order: Sort order for tasks\n    enabled_only: If True, only return tasks that are enabled\n\nReturns:\n-------\n    List of task information",
+        "description": "List all task definitions found in a backend directory.\n\nArgs:\n----\n    backend: Backend name (e.g., \"qubex\", \"qubex_emulator\")\n    sort_order: Sort order for tasks\n    enabled_only: If True, only return tasks that are enabled\n\nReturns:\n-------\n    List of task information",
         "operationId": "listTaskInfo",
         "security": [
           {
@@ -13981,10 +13981,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Only templates written for this backend, e.g. qubex or fake",
+              "description": "Only templates written for this backend, e.g. qubex or qubex_emulator",
               "title": "Backend"
             },
-            "description": "Only templates written for this backend, e.g. qubex or fake"
+            "description": "Only templates written for this backend, e.g. qubex or qubex_emulator"
           }
         ],
         "responses": {
@@ -30858,14 +30858,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "const": "fake"
+                "const": "qubex_emulator"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Preset",
-            "description": "Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology"
+            "description": "Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology"
           }
         },
         "type": "object",
@@ -37888,7 +37888,7 @@
           "backend": {
             "type": "string",
             "title": "Backend",
-            "description": "Backend the template's tasks run on, e.g. qubex or fake"
+            "description": "Backend the template's tasks run on, e.g. qubex or qubex_emulator"
           },
           "filename": {
             "type": "string",
@@ -37939,7 +37939,7 @@
           "backend": {
             "type": "string",
             "title": "Backend",
-            "description": "Backend the template's tasks run on, e.g. qubex or fake"
+            "description": "Backend the template's tasks run on, e.g. qubex or qubex_emulator"
           },
           "filename": {
             "type": "string",
@@ -40151,7 +40151,7 @@
               }
             ],
             "title": "Deployment Backend",
-            "description": "Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake"
+            "description": "Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator"
           },
           "presets": {
             "items": {
@@ -40159,7 +40159,7 @@
             },
             "type": "array",
             "title": "Presets",
-            "description": "Presets of the deployment backend, listed even when no tree is mounted; the fake preset only on the fake backend"
+            "description": "Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend"
           }
         },
         "type": "object",

@@ -96,7 +96,7 @@ class MockBackend:
     """Mock backend for testing."""
 
     def __init__(self, *args, **kwargs):
-        self.name = "fake"
+        self.name = "qubex_emulator"
         self.disconnect = MagicMock()
 
     def connect(self):
@@ -1173,7 +1173,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
         username="alice",
         chip_id="chip-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         lock_repo=env.lock,
         counter_repo=FakeExecutionCounterRepository(2),
         default_run_parameters={"interval": {"value": 1024, "value_type": "int"}},
@@ -1191,7 +1191,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
     assert [spec.lease.execution_id for spec in specs] == [
         record.config.execution_id for record in env.records
     ]
-    assert all(spec.settings.backend_name == "fake" for spec in specs)
+    assert all(spec.settings.backend_name == "qubex_emulator" for spec in specs)
     assert all(
         spec.settings.default_run_parameters == session.default_run_parameters for spec in specs
     )

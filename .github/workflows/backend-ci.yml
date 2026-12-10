@@ -17,6 +17,7 @@ on:
       - "sdks/plugin-python/**"
       - "sdks/testdata/**"
       - "plugins/qdash-qubex/**"
+      - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "tests/**"
       - "pyproject.toml"
@@ -43,6 +44,7 @@ on:
       - "sdks/plugin-python/**"
       - "sdks/testdata/**"
       - "plugins/qdash-qubex/**"
+      - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "tests/**"
       - "pyproject.toml"
@@ -187,7 +189,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests sdks/plugin-python/tests plugins/qdash-qubex/tests)"
+          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests sdks/plugin-python/tests plugins/qdash-qubex/tests plugins/qdash-qubex-emulator/tests)"
           mapfile -t files <<< "$paths"
           xdist="$(python3 scripts/check_resources.py --pytest-xdist-args)"
           read -ra xdist_args <<< "$xdist"
@@ -195,6 +197,7 @@ jobs:
           uv run pytest "${files[@]}" "${xdist_args[@]}" -v --tb=short \
             --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk \
             --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex \
+            --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator \
             --cov-report=xml --cov-report=term
 
       # The Qibocal emulator plugin has its own pytest config and is not a workspace

@@ -106,6 +106,7 @@ const REDIRECTS: Record<string, string> = {
   "/user-guide/permissions": "/user-guide/projects-and-data-sharing/#choose-a-project-role",
   "/user-guide/projects-and-sharing": "/user-guide/projects-and-data-sharing/",
   "/user-guide/roles-and-permissions": "/user-guide/projects-and-data-sharing/#choose-a-project-role",
+  "/user-guide/setup/fake-backend": "/user-guide/setup/qubex-emulator/",
   "/user-guide/qdash-client": "/reference/clients/python/",
   "/user-guide/qdash-typescript-client": "/reference/clients/typescript/",
   "/user-guide/migrations/project-scoped-calibration": "/user-guide/system-updates/",
@@ -159,7 +160,7 @@ const nimbusConfig = defineNimbusConfig({
                 collapsed: false,
                 items: [
                   { label: "Install and Sign In", link: "/user-guide/setup/" },
-                  { label: "Fake Backend", link: "/user-guide/setup/fake-backend/" },
+                  { label: "Qubex Emulator", link: "/user-guide/setup/qubex-emulator/" },
                   { label: "Qubex Backend", link: "/user-guide/setup/qubex-backend/" },
                   { label: "AI Setup", link: "/user-guide/setup/ai/" },
                 ],

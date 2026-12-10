@@ -90,7 +90,7 @@ def test_db_only_backend_still_checks_candidates(monkeypatch: pytest.MonkeyPatch
     assert any("5" in issue.targets for issue in result.issues)
 
 
-@pytest.mark.parametrize("backend", ["qubex", "fake"])
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_config_tree_backend_checks_rounds_against_wiring(
     monkeypatch: pytest.MonkeyPatch, config_dir: Path, backend: str
 ) -> None:
@@ -105,7 +105,7 @@ def test_config_tree_backend_checks_rounds_against_wiring(
     assert any("share MUX 0" in issue.reason for issue in result.issues)
 
 
-@pytest.mark.parametrize("backend", ["qubex", "fake"])
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_config_tree_backend_reports_missing_wiring(
     monkeypatch: pytest.MonkeyPatch, config_dir: Path, backend: str
 ) -> None:

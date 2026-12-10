@@ -445,15 +445,15 @@ data:
         ):
             _load_extra_file_map()
 
-    def test_fake_backend_uses_yaml_params_updater(self, tmp_path):
-        """Fake backend should support params YAML updates for local verification."""
-        from qdash.workflow.backends.fake import FakeBackend
+    def test_emulator_backend_uses_yaml_params_updater(self, tmp_path):
+        """The Qubex emulator backend should support params YAML updates for local verification."""
+        from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
         params_dir = tmp_path / "params"
         params_dir.mkdir()
         (params_dir / "control_amplitude.yaml").write_text("data:\n  Q047: 0.1\n")
 
-        backend = FakeBackend(
+        backend = QubexEmulatorBackend(
             {
                 "project_id": "project-1",
                 "chip_id": "144Qv1",

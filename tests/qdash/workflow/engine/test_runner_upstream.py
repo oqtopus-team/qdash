@@ -116,7 +116,7 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeRun:
         qids=MUX_MEMBERS,
         execution_id="exec-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast(

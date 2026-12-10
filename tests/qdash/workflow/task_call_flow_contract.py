@@ -52,7 +52,7 @@ CALLS: list[dict[str, Any]] = [
 ]
 TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "simple": ("simple_calibration", {"mux_ids": [0]}),
-    "fake_backend": ("fake_calibration", {"qids": ["0"]}),
+    "qubex_emulator": ("qubex_emulator_calibration", {"qids": ["0"]}),
     "two_qubit": ("two_qubit", {"qids": ["0", "1"]}),
     "two_qubit_pairs": ("two_qubit_pairs", {"coupling_pairs": [["0", "1"]]}),
     "two_qubit_manual_rounds": ("two_qubit_manual_rounds", {}),
@@ -165,7 +165,7 @@ def worker_spec_contract() -> dict[str, Any]:
             username="alice",
             chip_id="64Q",
             project_id="project-1",
-            backend_name="fake",
+            backend_name="qubex_emulator",
             task_defaults={"CheckRabi": {"run": {"shots": 256}}},
             snapshot=SnapshotSource(
                 execution_id="exec-src", task_id="task-src", exempt_tasks=frozenset({"Configure"})

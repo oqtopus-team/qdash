@@ -17,7 +17,11 @@ import { getApiErrorMessage } from "@/lib/utils/apiError";
 import type { ChipCreateSubmission } from "@/features/first-calibration/useChipPageJourney";
 import type { ChipConfigResult, ConfigPresetResponse } from "@/schemas";
 
-import { FAKE_PRESET_ID, canCreateFakeChip, resolveChipSetupMode } from "../chipSetupMode";
+import {
+  QUBEX_EMULATOR_PRESET_ID,
+  canCreateEmulatorChip,
+  resolveChipSetupMode,
+} from "../chipSetupMode";
 
 interface TopologyItem {
   id: string;
@@ -124,15 +128,15 @@ export function CreateChipModal({
   });
   const configAvailable = configSourcesData?.data?.available ?? false;
   const configSources = configSourcesData?.data?.sources ?? [];
-  // A fake deployment creates only its fixed virtual device; until the deployment is known,
-  // no setup controls are shown so a fake deployment never offers hardware settings.
+  // An emulator deployment creates only its fixed virtual device; until the deployment is
+  // known, no setup controls are shown so an emulator deployment never offers hardware settings.
   const setupMode = resolveChipSetupMode(configSourcesData?.data, {
     isError: isConfigSourcesError,
   });
-  const fakePreset = setupMode.kind === "fake" ? setupMode.preset : null;
+  const emulatorPreset = setupMode.kind === "qubex_emulator" ? setupMode.preset : null;
 
   // A chip can be registered for a configuration already in the tree (system_id == chip_id);
-  // the directory is used as is, on hardware and fake deployments alike.
+  // the directory is used as is, on hardware and emulator deployments alike.
   const canUseExistingConfig =
     setupMode.kind !== "pending" && configAvailable && configSources.length > 0;
   const usesExistingConfig = canUseExistingConfig && setupSource === "existing";
@@ -247,8 +251,8 @@ export function CreateChipModal({
           if (config.status === "created") {
             const templateId =
               !guidedByJourney &&
-              config.preset === FAKE_PRESET_ID &&
-              fakePreset?.workflow_template_id;
+              config.preset === QUBEX_EMULATOR_PRESET_ID &&
+              emulatorPreset?.workflow_template_id;
             toast.success(
               config.message,
               templateId
@@ -257,7 +261,11 @@ export function CreateChipModal({
                       label: "Open template",
                       onClick: () =>
                         void navigate({
-                          href: newFlowTemplateHref(FAKE_PRESET_ID, templateId, data.data.chip_id),
+                          href: newFlowTemplateHref(
+                            QUBEX_EMULATOR_PRESET_ID,
+                            templateId,
+                            data.data.chip_id,
+                          ),
                         }),
                     },
                   }
@@ -300,15 +308,15 @@ export function CreateChipModal({
   const submit = (data: CreateChipFormData) => {
     if (setupMode.kind === "pending") return;
     setServerError(null);
-    if (setupMode.kind === "fake") {
-      // Never fall back to a hardware chip on a fake deployment.
-      if (!canCreateFakeChip(setupMode)) return;
+    if (setupMode.kind === "qubex_emulator") {
+      // Never fall back to a hardware chip on an emulator deployment.
+      if (!canCreateEmulatorChip(setupMode)) return;
       create({
         data: {
           chip_id: data.chipId,
           size: setupMode.preset.n_qubits,
           topology_id: setupMode.preset.topology_id,
-          config: { preset: FAKE_PRESET_ID },
+          config: { preset: QUBEX_EMULATOR_PRESET_ID },
         },
       });
       return;
@@ -478,8 +486,8 @@ export function CreateChipModal({
                     <span className="text-sm text-base-content/60">Checking the deployment...</span>
                   </div>
                 )
-              ) : setupMode.kind === "fake" ? (
-                <FakeDeviceSetup
+              ) : setupMode.kind === "qubex_emulator" ? (
+                <EmulatorDeviceSetup
                   preset={setupMode.preset}
                   configAvailable={setupMode.configAvailable}
                   chipId={chipIdValue.trim()}
@@ -611,7 +619,7 @@ export function CreateChipModal({
                 setupMode.kind === "pending" ||
                 (usesExistingConfig
                   ? !selectedExistingSource
-                  : setupMode.kind === "fake" && !canCreateFakeChip(setupMode))
+                  : setupMode.kind === "qubex_emulator" && !canCreateEmulatorChip(setupMode))
               }
             >
               {createChipMutation.isPending ? (
@@ -705,21 +713,26 @@ function ExistingConfigSetup({
   );
 }
 
-interface FakeDeviceSetupProps {
+interface EmulatorDeviceSetupProps {
   preset: ConfigPresetResponse | null;
   configAvailable: boolean;
   chipId: string;
   topologyName?: string;
 }
 
-/** The fixed virtual device every chip of a fake deployment is; nothing to choose. */
-function FakeDeviceSetup({ preset, configAvailable, chipId, topologyName }: FakeDeviceSetupProps) {
+/** The fixed virtual device every chip of an emulator deployment is; nothing to choose. */
+function EmulatorDeviceSetup({
+  preset,
+  configAvailable,
+  chipId,
+  topologyName,
+}: EmulatorDeviceSetupProps) {
   if (!preset) {
     return (
       <div className="alert alert-error alert-soft" role="alert">
         <span className="min-w-0 break-words">
-          This deployment runs the fake backend, but the API does not offer its virtual device
-          configuration, so no chip can be created here.
+          This deployment runs the Qubex emulator backend, but the API does not offer its virtual
+          device configuration, so no chip can be created here.
         </span>
       </div>
     );
@@ -727,17 +740,17 @@ function FakeDeviceSetup({ preset, configAvailable, chipId, topologyName }: Fake
   return (
     <fieldset
       className="min-w-0 space-y-2 rounded-lg border border-base-300 p-3"
-      aria-describedby="fake-device-summary"
+      aria-describedby="emulator-device-summary"
     >
       <legend className="px-1 text-sm font-medium">Virtual device</legend>
-      <p id="fake-device-summary" className="text-xs break-words text-base-content/60">
+      <p id="emulator-device-summary" className="text-xs break-words text-base-content/60">
         Fixed by this deployment. No hardware is contacted.
       </p>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
         <dt className="text-base-content/60">Backend</dt>
-        <dd className="min-w-0">Fake backend</dd>
+        <dd className="min-w-0">Qubex emulator</dd>
         <dt className="text-base-content/60">Topology</dt>
-        <dd className="min-w-0 break-words" data-testid="fake-device-topology">
+        <dd className="min-w-0 break-words" data-testid="emulator-device-topology">
           {topologyName ? `${topologyName} ` : ""}
           <code className="break-all text-xs">{preset.topology_id}</code>
         </dd>
@@ -753,7 +766,7 @@ function FakeDeviceSetup({ preset, configAvailable, chipId, topologyName }: Fake
       {configAvailable ? (
         <p className="text-xs break-words text-base-content/60">
           Writes the virtual device&apos;s configuration files and keeps an existing directory as
-          is. Calibrate it with the Fake Backend Calibration template.
+          is. Calibrate it with the Qubex Emulator Calibration template.
         </p>
       ) : (
         <div className="alert alert-warning alert-soft" role="alert">

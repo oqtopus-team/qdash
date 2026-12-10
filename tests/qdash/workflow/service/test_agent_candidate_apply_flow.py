@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
-from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.service import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 
 @pytest.mark.parametrize("missing", [False, True])
@@ -45,7 +45,7 @@ def test_agent_candidate_apply_uses_audited_snapshot_and_verifies(
     params_file = params_dir / "drive_amplitude.yaml"
     if not missing:
         params_file.write_text("data:\n  Q00: 0.1\n")
-    backend = FakeBackend(
+    backend = QubexEmulatorBackend(
         {
             "task_type": "qubit",
             "qids": ["Q00"],
@@ -54,7 +54,7 @@ def test_agent_candidate_apply_uses_audited_snapshot_and_verifies(
             "params_dir": str(params_dir),
         }
     )
-    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
+    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "qubex_emulator")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(
         "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
@@ -115,7 +115,7 @@ def test_versioned_apply_fails_before_file_write_without_github_credentials(
     params_file = params_dir / "drive_amplitude.yaml"
     original = "data:\n  Q00: 0.1\n"
     params_file.write_text(original)
-    backend = FakeBackend(
+    backend = QubexEmulatorBackend(
         {
             "task_type": "qubit",
             "qids": ["Q00"],
@@ -124,7 +124,7 @@ def test_versioned_apply_fails_before_file_write_without_github_credentials(
             "params_dir": str(params_dir),
         }
     )
-    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
+    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "qubex_emulator")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(agent_candidate_apply_flow, "get_run_logger", MagicMock)
     monkeypatch.setattr(
@@ -201,7 +201,7 @@ def test_agent_candidate_apply_restores_yaml_when_verification_fails(
     params_file = params_dir / "drive_amplitude.yaml"
     original = "data:\n  Q00: 0.1\n"
     params_file.write_text(original)
-    backend = FakeBackend(
+    backend = QubexEmulatorBackend(
         {
             "task_type": "qubit",
             "qids": ["Q00"],
@@ -220,7 +220,7 @@ def test_agent_candidate_apply_restores_yaml_when_verification_fails(
     assert updater is not None
     wrapped_updater = MagicMock(wraps=updater)
     wrapped_updater.verify.return_value = set()
-    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
+    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "qubex_emulator")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(backend, "create_params_updater", lambda _chip_id=None: wrapped_updater)
     monkeypatch.setattr(agent_candidate_apply_flow, "get_run_logger", MagicMock)
@@ -287,7 +287,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
     params_dir.mkdir()
     params_file = params_dir / "drive_amplitude.yaml"
     params_file.write_text("data:\n  Q00: 0.1\n")
-    backend = FakeBackend(
+    backend = QubexEmulatorBackend(
         {
             "task_type": "qubit",
             "qids": ["Q00"],
@@ -302,7 +302,7 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
             "params_updater": {"parameter_file_map": {"drive_amplitude": "drive_amplitude.yaml"}}
         },
     )
-    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "fake")
+    monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "qubex_emulator")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
     monkeypatch.setattr(agent_candidate_apply_flow, "get_run_logger", MagicMock)
     return backend, params_file

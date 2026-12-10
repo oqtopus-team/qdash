@@ -30,7 +30,7 @@ class ChipConfigOptions(UniversalBaseModel):
 
     preset: typing.Optional[ChipConfigOptionsPreset] = pydantic.Field(default=None)
     """
-    Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

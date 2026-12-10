@@ -34,8 +34,8 @@ The engine is organized into layers:
 6. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside the engine; the engine depends only on ``BaseBackend``
      and the backend factory
-   - QubexBackend (real hardware) and FakeBackend (simulation) load through
-     the same ``backend.yaml`` adapters as custom backends
+   - QubexBackend (real hardware) and QubexEmulatorBackend (simulation) load
+     through the same ``qdash.backends`` entry points as custom backends
 
 Component Relationships
 -----------------------

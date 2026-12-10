@@ -117,8 +117,13 @@ const CASES: SchemaCase[] = [
     name: "new flow",
     schema: newFlowSearchSchema,
     defaults: NEW_FLOW_SEARCH_DEFAULTS,
-    url: "?chip_id=64Qv3&backend=fake&template=t-1&journey=first-calibration",
-    read: { chip_id: "64Qv3", backend: "fake", template: "t-1", journey: "first-calibration" },
+    url: "?chip_id=64Qv3&backend=qubex_emulator&template=t-1&journey=first-calibration",
+    read: {
+      chip_id: "64Qv3",
+      backend: "qubex_emulator",
+      template: "t-1",
+      journey: "first-calibration",
+    },
     invalidUrl: "?chip_id=a&chip_id=b",
   },
 ];

@@ -10,15 +10,15 @@ For the editor procedure, see [Creating Workflows](/user-guide/creating-workflow
 
 Copy the closest file in `src/qdash/workflow/templates/`. Keep its context parameters, target
 validation, and terminal hooks. Register new editor templates in `templates/templates.json`
-with the backend they support. For a hardware-free first change, start with `fake_backend.py`
-and `tests/qdash/workflow/test_fake_backend_template.py`. Change its task list or targets, then run:
+with the backend they support. For a hardware-free first change, start with `qubex_emulator.py`
+and `tests/qdash/workflow/test_qubex_emulator_template.py`. Change its task list or targets, then run:
 
 ```bash
-uv run pytest tests/qdash/workflow/test_fake_backend_template.py -v
+uv run pytest tests/qdash/workflow/test_qubex_emulator_template.py -v
 ```
 
 The test checks the declared plan without measuring. To try the flow in the application, use
-[Creating Workflows](/user-guide/creating-workflows/) on a Fake deployment, save your edited
+[Creating Workflows](/user-guide/creating-workflows/) on a Qubex emulator deployment, save your edited
 source as a new flow, and inspect its run in **Execution**.
 
 ## Define a Flow

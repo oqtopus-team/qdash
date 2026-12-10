@@ -113,14 +113,14 @@ vi.mock("@/client/chip/chip", async (importOriginal) => ({
       data: {
         available: true,
         sources: [],
-        deployment_backend: "fake",
+        deployment_backend: "qubex_emulator",
         presets: [
           {
-            preset_id: "fake",
+            preset_id: "qubex_emulator",
             n_qubits: 64,
             mux_count: 16,
             topology_id: "square-lattice-mux-64",
-            workflow_template_id: "fake_calibration",
+            workflow_template_id: "qubex_emulator_calibration",
           },
         ],
       },

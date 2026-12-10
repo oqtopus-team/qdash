@@ -699,7 +699,9 @@ describe("username and password sign-in", () => {
 describe("wire serialization", () => {
   it("sends snake_case bodies as written: nested unions, nulls kept, undefined fields omitted", async () => {
     const { fetch, seen } = server({
-      "POST /calibration-pipelines/validate": [() => json({ valid: true, backend_name: "fake" })],
+      "POST /calibration-pipelines/validate": [
+        () => json({ valid: true, backend_name: "qubex_emulator" }),
+      ],
     });
     const { qdash } = session(fetch);
     const step = oneQubit({

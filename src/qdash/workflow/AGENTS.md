@@ -10,8 +10,8 @@ the engine.
 ## Calibration tasks
 
 - The API serves task metadata from a generated manifest:
-  `scripts/generate_task_catalog.py` parses `calibtasks/` and the Qubex tasks in
-  `plugins/qdash-qubex/src/qdash_qubex/tasks/` with `ast`, without importing them,
+  `scripts/generate_task_catalog.py` parses the task packages of the workspace plugins
+  (`plugins/qdash-qubex/src/qdash_qubex/tasks/`, `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/tasks/`) with `ast`, without importing them,
   through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
   parameter specs as literal declarations or recognized helper calls. Moving them behind an
   unrecognized factory silently drops them from the catalog.
@@ -30,21 +30,24 @@ the engine.
 
 ## Backends
 
-- `backends/` holds `BaseBackend`, the registry, and the `fake` backend. The `qubex` backend and
-  its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`). The engine
-  and `calibtasks/` depend on it; it never imports `calibtasks/`, and `engine/`, `service/`, and
-  `worker/` never import a concrete backend or its tasks
+- `backends/` holds `BaseBackend` and the registry; QDash core builds in no backend. The `qubex`
+  backend and its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`), and the
+  `qubex_emulator` backend in the `qdash-qubex-emulator` plugin (`plugins/qdash-qubex-emulator/`).
+  The engine and `calibtasks/` depend on `backends/`; it never imports `calibtasks/`, and
+  `engine/`, `service/`, and `worker/` never import a concrete backend or its tasks
   (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/backend.yaml` or a `qdash.backends` entry
-  point; `qubex` comes from the `qdash-qubex` entry point. Keep the `fake` entry equal to
-  `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
+  point; `qubex` and `qubex_emulator` come from their plugins' entry points. A backend that borrows
+  another backend's tasks does it in an `on_tasks_loaded(backend)` hook of its own task module,
+  never in `calibtasks/loader.py`.
 
 ## Tests
 
-- The fake backend in `backends/fake/fake_qubex/` is split by domain (measurement,
-  calibration, characterization, two-qubit, simulation). Add fake behavior to the module that
-  owns its domain, and keep each module under its line limit.
+- The Qubex emulator simulator in
+  `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/backend/simulator/` is split by domain
+  (measurement, calibration, characterization, two-qubit, simulation). Add emulator behavior to the
+  module that owns its domain, and keep each module under its line limit.
 - Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
   fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
 

@@ -46,15 +46,19 @@ def test_overlay_without_tasks_keeps_base_unchanged() -> None:
 
 def test_borrowed_tasks_follow_the_lender_overlay() -> None:
     lender_base = {"Shared": task("Shared", "qubex")}
-    fake_tasks = [task("FakeOnly", "fake"), task("Shared", "qubex"), task("OwnCopy", "fake")]
+    emulator_tasks = [
+        task("EmulatorOnly", "qubex_emulator"),
+        task("Shared", "qubex"),
+        task("OwnCopy", "qubex_emulator"),
+    ]
 
     merged = borrow_overlay_tasks(
-        fake_tasks,
-        configured=["FakeOnly", "Shared", "OwnCopy", "NewLent", "Unlisted"],
+        emulator_tasks,
+        configured=["EmulatorOnly", "Shared", "OwnCopy", "NewLent", "Unlisted"],
         lender_base={**lender_base, "OwnCopy": task("OwnCopy", "qubex")},
         lender_overlay={
             "Shared": task("Shared", "custom"),
-            "FakeOnly": task("FakeOnly", "custom"),
+            "EmulatorOnly": task("EmulatorOnly", "custom"),
             "OwnCopy": task("OwnCopy", "custom"),
             "NewLent": task("NewLent", "custom"),
         },
@@ -63,25 +67,25 @@ def test_borrowed_tasks_follow_the_lender_overlay() -> None:
 
     assert [(item.name, item.file_path) for item in merged] == [
         # A task the borrower implements itself keeps its declaration.
-        ("FakeOnly", "fake.py"),
+        ("EmulatorOnly", "qubex_emulator.py"),
         ("Shared", "custom.py"),
-        ("OwnCopy", "fake.py"),
+        ("OwnCopy", "qubex_emulator.py"),
         ("NewLent", "custom.py"),
     ]
 
 
 def test_borrower_overlay_takes_precedence_over_the_lender_overlay() -> None:
-    fake_tasks = [task("Shared", "fake-custom")]
+    emulator_tasks = [task("Shared", "emulator-custom")]
 
     merged = borrow_overlay_tasks(
-        fake_tasks,
+        emulator_tasks,
         configured=["Shared"],
         lender_base={},
         lender_overlay={"Shared": task("Shared", "qubex-custom")},
         own_overlay={"Shared"},
     )
 
-    assert merged == fake_tasks
+    assert merged == emulator_tasks
 
 
 def test_unconfigured_lender_tasks_are_not_borrowed() -> None:

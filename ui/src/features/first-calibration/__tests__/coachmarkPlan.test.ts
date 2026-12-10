@@ -9,15 +9,15 @@ import {
 import type { JourneyProgress } from "@/features/first-calibration/journeyProgress";
 import type { JourneyState } from "@/lib/firstCalibrationJourney";
 
-const FAKE: ChipSetupMode = {
-  kind: "fake",
+const EMULATOR: ChipSetupMode = {
+  kind: "qubex_emulator",
   configAvailable: true,
   preset: {
-    preset_id: "fake",
+    preset_id: "qubex_emulator",
     n_qubits: 64,
     mux_count: 16,
     topology_id: "square-lattice-mux-64",
-    workflow_template_id: "fake_calibration",
+    workflow_template_id: "qubex_emulator_calibration",
   } as never,
 };
 const HARDWARE: ChipSetupMode = { kind: "hardware" };
@@ -53,7 +53,7 @@ function plan(input: Partial<CoachmarkPlanInput>) {
   return resolveCoachmarkPlan({
     state: state(),
     progress: progress(),
-    setup: FAKE,
+    setup: EMULATOR,
     pathname: "/home",
     journeyParam: null,
     ...input,

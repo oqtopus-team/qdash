@@ -230,8 +230,10 @@ def test_local_paths_win_over_entry_points_over_task_modules_over_built_ins(
     assert service.task_names("qubex") == [*builtin_order, "LabOnly"]
 
 
-def test_fake_backend_borrows_a_qubex_plugin_task(plugin_env: PluginEnv) -> None:
-    borrowed = next(name for name in builtin_names("fake") if name in builtin_names("qubex"))
+def test_emulator_backend_borrows_a_qubex_plugin_task(plugin_env: PluginEnv) -> None:
+    borrowed = next(
+        name for name in builtin_names("qubex_emulator") if name in builtin_names("qubex")
+    )
     plugin_env.module(f"{PREFIX}.qubex_tasks", task_source(borrowed, "Plugin qubex."))
     plugin_env.backend_yaml(
         f"""
@@ -240,7 +242,7 @@ def test_fake_backend_borrows_a_qubex_plugin_task(plugin_env: PluginEnv) -> None
             tasks:
               all: [{borrowed}]
             task_modules: [{PREFIX}.qubex_tasks]
-          fake:
+          qubex_emulator:
             tasks:
               all: [{borrowed}]
         """
@@ -248,35 +250,37 @@ def test_fake_backend_borrows_a_qubex_plugin_task(plugin_env: PluginEnv) -> None
 
     service = TaskFileService(extra_paths=[])
 
-    assert tasks_by_name(service, "fake")[borrowed].description == "Plugin qubex."
-    assert set(tasks_by_name(service, "fake")) == set(builtin_names("fake"))
+    assert tasks_by_name(service, "qubex_emulator")[borrowed].description == "Plugin qubex."
+    assert set(tasks_by_name(service, "qubex_emulator")) == set(builtin_names("qubex_emulator"))
 
 
 def test_fake_plugin_task_wins_over_a_borrowed_qubex_plugin_task(plugin_env: PluginEnv) -> None:
-    borrowed = next(name for name in builtin_names("fake") if name in builtin_names("qubex"))
+    borrowed = next(
+        name for name in builtin_names("qubex_emulator") if name in builtin_names("qubex")
+    )
     plugin_env.module(f"{PREFIX}.qubex_tasks", task_source(borrowed, "Plugin qubex."))
-    plugin_env.module(f"{PREFIX}.fake_tasks", task_source(borrowed, "Plugin fake."))
+    plugin_env.module(f"{PREFIX}.emulator_tasks", task_source(borrowed, "Plugin emulator."))
     plugin_env.backend_yaml(
         f"""
         backends:
           qubex:
             task_modules: [{PREFIX}.qubex_tasks]
-          fake:
+          qubex_emulator:
             tasks:
               all: [{borrowed}]
-            task_modules: [{PREFIX}.fake_tasks]
+            task_modules: [{PREFIX}.emulator_tasks]
         """
     )
 
-    tasks = tasks_by_name(TaskFileService(extra_paths=[]), "fake")
+    tasks = tasks_by_name(TaskFileService(extra_paths=[]), "qubex_emulator")
 
-    assert tasks[borrowed].description == "Plugin fake."
+    assert tasks[borrowed].description == "Plugin emulator."
 
 
 def test_without_plugins_qubex_and_fake_match_the_built_in_catalog(plugin_env: PluginEnv) -> None:
     service = TaskFileService(extra_paths=[])
 
-    for backend in ("qubex", "fake"):
+    for backend in ("qubex", "qubex_emulator"):
         assert set(tasks_by_name(service, backend)) == set(builtin_names(backend))
 
 

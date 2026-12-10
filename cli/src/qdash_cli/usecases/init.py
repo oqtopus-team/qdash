@@ -209,7 +209,7 @@ def _prepare(options: InitOptions, runtime: RuntimeContext) -> _Prepared:
     """Validate ``options`` and decide every setting, without writing anything."""
     project = ensure_writable(options.directory, force=options.force)
     env_name = _env_name(options)
-    backend = options.backend or (Backend.FAKE if options.local else Backend.QUBEX)
+    backend = options.backend or (Backend.QUBEX_EMULATOR if options.local else Backend.QUBEX)
     warnings: list[str] = []
     port, busy_default_port = _port(options, runtime, warnings)
     _check_name_is_free(runtime, project, env_name)

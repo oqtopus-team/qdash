@@ -169,7 +169,7 @@ class _ProbeTask:
         self._task_type = task_type
         self.is_mux_level = is_mux_level
         self.r2_threshold = 0.7
-        self.backend = "fake"
+        self.backend = "qubex_emulator"
         self.input_parameters: dict[str, object] = {}
         self.input_parameters_from_snapshot = False
         self.input_overrides: dict[str, object] = {}

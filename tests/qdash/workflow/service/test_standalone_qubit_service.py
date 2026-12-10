@@ -41,17 +41,19 @@ def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
 
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
-            _should_skip_task_for_qid("CheckResonatorSpectroscopy", "6", "fake", session)
-        assert not _should_skip_task_for_qid("CheckResonatorSpectroscopy", "0", "fake", session)
+            _should_skip_task_for_qid("CheckResonatorSpectroscopy", "6", "qubex_emulator", session)
+        assert not _should_skip_task_for_qid(
+            "CheckResonatorSpectroscopy", "0", "qubex_emulator", session
+        )
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
-        assert not _should_skip_task_for_qid("CheckRabi", "6", "fake", session)
+        assert not _should_skip_task_for_qid("CheckRabi", "6", "qubex_emulator", session)
 
 
 def _plan() -> StepCalls:
     return StepCalls(step_id="check", calls=(TaskCall(name="CheckRabi"),))
 
 
-def _session(mapping: MuxMapping | None, backend_name: str = "fake") -> ExecutionRuntime:
+def _session(mapping: MuxMapping | None, backend_name: str = "qubex_emulator") -> ExecutionRuntime:
     """An owner runtime; ``None`` leaves the MUX mapping to be resolved on first use."""
     from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
@@ -76,11 +78,13 @@ def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> No
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match=r"standalone qubits \['6', '20'\]"):
             topology.reject_mux_task_on_standalone(
-                "CheckResonatorSpectroscopy", ["0", "6", "20"], "fake"
+                "CheckResonatorSpectroscopy", ["0", "6", "20"], "qubex_emulator"
             )
-        topology.reject_mux_task_on_standalone("CheckResonatorSpectroscopy", ["0", "12"], "fake")
+        topology.reject_mux_task_on_standalone(
+            "CheckResonatorSpectroscopy", ["0", "12"], "qubex_emulator"
+        )
     with patch("qdash.workflow.calibtasks.active_protocols.is_mux_task", return_value=False):
-        topology.reject_mux_task_on_standalone("CheckRabi", ["6"], "fake")
+        topology.reject_mux_task_on_standalone("CheckRabi", ["6"], "qubex_emulator")
 
 
 def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> None:
@@ -154,7 +158,7 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
         username="alice",
         chip_id="chip-x",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         github=GitHubPolicy.disabled(),
     ).for_worker()
     lease = WorkerLease(execution_id="owner-execution")
@@ -413,7 +417,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
             }
         )
     )
-    session = MagicMock(chip_id="chip-x", mux_mapping=_mapping(), backend_name="fake")
+    session = MagicMock(chip_id="chip-x", mux_mapping=_mapping(), backend_name="qubex_emulator")
     calls: list[list[list[str]]] = []
 
     def run(mux_groups: list[list[str]], **_kwargs: Any) -> dict[str, Any]:
@@ -479,7 +483,7 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
         _execute_single_qubit_with_session,
     )
 
-    session = MagicMock(backend_name="fake", mux_mapping=_mapping())
+    session = MagicMock(backend_name="qubex_emulator", mux_mapping=_mapping())
     session.execute_task.return_value = {"task_id": "t-1"}
     plan = StepCalls(
         step_id="bringup",

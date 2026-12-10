@@ -7,6 +7,6 @@
  */
 
 /**
- * Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+ * Write a complete virtual configuration instead of hardware files. 'qubex_emulator' is offered only when the deployment backend is qubex_emulator and needs its preset topology
  */
-export type ChipConfigOptionsPreset = 'fake' | null;
+export type ChipConfigOptionsPreset = 'qubex_emulator' | null;

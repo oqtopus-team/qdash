@@ -19,14 +19,17 @@ from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
 def test_uses_calib_tasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
     calibtasks_dir = tmp_path / "calibtasks"
-    (calibtasks_dir / "fake").mkdir(parents=True)
+    (calibtasks_dir / "qubex_emulator").mkdir(parents=True)
     (calibtasks_dir / "qubex").mkdir()
     monkeypatch.setenv("CALIB_TASKS_PATH", str(calibtasks_dir))
 
     service = TaskFileService()
 
     assert service._base_path == calibtasks_dir.resolve()
-    assert [backend.name for backend in service.list_backends().backends] == ["fake", "qubex"]
+    assert [backend.name for backend in service.list_backends().backends] == [
+        "qubex",
+        "qubex_emulator",
+    ]
 
 
 def test_uses_legacy_caltasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
@@ -53,7 +56,10 @@ def test_container_calibtasks_directory_does_not_select_the_sources(
     service = TaskFileService()
 
     assert service._base_path is None
-    assert [backend.name for backend in service.list_backends().backends] == ["fake", "qubex"]
+    assert [backend.name for backend in service.list_backends().backends] == [
+        "qubex",
+        "qubex_emulator",
+    ]
 
 
 def test_ignores_nonexistent_caltasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
@@ -79,13 +85,13 @@ def test_get_settings_uses_effective_default_backend_from_environment(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
     monkeypatch.setenv("CALIB_TASKS_PATH", str(tmp_path))
     clear_backend_config_cache()
 
     service = TaskFileService()
 
-    assert service.get_settings().default_backend == "fake"
+    assert service.get_settings().default_backend == "qubex_emulator"
 
 
 def test_get_task_names_uses_effective_default_backend_and_resolved_calibtasks_path(
@@ -93,7 +99,7 @@ def test_get_task_names_uses_effective_default_backend_and_resolved_calibtasks_p
     tmp_path: Path,
 ) -> None:
     calibtasks_dir = tmp_path / "calibtasks"
-    fake_dir = calibtasks_dir / "fake"
+    fake_dir = calibtasks_dir / "qubex_emulator"
     qubex_dir = calibtasks_dir / "qubex"
     fake_dir.mkdir(parents=True)
     qubex_dir.mkdir()
@@ -106,7 +112,7 @@ def test_get_task_names_uses_effective_default_backend_and_resolved_calibtasks_p
         encoding="utf-8",
     )
     monkeypatch.setenv("CALIB_TASKS_PATH", str(calibtasks_dir))
-    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
     clear_backend_config_cache()
     get_task_file_service.cache_clear()
     _get_task_names_cached.cache_clear()
@@ -337,18 +343,18 @@ def test_list_task_info_extracts_input_parameter_metadata() -> None:
     assert parameter["fallback_parameter_names"] == ["qubit_frequency"]
 
 
-def test_fake_backend_publishes_the_qubex_task_declarations() -> None:
-    """A qubex task routed to the fake backend keeps its qubex declaration in the catalog."""
+def test_emulator_backend_publishes_the_qubex_task_declarations() -> None:
+    """A qubex task routed to the Qubex emulator backend keeps its qubex declaration in the catalog."""
     clear_backend_config_cache()
     service = TaskFileService()
 
-    fake = {t.name: t for t in service.list_task_info("fake").tasks}
+    fake = {t.name: t for t in service.list_task_info("qubex_emulator").tasks}
     qubex = {t.name: t for t in service.list_task_info("qubex").tasks}
 
     assert fake["CheckRabi"].input_parameters == qubex["CheckRabi"].input_parameters
     assert fake["CheckRabi"].run_parameters == qubex["CheckRabi"].run_parameters
-    assert fake["FakeBringUp"].input_parameters == {}
-    assert "FakeBringUp" not in qubex
+    assert fake["QubexEmulatorBringUp"].input_parameters == {}
+    assert "QubexEmulatorBringUp" not in qubex
 
 
 def test_coarse_readout_task_is_enabled_with_resolvable_input_metadata() -> None:
@@ -442,7 +448,7 @@ def test_list_task_info_prefers_generated_catalog(tmp_path: Path) -> None:
         json.dumps([]),
         json.dumps({"version": 2, "backends": {"qubex": []}}),
         json.dumps({"version": 1}),
-        json.dumps({"version": 1, "backends": {"fake": []}}),
+        json.dumps({"version": 1, "backends": {"qubex_emulator": []}}),
         json.dumps({"version": 1, "backends": {"qubex": [{"name": "MissingFields"}]}}),
     ],
     ids=["invalid-json", "not-object", "other-version", "no-backends", "no-backend", "invalid"],
@@ -634,10 +640,10 @@ def test_explicit_none_documentation_is_treated_as_undocumented(tmp_path: Path) 
 
 
 def test_catalog_publishes_the_same_documentation_for_fake_and_qubex_tasks() -> None:
-    """The fake backend runs qubex classes, so it publishes their documentation unchanged."""
+    """The Qubex emulator backend runs qubex classes, so it publishes their documentation unchanged."""
     clear_backend_config_cache()
     qubex = {t.name: t for t in TaskFileService().list_task_info("qubex").tasks}
-    fake = {t.name: t for t in TaskFileService().list_task_info("fake").tasks}
+    fake = {t.name: t for t in TaskFileService().list_task_info("qubex_emulator").tasks}
     for name, task in fake.items():
         if name in qubex:
             assert task.documentation == qubex[name].documentation, name
@@ -660,7 +666,7 @@ def _write_task(path: Path, name: str) -> None:
 @pytest.fixture
 def calibtasks(tmp_path: Path) -> Path:
     base = tmp_path / "calibtasks"
-    _write_task(base / "fake" / "one_qubit" / "rabi.py", "FakeRabi")
+    _write_task(base / "qubex_emulator" / "one_qubit" / "rabi.py", "FakeRabi")
     _write_task(base / "fakeextra" / "secret.py", "SiblingTask")
     _write_task(tmp_path / "outside" / "outside.py", "OutsideTask")
     return base
@@ -703,8 +709,8 @@ def test_list_task_info_reports_missing_backend(calibtasks: Path) -> None:
 
 
 def test_list_task_info_reads_only_the_named_backend(calibtasks: Path) -> None:
-    """A sibling sharing the name as a prefix ("fakeextra") is not part of "fake"."""
-    tasks = TaskFileService(calibtasks).list_task_info("fake").tasks
+    """A sibling sharing the name as a prefix ("fakeextra") is not part of "qubex_emulator"."""
+    tasks = TaskFileService(calibtasks).list_task_info("qubex_emulator").tasks
 
     assert [(task.name, task.file_path) for task in tasks] == [("FakeRabi", "one_qubit/rabi.py")]
 
@@ -721,36 +727,40 @@ def test_list_task_info_accepts_discovered_backend_without_config(calibtasks: Pa
 
 
 def test_list_task_info_does_not_follow_links_out_of_backend(calibtasks: Path) -> None:
-    backend = calibtasks / "fake"
+    backend = calibtasks / "qubex_emulator"
     outside = calibtasks.parent / "outside"
     (backend / "linked_dir").symlink_to(outside, target_is_directory=True)
     (backend / "linked_file.py").symlink_to(outside / "outside.py")
     (backend / "one_qubit" / "loop").symlink_to(backend, target_is_directory=True)
     (backend / "sibling.py").symlink_to(calibtasks / "fakeextra" / "secret.py")
 
-    tasks = TaskFileService(calibtasks).list_task_info("fake").tasks
+    tasks = TaskFileService(calibtasks).list_task_info("qubex_emulator").tasks
 
     assert [task.name for task in tasks] == ["FakeRabi"]
 
 
 def test_list_task_info_keeps_file_links_inside_backend(calibtasks: Path) -> None:
-    backend = calibtasks / "fake"
+    backend = calibtasks / "qubex_emulator"
     (backend / "alias.py").symlink_to(backend / "one_qubit" / "rabi.py")
 
-    tasks = TaskFileService(calibtasks).list_task_info("fake", sort_order="file_path").tasks
+    tasks = (
+        TaskFileService(calibtasks).list_task_info("qubex_emulator", sort_order="file_path").tasks
+    )
 
     assert [task.file_path for task in tasks] == ["alias.py", "one_qubit/rabi.py"]
 
 
 def test_list_task_info_skips_link_cycles(calibtasks: Path) -> None:
-    backend = calibtasks / "fake"
+    backend = calibtasks / "qubex_emulator"
     (backend / "alias.py").symlink_to(backend / "one_qubit" / "rabi.py")
     (backend / "self.py").symlink_to("self.py")
     (backend / "ping.py").symlink_to("pong.py")
     (backend / "pong.py").symlink_to("ping.py")
     (backend / "one_qubit" / "loop").symlink_to("loop")
 
-    tasks = TaskFileService(calibtasks).list_task_info("fake", sort_order="file_path").tasks
+    tasks = (
+        TaskFileService(calibtasks).list_task_info("qubex_emulator", sort_order="file_path").tasks
+    )
 
     assert [(task.name, task.file_path) for task in tasks] == [
         ("FakeRabi", "alias.py"),
@@ -761,7 +771,7 @@ def test_list_task_info_skips_link_cycles(calibtasks: Path) -> None:
 @pytest.fixture
 def swap_backend(calibtasks: Path) -> tuple[Path, Path]:
     """A backend with sibling directories and an outside directory with the same layout."""
-    backend = calibtasks / "fake"
+    backend = calibtasks / "qubex_emulator"
     for name in ("a", "b", "c"):
         _write_task(backend / name / "task.py", f"Inside{name.upper()}")
     outside = calibtasks.parent / "outside"
@@ -783,7 +793,7 @@ def test_list_task_info_refuses_backend_replaced_after_validation(
 
     monkeypatch.setattr(service, "_resolve_source_backend_path", resolve_then_swap)
 
-    assert service.list_task_info("fake").tasks == []
+    assert service.list_task_info("qubex_emulator").tasks == []
 
 
 def test_task_discovery_refuses_directory_swapped_for_link_before_descent(

@@ -190,7 +190,7 @@ function chipSteps(input: CoachmarkPlanInput): CoachmarkStep[] {
         side: "bottom",
         align: "start",
       },
-      ...(setup.kind === "fake"
+      ...(setup.kind === "qubex_emulator"
         ? []
         : [
             {
@@ -211,7 +211,7 @@ function chipSteps(input: CoachmarkPlanInput): CoachmarkStep[] {
         kind: "action",
         title: "Create the chip",
         description:
-          setup.kind === "fake"
+          setup.kind === "qubex_emulator"
             ? "Select Create Chip. The virtual device is configured for it; no hardware is contacted."
             : "Check the topology and configuration, then select Create Chip.",
         targets: [COACHMARK_TARGETS.createChipSubmit],
@@ -265,8 +265,8 @@ function flowSteps(input: CoachmarkPlanInput, label: string | null): CoachmarkSt
         kind: "info",
         title: "Review the calibration",
         description:
-          setup.kind === "fake"
-            ? "The editor holds the Fake Backend Calibration. This summary lists its tasks in run order and the MUXes they target. A first run can use it unchanged."
+          setup.kind === "qubex_emulator"
+            ? "The editor holds the Qubex Emulator Calibration. This summary lists its tasks in run order and the MUXes they target. A first run can use it unchanged."
             : `Choose a template for ${chipId} under Template, then check its tasks and targets. A first run can use it unchanged.`,
         // The summary of the code in the editor, or the template choice while no summary is shown.
         targets: [COACHMARK_TARGETS.flowSummaryReady, COACHMARK_TARGETS.flowTemplateReady],

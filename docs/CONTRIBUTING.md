@@ -9,7 +9,7 @@ Follow the [Code of Conduct](./CODE_OF_CONDUCT.md) when participating in the pro
 
 ## Reporting Bugs
 
-Report a bug with the [Bug Report Template](https://github.com/oqtopus-team/qdash/issues/new?template=BUG_REPORT.yaml). Include the QDash version or commit, the backend (`fake` or `qubex`), the steps to reproduce the problem, and relevant logs. Remove passwords, API tokens, and other credentials from logs and screenshots before you post them.
+Report a bug with the [Bug Report Template](https://github.com/oqtopus-team/qdash/issues/new?template=BUG_REPORT.yaml). Include the QDash version or commit, the backend (`qubex_emulator` or `qubex`), the steps to reproduce the problem, and relevant logs. Remove passwords, API tokens, and other credentials from logs and screenshots before you post them.
 
 Report security vulnerabilities by email as described in the [Security Policy](./SECURITY.md).
 

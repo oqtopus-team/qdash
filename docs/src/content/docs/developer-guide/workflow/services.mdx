@@ -45,9 +45,9 @@ scheduled/direct runs. An explicitly selected session keeps its name.
 
 A first `ConfigureAll` step can set the layout for the pipeline and its workers. Otherwise initial
 layout follows runtime settings and the backend's `default_configuration_mode()`, which reads
-`QUBEX_CONFIGURATION_MODE` on Qubex and the fake backend.
+`QUBEX_CONFIGURATION_MODE` on the `qubex` and `qubex_emulator` backends.
 GitHub synchronization follows `config/app/workflow.yaml` and only applies to a backend whose
-`config_repository_layout()` is set, which is Qubex alone among the built-in backends. Credentials
+`config_repository_layout()` is set, which is `qubex` alone among the workspace plugin backends. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
 Internal callers needing different policy use checked context and `RuntimeSettings` through
 `service/_internal/runs.py`; workers never pull or push.

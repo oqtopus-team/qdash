@@ -22,6 +22,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SRC_ROOT = REPO_ROOT / "src"
 QUBEX_PLUGIN_SRC = "plugins/qdash-qubex/src/qdash_qubex"
+QUBEX_EMULATOR_PLUGIN_SRC = "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator"
 
 # Generated code is rewritten by `task generate`; it is not held to these rules.
 _GENERATED_DIRS = (
@@ -193,8 +194,8 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
     """The task contract imports neither `qubex` nor the backend task packages.
 
     `qdash.workflow.calibtasks` must import without `qubex` so a custom backend can run.
-    Only `loader.py` names the built-in `fake` task package, and only when a process asks
-    for that backend; the `qubex` tasks of `qdash_qubex` load through their entry point.
+    QDash core builds in no task package: the `qubex` tasks of `qdash_qubex` and the
+    `qubex_emulator` tasks of `qdash_qubex_emulator` load through their entry points.
     """
     calibtasks = REPO_ROOT / "src/qdash/workflow/calibtasks"
     counts = {
@@ -205,16 +206,16 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
                 "qubex",
                 "qxcore",
                 "qdash_qubex",
-                "qdash.workflow.calibtasks.fake",
+                "qdash_qubex_emulator",
             ],
         ).items()
         if (REPO_ROOT / rel).parent == calibtasks
     }
-    violations = _ratchet_violations(counts, {"src/qdash/workflow/calibtasks/loader.py": 1})
+    violations = _ratchet_violations(counts, {})
 
     assert not violations, (
         "Top-level `qdash.workflow.calibtasks` modules must stay importable without qubex. "
-        "Move Qubex-specific code into the `qdash_qubex` plugin and load it through "
+        "Move backend-specific code into its plugin and load it through "
         "`ensure_backend_tasks_loaded`:\n" + "\n".join(violations)
     )
 
@@ -226,8 +227,7 @@ def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
 # so core code reaches those through the same hooks.
 _CONCRETE_BACKEND_IMPORTS = (
     "qdash_qubex",
-    "qdash.workflow.backends.fake",
-    "qdash.workflow.calibtasks.fake",
+    "qdash_qubex_emulator",
 )
 _BACKEND_AGNOSTIC_ROOTS = (
     "src/qdash/workflow/engine",
@@ -285,7 +285,9 @@ def test_common_does_not_import_backend_specific_code() -> None:
     and unit rules live in the `qdash_qubex` plugin, which callers in the API and the
     workflow import directly or reach through `BaseBackend` hooks.
     """
-    violations = sorted(_import_counts(["src/qdash/common"], ["qubex", "qdash_qubex"]))
+    violations = sorted(
+        _import_counts(["src/qdash/common"], ["qubex", "qdash_qubex", "qdash_qubex_emulator"])
+    )
 
     assert not violations, (
         "`qdash.common` must stay backend-agnostic. Move backend-specific rules into the "
@@ -341,6 +343,58 @@ def test_qubex_plugin_does_not_import_the_api() -> None:
     assert not violations, (
         "The Qubex plugin runs in the workflow worker, which does not install the API. "
         "Move the shared code to `qdash.common` or `qdash_qubex.config`:\n" + "\n".join(violations)
+    )
+
+
+# The modules of the qdash-qubex-emulator plugin that the API imports. They install without
+# the simulator's dependencies, so they must load without `qubex`, Prefect, or the workflow.
+_QUBEX_EMULATOR_PLUGIN_API_LAYER = (
+    f"{QUBEX_EMULATOR_PLUGIN_SRC}/manifest.py",
+    f"{QUBEX_EMULATOR_PLUGIN_SRC}/device.py",
+    f"{QUBEX_EMULATOR_PLUGIN_SRC}/__init__.py",
+)
+
+
+def test_qubex_emulator_plugin_api_layer_does_not_import_runtime_layers() -> None:
+    """`qdash_qubex_emulator.manifest` and `.device` import no backend runtime or QDash layer.
+
+    The API imports them for the backend manifest and the chip setup preset, so they must load
+    without `qubex` or Prefect and must not reach the plugin's worker-only `backend` and
+    `tasks` packages.
+    """
+    violations = sorted(
+        _import_counts(
+            _QUBEX_EMULATOR_PLUGIN_API_LAYER,
+            [
+                "qubex",
+                "qxcore",
+                "qxsimulator",
+                "prefect",
+                "qdash.api",
+                "qdash.workflow",
+                "qdash_qubex.backend",
+                "qdash_qubex.tasks",
+                "qdash_qubex_emulator.backend",
+                "qdash_qubex_emulator.tasks",
+            ],
+        )
+    )
+
+    assert not violations, (
+        "`qdash_qubex_emulator.manifest` and `qdash_qubex_emulator.device` hold the pure-Python "
+        "rules the API reads. Keep code that needs the simulator or the workflow in "
+        "`qdash_qubex_emulator.backend` or `qdash_qubex_emulator.tasks`:\n" + "\n".join(violations)
+    )
+
+
+def test_qubex_emulator_plugin_does_not_import_the_api() -> None:
+    """The qdash-qubex-emulator plugin never imports `qdash.api`."""
+    violations = sorted(_import_counts([QUBEX_EMULATOR_PLUGIN_SRC], ["qdash.api"]))
+
+    assert not violations, (
+        "The Qubex emulator plugin runs in the workflow worker, which does not install the API. "
+        "Move the shared code to `qdash.common` or `qdash_qubex_emulator.device`:\n"
+        + "\n".join(violations)
     )
 
 

@@ -133,7 +133,7 @@ TEMPLATES = {
     "simple": ("simple_calibration", {"mux_ids": [0]}),
     "check_waveform": ("check_waveform", {"mux_ids": [0]}),
     "coherence_limit": ("coherence_limit", {"mux_ids": [0]}),
-    "fake_backend": ("fake_calibration", {"mux_ids": [0]}),
+    "qubex_emulator": ("qubex_emulator_calibration", {"mux_ids": [0]}),
     "bringup": ("bringup", {"mux_ids": [0]}),
     "box_setup": ("box_setup", {"mux_ids": [0]}),
     "bringupv2": ("bringupv2", {"mux_ids": [0]}),

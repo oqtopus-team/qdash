@@ -244,7 +244,7 @@ def test_run_step_applies_and_verifies_backend_after_commit() -> None:
         update={
             "backend_status": "applied",
             "backend_operation_id": "backend-operation-1",
-            "backend_name": "fake",
+            "backend_name": "qubex_emulator",
             "backend_target_files": ["t1.yaml"],
             "backend_changed_files": ["t1.yaml"],
             "backend_verified": True,

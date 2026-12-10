@@ -96,7 +96,7 @@ class GitHubPolicy(BaseModel):
         Reads ``github.enabled`` (default ``true``) and ``github.branch``
         (default ``"main"``) from ``config/app/workflow.yaml``. Only a backend
         whose ``supports_config_sync()`` holds reads and writes the configuration
-        repository, so every other backend, such as ``fake``, gets :meth:`disabled`.
+        repository, so every other backend, such as ``qubex_emulator``, gets :meth:`disabled`.
         """
         from qdash.common.config.loader import ConfigLoader
 

@@ -7,6 +7,6 @@
  */
 
 /**
- * Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or fake
+ * Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator
  */
 export type ListConfigSourcesResponseDeploymentBackend = string | null;

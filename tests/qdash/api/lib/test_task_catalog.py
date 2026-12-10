@@ -597,21 +597,23 @@ def catalog_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "class Beta:\n"
         "    name = 'Beta'\n",
     )
-    _write(tmp_path / "fake" / "tasks.py", "class Own:\n    name = 'Own'\n")
+    _write(tmp_path / "qubex_emulator" / "tasks.py", "class Own:\n    name = 'Own'\n")
     _write(tmp_path / "_private" / "tasks.py", "class Hidden:\n    name = 'Hidden'\n")
     return tmp_path
 
 
-def test_build_task_catalog_is_deterministic_and_inherits_fake_tasks(catalog_tree: Path) -> None:
+def test_build_task_catalog_is_deterministic_and_inherits_emulator_tasks(
+    catalog_tree: Path,
+) -> None:
     rendered = render_task_catalog(build_task_catalog(catalog_tree))
 
     assert rendered == render_task_catalog(build_task_catalog(catalog_tree))
     catalog = json.loads(rendered)
     assert catalog["version"] == 1
-    assert set(catalog["backends"]) == {"fake", "qubex"}
+    assert set(catalog["backends"]) == {"qubex_emulator", "qubex"}
     assert [task["name"] for task in catalog["backends"]["qubex"]] == ["Beta", "Shared"]
-    assert [task["name"] for task in catalog["backends"]["fake"]] == ["Own", "Shared"]
-    assert catalog["backends"]["fake"][1] == catalog["backends"]["qubex"][1]
+    assert [task["name"] for task in catalog["backends"]["qubex_emulator"]] == ["Own", "Shared"]
+    assert catalog["backends"]["qubex_emulator"][1] == catalog["backends"]["qubex"][1]
     assert catalog["backends"]["qubex"][1]["run_parameters"] == {"shots": {"value": 1024}}
     assert "category" not in catalog["backends"]["qubex"][0]
     assert "enabled" not in catalog["backends"]["qubex"][0]
@@ -622,7 +624,7 @@ def test_build_task_catalog_rejects_missing_inherited_task(
 ) -> None:
     monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Missing"])
 
-    with pytest.raises(TaskCatalogError, match="'Missing' for the fake backend"):
+    with pytest.raises(TaskCatalogError, match="'Missing' for the qubex_emulator backend"):
         build_task_catalog(catalog_tree)
 
 
@@ -821,9 +823,12 @@ def test_catalog_modules_do_not_import_workflow_code() -> None:
         "import qdash.api.lib.task_catalog\n"
         "from qdash.api.lib.task_catalog import build_task_catalog, bundled_task_directories\n"
         "packages = bundled_task_directories()\n"
-        "assert set(packages) == {'qubex'}, packages\n"
+        "assert set(packages) == {'qubex', 'qubex_emulator'}, packages\n"
         f"build_task_catalog(__import__('pathlib').Path({str(QDASH_TASKS_DIR)!r}), packages)\n"
-        "loaded = [m for m in sys.modules if m.startswith(('qdash.workflow', 'qdash_qubex.'))]\n"
+        "loaded = [\n"
+        "    m for m in sys.modules\n"
+        "    if m.startswith(('qdash.workflow', 'qdash_qubex.', 'qdash_qubex_emulator.'))\n"
+        "]\n"
         "assert not loaded, loaded\n"
     )
     subprocess.run([sys.executable, "-c", probe], check=True)  # noqa: S603

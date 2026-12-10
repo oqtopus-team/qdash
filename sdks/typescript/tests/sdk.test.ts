@@ -223,18 +223,20 @@ describe("Chip calibration", () => {
 
   it("sends only the options given, including the backend outside the spec", async () => {
     const { fetch, requests } = server({
-      "POST /calibration-pipelines/validate": [{ body: { valid: true, backend_name: "fake" } }],
+      "POST /calibration-pipelines/validate": [
+        { body: { valid: true, backend_name: "qubex_emulator" } },
+      ],
     });
     await session(fetch)
       .chip("16Q")
       .validateCalibration(muxTargets([0, 1], { excludeQids: ["5"] }), steps, {
         name: "coherence-t1-t2echo",
         tags: ["sdk"],
-        backendName: "fake",
+        backendName: "qubex_emulator",
       });
     expect(requests[0]?.body).toEqual({
       chip_id: "16Q",
-      backend_name: "fake",
+      backend_name: "qubex_emulator",
       spec: {
         spec_version: 3,
         name: "coherence-t1-t2echo",
@@ -512,13 +514,15 @@ describe("Pipelines", () => {
   it("sends a whole spec, typed or not, unchanged", async () => {
     const legacy = { steps: [{ type: "OneQubitCheck" }], targets: { qids: ["0"] } };
     const { fetch, requests } = server({
-      "GET /calibration-pipelines/catalog": [{ body: { backend_name: "fake" } }],
-      "POST /calibration-pipelines/validate": [{ body: { valid: false, backend_name: "fake" } }],
+      "GET /calibration-pipelines/catalog": [{ body: { backend_name: "qubex_emulator" } }],
+      "POST /calibration-pipelines/validate": [
+        { body: { valid: false, backend_name: "qubex_emulator" } },
+      ],
       "POST /calibration-pipelines/execute": [{ body: dispatched }],
       "GET /executions/exec-1": [{ body: detail("completed", "completed") }],
     });
     const qdash = session(fetch, "p1");
-    await qdash.pipelines.catalog({ backendName: "fake" });
+    await qdash.pipelines.catalog({ backendName: "qubex_emulator" });
     await qdash.pipelines.validate(legacy, { chipId: "64Qv3" });
     const run = await qdash.pipelines.execute(expectedSpec, { chipId: "64Qv3" });
     const raw = await run.wait({ pollIntervalSeconds: 0 });

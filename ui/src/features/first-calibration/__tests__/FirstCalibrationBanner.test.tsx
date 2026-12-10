@@ -35,7 +35,7 @@ vi.mock("@/client/chip/chip", async (importOriginal) => ({
       data: {
         available: true,
         sources: [],
-        deployment_backend: "fake",
+        deployment_backend: "qubex_emulator",
         presets: [],
       },
     },

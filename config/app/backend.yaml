@@ -24,7 +24,8 @@ default_backend: qubex
 # receives the chip's MUX mapping. A backend that an installed package provides
 # through a `qdash.backends` entry point may omit `adapter`: qubex comes from
 # the default workspace plugin qdash-qubex (qdash_qubex.backend:QubexBackend),
-# and the built-in fake uses qdash.workflow.backends.fake:FakeBackend.
+# and qubex_emulator from the workspace plugin qdash-qubex-emulator
+# (qdash_qubex_emulator.backend:QubexEmulatorBackend). QDash core builds in no backend.
 # `task_modules` lists modules imported to register the backend's calibration
 # tasks, before any CALIB_TASKS_EXTRA_PATHS directory of the same backend.
 #
@@ -125,18 +126,20 @@ backends:
         - ReadoutConfigure
 
   # ---------------------------------------------------------------------------
-  # Fake Backend (Testing - No Hardware Required)
+  # Qubex Emulator Backend (Testing - No Hardware Required)
   # ---------------------------------------------------------------------------
-  fake:
+  # Provided by the workspace plugin qdash-qubex-emulator through its entry points,
+  # so it needs no `adapter`.
+  qubex_emulator:
     description: "Testing backend that runs the qubex task implementations on a simulator"
-    adapter: "qdash.workflow.backends.fake:FakeBackend"
 
-    # FakeBringUp is the only task implemented by the fake package: it seeds a fresh project
-    # with the simulator's device parameters. Every other task listed here is the qubex task
-    # of the same name, routed to the fake backend (see calibtasks/fake/__init__.py).
+    # QubexEmulatorBringUp is the only task the qdash-qubex-emulator plugin implements: it
+    # seeds a fresh project with the simulator's device parameters. Every other task listed
+    # here is the qubex task of the same name, routed to the qubex_emulator backend (see
+    # qdash_qubex_emulator.tasks.on_tasks_loaded).
     tasks:
       One Qubit:
-        - FakeBringUp
+        - QubexEmulatorBringUp
         - CheckChevron
         - CheckRabi
         - CreateHPIPulse

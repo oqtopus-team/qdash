@@ -121,7 +121,7 @@ def test_run_ls_returns_instance_summaries(runtime, site, tmp_path):
         "name": "site",
         "status": "running(9)",
         "version": "latest",
-        "backend": "fake",
+        "backend": "qubex_emulator",
         "port": "5714",
         "directory": str(site.directory),
     }

@@ -15,7 +15,7 @@ def is_mux_task(task_name: str, backend: str) -> bool:
 
     Args:
         task_name: Name of the task
-        backend: Backend name (e.g., 'qubex', 'fake')
+        backend: Backend name (e.g., 'qubex', 'qubex_emulator')
 
     Returns:
         True if the task is a MUX-level task, False otherwise

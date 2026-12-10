@@ -241,18 +241,21 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 
 
 def test_fake_batch_preflight_rejects_inherited_stub() -> None:
-    import qdash.workflow.calibtasks.fake  # noqa: F401 - registers actual fake tasks
+    import qdash_qubex_emulator.tasks  # noqa: F401 - registers the emulator tasks
     from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.fake.base import FakeTask
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+    from qdash_qubex_emulator.tasks.base import QubexEmulatorTask
 
-    assert BaseTask.registry["fake"]["FakeBringUp"].batch_run is FakeTask.batch_run
-    assert batch_capable_tasks("fake")["FakeBringUp"] is False
+    assert (
+        BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"].batch_run
+        is QubexEmulatorTask.batch_run
+    )
+    assert batch_capable_tasks("qubex_emulator")["QubexEmulatorBringUp"] is False
     session = _session()
-    session.backend_name = "fake"
+    session.backend_name = "qubex_emulator"
     runner = OneQubitStageRunner(session)
-    with pytest.raises(ValueError, match=r"FakeBringUp.*does not support batch execution"):
-        runner.preflight_batch(_plan(TaskCall(name="FakeBringUp")))
+    with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):
+        runner.preflight_batch(_plan(TaskCall(name="QubexEmulatorBringUp")))
 
 
 def test_execute_simultaneous_spectroscopy_schedule_uses_isolated_batch(

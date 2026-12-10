@@ -181,7 +181,7 @@ def test_run_hands_typed_settings_to_qdash_owned_execution(monkeypatch, recorded
     [
         ({"enabled": False}, "qubex"),
         ({"enabled": "true"}, "qubex"),
-        ({"enabled": True}, "fake"),
+        ({"enabled": True}, "qubex_emulator"),
     ],
 )
 def test_runs_follow_the_deployment_github_policy(

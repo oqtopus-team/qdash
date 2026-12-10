@@ -60,21 +60,21 @@ vi.mock("@/contexts/ProjectContext", () => ({
   useProject: mockProject,
 }));
 
-const FAKE_SOURCES = {
+const EMULATOR_SOURCES = {
   data: {
     data: {
       available: true,
       sources: [],
-      deployment_backend: "fake",
+      deployment_backend: "qubex_emulator",
       presets: [
         {
-          preset_id: "fake",
-          name: "Virtual fake device",
+          preset_id: "qubex_emulator",
+          name: "Virtual Qubex emulator device",
           description: "",
           topology_id: "square-lattice-mux-16",
           n_qubits: 16,
           mux_count: 4,
-          workflow_template_id: "fake_calibration",
+          workflow_template_id: "qubex_emulator_calibration",
         },
       ],
     },
@@ -139,7 +139,7 @@ describe("HomePageContent", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
     mockProject.mockReturnValue({ canEdit: true, projectId: "project-1" });
-    mockConfigSources.mockReturnValue(FAKE_SOURCES);
+    mockConfigSources.mockReturnValue(EMULATOR_SOURCES);
     mockFlow.mockReturnValue({ data: undefined, isLoading: false, isError: false, error: null });
     mockExecution.mockReturnValue({ data: undefined });
     mockSchedules.mockReturnValue({
@@ -360,7 +360,7 @@ describe("HomePageContent", () => {
         data: {
           chips: [
             { chip_id: "large-chip", size: 64, installed_at: "2026-11-04T00:00:00Z" },
-            { chip_id: "fake16", size: 16, installed_at: "2026-11-01T00:00:00Z" },
+            { chip_id: "emu16", size: 16, installed_at: "2026-11-01T00:00:00Z" },
           ],
         },
       },
@@ -372,15 +372,15 @@ describe("HomePageContent", () => {
     fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
     const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
-    // The fake backend calibrates 16 qubits, so the 64-qubit chip is not offered.
-    expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake16", ""]);
-    expect(select.value).toBe("fake16");
+    // The Qubex emulator calibrates 16 qubits, so the 64-qubit chip is not offered.
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(["emu16", ""]);
+    expect(select.value).toBe("emu16");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(storedJourney()).toMatchObject({ status: "active", chipId: "fake16" });
+    expect(storedJourney()).toMatchObject({ status: "active", chipId: "emu16" });
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({
-        href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake16&journey=first-calibration",
+        href: "/workflow/new?backend=qubex_emulator&template=qubex_emulator_calibration&chip_id=emu16&journey=first-calibration",
       }),
     );
   });
@@ -389,7 +389,7 @@ describe("HomePageContent", () => {
     mockChips.mockReturnValue({
       data: {
         data: {
-          chips: [{ chip_id: "fake16", size: 16, installed_at: "2026-11-01T00:00:00Z" }],
+          chips: [{ chip_id: "emu16", size: 16, installed_at: "2026-11-01T00:00:00Z" }],
         },
       },
       isLoading: false,
@@ -518,9 +518,11 @@ describe("HomePageContent", () => {
       expect(storedJourney()).toBeNull();
     });
 
-    it("does not fall back to hardware when a fake deployment offers no virtual device", () => {
+    it("does not fall back to hardware when an emulator deployment offers no virtual device", () => {
       mockConfigSources.mockReturnValue({
-        data: { data: { available: true, sources: [], deployment_backend: "fake", presets: [] } },
+        data: {
+          data: { available: true, sources: [], deployment_backend: "qubex_emulator", presets: [] },
+        },
         isError: false,
       });
 
@@ -532,13 +534,13 @@ describe("HomePageContent", () => {
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
     });
 
-    it("offers no chip creation when the fake device's configuration is not mounted", () => {
+    it("offers no chip creation when the emulator device's configuration is not mounted", () => {
       mockConfigSources.mockReturnValue({
-        ...FAKE_SOURCES,
-        data: { data: { ...FAKE_SOURCES.data.data, available: false } },
+        ...EMULATOR_SOURCES,
+        data: { data: { ...EMULATOR_SOURCES.data.data, available: false } },
       });
       mockChips.mockReturnValue({
-        data: { data: { chips: [{ chip_id: "fake16", size: 16 }] } },
+        data: { data: { chips: [{ chip_id: "emu16", size: 16 }] } },
         isLoading: false,
         error: null,
       });
@@ -547,7 +549,7 @@ describe("HomePageContent", () => {
       fireEvent.click(screen.getByRole("button", { name: "First calibration guide" }));
 
       const select = screen.getByLabelText("Chip to calibrate") as HTMLSelectElement;
-      expect(Array.from(select.options).map((option) => option.value)).toEqual(["fake16"]);
+      expect(Array.from(select.options).map((option) => option.value)).toEqual(["emu16"]);
     });
 
     it("asks for hardware readiness on Home before it links to the editor", () => {

@@ -7,17 +7,17 @@ import { useChipPageJourney } from "@/features/first-calibration/useChipPageJour
 import { journeyStorageKey } from "@/lib/firstCalibrationJourney";
 import { createTestRouter } from "@/test/router";
 
-const FAKE_SETUP = {
-  kind: "fake",
+const EMULATOR_SETUP = {
+  kind: "qubex_emulator",
   configAvailable: true,
   preset: {
-    preset_id: "fake",
-    name: "Virtual fake device",
+    preset_id: "qubex_emulator",
+    name: "Virtual Qubex emulator device",
     description: "",
     topology_id: "square-lattice-mux-64",
     n_qubits: 64,
     mux_count: 16,
-    workflow_template_id: "fake_calibration",
+    workflow_template_id: "qubex_emulator_calibration",
   },
 };
 const HARDWARE_SETUP = { kind: "hardware", configAvailable: true };
@@ -94,7 +94,7 @@ describe("useChipPageJourney", () => {
     mocks.search = "";
     mocks.canEdit = true;
     mocks.projectId = "project-1";
-    mocks.setup = FAKE_SETUP;
+    mocks.setup = EMULATOR_SETUP;
     window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-1");
     window.history.replaceState(null, "", "/chip?journey=create-chip");
   });
@@ -164,7 +164,7 @@ describe("useChipPageJourney", () => {
     expect(navigate).toHaveBeenLastCalledWith(replaceWith("/chip"));
   });
 
-  it("opens the fake template for the created chip once, keeping the chip page behind it", () => {
+  it("opens the emulator template for the created chip once, keeping the chip page behind it", () => {
     storeJourney();
     mocks.search = "journey=create-chip";
     const { result, rerender } = renderHook(
@@ -177,18 +177,18 @@ describe("useChipPageJourney", () => {
     expect(result.current.leavingForGuide).toBe(false);
     let outcome: string | undefined;
     act(() => {
-      outcome = result.current.onChipCreated("fake-1", submission);
+      outcome = result.current.onChipCreated("emu-1", submission);
     });
     expect(outcome).toBe("navigate");
     // The page stops writing its URL state, which would cancel the push below.
     expect(result.current.leavingForGuide).toBe(true);
-    expect(stored()).toMatchObject({ status: "active", chipId: "fake-1" });
+    expect(stored()).toMatchObject({ status: "active", chipId: "emu-1" });
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith({
-      href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-1&journey=first-calibration",
+      href: "/workflow/new?backend=qubex_emulator&template=qubex_emulator_calibration&chip_id=emu-1&journey=first-calibration",
     });
     // Back returns to the Chip page on the new chip, not to the reopened dialog.
-    expect(window.location.pathname + window.location.search).toBe("/chip?chip=fake-1");
+    expect(window.location.pathname + window.location.search).toBe("/chip?chip=emu-1");
 
     // The dialog closes after the answer; that close must not replace the editor route.
     act(() => result.current.onCreateChipClosed());
@@ -196,7 +196,7 @@ describe("useChipPageJourney", () => {
 
     // A repeated answer for the same chip does not navigate again.
     act(() => {
-      result.current.onChipCreated("fake-1", submission);
+      result.current.onChipCreated("emu-1", submission);
     });
     expect(navigate).toHaveBeenCalledTimes(1);
   });
@@ -216,7 +216,7 @@ describe("useChipPageJourney", () => {
 
     let outcome: string | undefined;
     act(() => {
-      outcome = result.current.onChipCreated("fake-1", submission);
+      outcome = result.current.onChipCreated("emu-1", submission);
     });
     expect(outcome).toBe("stay");
     expect(stored()).toMatchObject({ status: "paused", chipId: null });
@@ -237,7 +237,7 @@ describe("useChipPageJourney", () => {
 
     let outcome: string | undefined;
     act(() => {
-      outcome = result.current.onChipCreated("fake-1", submission);
+      outcome = result.current.onChipCreated("emu-1", submission);
     });
     expect(outcome).toBe("stay");
     expect(stored().chipId).toBeNull();

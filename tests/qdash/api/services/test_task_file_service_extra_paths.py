@@ -44,8 +44,8 @@ def no_task_path_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def borrowed_fake_task() -> str:
-    """A built-in fake task the fake backend borrows from qubex."""
-    return next(name for name in builtin_names("fake") if name in builtin_names("qubex"))
+    """A built-in emulator task the Qubex emulator backend borrows from qubex."""
+    return next(name for name in builtin_names("qubex_emulator") if name in builtin_names("qubex"))
 
 
 def test_extra_tasks_add_to_the_built_in_manifest(tmp_path: Path) -> None:
@@ -141,29 +141,31 @@ def test_missing_extra_paths_keep_the_built_in_catalog(tmp_path: Path) -> None:
     assert service.task_names("qubex") == TaskFileService(extra_paths=[]).task_names("qubex")
 
 
-def test_fake_backend_follows_a_custom_qubex_task_it_borrows(tmp_path: Path) -> None:
+def test_emulator_backend_follows_a_custom_qubex_task_it_borrows(tmp_path: Path) -> None:
     borrowed = borrowed_fake_task()
     write_task(tmp_path / "qubex" / "override.py", borrowed, "Lab version.")
-    write_task(tmp_path / "qubex" / "fake_bring_up.py", "FakeBringUp", "Not a fake task.")
+    write_task(
+        tmp_path / "qubex" / "emulator_bring_up.py", "QubexEmulatorBringUp", "Not an emulator task."
+    )
 
     fake = {
         task.name: task
-        for task in TaskFileService(extra_paths=[tmp_path]).list_task_info("fake").tasks
+        for task in TaskFileService(extra_paths=[tmp_path]).list_task_info("qubex_emulator").tasks
     }
 
     assert fake[borrowed].description == "Lab version."
-    # FakeBringUp is the fake backend's own task, so a qubex task of that name does not replace it.
-    assert fake["FakeBringUp"].description != "Not a fake task."
+    # QubexEmulatorBringUp is the Qubex emulator backend's own task, so a qubex task of that name does not replace it.
+    assert fake["QubexEmulatorBringUp"].description != "Not an emulator task."
 
 
 def test_custom_fake_task_wins_over_a_custom_qubex_task(tmp_path: Path) -> None:
     borrowed = borrowed_fake_task()
     write_task(tmp_path / "qubex" / "override.py", borrowed, "Qubex version.")
-    write_task(tmp_path / "fake" / "override.py", borrowed, "Fake version.")
+    write_task(tmp_path / "qubex_emulator" / "override.py", borrowed, "Fake version.")
 
     fake = {
         task.name: task
-        for task in TaskFileService(extra_paths=[tmp_path]).list_task_info("fake").tasks
+        for task in TaskFileService(extra_paths=[tmp_path]).list_task_info("qubex_emulator").tasks
     }
 
     assert fake[borrowed].description == "Fake version."
@@ -199,7 +201,7 @@ def test_legacy_calib_tasks_path_without_extras_is_unchanged(
     assert [backend.name for backend in service.list_backends().backends] == ["qubex"]
     assert service.task_names("qubex") == ["BaseOnly"]
     with pytest.raises(HTTPException) as excinfo:
-        service.list_task_info("fake")
+        service.list_task_info("qubex_emulator")
     assert excinfo.value.status_code == 404
 
 

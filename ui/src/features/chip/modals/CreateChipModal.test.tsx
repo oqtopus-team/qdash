@@ -4,14 +4,14 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CreateChipModal } from "@/features/chip/modals/CreateChipModal";
 import { renderWithRouter } from "@/test/router";
 
-const FAKE_PRESET = {
-  preset_id: "fake",
-  name: "Virtual fake device",
+const EMULATOR_PRESET = {
+  preset_id: "qubex_emulator",
+  name: "Virtual Qubex emulator device",
   description: "16 simulated qubits on 4 MUXes.",
   topology_id: "square-lattice-mux-16",
   n_qubits: 16,
   mux_count: 4,
-  workflow_template_id: "fake_calibration",
+  workflow_template_id: "qubex_emulator_calibration",
 };
 
 const SOURCE_64Q = {
@@ -134,7 +134,7 @@ describe("CreateChipModal", () => {
     const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
     fireEvent.change(input, { target: { value: "chip-01" } });
     expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
-    // The deployment may be fake, so no hardware setting is offered yet.
+    // The deployment may run the emulator, so no hardware setting is offered yet.
     expect(screen.queryByLabelText("Topology Template")).toBeNull();
     expect(screen.queryByLabelText("Wiring")).toBeNull();
     expect(screen.getByText("Checking the deployment...")).toBeTruthy();
@@ -454,22 +454,22 @@ describe("CreateChipModal", () => {
     });
   });
 
-  it("keeps the hardware form unless the deployment is fake", () => {
+  it("keeps the hardware form unless the deployment runs the emulator", () => {
     renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
     expect(screen.getByLabelText("Topology Template")).toBeTruthy();
-    expect(screen.queryByText("Fake backend")).toBeNull();
+    expect(screen.queryByText("Qubex emulator")).toBeNull();
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  describe("on a fake deployment", () => {
-    function fakeDeployment() {
-      mocks.configSources.deployment_backend = "fake";
-      mocks.configSources.presets = [FAKE_PRESET];
+  describe("on an emulator deployment", () => {
+    function emulatorDeployment() {
+      mocks.configSources.deployment_backend = "qubex_emulator";
+      mocks.configSources.presets = [EMULATOR_PRESET];
     }
 
     it("creates the fixed 16-qubit virtual chip from the chip ID alone", async () => {
-      fakeDeployment();
+      emulatorDeployment();
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       // No hardware choice, topology picker, wiring or backend control
@@ -479,53 +479,53 @@ describe("CreateChipModal", () => {
       expect(screen.queryByLabelText("Wiring")).toBeNull();
       expect(screen.queryByRole("checkbox")).toBeNull();
       // The fixed device is shown as information
-      expect(screen.getByText("Fake backend")).toBeTruthy();
-      expect(screen.getByTestId("fake-device-topology")).toHaveTextContent(
+      expect(screen.getByText("Qubex emulator")).toBeTruthy();
+      expect(screen.getByTestId("emulator-device-topology")).toHaveTextContent(
         "16-qubit lattice square-lattice-mux-16",
       );
       expect(screen.getByText("16 qubits, 4 MUX")).toBeTruthy();
-      expect(screen.getByText(/Fake Backend Calibration/)).toBeTruthy();
+      expect(screen.getByText(/Qubex Emulator Calibration/)).toBeTruthy();
 
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
-        target: { value: " fake-16q " },
+        target: { value: " emu-16q " },
       });
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
       await waitFor(() =>
         expect(mocks.mutate).toHaveBeenCalledWith({
           data: {
-            chip_id: "fake-16q",
+            chip_id: "emu-16q",
             size: 16,
             topology_id: "square-lattice-mux-16",
-            config: { preset: "fake" },
+            config: { preset: "qubex_emulator" },
           },
         }),
       );
     });
 
     it("registers an existing configuration as is, while Create new keeps the preset", async () => {
-      fakeDeployment();
+      emulatorDeployment();
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
       // Create new is the default and creates the virtual device from its preset.
-      expect(screen.getByText("Fake backend")).toBeTruthy();
+      expect(screen.getByText("Qubex emulator")).toBeTruthy();
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
-        target: { value: "fake-16q" },
+        target: { value: "emu-16q" },
       });
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
       await waitFor(() =>
         expect(mocks.mutate).toHaveBeenCalledWith({
           data: {
-            chip_id: "fake-16q",
+            chip_id: "emu-16q",
             size: 16,
             topology_id: "square-lattice-mux-16",
-            config: { preset: "fake" },
+            config: { preset: "qubex_emulator" },
           },
         }),
       );
       mocks.mutate.mockReset();
 
       fireEvent.click(screen.getByRole("tab", { name: "Use existing config" }));
-      expect(screen.queryByText("Fake backend")).toBeNull();
+      expect(screen.queryByText("Qubex emulator")).toBeNull();
       expect(screen.getByLabelText("Existing configuration")).toHaveValue("64Qv3");
       expect(screen.getByLabelText("Topology Template")).toHaveValue("square-lattice-mux-64");
       fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
@@ -542,7 +542,7 @@ describe("CreateChipModal", () => {
     });
 
     it("registers an existing configuration even without the virtual device preset", async () => {
-      mocks.configSources.deployment_backend = "fake";
+      mocks.configSources.deployment_backend = "qubex_emulator";
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
 
@@ -563,9 +563,9 @@ describe("CreateChipModal", () => {
     });
 
     it("wraps a long chip ID in the generated directory name", () => {
-      fakeDeployment();
+      emulatorDeployment();
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
-      const longId = "fake-chip-with-a-very-long-identifier-that-must-wrap-0123456789";
+      const longId = "emu-chip-with-a-very-long-identifier-that-must-wrap-0123456789";
       fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
         target: { value: longId },
       });
@@ -578,11 +578,11 @@ describe("CreateChipModal", () => {
     });
 
     it("blocks creation when no configuration tree is mounted", async () => {
-      fakeDeployment();
+      emulatorDeployment();
       mocks.configSources.available = false;
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
-      fireEvent.change(input, { target: { value: "fake-16q" } });
+      fireEvent.change(input, { target: { value: "emu-16q" } });
 
       expect(screen.getByRole("alert")).toHaveTextContent(
         "the virtual configuration cannot be generated",
@@ -597,12 +597,12 @@ describe("CreateChipModal", () => {
     });
 
     it("blocks creation when the API does not offer the virtual device", async () => {
-      mocks.configSources.deployment_backend = "fake";
+      mocks.configSources.deployment_backend = "qubex_emulator";
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
       const input = screen.getByPlaceholderText("e.g., 64Q, Chip001");
-      fireEvent.change(input, { target: { value: "fake-16q" } });
+      fireEvent.change(input, { target: { value: "emu-16q" } });
 
-      expect(screen.getByRole("alert")).toHaveTextContent("runs the fake backend");
+      expect(screen.getByRole("alert")).toHaveTextContent("runs the Qubex emulator backend");
       expect(screen.queryByLabelText("Topology Template")).toBeNull();
       expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
       await act(async () => {
@@ -611,52 +611,52 @@ describe("CreateChipModal", () => {
       expect(mocks.mutate).not.toHaveBeenCalled();
     });
 
-    it("offers the fake calibration template for the created chip", () => {
-      fakeDeployment();
+    it("offers the emulator calibration template for the created chip", () => {
+      emulatorDeployment();
       const onSuccess = vi.fn();
       const { navigate } = renderWithRouter(
         <CreateChipModal isOpen onClose={vi.fn()} onSuccess={onSuccess} />,
       );
       const config = {
         status: "created",
-        path: "fake-16q",
-        preset: "fake",
+        path: "emu-16q",
+        preset: "qubex_emulator",
         files: [],
-        message: "Created fake-16q/ for the virtual 16-qubit, 4-MUX fake device.",
+        message: "Created emu-16q/ for the virtual 16-qubit, 4-MUX Qubex emulator device.",
       };
 
       act(() =>
         mocks.mutationOptions?.onSuccess({
-          data: { chip_id: "fake-16q", config },
+          data: { chip_id: "emu-16q", config },
         }),
       );
 
-      expect(onSuccess).toHaveBeenCalledWith("fake-16q", config, undefined);
+      expect(onSuccess).toHaveBeenCalledWith("emu-16q", config, undefined);
       const [message, options] = mocks.toastSuccess.mock.calls[0];
       expect(message).toBe(config.message);
       expect(options.action.label).toBe("Open template");
       options.action.onClick();
       expect(navigate).toHaveBeenCalledWith(
         expect.objectContaining({
-          href: "/workflow/new?backend=fake&template=fake_calibration&chip_id=fake-16q",
+          href: "/workflow/new?backend=qubex_emulator&template=qubex_emulator_calibration&chip_id=emu-16q",
         }),
       );
     });
 
     it("leaves the next step to the first calibration guide when it adopts the chip", () => {
-      fakeDeployment();
+      emulatorDeployment();
       renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} guidedByJourney />);
       const config = {
         status: "created",
-        path: "fake-16q",
-        preset: "fake",
+        path: "emu-16q",
+        preset: "qubex_emulator",
         files: [],
-        message: "Created fake-16q/ for the virtual 16-qubit, 4-MUX fake device.",
+        message: "Created emu-16q/ for the virtual 16-qubit, 4-MUX Qubex emulator device.",
       };
 
       act(() =>
         mocks.mutationOptions?.onSuccess({
-          data: { chip_id: "fake-16q", config },
+          data: { chip_id: "emu-16q", config },
         }),
       );
 

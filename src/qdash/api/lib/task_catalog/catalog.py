@@ -26,9 +26,9 @@ if TYPE_CHECKING:
 
 # Fields set from runtime configuration when tasks are listed, never published.
 RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled"})
-# The fake backend runs the qubex implementation of every configured task it
-# does not define itself.
-INHERITING_BACKEND: Final = "fake"
+# The qubex_emulator backend runs the qubex implementation of every configured task
+# it does not define itself.
+INHERITING_BACKEND: Final = "qubex_emulator"
 INHERITED_BACKEND: Final = "qubex"
 
 
@@ -48,8 +48,8 @@ def build_task_catalog(base_path: Path, packages: Mapping[str, Path] | None = No
     ------
     TaskCatalogError
         If a backend has both a directory under ``base_path`` and a package, a task
-        documentation declaration is not literal, the fake backend lists a task no
-        qubex source defines, or a run parameter default could not be resolved
+        documentation declaration is not literal, the qubex_emulator backend lists a
+        task no qubex source defines, or a run parameter default could not be resolved
         statically.
 
     """
@@ -118,12 +118,12 @@ def _completeness(task: TaskInfo) -> tuple[bool, int]:
 
 
 def inherit_configured_tasks(discovered: dict[str, dict[str, TaskInfo]]) -> None:
-    """Publish the qubex declaration of each configured fake task the fake package lacks.
+    """Publish the qubex declaration of each configured emulator task the emulator lacks.
 
     Raises
     ------
     TaskCatalogError
-        If ``backend.yaml`` lists a fake task that no qubex source defines.
+        If ``backend.yaml`` lists a qubex_emulator task that no qubex source defines.
 
     """
     inherited_tasks = discovered.get(INHERITED_BACKEND, {})

@@ -10,7 +10,6 @@ import pytest
 
 from qdash.api.lib import backend_manifest
 from qdash.api.lib.backend_manifest import (
-    FAKE,
     MANIFEST_ENTRY_POINT_GROUP,
     BackendManifest,
     clear_backend_manifest_cache,
@@ -20,15 +19,16 @@ from qdash.api.lib.backend_manifest import (
 )
 from qdash.common.mux_mapping import MuxMapping
 from qdash_qubex.manifest import MANIFEST as QUBEX
+from qdash_qubex_emulator.manifest import MANIFEST as QUBEX_EMULATOR
 
 # MUX 0 lists its qubits out of Qubex's slot order.
 _REORDERED = MuxMapping.from_groups({0: ["1", "0", "2", "3"]})
 
 
 def test_default_backend_resolves_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DEFAULT_BACKEND", "fake")
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
 
-    assert get_backend_manifest() is FAKE
+    assert get_backend_manifest() is QUBEX_EMULATOR
 
 
 def test_qubex_keeps_its_file_tree_session_and_mux_rules() -> None:
@@ -52,11 +52,28 @@ def test_qubex_manifest_is_published_by_the_qdash_qubex_entry_point() -> None:
     assert list_registered_backend_manifests()["qubex"] is QUBEX
 
 
-def test_fake_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> None:
-    manifest = get_backend_manifest("fake")
+def test_qubex_emulator_manifest_is_published_by_its_plugin_entry_point() -> None:
+    entry_point = backend_manifest._entry_points_by_name()["qubex_emulator"]
 
-    assert manifest is FAKE
-    assert manifest.source_dependencies == ("qdash_qubex", "qubex", "qubecalib")
+    assert entry_point.value == "qdash_qubex_emulator.manifest:MANIFEST"
+    assert entry_point.dist is not None
+    assert entry_point.dist.name == "qdash-qubex-emulator"
+    assert list_registered_backend_manifests()["qubex_emulator"] is QUBEX_EMULATOR
+
+
+def test_core_builds_in_no_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch)
+
+    assert list_registered_backend_manifests() == {}
+    assert get_backend_manifest("qubex_emulator") == BackendManifest(name="qubex_emulator")
+
+
+def test_emulator_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> None:
+    manifest = get_backend_manifest("qubex_emulator")
+
+    assert manifest is QUBEX_EMULATOR
+    assert manifest.display_name == "Qubex emulator"
+    assert manifest.source_dependencies == ("qdash_qubex", "qdash_qubex_emulator")
     assert manifest.config_tree
     assert not manifest.parameter_yaml_sync
     assert manifest.session_readout_duration
@@ -79,7 +96,7 @@ def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> No
     assert manifest.validate_mux_mapping(_REORDERED) == []
 
 
-@pytest.mark.parametrize("backend", ["qubex", "fake"])
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
     from qdash.workflow.backends.registry import backend_class
     from qdash_qubex.config.paths import resolve_qubex_config_dir
@@ -130,7 +147,7 @@ def test_entry_point_publishes_a_manifest_instance(monkeypatch: pytest.MonkeyPat
     _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
 
     assert get_backend_manifest("my_lab") is _LAB
-    assert list_registered_backend_manifests() == {"fake": FAKE, "my_lab": _LAB}
+    assert list_registered_backend_manifests() == {"my_lab": _LAB}
 
 
 def test_entry_point_publishes_a_manifest_factory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -193,15 +210,7 @@ def test_two_entry_points_may_not_claim_one_backend(monkeypatch: pytest.MonkeyPa
         get_backend_manifest("my_lab")
 
 
-def test_entry_point_may_not_claim_a_built_in_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    _publish(monkeypatch, ("fake", "MANIFEST", BackendManifest(name="fake")))
-
-    assert get_backend_manifest("fake") is FAKE
-    with pytest.raises(ValueError, match="'fake' is built in"):
-        list_registered_backend_manifests()
-
-
-def test_registration_replaces_built_in_and_entry_point_manifests(
+def test_registration_replaces_entry_point_manifests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
@@ -213,7 +222,7 @@ def test_registration_replaces_built_in_and_entry_point_manifests(
 
     assert get_backend_manifest("my_lab") is lab
     assert get_backend_manifest("qubex") is qubex
-    assert list_registered_backend_manifests() == {"qubex": qubex, "fake": FAKE, "my_lab": lab}
+    assert list_registered_backend_manifests() == {"my_lab": lab, "qubex": qubex}
 
 
 def test_registration_rejects_other_objects() -> None:
@@ -257,7 +266,7 @@ def test_tree_backends_resolve_the_qubex_config_tree() -> None:
     from qdash_qubex.config.paths import resolve_qubex_config_dir
 
     assert QUBEX.config_tree_base() == resolve_qubex_config_dir()
-    assert FAKE.config_tree_base() == resolve_qubex_config_dir()
+    assert QUBEX_EMULATOR.config_tree_base() == resolve_qubex_config_dir()
 
 
 def _raise(error: Exception) -> Callable[[], BackendManifest]:

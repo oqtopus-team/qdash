@@ -49,8 +49,9 @@ class CheckChevron(QubexTask):
         ),
         when_to_use=(
             "Run it when the qubit frequency is known to within the sweep window, for example "
-            "from an earlier calibration or the fake bring-up. The estimated qubit_frequency is"
-            " also published as control_frequency, which drive tasks such as CheckRabi read. "
+            "from an earlier calibration or the Qubex emulator bring-up. The estimated "
+            "qubit_frequency is also published as control_frequency, which drive tasks such as "
+            "CheckRabi read. "
             "Use CheckAdaptiveChevron when the frequency is less certain."
         ),
         prerequisites=(

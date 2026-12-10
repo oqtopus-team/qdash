@@ -72,7 +72,9 @@ def _spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationPipelineSpec
 
 
 def _approved(spec: CalibrationPipelineSpec, qids: list[str]) -> ApprovedPipelinePlan:
-    review = review_content(chip_id="chip-1", backend_name="fake", spec=spec, target_qids=qids)
+    review = review_content(
+        chip_id="chip-1", backend_name="qubex_emulator", spec=spec, target_qids=qids
+    )
     return ApprovedPipelinePlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
 
 
@@ -158,16 +160,21 @@ def test_the_dispatched_spec_and_digest_must_be_the_approved_ones() -> None:
     spec = _spec(EVERY_STEP)
     approved = _approved(spec, ["0", "1"])
     dumped = spec.model_dump(mode="json", exclude_none=True)
-    check_dispatched_plan(approved, chip_id="chip-1", backend_name="fake", spec=dumped)
+    check_dispatched_plan(approved, chip_id="chip-1", backend_name="qubex_emulator", spec=dumped)
     with pytest.raises(PlanApprovalMismatch, match="spec"):
         check_dispatched_plan(
-            approved, chip_id="chip-1", backend_name="fake", spec={**dumped, "tags": ["x"]}
+            approved,
+            chip_id="chip-1",
+            backend_name="qubex_emulator",
+            spec={**dumped, "tags": ["x"]},
         )
     with pytest.raises(PlanApprovalMismatch, match="backend_name"):
         check_dispatched_plan(approved, chip_id="chip-1", backend_name="qubex", spec=dumped)
     tampered = approved.model_copy(update={"review": {**approved.review, "target_qids": ["9"]}})
     with pytest.raises(PlanApprovalMismatch, match="review digest"):
-        check_dispatched_plan(tampered, chip_id="chip-1", backend_name="fake", spec=dumped)
+        check_dispatched_plan(
+            tampered, chip_id="chip-1", backend_name="qubex_emulator", spec=dumped
+        )
 
 
 @pytest.mark.parametrize(("approved", "observed"), [(False, 0), (True, 1), (0, False)])
@@ -206,7 +213,9 @@ def test_a_dispatched_spec_with_a_boolean_for_a_number_is_refused() -> None:
     swapped = {**dumped, "default_run_parameters": {"shots": True}}
     assert swapped == dumped  # equal as Python values
     with pytest.raises(PlanApprovalMismatch, match="spec"):
-        check_dispatched_plan(approved, chip_id="chip-1", backend_name="fake", spec=swapped)
+        check_dispatched_plan(
+            approved, chip_id="chip-1", backend_name="qubex_emulator", spec=swapped
+        )
 
 
 def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwargs: Any) -> Any:
@@ -215,7 +224,7 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwarg
     monkeypatch.setattr(
         pipeline_flow,
         "resolve_calib_context",
-        MagicMock(return_value=SimpleNamespace(backend_name="fake", project_id="p")),
+        MagicMock(return_value=SimpleNamespace(backend_name="qubex_emulator", project_id="p")),
     )
 
     def settings(context: Any, **fields: Any) -> dict[str, Any]:
@@ -273,7 +282,9 @@ def _transform_plan(qids: list[str]) -> ApprovedPlanCheck:
     spec = CalibrationPipelineSpec.model_validate(
         {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
     )
-    review = review_content(chip_id="chip-1", backend_name="fake", spec=spec, target_qids=qids)
+    review = review_content(
+        chip_id="chip-1", backend_name="qubex_emulator", spec=spec, target_qids=qids
+    )
     return ApprovedPlanCheck(
         ApprovedPipelinePlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
     )

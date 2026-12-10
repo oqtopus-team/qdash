@@ -512,7 +512,10 @@ class TestExecute:
         with prefect() as create_flow_run:
             assert _execute(test_client, plan, digest=other).status_code == 409
             assert _execute(test_client, plan, key="k2", chip_id=OTHER_CHIP).status_code == 422
-            assert _execute(test_client, plan, key="k3", backend_name="fake").status_code == 422
+            assert (
+                _execute(test_client, plan, key="k3", backend_name="qubex_emulator").status_code
+                == 422
+            )
             assert _execute(test_client, plan, key="k4", digest="abc").status_code == 422
         create_flow_run.assert_not_awaited()
         assert RunDocument.find({"status": "dispatched"}).count() == 0

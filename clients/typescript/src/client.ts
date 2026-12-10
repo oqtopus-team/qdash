@@ -889,7 +889,7 @@ export class QDashClient {
     return this.get(`/flows/${pathPart(name)}`);
   }
 
-  /** List flow templates, optionally only those written for one backend (e.g. "fake"). */
+  /** List flow templates, optionally only those written for one backend (e.g. "qubex_emulator"). */
   async listFlowTemplates(backend?: string): Promise<FlowTemplate[]> {
     return this.get("/flows/templates", query({ backend }));
   }

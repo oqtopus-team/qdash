@@ -18,19 +18,19 @@ const api = vi.hoisted(() => ({
   requests: [] as { project: string | null; url: string }[],
 }));
 
-const FAKE_SOURCES = {
+const EMULATOR_SOURCES = {
   available: true,
   sources: [],
-  deployment_backend: "fake",
+  deployment_backend: "qubex_emulator",
   presets: [
     {
-      preset_id: "fake",
-      name: "Virtual fake device",
+      preset_id: "qubex_emulator",
+      name: "Virtual Qubex emulator device",
       description: "",
       topology_id: "square-lattice-mux-64",
       n_qubits: 64,
       mux_count: 16,
-      workflow_template_id: "fake_calibration",
+      workflow_template_id: "qubex_emulator_calibration",
     },
   ],
 };
@@ -41,7 +41,7 @@ const FAKE_SOURCES = {
  */
 function answer(project: string | null, url: string): unknown {
   if (url === "/chips") return { chips: [{ chip_id: "chip-a", size: 64 }] };
-  if (url === "/chips/config-sources") return FAKE_SOURCES;
+  if (url === "/chips/config-sources") return EMULATOR_SOURCES;
   if (url === "/flows/first_calibration") return { name: "first_calibration", chip_id: "chip-a" };
   if (url === "/executions/20261105-001") {
     return project === "project-1"

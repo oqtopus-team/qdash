@@ -5,20 +5,26 @@ non-Qubex backend never imports ``qubex``. Every runtime entry point that reads
 ``BaseTask.registry[backend]`` calls ``ensure_backend_tasks_loaded(backend)`` first, which
 registers the tasks of the backend's task sources in this order:
 
-1. The backend's own tasks: the built-in fake tasks for ``fake``, and the
-   ``qdash.calibtasks`` entry points named after the backend that the distribution
-   providing the backend's ``qdash.backends`` entry point declares. The default workspace
-   plugin ``qdash-qubex`` provides the ``qubex`` backend and its tasks this way.
+1. The backend's own tasks: the ``qdash.calibtasks`` entry points named after the backend
+   that the distribution providing the backend's ``qdash.backends`` entry point declares.
+   QDash core builds in no task package; the workspace plugins ``qdash-qubex`` and
+   ``qdash-qubex-emulator`` provide the ``qubex`` and ``qubex_emulator`` backends and their
+   tasks this way.
 2. The ``task_modules`` of the backend's ``backend.yaml`` entry, in the listed order.
 3. The other ``qdash.calibtasks`` entry points named after the backend, so a pip-installed
    plugin provides tasks without a ``backend.yaml`` change.
 4. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories.
 
 A later source replaces a task of the same backend and name from an earlier one, so a site's
-local directory always wins over a plugin, and a plugin over the backend's own task. ``fake``
-first loads ``qubex`` completely, a no-op when it is already loaded, then its own sources, and
-then routes the configured qubex tasks to the fake backend. The fake backend therefore borrows
-a replacement of a qubex task, and the registry is the same whichever backend loads first.
+local directory always wins over a plugin, and a plugin over the backend's own task.
+
+After every source has loaded, each of the backend's own task modules that defines a callable
+``on_tasks_loaded(backend: str) -> None`` is called with the backend name, in declaration
+order. A backend that borrows another backend's tasks does it there: ``qubex_emulator``
+loads ``qubex`` completely, a no-op when it is already loaded, and routes the configured
+``qubex`` tasks to itself, so it borrows a replacement of a ``qubex`` task and the registry is
+the same whichever backend loads first. ``TASK_LOAD_LOCK`` is re-entrant, so a hook may call
+``ensure_backend_tasks_loaded`` for another backend.
 
 Each ``task_modules`` module and entry point module, with its loaded submodules, registers
 again the tasks it defines after its import, so the declared order holds even when an earlier
@@ -51,15 +57,7 @@ if TYPE_CHECKING:
 
 ENTRY_POINT_GROUP: Final = "qdash.calibtasks"
 _BACKEND_ENTRY_POINT_GROUP: Final = "qdash.backends"
-
-_BUILTIN_TASK_PACKAGES: dict[str, tuple[str, ...]] = {
-    "fake": ("qdash.workflow.calibtasks.fake",),
-}
-# Backends a backend loads completely, through ensure_backend_tasks_loaded, before its own
-# sources: the fake backend borrows the qubex tasks.
-_PREREQUISITE_BACKENDS: dict[str, tuple[str, ...]] = {
-    "fake": ("qubex",),
-}
+_TASKS_LOADED_HOOK: Final = "on_tasks_loaded"
 
 _loaded_backends: set[str] = set()
 
@@ -227,11 +225,19 @@ def _import_plugin_modules(modules: list[_TaskModule]) -> None:
         raise
 
 
+def _run_tasks_loaded_hooks(backend: str, own_modules: list[_TaskModule]) -> None:
+    """Call ``on_tasks_loaded(backend)`` of each own task module that defines it."""
+    for item in own_modules:
+        hook = getattr(sys.modules.get(item.module), _TASKS_LOADED_HOOK, None)
+        if callable(hook):
+            hook(backend)
+
+
 def ensure_backend_tasks_loaded(backend: str) -> None:
-    """Register the built-in, plugin, and custom tasks of ``backend`` once per process.
+    """Register the own, plugin, and custom tasks of ``backend`` once per process.
 
     Concurrent callers wait for the first one, and a backend counts as loaded only after every
-    task source and the fake routing have finished.
+    task source and every ``on_tasks_loaded`` hook have finished.
     """
     if backend in _loaded_backends:
         return
@@ -241,17 +247,8 @@ def ensure_backend_tasks_loaded(backend: str) -> None:
         # Validate every entry before importing anything, so a typo fails without side effects.
         own_modules, entry_point_modules = _entry_point_task_modules(backend)
         plugin_modules = [*_configured_task_modules(backend), *entry_point_modules]
-        # A prerequisite that is already loaded is left as it is, so its local overrides keep
-        # winning whichever backend loads first. TASK_LOAD_LOCK is re-entrant.
-        for prerequisite in _PREREQUISITE_BACKENDS.get(backend, ()):
-            ensure_backend_tasks_loaded(prerequisite)
-        for package in _BUILTIN_TASK_PACKAGES.get(backend, ()):
-            importlib.import_module(package)
         _import_plugin_modules(own_modules)
         _import_plugin_modules(plugin_modules)
         load_custom_tasks(backends=frozenset({backend}))
-        if backend == "fake":
-            from qdash.workflow.calibtasks.fake import route_qubex_tasks_to_fake_backend
-
-            route_qubex_tasks_to_fake_backend()
+        _run_tasks_loaded_hooks(backend, own_modules)
         _loaded_backends.add(backend)

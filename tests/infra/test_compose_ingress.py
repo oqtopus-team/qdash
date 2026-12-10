@@ -31,7 +31,7 @@ UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
 # deployment adds with the MongoDB release it runs now.
 LEGACY_ENV = """\
 ENV="dev-fake"
-DEFAULT_BACKEND="fake"
+DEFAULT_BACKEND="qubex_emulator"
 MONGO_PORT=27017
 MONGO_EXPRESS_PORT=8081
 POSTGRES_PORT=5432
@@ -312,7 +312,7 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
     assert {"caddy", "agent-runtime", "prefect-server", "mongo"} <= started
     assert "api" not in started
     assert commands("dev-local-down")[-1] == f"{overlay} down"
-    for name in ("deploy", "deploy-local", "deploy-local-fake"):
+    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
         assert all("compose.dev-local.yaml" not in command for command in commands(name))
 
 

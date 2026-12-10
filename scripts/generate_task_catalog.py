@@ -1,7 +1,8 @@
 """Generate the API's built-in task catalog manifest from the built-in task sources.
 
-The sources are the backend directories of ``src/qdash/workflow/calibtasks/`` and the task
-packages of the default workspace plugins, such as ``qdash_qubex.tasks``. They are parsed
+The sources are the task packages of the default workspace plugins, such as
+``qdash_qubex.tasks`` and ``qdash_qubex_emulator.tasks``, and any backend directory of
+``src/qdash/workflow/calibtasks/``. They are parsed
 statically, never imported. The API serves built-in task metadata from the written manifest,
 so it never reads these sources at runtime.
 """

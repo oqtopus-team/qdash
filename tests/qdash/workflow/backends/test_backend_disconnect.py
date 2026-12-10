@@ -4,13 +4,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.backends.fake import FakeBackend
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 
-@pytest.mark.parametrize("backend_type", [FakeBackend, QubexBackend])
+@pytest.mark.parametrize("backend_type", [QubexEmulatorBackend, QubexBackend])
 def test_disconnect_is_safe_without_an_experiment(
-    backend_type: type[FakeBackend | QubexBackend],
+    backend_type: type[QubexEmulatorBackend | QubexBackend],
 ) -> None:
     backend = backend_type({})
 
@@ -19,9 +19,9 @@ def test_disconnect_is_safe_without_an_experiment(
     assert not backend.is_connected
 
 
-@pytest.mark.parametrize("backend_type", [FakeBackend, QubexBackend])
+@pytest.mark.parametrize("backend_type", [QubexEmulatorBackend, QubexBackend])
 def test_disconnect_releases_experiment_once(
-    backend_type: type[FakeBackend | QubexBackend],
+    backend_type: type[QubexEmulatorBackend | QubexBackend],
 ) -> None:
     backend = backend_type({})
     experiment = MagicMock()

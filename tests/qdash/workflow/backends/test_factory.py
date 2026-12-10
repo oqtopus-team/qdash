@@ -41,16 +41,16 @@ def _config(
 
 
 def test_session_config_carries_execution_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = _config("fake", muxes=[3], configuration_mode="ge-ef-cr")
+    config = _config("qubex_emulator", muxes=[3], configuration_mode="ge-ef-cr")
     backend = MagicMock()
-    backend.name = "fake"
+    backend.name = "qubex_emulator"
     factory = MagicMock(return_value=backend)
     monkeypatch.setattr(FACTORY, factory)
 
     assert create_backend_for_execution(config, "manager-1") is backend
 
     kwargs = factory.call_args.kwargs
-    assert kwargs["backend"] == "fake"
+    assert kwargs["backend"] == "qubex_emulator"
     assert kwargs["mux_mapping"] is config.mux_mapping
     session = kwargs["config"]
     assert session["task_type"] == "qubit"
@@ -65,7 +65,7 @@ def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.Monkey
     factory = MagicMock(return_value=MagicMock(name="backend"))
     monkeypatch.setattr(FACTORY, factory)
 
-    create_backend_for_execution(_config("fake"), "manager-1")
+    create_backend_for_execution(_config("qubex_emulator"), "manager-1")
 
     session = factory.call_args.kwargs["config"]
     assert "muxes" not in session

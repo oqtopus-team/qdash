@@ -345,7 +345,7 @@ class RawFlowClient:
         Parameters
         ----------
         backend : typing.Optional[str]
-            Only templates written for this backend, e.g. qubex or fake
+            Only templates written for this backend, e.g. qubex or qubex_emulator
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1928,7 +1928,7 @@ class AsyncRawFlowClient:
         Parameters
         ----------
         backend : typing.Optional[str]
-            Only templates written for this backend, e.g. qubex or fake
+            Only templates written for this backend, e.g. qubex or qubex_emulator
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.

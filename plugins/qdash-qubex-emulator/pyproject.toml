@@ -1,0 +1,94 @@
+[project]
+name = "qdash-qubex-emulator"
+version = "0.1.0"
+description = "QDash backend that runs the Qubex calibration tasks on a Qubex-compatible simulator"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.13"
+# The base install holds only what the API imports: the backend manifest and the virtual device
+# (qdash_qubex_emulator.device), both pure Python. The plugin runs inside a QDash process, which
+# provides the qdash package these modules import. The simulator behind the backend adapter
+# imports the qubex library and its simulation packages, which the backend extra installs.
+dependencies = [
+    "qdash-plugin-sdk",
+    "qdash-qubex",
+    "typing-extensions>=4.12.0",
+]
+
+[project.optional-dependencies]
+backend = ["qdash-qubex[backend]"]
+
+[project.entry-points."qdash.manifests"]
+qubex_emulator = "qdash_qubex_emulator.manifest:MANIFEST"
+
+[project.entry-points."qdash.backends"]
+qubex_emulator = "qdash_qubex_emulator.backend:QubexEmulatorBackend"
+
+[project.entry-points."qdash.calibtasks"]
+qubex_emulator = "qdash_qubex_emulator.tasks"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_qubex_emulator"]
+
+# Lint with the QDash settings; tests follow the same relaxations as the root tests/.
+[tool.ruff]
+extend = "../../pyproject.toml"
+src = [
+    "src",
+    "../qdash-qubex/src",
+    "../../sdks/plugin-python/src",
+    "../../src",
+    "../../sdks/python/src",
+]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["ANN", "S101", "S106", "S108", "T201", "RUF002"]
+
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic_core.*",
+    "ignore:.*model_fields.*:DeprecationWarning",
+]
+
+# `uv run --project ../.. ty check src tests` from this directory type checks the plugin
+# against the QDash server, the qdash-qubex plugin, and the plugin SDK in this checkout
+# (`task ci-typecheck` runs it).
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = [
+    "src",
+    "../qdash-qubex/src",
+    "../../sdks/plugin-python/src",
+    "../../src",
+    "../../sdks/python/src",
+    "../../clients/python/src",
+]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+# The simulator mirrors the dynamic Qubex Experiment API with mixins and duck-typed results,
+# so it is excluded from type checking, as it was in QDash's own tree.
+[tool.ty.src]
+exclude = ["src/qdash_qubex_emulator/backend/simulator"]
+
+# Calibration tasks narrow the BaseTask class-level specs and backend parameter types in
+# subclasses by design (an intentional Liskov violation), as QDash's own calibtasks do.
+[[tool.ty.overrides]]
+include = ["src/qdash_qubex_emulator/tasks/**", "tests/tasks/**"]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"
+incompatible-method-override = "ignore"

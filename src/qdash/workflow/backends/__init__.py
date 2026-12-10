@@ -22,26 +22,27 @@ BaseBackend (``qdash.plugin_sdk``)
     - create_params_updater(): Return the writer for backend params files
     - save_note() / update_note(): Save or update the calibration note
 
-FakeBackend (``backends/fake/``)
-    Simulation backend for testing without real hardware.
-    Runs Qubex task classes against the ``FakeExperiment`` simulator in ``fake_qubex/``.
-
 QubexBackend (``qdash_qubex.backend``)
     Real hardware backend using the qubex library, shipped by the default workspace
     plugin ``plugins/qdash-qubex`` and registered through its ``qdash.backends``
     entry point. Importing the package does not import qubex; constructing the
     backend does.
 
+QubexEmulatorBackend (``qdash_qubex_emulator.backend``)
+    Simulation backend for testing without real hardware, shipped by the workspace
+    plugin ``plugins/qdash-qubex-emulator`` as the ``qubex_emulator`` backend. It
+    runs Qubex task classes against the ``QubexEmulatorExperiment`` simulator.
+
 create_backend
     Factory function to create backends by name.
 
 register_backend / available_backends / backend_class (``backends/registry.py``)
-    Contract-validated registry. A backend comes from the built-in ``fake``
-    adapter, a ``qdash.backends`` entry point of an installed package (such as
-    ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/backend.yaml``. An explicit
-    ``adapter`` replaces the other two; a ``backend.yaml`` entry for a backend
-    an entry point already provides may omit it. In process,
-    ``register_backend()`` enables a backend under any non-built-in name.
+    Contract-validated registry; QDash core builds in no backend. A backend comes
+    from a ``qdash.backends`` entry point of an installed package (such as
+    ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/backend.yaml``.
+    An explicit ``adapter`` replaces an entry point; a ``backend.yaml`` entry for a
+    backend an entry point already provides may omit it. In process,
+    ``register_backend()`` enables a backend under any name.
     ``backend_class()`` returns the class whose class-level hooks describe a
     backend name without building it.
 
@@ -79,7 +80,7 @@ Usage Example
 -------------
 >>> from qdash.workflow.backends import create_backend
 >>> backend = create_backend(
-...     backend="qubex",  # or "fake" for testing
+...     backend="qubex",  # or "qubex_emulator" for testing
 ...     config={
 ...         "username": "alice",
 ...         "chip_id": "64Qv3",
@@ -95,8 +96,8 @@ Adding a New Backend
 1. Implement the ``BaseBackend`` interface in an importable module and override
    the hooks it needs. Its constructor (or a factory function) takes the session
    config mapping.
-2. Enable it under its name in ``config/app/backend.yaml``, the same way the
-   built-in backends are declared; no packaging or change to QDash is needed::
+2. Enable it under its name in ``config/app/backend.yaml``; no packaging or
+   change to QDash is needed::
 
        backends:
          my_backend:
@@ -114,7 +115,6 @@ Adding a New Backend
 """
 
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.backends.registry import (
     BackendFactory,
     BackendRegistrationError,
@@ -126,11 +126,11 @@ from qdash.workflow.backends.registry import (
 __all__ = [
     "BackendFactory",
     "BackendRegistrationError",
-    "FakeBackend",
     "available_backends",
     "backend_class",
     "create_backend",
     "register_backend",
 ]
 
-# QubexBackend is not exported here; import it from qdash_qubex.backend.
+# Plugin backends are not exported here; import QubexBackend from qdash_qubex.backend and
+# QubexEmulatorBackend from qdash_qubex_emulator.backend.

@@ -27,7 +27,7 @@ from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
 )
 
 
-def _runner(backend_name: str = "fake", **config: Any) -> ExecutionRunner:
+def _runner(backend_name: str = "qubex_emulator", **config: Any) -> ExecutionRunner:
     return ExecutionRunner(
         CalibConfig(
             username="alice",

@@ -153,7 +153,7 @@ def test_json_mode_never_prompts_on_a_terminal(harness, tmp_path):
 def test_init_non_interactive_never_prompts_on_a_terminal(harness, tmp_path, flag):
     harness.is_tty = True
     # Answers on stdin that a prompt would consume and turn into another backend.
-    harness.input = "lab\nfake\n"
+    harness.input = "lab\nqubex_emulator\n"
     assert harness("init", flag, str(tmp_path / "site")) == 0
     env = parse_env((tmp_path / "site" / ".env").read_text())
     assert env["DEFAULT_BACKEND"] == "qubex"

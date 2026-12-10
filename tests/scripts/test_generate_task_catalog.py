@@ -86,7 +86,7 @@ def _packaged_catalog() -> dict[str, dict[str, Any]]:
     """Packaged catalog entries keyed by task name; fake entries fill qubex gaps."""
     backends = load_builtin_task_catalog()["backends"]
     entries: dict[str, dict[str, Any]] = {}
-    for backend in ("fake", "qubex"):
+    for backend in ("qubex_emulator", "qubex"):
         entries.update({str(task["name"]): task for task in backends[backend]})
     return entries
 
@@ -162,7 +162,7 @@ def test_tasks_used_by_templates_and_skills_are_documented() -> None:
         "CheckGEFRelaxation",
         "CheckCrossResonance",
         "ZX90InterleavedRandomizedBenchmarking",
-        "FakeBringUp",
+        "QubexEmulatorBringUp",
     } <= used
     undocumented = sorted(name for name in used if not catalog[name].get("documentation"))
     assert undocumented == []
