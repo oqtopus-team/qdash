@@ -12,7 +12,6 @@ from qdash.api.lib import backend_manifest
 from qdash.api.lib.backend_manifest import (
     FAKE,
     MANIFEST_ENTRY_POINT_GROUP,
-    QUBEX,
     BackendManifest,
     clear_backend_manifest_cache,
     get_backend_manifest,
@@ -20,6 +19,7 @@ from qdash.api.lib.backend_manifest import (
     register_backend_manifest,
 )
 from qdash.common.mux_mapping import MuxMapping
+from qdash_qubex.manifest import MANIFEST as QUBEX
 
 # MUX 0 lists its qubits out of Qubex's slot order.
 _REORDERED = MuxMapping.from_groups({0: ["1", "0", "2", "3"]})
@@ -38,14 +38,25 @@ def test_qubex_keeps_its_file_tree_session_and_mux_rules() -> None:
     assert manifest.config_tree
     assert manifest.parameter_yaml_sync
     assert manifest.session_readout_duration
-    assert manifest.source_dependencies == ("qubex", "qubecalib")
+    assert manifest.source_dependencies == ("qdash_qubex", "qubex", "qubecalib")
     assert manifest.display_name == "Qubex"
     assert manifest.validate_mux_mapping(_REORDERED)
+
+
+def test_qubex_manifest_is_published_by_the_qdash_qubex_entry_point() -> None:
+    entry_point = backend_manifest._entry_points_by_name()["qubex"]
+
+    assert entry_point.value == "qdash_qubex.manifest:MANIFEST"
+    assert entry_point.dist is not None
+    assert entry_point.dist.name == "qdash-qubex"
+    assert list_registered_backend_manifests()["qubex"] is QUBEX
 
 
 def test_fake_reads_the_tree_but_never_writes_back_or_rejects_layouts() -> None:
     manifest = get_backend_manifest("fake")
 
+    assert manifest is FAKE
+    assert manifest.source_dependencies == ("qdash_qubex", "qubex", "qubecalib")
     assert manifest.config_tree
     assert not manifest.parameter_yaml_sync
     assert manifest.session_readout_duration
@@ -70,8 +81,8 @@ def test_unknown_backend_is_database_only(monkeypatch: pytest.MonkeyPatch) -> No
 
 @pytest.mark.parametrize("backend", ["qubex", "fake"])
 def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str) -> None:
-    from qdash.backends.qubex.paths import resolve_qubex_config_dir
     from qdash.workflow.backends.registry import backend_class
+    from qdash_qubex.config.paths import resolve_qubex_config_dir
 
     manifest = get_backend_manifest(backend)
 
@@ -119,7 +130,7 @@ def test_entry_point_publishes_a_manifest_instance(monkeypatch: pytest.MonkeyPat
     _publish(monkeypatch, ("my_lab", "MANIFEST", _LAB))
 
     assert get_backend_manifest("my_lab") is _LAB
-    assert list_registered_backend_manifests() == {"qubex": QUBEX, "fake": FAKE, "my_lab": _LAB}
+    assert list_registered_backend_manifests() == {"fake": FAKE, "my_lab": _LAB}
 
 
 def test_entry_point_publishes_a_manifest_factory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -183,10 +194,10 @@ def test_two_entry_points_may_not_claim_one_backend(monkeypatch: pytest.MonkeyPa
 
 
 def test_entry_point_may_not_claim_a_built_in_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    _publish(monkeypatch, ("qubex", "MANIFEST", BackendManifest(name="qubex")))
+    _publish(monkeypatch, ("fake", "MANIFEST", BackendManifest(name="fake")))
 
-    assert get_backend_manifest("qubex") is QUBEX
-    with pytest.raises(ValueError, match="'qubex' is built in"):
+    assert get_backend_manifest("fake") is FAKE
+    with pytest.raises(ValueError, match="'fake' is built in"):
         list_registered_backend_manifests()
 
 
@@ -242,8 +253,8 @@ def test_custom_resolvers_locate_a_plugin_config_tree(tmp_path: Path) -> None:
     assert manifest.wiring_path("chip-1") == tmp_path / "chip-1/wiring.yaml"
 
 
-def test_built_in_tree_backends_resolve_the_qubex_config_tree() -> None:
-    from qdash.backends.qubex.paths import resolve_qubex_config_dir
+def test_tree_backends_resolve_the_qubex_config_tree() -> None:
+    from qdash_qubex.config.paths import resolve_qubex_config_dir
 
     assert QUBEX.config_tree_base() == resolve_qubex_config_dir()
     assert FAKE.config_tree_base() == resolve_qubex_config_dir()

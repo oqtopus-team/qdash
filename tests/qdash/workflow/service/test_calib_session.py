@@ -1203,7 +1203,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
 
 @pytest.fixture
 def pipeline_wiring(tmp_path, monkeypatch):
-    from qdash.backends.qubex import paths as qubex_paths
+    from qdash_qubex.config import paths as qubex_paths
 
     path = tmp_path / "chip-1" / "config" / "wiring.yaml"
     path.parent.mkdir(parents=True)

@@ -18,8 +18,8 @@ from qdash.workflow.backends.fake.faults import (
     load_fault,
     raise_validation_fault,
 )
-from qdash.workflow.backends.qubex.paths import QubexPaths
 from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash_qubex.config.paths import QubexPaths
 
 if TYPE_CHECKING:
     from pathlib import Path

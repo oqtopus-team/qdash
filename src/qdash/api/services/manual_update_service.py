@@ -27,8 +27,6 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateResponse,
 )
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
-from qdash.backends.qubex.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
-from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.domain.qubit import qid_to_label
@@ -50,6 +48,8 @@ from qdash.repository.task_result_history import (
     TaskResultHistoryRecord,
 )
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
+from qdash_qubex.config.paths import QUBEX_CONFIG_BASE
 
 logger = logging.getLogger(__name__)
 

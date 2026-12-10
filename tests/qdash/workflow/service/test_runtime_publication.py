@@ -8,13 +8,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     merge_task_result_calib_data_before_push,
     sync_backend_params_before_push,
 )
 from qdash.workflow.service.github import GitHubPushConfig
+from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
 from tests.qdash.workflow.service.test_calib_session import MockExecutionRecord
 
 
@@ -116,7 +116,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
+        "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -168,7 +168,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash.backends.qubex.params_updater.ConfigLoader.load_workflow",
+        "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

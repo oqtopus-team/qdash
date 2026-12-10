@@ -1,7 +1,9 @@
 """Build the task catalog from task sources.
 
-``scripts/generate_task_catalog.py`` writes the catalog of the built-in sources to
-``builtin_task_catalog.json`` (see ``manifest``). The catalog is a JSON object
+``scripts/generate_task_catalog.py`` writes the catalog of the built-in sources, the backend
+directories of ``src/qdash/workflow/calibtasks/`` and the bundled task packages of the default
+workspace plugins (``plugins.BUNDLED_TASK_MODULES``), to ``builtin_task_catalog.json`` (see
+``manifest``). The catalog is a JSON object
 ``{"version": 1, "backends": {<backend>: [<task>, ...]}}`` where each task is a ``TaskInfo`` dump without the runtime-only ``category`` and
 ``enabled`` fields, sorted by name. ``render_task_catalog`` serializes it with
 sorted keys, so the same sources always produce the same bytes.
@@ -17,7 +19,7 @@ from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalo
 from qdash.common.config.backend import get_tasks
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
     from qdash.api.schemas.task_file import TaskInfo
@@ -34,28 +36,41 @@ class TaskCatalogError(RuntimeError):
     """Task sources cannot be published as a complete catalog."""
 
 
-def build_task_catalog(base_path: Path) -> TaskCatalog:
+def build_task_catalog(base_path: Path, packages: Mapping[str, Path] | None = None) -> TaskCatalog:
     """Return deterministic task metadata for every backend under ``base_path``.
 
-    Backend directories whose names start with ``_`` are skipped. Nothing is
+    Backend directories whose names start with ``_`` are skipped. ``packages`` maps a
+    backend name to a task package directory outside ``base_path``, such as a bundled
+    plugin's ``qdash_qubex/tasks``, whose tasks are listed under that backend. Nothing is
     imported from the task sources.
 
     Raises
     ------
     TaskCatalogError
-        If a task documentation declaration is not literal, the fake backend
-        lists a task no qubex source defines, or a run parameter default could
-        not be resolved statically.
+        If a backend has both a directory under ``base_path`` and a package, a task
+        documentation declaration is not literal, the fake backend lists a task no
+        qubex source defines, or a run parameter default could not be resolved
+        statically.
 
     """
     collector = task_constant_collector(base_path)
+    sources = [
+        (backend_path.name, base_path, backend_path)
+        for backend_path in sorted(base_path.iterdir())
+        if backend_path.is_dir() and not backend_path.name.startswith("_")
+    ]
+    for backend, package_path in sorted((packages or {}).items()):
+        if any(name == backend for name, _, _ in sources):
+            raise TaskCatalogError(
+                f"Backend {backend!r} has both a directory under {base_path} and the task "
+                f"package {package_path}"
+            )
+        sources.append((backend, package_path, package_path))
     discovered: dict[str, dict[str, TaskInfo]] = {}
     documentation_errors: list[str] = []
-    for backend_path in sorted(base_path.iterdir()):
-        if not backend_path.is_dir() or backend_path.name.startswith("_"):
-            continue
-        discovery = discover_tasks(base_path, backend_path, collector)
-        discovered[backend_path.name] = select_tasks_by_name(discovery.tasks)
+    for backend, root, backend_path in sorted(sources):
+        discovery = discover_tasks(root, backend_path, collector)
+        discovered[backend] = select_tasks_by_name(discovery.tasks)
         documentation_errors.extend(
             error for error in discovery.documentation_errors if error not in documentation_errors
         )

@@ -26,19 +26,19 @@ FakeBackend (``backends/fake/``)
     Simulation backend for testing without real hardware.
     Runs Qubex task classes against the ``FakeExperiment`` simulator in ``fake_qubex/``.
 
-QubexBackend (``backends/qubex/``)
-    Real hardware backend using the qubex library.
-    Not exported here; import it directly:
-    ``from qdash.workflow.backends.qubex import QubexBackend``.
-    Importing the package does not import qubex; constructing the backend does.
+QubexBackend (``qdash_qubex.backend``)
+    Real hardware backend using the qubex library, shipped by the default workspace
+    plugin ``plugins/qdash-qubex`` and registered through its ``qdash.backends``
+    entry point. Importing the package does not import qubex; constructing the
+    backend does.
 
 create_backend
     Factory function to create backends by name.
 
 register_backend / available_backends / backend_class (``backends/registry.py``)
-    Contract-validated registry. A backend comes from the built-in ``qubex``
-    and ``fake`` adapters, a ``qdash.backends`` entry point of an installed
-    package, or an ``adapter`` in ``config/app/backend.yaml``. An explicit
+    Contract-validated registry. A backend comes from the built-in ``fake``
+    adapter, a ``qdash.backends`` entry point of an installed package (such as
+    ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/backend.yaml``. An explicit
     ``adapter`` replaces the other two; a ``backend.yaml`` entry for a backend
     an entry point already provides may omit it. In process,
     ``register_backend()`` enables a backend under any non-built-in name.
@@ -99,8 +99,6 @@ Adding a New Backend
    built-in backends are declared; no packaging or change to QDash is needed::
 
        backends:
-         qubex:
-           adapter: "qdash.workflow.backends.qubex:QubexBackend"
          my_backend:
            adapter: "my_lab.backend:MyBackend"
 
@@ -135,4 +133,4 @@ __all__ = [
     "register_backend",
 ]
 
-# QubexBackend is not exported here; import it from qdash.workflow.backends.qubex.
+# QubexBackend is not exported here; import it from qdash_qubex.backend.

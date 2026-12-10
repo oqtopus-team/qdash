@@ -58,7 +58,7 @@ Generated folders and files are in bold; never edit them by hand.
 | API | `src/qdash/api/` | FastAPI routers, services, schemas, middleware |
 | Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and its MongoDB pull step, system flow registration, scheduler, task execution (`engine/`), calibration tasks (`calibtasks/`), and backends (`backends/`) |
 | Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
-| Backend support | `src/qdash/backends/` | Backend-specific rules that the API and the workflow share, such as Qubex config paths, params YAML persistence, MUX layout, and units. Never imports the backend library, the API, or the workflow; `qdash.common` never imports it |
+| Qubex plugin | `plugins/qdash-qubex/` | `qdash-qubex`, the default workspace plugin: the `qubex` backend manifest, configuration tree rules, params YAML persistence, MUX layout, and units (`qdash_qubex.manifest`, `config`, `units`, which the API imports and which never import Qubex, the API, or the workflow), plus `QubexBackend` and the Qubex tasks (`backend`, `tasks`). `qdash.common` never imports it |
 | Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
 | Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
 | TypeScript client | `clients/typescript/` | Independently published client for existing applications |
@@ -87,7 +87,7 @@ task generate
 Host-side development and Docker containers see different absolute paths. Use the shared runtime
 path helpers in `src/qdash/common/config/path_resolver.py` instead of adding local path fallbacks
 inside individual services. The Qubex configuration tree resolves through
-`resolve_qubex_config_dir()` in `src/qdash/backends/qubex/paths.py`.
+`resolve_qubex_config_dir()` in `plugins/qdash-qubex/src/qdash_qubex/config/paths.py`.
 
 Important mounted paths:
 
@@ -96,6 +96,8 @@ Important mounted paths:
 - `sdks/python/src/qdash/calibration` ↔ `/app/sdk/qdash/calibration` in the API, deployment
   service, and worker. `/app/sdk` is on `PYTHONPATH`, so `qdash.calibration` resolves through the
   `qdash` namespace package without a mount point inside `src/qdash`
+- `plugins/qdash-qubex/src/qdash_qubex` ↔ `/app/plugins/qdash-qubex/src/qdash_qubex` in the API
+  and worker, the path the editable install of `qdash-qubex` in the image points to
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
 - `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as

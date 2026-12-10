@@ -33,7 +33,7 @@ chip-1:
 
 @pytest.fixture
 def config_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    monkeypatch.setattr("qdash.backends.qubex.paths.resolve_qubex_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("qdash_qubex.config.paths.resolve_qubex_config_dir", lambda: tmp_path)
     return tmp_path
 
 
@@ -60,7 +60,7 @@ def test_db_only_backend_reads_no_wiring(monkeypatch: pytest.MonkeyPatch) -> Non
     def no_tree() -> Path:
         raise AssertionError("a database-only backend must not read wiring.yaml")
 
-    monkeypatch.setattr("qdash.backends.qubex.paths.resolve_qubex_config_dir", no_tree)
+    monkeypatch.setattr("qdash_qubex.config.paths.resolve_qubex_config_dir", no_tree)
     monkeypatch.setattr(manual_round_checks, "load_wiring_entries", no_tree)
     assert needs_wiring(MAPPING)
 

@@ -13,13 +13,12 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
-from qdash.backends.qubex.paths import qubex_wiring_path
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.plugin_sdk import BaseBackend, BaseTask, ConfigRepositoryLayout, batch_run_stub
 from qdash.workflow.backends import registry
-from qdash.workflow.backends.qubex import QubexBackend
-from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.backends.registry import backend_class, register_backend
+from qdash_qubex.backend import QubexBackend
+from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 SESSION = "qdash.workflow.service._internal.runtime.runtime"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"

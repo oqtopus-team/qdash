@@ -69,11 +69,11 @@ still update and save the Qubex note. It does not make these tasks non-destructi
 
 ## Testing
 
-`tests/qdash/workflow/calibtasks/qubex/test_cr_zx90_controls.py` covers bounds, rejected-fit
+`plugins/qdash-qubex/tests/tasks/test_cr_zx90_controls.py` covers bounds, rejected-fit
 restoration, and freshness with real calibration-note behavior and mocked measurements.
 It does not establish hardware fidelity or safe pulse choices.
 
 ## Implementation files
 
-Under `src/qdash/workflow/calibtasks/qubex/two_qubit/`:
+Under `plugins/qdash-qubex/src/qdash_qubex/tasks/two_qubit/`:
 `cr_controls.py`, `check_cross_resonance.py`, and `create_zx90.py`.

@@ -10,12 +10,13 @@ can drive, and which installed packages the Agent may read.
 
 Manifests come from these sources in increasing precedence:
 
-1. The built-in ``qubex`` and ``fake`` manifests.
+1. The built-in ``fake`` manifest.
 2. ``qdash.manifests`` entry points of installed packages, named after the
    backend, such as ``my_lab = "my_lab.manifest:MANIFEST"``. The entry point
    names a ``BackendManifest`` instance or a callable that returns one without
    arguments. An entry point may not claim a built-in name, and two entry points may not
-   claim the same name.
+   claim the same name. The default workspace plugin ``qdash-qubex`` publishes the
+   ``qubex`` manifest this way.
 3. An in-process :func:`register_backend_manifest` call.
 
 Any other backend, such as a lab adapter enabled in ``backend.yaml`` that publishes no
@@ -32,15 +33,13 @@ from functools import cache
 from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
-from qdash.backends.qubex.mux_mapping import qubex_mux_mapping_errors
-from qdash.backends.qubex.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash.common.config.backend import get_default_backend
 from qdash.plugin_sdk import BackendManifest
+from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 
 __all__ = [
     "FAKE",
     "MANIFEST_ENTRY_POINT_GROUP",
-    "QUBEX",
     "BackendManifest",
     "clear_backend_manifest_cache",
     "get_backend_manifest",
@@ -51,34 +50,17 @@ __all__ = [
 MANIFEST_ENTRY_POINT_GROUP: Final[str] = "qdash.manifests"
 """The entry point group through which an installed package publishes a backend manifest."""
 
-QUBEX = BackendManifest(
-    name="qubex",
-    label="Qubex",
-    config_tree=True,
-    parameter_yaml_sync=True,
-    session_readout_duration=True,
-    source_dependencies=("qubex", "qubecalib"),
-    mux_mapping_validator=qubex_mux_mapping_errors,
-    mux_layout_requirement=(
-        "Qubex requires every qubit to be in a MUX, and MUX N to list qubits "
-        "4N, 4N+1, 4N+2, 4N+3 in this order"
-    ),
-    config_tree_resolver=resolve_qubex_config_dir,
-    wiring_path_resolver=qubex_wiring_path,
-)
 # The fake backend simulates Qubex from the same configuration tree, but its results are
 # never written back to the tree or published, and it drives any MUX layout.
 FAKE = BackendManifest(
     name="fake",
     config_tree=True,
     session_readout_duration=True,
-    source_dependencies=("qubex", "qubecalib"),
+    source_dependencies=("qdash_qubex", "qubex", "qubecalib"),
     config_tree_resolver=resolve_qubex_config_dir,
     wiring_path_resolver=qubex_wiring_path,
 )
-_BUILTIN: Final[dict[str, BackendManifest]] = {
-    manifest.name: manifest for manifest in (QUBEX, FAKE)
-}
+_BUILTIN: Final[dict[str, BackendManifest]] = {FAKE.name: FAKE}
 
 # The rule of ``validate_backend_name`` in ``qdash.workflow.backends.registry``, which the
 # API cannot import.

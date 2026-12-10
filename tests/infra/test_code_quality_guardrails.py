@@ -131,7 +131,7 @@ def test_as_unknown_as_casts_do_not_grow() -> None:
 
 def test_production_source_file_line_limits() -> None:
     """Production modules stay under the line limit or their recorded baseline."""
-    roots = ["src", "ui/src", "packages", "sdks/typescript/src", "agent-runtime/src"]
+    roots = ["src", "plugins", "ui/src", "packages", "sdks/typescript/src", "agent-runtime/src"]
     violations = []
     for path in _iter_sources(roots, frozenset({".py", ".ts", ".tsx"})):
         rel = _relative(path)

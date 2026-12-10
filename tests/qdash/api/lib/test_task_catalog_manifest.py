@@ -18,6 +18,7 @@ from qdash.api.lib.task_catalog import (
     TaskCatalog,
     TaskCatalogFormatError,
     build_task_catalog,
+    bundled_task_directories,
     discover_tasks,
     load_builtin_task_catalog,
     parse_task_catalog,
@@ -36,14 +37,15 @@ pytestmark = pytest.mark.xdist_group("task_catalog_manifest")
 
 ROOT = Path(__file__).resolve().parents[4]
 CALIBTASKS = ROOT / "src/qdash/workflow/calibtasks"
+QUBEX_TASKS = ROOT / "plugins/qdash-qubex/src/qdash_qubex/tasks"
 SCRIPT = ROOT / "scripts/generate_task_catalog.py"
 SORT_ORDERS = (None, "name_only", "file_path", "category")
 
 
 @pytest.fixture(scope="module")
 def live_catalog() -> TaskCatalog:
-    """The catalog a fresh AST scan of the workflow task sources produces."""
-    return build_task_catalog(CALIBTASKS)
+    """The catalog a fresh AST scan of the built-in task sources produces."""
+    return build_task_catalog(CALIBTASKS, bundled_task_directories())
 
 
 @pytest.fixture
@@ -94,7 +96,7 @@ def _dump(
 
 
 def test_checked_in_manifest_matches_the_task_sources(live_catalog: TaskCatalog) -> None:
-    """Fails when calibtasks/ changes without `task generate-task-catalog`."""
+    """Fails when a built-in task source changes without `task generate-task-catalog`."""
     assert BUILTIN_TASK_CATALOG_PATH.read_text(encoding="utf-8") == render_task_catalog(
         live_catalog
     ), "Built-in task catalog is stale; run: task generate-task-catalog"
@@ -111,7 +113,7 @@ def test_generator_check_fails_when_a_task_source_changes(
     monkeypatch.setattr(sys, "argv", check)
     script.main()
 
-    (source / "qubex/drift_probe.py").write_text(
+    (source / "fake/drift_probe.py").write_text(
         'class DriftProbe:\n    name = "DriftProbeTask"\n    task_type = "qubit"\n',
         encoding="utf-8",
     )
@@ -123,7 +125,7 @@ def test_generator_check_fails_when_a_task_source_changes(
     script.main()
     monkeypatch.setattr(sys, "argv", [*check[:-1], "--output", str(output), "--check"])
     script.main()
-    names = {task["name"] for task in json.loads(output.read_text())["backends"]["qubex"]}
+    names = {task["name"] for task in json.loads(output.read_text())["backends"]["fake"]}
     assert "DriftProbeTask" in names
 
 
@@ -206,10 +208,15 @@ def test_builtin_listing_matches_the_previous_generated_catalog_listing(
             ), (sort_order, enabled)
 
 
-def test_builtin_qubex_listing_matches_a_source_scan(no_task_directory: None) -> None:
+def test_builtin_qubex_listing_matches_a_source_scan(
+    no_task_directory: None, tmp_path: Path
+) -> None:
     """For qubex, which inherits nothing, the manifest equals a direct AST scan."""
+    assert bundled_task_directories()["qubex"] == QUBEX_TASKS
+    layout = tmp_path / "calibtasks"
+    shutil.copytree(QUBEX_TASKS, layout / "qubex", ignore=shutil.ignore_patterns("__pycache__"))
     builtin = TaskFileService()
-    scanned = TaskFileService(calibtasks_base_path=CALIBTASKS)
+    scanned = TaskFileService(calibtasks_base_path=layout)
 
     for sort_order in SORT_ORDERS:
         for enabled in (False, True):
@@ -219,7 +226,7 @@ def test_builtin_qubex_listing_matches_a_source_scan(no_task_directory: None) ->
     assert builtin._base_path is None
     assert scanned.documentation_errors == []
     assert builtin.task_names("qubex") == [
-        task.name for task in discover_tasks(CALIBTASKS, CALIBTASKS / "qubex").tasks
+        task.name for task in discover_tasks(QUBEX_TASKS, QUBEX_TASKS).tasks
     ]
 
 

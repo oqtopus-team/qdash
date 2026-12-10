@@ -6,9 +6,9 @@ import importlib
 
 import pytest
 
-from qdash.workflow.calibtasks.qubex import CorrectCaptureDelay
 from qdash.workflow.service.steps import BringUp, ConfigureAll
 from qdash.workflow.service.targets import MuxTargets
+from qdash_qubex.tasks import CorrectCaptureDelay
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,

@@ -1225,8 +1225,8 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.backends.qubex import paths as qubex_paths
     from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash_qubex.config import paths as qubex_paths
 
     wiring = tmp_path / "chip-1" / "config" / "wiring.yaml"
     wiring.parent.mkdir(parents=True)

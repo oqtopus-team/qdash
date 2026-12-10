@@ -232,7 +232,7 @@ def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch
 
 
 def test_batch_capable_tasks_reads_the_task_registry() -> None:
-    import qdash.workflow.calibtasks.qubex  # noqa: F401
+    import qdash_qubex.tasks  # noqa: F401
     from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")

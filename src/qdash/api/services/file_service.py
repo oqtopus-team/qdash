@@ -40,13 +40,13 @@ from qdash.api.schemas.file import (
     SaveFileResponse,
     ValidateFileResponse,
 )
-from qdash.backends.qubex.paths import resolve_qubex_config_dir
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
 )
 from qdash.common.utils.commit_message import format_machine_commit_message
 from qdash.common.utils.datetime import now_iso
+from qdash_qubex.config.paths import resolve_qubex_config_dir
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

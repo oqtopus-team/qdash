@@ -32,10 +32,10 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 def task_source(
     class_name: str, task_name: str, *, base: str = "QubexTask", description: str = "Task."
 ) -> str:
-    module = "qubex" if base == "QubexTask" else "fake"
+    package = "qdash_qubex.tasks" if base == "QubexTask" else "qdash.workflow.calibtasks.fake"
     return textwrap.dedent(
         f"""
-        from qdash.workflow.calibtasks.{module}.base import {base}
+        from {package}.base import {base}
 
 
         class {class_name}({base}):
@@ -188,7 +188,7 @@ def test_modules_can_import_siblings_and_private_helpers(tmp_path: Path) -> None
         backend / "uses_helper.py",
         textwrap.dedent(
             """
-            from qdash.workflow.calibtasks.qubex.base import QubexTask
+            from qdash_qubex.tasks.base import QubexTask
 
             from ._helpers import DEFAULT_NAME
 

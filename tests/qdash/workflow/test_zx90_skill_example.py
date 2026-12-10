@@ -34,21 +34,21 @@ from qubex.experiment.services.calibration_service import CalibrationService
 
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.plugin_sdk import InputParameterModel
-from qdash.workflow.calibtasks.qubex.benchmark.zx90_interleaved_randomized_benchmarking import (
+from qdash_qubex.tasks.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
 )
-from qdash.workflow.calibtasks.qubex.two_qubit.check_bell_state import CheckBellState
-from qdash.workflow.calibtasks.qubex.two_qubit.check_bell_state_tomography import (
+from qdash_qubex.tasks.two_qubit.check_bell_state import CheckBellState
+from qdash_qubex.tasks.two_qubit.check_bell_state_tomography import (
     CheckBellStateTomography,
 )
-from qdash.workflow.calibtasks.qubex.two_qubit.check_cross_resonance import CheckCrossResonance
-from qdash.workflow.calibtasks.qubex.two_qubit.check_zx90 import CheckZX90
-from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import NOTE_TIMESTAMP_FORMAT
-from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
+from qdash_qubex.tasks.two_qubit.check_cross_resonance import CheckCrossResonance
+from qdash_qubex.tasks.two_qubit.check_zx90 import CheckZX90
+from qdash_qubex.tasks.two_qubit.cr_controls import NOTE_TIMESTAMP_FORMAT
+from qdash_qubex.tasks.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import PostProcessResult
-    from qdash.workflow.backends.qubex import QubexBackend
+    from qdash_qubex.backend import QubexBackend
 
 SKILL = (
     Path(__file__).resolve().parents[3]

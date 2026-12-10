@@ -17,7 +17,7 @@ flowchart LR
 
 ## Canonical storage units
 
-The registry in `src/qdash/workflow/calibtasks/qubex/params.py` fixes the storage unit of each
+The registry in `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py` fixes the storage unit of each
 shared parameter. `config/domain/metrics.yaml` sets how the UI shows it: `display = stored * scale`
 in the metric's `unit`.
 
@@ -45,7 +45,7 @@ conversions:
   `can_convert_metric_unit()`, `convert_metric_value()`, and `metric_value_in_unit()`. They
   also read the legacy spelling `KHz` as `kHz`.
 
-Qubex unit rules live in `src/qdash/backends/qubex/units.py`, outside `qdash.common`:
+Qubex unit rules live in `plugins/qdash-qubex/src/qdash_qubex/units.py`, outside `qdash.common`:
 `to_qubex_base()` converts to the Qubex base units `GHz` and `ns`, and
 `convert_param_value_for_yaml()` converts a value into the unit a Qubex params file reads.
 
@@ -53,9 +53,9 @@ Qubex unit rules live in `src/qdash/backends/qubex/units.py`, outside `qdash.com
 
 | Boundary | Code | Rule |
 | --- | --- | --- |
-| Qubex task values | `calibtasks/qubex/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
-| Database inputs | `calibtasks/qubex/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit |
-| Qubex params files | `src/qdash/backends/qubex/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
+| Qubex task values | `qdash_qubex/tasks/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
+| Database inputs | `qdash_qubex/tasks/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit |
+| Qubex params files | `plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |
 | `props.yaml` export | `workflow/worker/flows/push_props/processor.py` | Frequencies convert from the record's unit to `GHz`; `t*` fields from `μs` to `ns` |
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
 | Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
@@ -91,7 +91,7 @@ covers how tasks declare registry units and how
    converts the stored unit to the display unit.
 3. Regenerate `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` with
    `task generate-task-catalog`.
-4. Run `tests/qdash/workflow/calibtasks/qubex/test_params.py`, which checks task units against
+4. Run `plugins/qdash-qubex/tests/tasks/test_params.py`, which checks task units against
    the registry and `metrics.yaml` scales against storage units, then `task test-workflow`,
    `task test-api`, and `task test-ui`.
 

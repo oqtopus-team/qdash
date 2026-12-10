@@ -14,14 +14,14 @@ from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
-from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
-    CheckResonatorQubitMapping,
-)
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash_qubex.tasks.cw.check_resonator_qubit_mapping import (
+    CheckResonatorQubitMapping,
+)
 
 if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
@@ -175,7 +175,7 @@ class _Harness:
         record = SimpleNamespace(to_datamodel=_execution_model)
         repo = MagicMock()
         repo.get_calibration_data.side_effect = lambda project_id, chip_id, qid: _stored(qid)
-        with patch("qdash.workflow.calibtasks.qubex.base.MongoQubitCalibrationRepository") as cls:
+        with patch("qdash_qubex.tasks.base.MongoQubitCalibrationRepository") as cls:
             cls.return_value = repo
             self.distributor.distribute(
                 cast("Any", self.task),

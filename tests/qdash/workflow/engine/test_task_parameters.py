@@ -8,9 +8,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow import sweep
-from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron import (
-    CheckAdaptiveChevron,
-)
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.executor import TaskExecutor
@@ -25,6 +22,9 @@ from qdash.workflow.engine.task_parameters import (
 from qdash.workflow.service._internal.runtime import ExecutionRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings
 from qdash.workflow.service.calib_service import CalibService
+from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
+    CheckAdaptiveChevron,
+)
 
 
 def _runner(backend_name: str = "fake", **config: Any) -> ExecutionRunner:

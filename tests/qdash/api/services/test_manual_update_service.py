@@ -425,7 +425,7 @@ def test_yaml_failure_does_not_update_database(manual_backend):
     service, _path = manual_backend
     with (
         patch(
-            "qdash.backends.qubex.params_updater.YamlParamsUpdater._update_yaml",
+            "qdash_qubex.config.params_updater.YamlParamsUpdater._update_yaml",
             side_effect=OSError("write failed"),
         ),
         pytest.raises(OSError, match="write failed"),

@@ -266,5 +266,5 @@ def test_bringupv3_documents_beta_shim_and_batch_limits() -> None:
     assert all(name in batch_note for name in unsupported)
     module_doc = bringupv3_module.__doc__ or ""
     assert "Beta" in module_doc
-    assert "qdash.workflow.calibtasks.qubex._multiplexed" in module_doc
+    assert "qdash_qubex.tasks._multiplexed" in module_doc
     assert all(name in module_doc for name in ("``sweep``", "``cw``", "``chevron``"))

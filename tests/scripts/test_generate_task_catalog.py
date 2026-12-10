@@ -8,7 +8,11 @@ from typing import Any
 
 import pytest
 
-from qdash.api.lib.task_catalog import build_task_catalog, load_builtin_task_catalog
+from qdash.api.lib.task_catalog import (
+    build_task_catalog,
+    bundled_task_directories,
+    load_builtin_task_catalog,
+)
 from qdash.plugin_sdk import BaseTask, TaskDocumentation
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,9 +34,9 @@ def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
 
 
 def test_static_documentation_matches_the_runtime_declaration() -> None:
-    import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
+    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 
-    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks", bundled_task_directories())
     entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     documented = {
@@ -48,14 +52,14 @@ def test_static_documentation_matches_the_runtime_declaration() -> None:
 
 
 def test_static_parameters_match_the_runtime_declaration() -> None:
-    import qdash.workflow.calibtasks.qubex  # noqa: F401 - registers the qubex tasks
+    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 
-    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks")
+    catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks", bundled_task_directories())
     entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     mismatches: list[str] = []
     for name, cls in BaseTask.registry["qubex"].items():
-        if not cls.__module__.startswith("qdash.workflow.calibtasks.qubex."):
+        if not cls.__module__.startswith("qdash_qubex.tasks."):
             continue  # registered by another test module
         entry = entries[name]
         static_inputs = entry["input_parameters"]
@@ -127,7 +131,8 @@ def _used_task_names() -> set[str]:
         words |= set(re.findall(r"\b[A-Z]\w+\b", path.read_text(encoding="utf-8")))
     # Discover declarations from source independently of the generated catalog.
     declared: set[str] = set()
-    for path in (ROOT / "src/qdash/workflow/calibtasks").rglob("*.py"):
+    task_dirs = (ROOT / "src/qdash/workflow/calibtasks", *bundled_task_directories().values())
+    for path in (path for task_dir in task_dirs for path in task_dir.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.ClassDef):
                 continue

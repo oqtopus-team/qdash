@@ -1,0 +1,181 @@
+from typing import ClassVar
+
+import numpy as np
+from qubex.measurement.measurement_defaults import (
+    DEFAULT_INTERVAL,
+    DEFAULT_SHOTS,
+)
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    PostProcessResult,
+    RunParameterSpec,
+    RunResult,
+    TaskDocumentation,
+    Unit,
+    inputs,
+    outputs,
+)
+from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks import params
+from qdash_qubex.tasks.base import (
+    QubexTask,
+    readout_duration_run_parameter,
+    required_rabi_normalization_inputs,
+)
+from qdash_qubex.tasks.one_qubit_coarse._repeated_coherence import (
+    make_fluctuation_figure,
+    mean_and_std,
+)
+
+
+class CheckT1Average(QubexTask):
+    """Task to measure T1 relaxation time multiple times and compute statistics.
+
+    Runs T1 measurement n_runs times, computes mean, std, and CV%,
+    and generates a 4-panel fluctuation analysis figure.
+    """
+
+    name: str = "CheckT1Average"
+    task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Repeats the CheckT1 measurement n_runs times (10 by default) and writes the mean "
+            "t1_average and its standard deviation t1_std, with a fluctuation figure."
+        ),
+        when_to_use=(
+            "Run it when T1 must be compared over time or across qubits, or before "
+            "Check1QGateCoherenceLimit, which reads t1_average. It takes about n_runs times as "
+            "long as CheckT1."
+        ),
+        prerequisites=(
+            (
+                "Rabi parameters from a CheckRabi run under the current readout_duration, with "
+                "rabi_r2 at or above the R² threshold; they normalize the IQ data."
+            ),
+            "hpi_amplitude and hpi_duration stored by CreateHPIPulse.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
+        # RabiParam normalizes measured IQ values; its readout duration is validated.
+        **required_rabi_normalization_inputs(),
+    )
+
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "readout_duration": readout_duration_run_parameter(),
+        "time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="np.logspace",
+            default=(np.log10(100), np.log10(500 * 1000), 51),
+            description="Time range for T1 time",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Number of shots for T1 time",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval for T1 time",
+        ),
+        "n_runs": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=10,
+            description="Number of T1 measurement repetitions",
+        ),
+    }
+
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.t1_average,
+        params.t1_std,
+    )
+
+    @override
+    def run(self, backend: QubexBackend, qid: str) -> RunResult:
+        exp = self.get_experiment(backend)
+        labels = [exp.get_qubit_label(int(qid))]
+        label = labels[0]
+        readout_amp_param = self.input_parameters["readout_amplitude"]
+        exp.params.readout_amplitude[label] = readout_amp_param.value
+
+        n_runs = int(self.run_parameters["n_runs"].get_value())
+
+        t1_values = []
+        t1_err_values = []
+        r2_values = []
+        results = []
+
+        for _ in range(n_runs):
+            result = exp.t1_experiment(
+                time_range=self.run_parameters["time_range"].get_value(),
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                targets=labels,
+            )
+            t1_values.append(result.data[label].t1 * 0.001)  # convert to μs
+            t1_err_values.append(result.data[label].t1_err * 0.001)
+            r2_values.append(result.data[label].r2)
+            results.append(result)
+
+        self.save_calibration(backend)
+
+        r2_avg = float(np.mean(r2_values))
+        return RunResult(
+            raw_result={
+                "t1_values": t1_values,
+                "t1_err_values": t1_err_values,
+                "r2_values": r2_values,
+                "results": results,
+                "label": label,
+            },
+            r2={qid: r2_avg},
+        )
+
+    @override
+    def postprocess(
+        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        self.get_experiment(backend)
+        result = run_result.raw_result
+
+        t1_values = np.array(result["t1_values"])
+        t1_err_values = np.array(result["t1_err_values"])
+        r2_values = np.array(result["r2_values"])
+        results = result["results"]
+        label = result["label"]
+
+        t1_mean, t1_std = mean_and_std(t1_values)
+
+        self.output_parameters["t1_average"].value = t1_mean
+        self.output_parameters["t1_average"].error = t1_std
+        self.output_parameters["t1_std"].value = t1_std
+
+        output_parameters = self.attach_execution_id(execution_id)
+
+        fluctuation_fig = make_fluctuation_figure(
+            t1_values,
+            t1_err_values,
+            r2_values,
+            qid,
+            quantity="T1",
+            r2_threshold=self.r2_threshold,
+        )
+        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
+
+        return PostProcessResult(output_parameters=output_parameters, figures=figures)

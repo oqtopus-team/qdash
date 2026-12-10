@@ -80,8 +80,8 @@ def test_backend_without_wiring_raises_file_not_found(monkeypatch: pytest.Monkey
 
 def test_qubex_and_fake_default_to_the_qubex_wiring_file() -> None:
     from qdash.workflow.backends.fake import FakeBackend
-    from qdash.workflow.backends.qubex import QubexBackend
-    from qdash.workflow.backends.qubex.paths import get_qubex_paths
+    from qdash_qubex.backend import QubexBackend
+    from qdash_qubex.config.paths import get_qubex_paths
 
     expected = get_qubex_paths().wiring_yaml("chip-x")
     assert QubexBackend.default_wiring_config_path("chip-x") == expected
