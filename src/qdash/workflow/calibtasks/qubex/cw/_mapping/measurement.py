@@ -19,6 +19,7 @@ from qdash.analysis.spectroscopy import (
     ResonatorQubitMappingResult,
     solve_resonator_qubit_mapping_multi_power,
 )
+from qdash.plugin_sdk import run_logger
 from qdash.workflow.calibtasks.qubex._multiplexed.sweep import multiplexed_qubit_spectroscopy
 from qdash.workflow.calibtasks.qubex._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
@@ -26,7 +27,6 @@ from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
     assign_readout_groups,
 )
 from qdash.workflow.calibtasks.qubex.cw._mapping.traces import extract_phase_traces
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping

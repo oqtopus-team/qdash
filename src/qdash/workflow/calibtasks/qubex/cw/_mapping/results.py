@@ -14,12 +14,11 @@ from qdash.analysis.spectroscopy import (
     create_mapping_grid_figure,
     withheld_mapped_qids,
 )
-from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.plugin_sdk import run_logger, set_figure_role
 from qdash.workflow.calibtasks.qubex.cw._mapping.candidates import (
     DUPLICATE_CANDIDATE_TOLERANCE,
     StoredReadout,
 )
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

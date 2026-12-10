@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.common.manual_rounds import (
     PairRounds,
     QubitRounds,
@@ -88,7 +88,7 @@ def load_chip_round_model(
     wiring_applicable = True
     if mapping is not None and not needs_wiring(mapping):
         wiring = []
-    elif (path := get_backend_capabilities().wiring_path(chip_id)) is None:
+    elif (path := get_backend_manifest().wiring_path(chip_id)) is None:
         # A database-only backend has no configuration tree, so the API has no
         # wiring.yaml to check rounds against; the worker checks them again at start.
         wiring, wiring_applicable = [], False

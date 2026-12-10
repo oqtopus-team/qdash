@@ -48,8 +48,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
-from qdash.backends.qubex.paths import resolve_qubex_config_dir
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.common import fake_device
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
@@ -287,22 +286,49 @@ class ChipConfigScaffolder:
         config_templates_dir: Path | None = None,
         deployment_backend: Callable[[], str] = get_default_backend,
     ) -> None:
-        self._base = config_base or resolve_qubex_config_dir()
+        self._config_base = config_base
         self._deployment_backend = deployment_backend
         self._templates = templates_dir or ConfigLoader.get_config_dir() / PARAMS_TEMPLATES_DIR
         self._config_templates = (
             config_templates_dir or ConfigLoader.get_config_dir() / CONFIG_TEMPLATES_DIR
         )
 
+    def _tree_root(self) -> Path | None:
+        """The explicit ``config_base``, else the tree the deployment backend resolves.
+
+        ``None`` when the backend has no tree or its tree resolves to no directory; the
+        Qubex tree is never used in its place.
+        """
+        if self._config_base is not None:
+            return self._config_base
+        return get_backend_manifest(self.deployment_backend).config_tree_base()
+
+    @property
+    def _base(self) -> Path:
+        """The configuration tree root.
+
+        Raises:
+            ChipConfigError: The deployment backend resolves no configuration tree.
+        """
+        root = self._tree_root()
+        if root is None:
+            raise ChipConfigError(
+                f"The '{self.deployment_backend}' backend resolves no configuration tree"
+            )
+        return root
+
     @property
     def uses_config_tree(self) -> bool:
         """Whether this deployment's backend keeps chip configuration in a directory tree."""
-        return get_backend_capabilities(self.deployment_backend).config_tree
+        return get_backend_manifest(self.deployment_backend).config_tree
 
     @property
     def available(self) -> bool:
         """Whether the backend uses a configuration tree and one is mounted."""
-        return self.uses_config_tree and self._base.is_dir()
+        if not self.uses_config_tree:
+            return False
+        root = self._tree_root()
+        return root is not None and root.is_dir()
 
     def chip_dir(self, chip_id: str) -> Path:
         return self._base / chip_id
@@ -522,7 +548,9 @@ class ChipConfigScaffolder:
 
     def remove(self, chip_id: str) -> None:
         """Delete a directory this scaffolder created (used to roll back)."""
-        shutil.rmtree(self.chip_dir(chip_id), ignore_errors=True)
+        root = self._tree_root()
+        if root is not None:
+            shutil.rmtree(root / chip_id, ignore_errors=True)
 
     def _plan_hardware(
         self, source_system_id: str | None, backend: str | None

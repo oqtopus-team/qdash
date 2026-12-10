@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    run_logger,
 )
 from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.qubex import params
@@ -43,7 +44,6 @@ from qdash.workflow.calibtasks.qubex.cw._control_amplitude.quality import (
     quality_warnings,
     rejected_fit_warning,
 )
-from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go

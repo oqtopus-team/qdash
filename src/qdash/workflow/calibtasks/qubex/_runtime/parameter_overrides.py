@@ -5,10 +5,10 @@ from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from typing import Any
 
+from qdash.plugin_sdk import run_logger
 from qdash.workflow.calibtasks.qubex._runtime.frequency_settings import (
     backend_settings_for_frequency,
 )
-from qdash.workflow.logging_config import run_logger
 
 logger = logging.getLogger(__name__)
 

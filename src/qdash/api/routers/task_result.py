@@ -18,7 +18,7 @@ from qdash.api.dependencies.aliases import (
     TaskFileServiceDep,
     TaskResultServiceDep,
 )
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
@@ -78,7 +78,7 @@ def _validated_reexecution_overrides(
     input_overrides = dict(parameter_overrides.get("input") or {})
     run_overrides = dict(parameter_overrides.get("run") or {})
     declares_readout_duration = "readout_duration" in task.run_parameters
-    session_scoped = get_backend_capabilities().session_readout_duration
+    session_scoped = get_backend_manifest().session_readout_duration
     if not session_scoped:
         validate_overrides(task, input_overrides, run_overrides)
         return {"input": input_overrides, "run": run_overrides}
@@ -682,7 +682,7 @@ async def re_execute_task_result(
 
     readout_duration = (
         _reexecution_readout_duration(doc, parameter_overrides)
-        if get_backend_capabilities().session_readout_duration
+        if get_backend_manifest().session_readout_duration
         else None
     )
     # Reads and parses the task definition from disk, so keep it off the event loop.

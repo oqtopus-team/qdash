@@ -5,6 +5,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.schemas.calibration import (
     SeedImportRequest,
     SeedImportSource,
@@ -757,3 +762,74 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
             "status": "different",
         }
     }
+
+
+@pytest.fixture
+def plugin_params(tmp_path, monkeypatch):
+    """A plugin backend, set as the deployment default, whose tree holds chip001's params."""
+    root = tmp_path / "my-lab-config"
+    params_dir = root / "chip001" / "params"
+    params_dir.mkdir(parents=True)
+    (params_dir / "qubit_frequency.yaml").touch()
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    clear_backend_manifest_cache()
+    register_backend_manifest(
+        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: root)
+    )
+    yield root
+    clear_backend_manifest_cache()
+
+
+def test_seed_import_reads_the_tree_a_plugin_backend_resolves(plugin_params):
+    service = SeedImportService()
+    # Accept every file, whatever allowlist the deployment config sets.
+    service._importable_parameters = None
+
+    assert service._params_dir("chip001") == plugin_params / "chip001" / "params"
+    assert service.get_available_parameters("chip001") == ["qubit_frequency"]
+
+
+def test_explicit_config_base_wins_over_the_plugin_tree(plugin_params, tmp_path):
+    service = SeedImportService(config_base=tmp_path / "other")
+
+    assert service._params_dir("chip001") == tmp_path / "other" / "chip001" / "params"
+    assert service.get_available_parameters("chip001") == []
+
+
+@pytest.fixture(
+    params=[
+        BackendManifest(name="my_lab", config_tree=True),
+        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: None),
+    ],
+    ids=["no-resolver", "resolver-returns-none"],
+)
+def unresolved_service(request, monkeypatch):
+    """A seed import service on a plugin backend whose configuration tree resolves to nothing."""
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    clear_backend_manifest_cache()
+    register_backend_manifest(request.param)
+    service = SeedImportService(qubit_repo=MagicMock())
+    service._importable_parameters = None
+    yield service
+    clear_backend_manifest_cache()
+
+
+def test_unresolved_plugin_tree_has_no_parameter_files(unresolved_service):
+    assert unresolved_service.get_available_parameters("chip001") == []
+    compared = unresolved_service.compare_seed_values(
+        chip_id="chip001", project_id="p", username="alice"
+    )
+    assert compared.parameters == {}
+    with pytest.raises(ValueError, match="'my_lab' backend resolves no configuration tree"):
+        unresolved_service._params_dir("chip001")
+    with pytest.raises(ValueError, match="'my_lab' backend resolves no configuration tree"):
+        unresolved_service.import_seeds(
+            SeedImportRequest(chip_id="chip001", source=SeedImportSource.QUBEX_PARAMS),
+            project_id="p",
+            username="alice",
+        )
+
+
+def test_unresolved_plugin_tree_still_rejects_invalid_chip_ids(unresolved_service):
+    with pytest.raises(ValueError, match="Invalid chip_id"):
+        unresolved_service.get_available_parameters("../escape")

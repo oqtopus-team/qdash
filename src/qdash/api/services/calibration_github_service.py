@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from filelock import FileLock
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import CalibrationGitHubSync
 from qdash.backends.qubex.params_updater import resolve_param_yaml_file_names
 from qdash.backends.qubex.paths import QUBEX_CONFIG_BASE
@@ -45,7 +45,7 @@ class CalibrationGitHubService:
             settings: dict[str, Any] = ConfigLoader.load_workflow().get("github", {})
             if (
                 settings.get("enabled", True) is not True
-                or not get_backend_capabilities(get_default_backend()).parameter_yaml_sync
+                or not get_backend_manifest(get_default_backend()).parameter_yaml_sync
             ):
                 return sync
             if not config_github_credentials_available():

@@ -48,11 +48,8 @@ def config_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (root / "chip-1" / "params" / "control_frequency.yaml").write_text(
         "meta:\n  unit: GHz\ndata:\n  Q00: 5.0\n"
     )
-    for module in (
-        "seed_import_service",
-        "manual_update_service",
-        "calibration_github_service",
-    ):
+    # Seed import reads only the tree the backend's manifest resolves, so it needs no patch.
+    for module in ("manual_update_service", "calibration_github_service"):
         monkeypatch.setattr(f"qdash.api.services.{module}.QUBEX_CONFIG_BASE", root)
     return root
 

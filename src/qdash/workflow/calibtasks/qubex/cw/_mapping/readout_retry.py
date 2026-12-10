@@ -29,7 +29,7 @@ from qdash.analysis.spectroscopy import (
     replace_candidates,
     solve_resonator_qubit_mapping_multi_power,
 )
-from qdash.workflow.logging_config import run_logger
+from qdash.plugin_sdk import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from qdash.api.lib.backend_capabilities import get_backend_capabilities
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration_pipeline import (
     PipelineCatalogResponse,
     PipelineProblem,
@@ -473,8 +473,8 @@ class CalibrationPipelineService:
         project_id: str, chip_id: str, backend: str, problems: list[PipelineProblem]
     ) -> None:
         """Report a MUX layout the backend would refuse before connecting."""
-        capabilities = get_backend_capabilities(backend)
-        if capabilities.mux_mapping_validator is None:
+        manifest = get_backend_manifest(backend)
+        if manifest.mux_mapping_validator is None:
             return
         chip = MongoChipRepository().find_by_id(project_id, chip_id)
         if chip is None:
@@ -483,13 +483,13 @@ class CalibrationPipelineService:
             mapping = resolve_topology_mux_mapping(chip.topology_id)
         except MuxMappingError:
             return  # Reported against the targets.
-        errors = capabilities.validate_mux_mapping(mapping)
+        errors = manifest.validate_mux_mapping(mapping)
         if errors:
-            requirement = capabilities.mux_layout_requirement
+            requirement = manifest.mux_layout_requirement
             problems.append(
                 _problem(
                     "backend_name",
-                    f"the {capabilities.display_name} backend cannot drive the MUX layout of "
+                    f"the {manifest.display_name} backend cannot drive the MUX layout of "
                     f"topology {chip.topology_id!r}: {'; '.join(errors)}"
                     + (f". {requirement}" if requirement else ""),
                 )
