@@ -50,6 +50,7 @@ from qdash.common.config.topology import (
     QubitPosition,
     TopologyDefinition,
     VisualizationConfig,
+    clear_topology_cache,
     list_topologies,
     load_topology,
 )
@@ -79,6 +80,7 @@ __all__ = [
     "VisualizationConfig",
     "clear_metrics_config_cache",
     "clear_plugins_cache",
+    "clear_topology_cache",
     "get_available_backends",
     "get_coupling_metric_metadata",
     "get_default_backend",

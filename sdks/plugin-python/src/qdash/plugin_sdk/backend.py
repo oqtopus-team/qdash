@@ -38,23 +38,26 @@ if TYPE_CHECKING:
 class BackendSessionConfig(TypedDict):
     """The session config a calibration execution builds for its backend.
 
-    ``muxes``, ``configuration_mode`` and ``backend_options`` are omitted, never
-    set to ``None``, when the execution does not set them. ``backend_options``
-    carries backend-specific settings: the backend's ``options`` from
-    ``config/app/plugins.yaml``, with ``CalibConfig.backend_options`` keys
+    Only ``chip_id`` is required, so a minimal backend or a unit test can build a session
+    config without Qubex concepts. A QDash calibration execution always sets
+    ``task_type``, ``username``, ``qids``, ``note_path``, ``chip_id``, ``classifier_dir``,
+    ``project_id`` and ``readout_duration``; ``muxes``, ``configuration_mode`` and
+    ``backend_options`` are omitted, never set to ``None``, when the execution does not
+    set them. ``backend_options`` carries backend-specific settings: the backend's
+    ``options`` from ``config/app/plugins.yaml``, with ``CalibConfig.backend_options`` keys
     overriding them. Backends read their config as a plain mapping, so callers outside
     an execution may pass any subset of these keys plus backend-specific ones
     such as ``config_dir`` or ``params_dir``.
     """
 
-    task_type: str
-    username: str
-    qids: list[str]
-    note_path: str
     chip_id: str
-    classifier_dir: str
-    project_id: str | None
-    readout_duration: float
+    task_type: NotRequired[str]
+    username: NotRequired[str]
+    qids: NotRequired[list[str]]
+    note_path: NotRequired[str]
+    classifier_dir: NotRequired[str]
+    project_id: NotRequired[str | None]
+    readout_duration: NotRequired[float]
     muxes: NotRequired[list[int]]
     configuration_mode: NotRequired[str]
     backend_options: NotRequired[dict[str, Any]]
@@ -132,6 +135,10 @@ class TaskResultProvider(Protocol):
 
 class BaseBackend(ABC):
     """Abstract base class for backend management.
+
+    A minimal backend sets ``name`` and implements ``connect()`` and ``get_instance()``;
+    every other method has a default for a backend without notes, parameter files, or a
+    connection to release.
 
     The class methods below describe a backend before any instance exists, so
     the workflow can plan, validate and schedule a run on any backend without
@@ -245,22 +252,23 @@ class BaseBackend(ABC):
         """Connect to the backend."""
         ...
 
-    @abstractmethod
     def disconnect(self) -> None:
-        """Release resources held by the backend without opening a connection."""
-        ...
+        """Release resources held by the backend without opening a connection.
+
+        The default does nothing; override it when ``connect()`` acquires resources.
+        """
 
     @property
-    @abstractmethod
     def is_connected(self) -> bool:
-        """Return whether the backend currently owns a live backend instance."""
-        ...
+        """Return whether the backend currently owns a live backend instance.
 
-    @abstractmethod
+        QDash does not read it; the default reports ``False``.
+        """
+        return False
+
     def version(self) -> str:
-        """Return the version of the backend."""
-        msg = "This method should be implemented by subclasses."
-        raise NotImplementedError(msg)
+        """Return the version of the backend; the default is ``"unknown"``."""
+        return "unknown"
 
     @abstractmethod
     def get_instance(self) -> object:

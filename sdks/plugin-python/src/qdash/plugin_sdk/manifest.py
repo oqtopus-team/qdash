@@ -306,6 +306,11 @@ class BackendManifest:
             version it cannot honor; ``None`` skips the check. A plugin distributed on its
             own must write it as a literal rather than assign the imported
             ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
+        topologies_dir_resolver: Returns the directory of chip topology templates this
+            backend contributes, or ``None`` when it has none. Each ``*.yaml`` or ``*.yml``
+            file in it is one topology in the same format as the core
+            ``config/domain/topologies/`` files, and its ``id`` must equal the file name
+            without the suffix. A core topology wins over a plugin one with the same ID.
     """
 
     name: str
@@ -317,6 +322,7 @@ class BackendManifest:
     flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     capabilities: tuple[BackendCapability, ...] = ()
     sdk_api_version: str | None = None
+    topologies_dir_resolver: Callable[[], Path | None] | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed capabilities, a malformed version, and foreign presets.
@@ -484,6 +490,12 @@ class BackendManifest:
         if self.flow_templates_dir_resolver is None:
             return None
         return self.flow_templates_dir_resolver()
+
+    def resolve_topologies_dir(self) -> Path | None:
+        """The directory of topology templates this backend contributes, or ``None``."""
+        if self.topologies_dir_resolver is None:
+            return None
+        return self.topologies_dir_resolver()
 
     def resolve_parameter_yaml_file_names(self, parameters: dict[str, Any]) -> set[str]:
         """The ``params/`` YAML files ``parameters`` map to; empty without YAML sync."""
