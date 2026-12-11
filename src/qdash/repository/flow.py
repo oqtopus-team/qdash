@@ -1,6 +1,7 @@
 """Flow repository implementation."""
 
-from typing import Any, TypeAlias
+from enum import Enum, auto
+from typing import Any, Final, Literal, TypeAlias
 
 from pymongo.errors import DuplicateKeyError
 
@@ -11,6 +12,16 @@ from qdash.dbmodel.lookups import user_id_for_username
 # The stored flow this repository returns and accepts. Services name it through this alias so
 # they depend on the repository's contract, not on the persistence model.
 FlowRecord: TypeAlias = FlowDocument
+
+
+class Unset(Enum):
+    """The type of :data:`UNSET`."""
+
+    TOKEN = auto()
+
+
+# Marks an ``update_flow`` argument the caller left out where None is a value to store.
+UNSET: Final = Unset.TOKEN
 
 
 class DuplicateFlowError(Exception):
@@ -145,6 +156,7 @@ class MongoFlowRepository:
         default_run_parameters: dict[str, Any] | None = None,
         folder: str = "",
         code: str = "",
+        backend: str | None = None,
     ) -> FlowDocument:
         """Create a new flow document.
 
@@ -162,6 +174,7 @@ class MongoFlowRepository:
             default_run_parameters: Default run parameters for all tasks
             folder: Folder path inside the creator's space (empty = root)
             code: Python source of the flow
+            backend: Backend whose work pool runs the flow; None uses the default backend
 
         Returns:
             Created FlowDocument
@@ -184,6 +197,7 @@ class MongoFlowRepository:
             deployment_id=deployment_id,
             tags=tags,
             folder=folder,
+            backend=backend,
         )
         try:
             flow_doc.insert()
@@ -204,6 +218,7 @@ class MongoFlowRepository:
         tags: list[str] | None = None,
         folder: str | None = None,
         code: str | None = None,
+        backend: str | None | Literal[Unset.TOKEN] = UNSET,
     ) -> FlowDocument:
         """Update an existing flow document.
 
@@ -219,6 +234,8 @@ class MongoFlowRepository:
             tags: New tags (optional)
             folder: New folder path (optional)
             code: New Python source (optional)
+            backend: New target backend; omitted keeps the stored one and None clears it
+                (back to the deployment default backend)
 
         Returns:
             Updated FlowDocument
@@ -236,6 +253,8 @@ class MongoFlowRepository:
             "code": code,
         }
         fields = {key: value for key, value in candidates.items() if value is not None}
+        if backend is not UNSET:
+            fields["backend"] = backend
         fields["updated_at"] = now()
         # Scope the write to the edited fields so a concurrent archive or restore keeps its
         # is_archived and archived_at values.

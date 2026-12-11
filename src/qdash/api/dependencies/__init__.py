@@ -4,7 +4,9 @@ This module provides FastAPI dependency functions for injecting
 repositories and services into route handlers.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
+
+from fastapi import Depends, Query
 
 if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
@@ -32,6 +34,7 @@ from qdash.api.services.agent_intervention import (
 from qdash.api.services.agent_investigation_service import AgentInvestigationService
 from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.auth_service import AuthService
+from qdash.api.services.backend_service import BackendService
 from qdash.api.services.calibration_service import CalibrationService
 from qdash.api.services.chip import ChipConfigSetup, ChipService
 from qdash.api.services.config_service import ConfigService
@@ -344,6 +347,12 @@ def get_backend_repository() -> MongoBackendRepository:
 
 
 @cached_dependency_provider
+def get_backend_service() -> BackendService:
+    """Get the backend listing service instance."""
+    return BackendService(backend_repo=get_backend_repository())
+
+
+@cached_dependency_provider
 def get_task_definition_repository() -> MongoTaskDefinitionRepository:
     """Get the task definition repository instance."""
     return MongoTaskDefinitionRepository()
@@ -628,6 +637,24 @@ def get_task_file_service() -> TaskFileService:
 def get_file_service() -> FileService:
     """Get the file service instance."""
     return FileService()
+
+
+def get_config_file_service(
+    default_service: Annotated[FileService, Depends(get_file_service)],
+    backend: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Backend whose configuration tree to access; defaults to the configured "
+                "default backend"
+            )
+        ),
+    ] = None,
+) -> FileService:
+    """Get the config workspace service of ``backend``, or the default workspace's."""
+    if backend is None or backend.strip() == "":
+        return default_service
+    return FileService(backend=backend)
 
 
 @cached_dependency_provider

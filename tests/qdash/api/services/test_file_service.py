@@ -155,6 +155,54 @@ def test_explicit_config_base_path_takes_precedence(monkeypatch, tmp_path: Path)
     assert service._base_path == explicit_dir
 
 
+def test_an_explicit_backend_serves_that_backends_tree(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    default_tree = tmp_path / "default"
+    other_tree = tmp_path / "other"
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: default_tree),)
+        )
+    )
+    register_backend_manifest(
+        BackendManifest(
+            name="other_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: other_tree),)
+        )
+    )
+    try:
+        assert FileService(backend="other_lab")._base_path == other_tree
+        assert FileService(backend="")._base_path == default_tree
+        assert FileService(backend="   ")._base_path == default_tree
+        assert FileService()._base_path == default_tree
+    finally:
+        clear_backend_manifest_cache()
+
+
+def test_an_explicit_database_only_backend_gets_no_other_backends_tree(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+    register_backend_manifest(
+        BackendManifest(
+            name="my_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: tmp_path),)
+        )
+    )
+    try:
+        base = FileService(backend="db_only")._base_path
+    finally:
+        clear_backend_manifest_cache()
+
+    assert base.name == "backend-config"
+    assert base != tmp_path
+
+
+@pytest.mark.parametrize("backend", ["My_Lab", "lab-1", "../lab"])
+def test_an_invalid_backend_name_is_rejected(backend: str) -> None:
+    with pytest.raises(ValidationError, match="Invalid backend name"):
+        FileService(backend=backend)
+
+
 def test_download_zip_file_maps_config_parent_to_qubex_config(tmp_path: Path) -> None:
     config_parent = tmp_path / "config"
     config_dir = config_parent / "qubex-config"

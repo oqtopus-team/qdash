@@ -207,21 +207,31 @@ export class FileClient {
     }
 
     /**
+     * @param {QDashApi.GetFileTreeRequest} request
      * @param {FileClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
      * @example
      *     await client.file.getFileTree()
      */
-    public getFileTree(requestOptions?: FileClient.RequestOptions): core.HttpResponsePromise<QDashApi.FileTreeNode[]> {
-        return core.HttpResponsePromise.fromPromise(this.__getFileTree(requestOptions));
+    public getFileTree(
+        request: QDashApi.GetFileTreeRequest = {},
+        requestOptions?: FileClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.FileTreeNode[]> {
+        return core.HttpResponsePromise.fromPromise(this.__getFileTree(request, requestOptions));
     }
 
     private async __getFileTree(
+        request: QDashApi.GetFileTreeRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.FileTreeNode[]>> {
+        const { backend } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -237,7 +247,11 @@ export class FileClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -249,11 +263,16 @@ export class FileClient {
         }
 
         if (_response.error.reason === "status-code") {
-            throw new errors.ApiError({
-                statusCode: _response.error.statusCode,
-                body: _response.error.body,
-                rawResponse: _response.rawResponse,
-            });
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
         }
 
         return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/config/files/tree");
@@ -286,9 +305,10 @@ export class FileClient {
         request: QDashApi.GetFileContentRequest,
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.FileContentResponse>> {
-        const { path } = request;
+        const { path, backend } = request;
         const _queryParams: Record<string, unknown> = {
             path,
+            backend,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -372,6 +392,10 @@ export class FileClient {
         request: QDashApi.SaveFileRequest,
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.SaveFileResponse>> {
+        const { backend, ..._body } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -388,9 +412,13 @@ export class FileClient {
             method: "PUT",
             headers: _headers,
             contentType: "application/json",
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             requestType: "json",
-            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -440,9 +468,10 @@ export class FileClient {
         request: QDashApi.GetFileImageRequest,
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<core.BinaryResponse>> {
-        const { path } = request;
+        const { path, backend } = request;
         const _queryParams: Record<string, unknown> = {
             path,
+            backend,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -518,6 +547,10 @@ export class FileClient {
         request: QDashApi.ValidateFileRequest,
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ValidateFileResponse>> {
+        const { backend, ..._body } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -534,9 +567,13 @@ export class FileClient {
             method: "POST",
             headers: _headers,
             contentType: "application/json",
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             requestType: "json",
-            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -571,9 +608,11 @@ export class FileClient {
     }
 
     /**
+     * @param {QDashApi.GetGitStatusRequest} request
      * @param {FileClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -582,14 +621,20 @@ export class FileClient {
      *     await client.file.getGitStatus()
      */
     public getGitStatus(
+        request: QDashApi.GetGitStatusRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.GitStatusResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__getGitStatus(requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__getGitStatus(request, requestOptions));
     }
 
     private async __getGitStatus(
+        request: QDashApi.GetGitStatusRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.GitStatusResponse>> {
+        const { backend } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -605,7 +650,11 @@ export class FileClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -620,6 +669,8 @@ export class FileClient {
             switch (_response.error.statusCode) {
                 case 404:
                     throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 case 500:
                     throw new QDashApi.InternalServerError(
                         _response.error.body as QDashApi.OperationErrorDetail,
@@ -638,8 +689,10 @@ export class FileClient {
     }
 
     /**
+     * @param {QDashApi.GitPullConfigRequest} request
      * @param {FileClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -648,14 +701,20 @@ export class FileClient {
      *     await client.file.gitPullConfig()
      */
     public gitPullConfig(
+        request: QDashApi.GitPullConfigRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.GitPullResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__gitPullConfig(requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__gitPullConfig(request, requestOptions));
     }
 
     private async __gitPullConfig(
+        request: QDashApi.GitPullConfigRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.GitPullResponse>> {
+        const { backend } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -671,7 +730,11 @@ export class FileClient {
             ),
             method: "POST",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -684,6 +747,8 @@ export class FileClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 case 500:
                     throw new QDashApi.InternalServerError(
                         _response.error.body as QDashApi.OperationErrorDetail,
@@ -724,6 +789,10 @@ export class FileClient {
         request: QDashApi.GitPushRequest = {},
         requestOptions?: FileClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.GitPushResponse>> {
+        const { backend, ..._body } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -740,9 +809,13 @@ export class FileClient {
             method: "POST",
             headers: _headers,
             contentType: "application/json",
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             requestType: "json",
-            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,

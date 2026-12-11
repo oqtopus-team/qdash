@@ -12,4 +12,6 @@ export interface ChipConfigOptions {
     backend?: (string | null) | undefined;
     /** Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology */
     preset?: (string | null) | undefined;
+    /** Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend */
+    deployment_backend?: (string | null) | undefined;
 }

@@ -29,6 +29,8 @@ class FlowDocument(Document):
         folder (str): Slash-separated folder path inside the creator's space; "" is the root.
         is_archived (bool): Whether the flow is archived (read-only, hidden by default).
         archived_at (datetime | None): Timestamp when the flow was archived.
+        backend (str | None): Backend whose work pool runs the flow; None uses the
+            deployment default backend.
 
     """
 
@@ -67,6 +69,16 @@ class FlowDocument(Document):
     is_archived: Annotated[bool, Field(default=False, description="Whether this flow is archived")]
     archived_at: Annotated[
         datetime | None, Field(default=None, description="Timestamp when flow was archived")
+    ]
+    backend: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "Target backend name whose work pool runs this flow; null uses the "
+                "deployment default backend"
+            ),
+        ),
     ]
 
     model_config = ConfigDict(

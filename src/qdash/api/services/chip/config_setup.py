@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from qdash.api.lib.backend_manifest import (
+    _check_backend_name,
     get_backend_manifest,
     list_registered_backend_manifests,
 )
@@ -79,6 +80,24 @@ class ChipConfigSetup:
     ) -> None:
         self._config_base = config_base
         self._deployment_backend = deployment_backend
+
+    def for_backend(self, backend: str | None) -> ChipConfigSetup:
+        """This setup for ``backend``'s configuration tree and presets.
+
+        None, "" or a whitespace-only name returns this setup unchanged, so it keeps its own
+        deployment backend.
+
+        Raises:
+            ChipConfigError: ``backend`` is not a valid backend name.
+        """
+        stripped = "" if backend is None else backend.strip()
+        if stripped == "":
+            return self
+        try:
+            name = _check_backend_name(stripped)
+        except ValueError as exc:
+            raise ChipConfigError(str(exc)) from exc
+        return ChipConfigSetup(config_base=self._config_base, deployment_backend=lambda: name)
 
     @property
     def deployment_backend(self) -> str:

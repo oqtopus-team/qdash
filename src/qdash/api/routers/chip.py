@@ -90,6 +90,15 @@ def list_chips(
 def list_chip_config_sources(
     ctx: ProjectContextDep,
     config_setup: Annotated[ChipConfigSetup, Depends(get_chip_config_setup)],
+    backend: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Deployment backend whose configuration sources and presets to inspect; "
+                "defaults to the configured default backend"
+            )
+        ),
+    ] = None,
 ) -> ListConfigSourcesResponse:
     """List the systems in the backend's configuration tree a new chip can copy.
 
@@ -97,11 +106,15 @@ def list_chip_config_sources(
     chip directory of the tree. The response also lists the controller backends a new
     chip may run and the presets of the deployment backend.
     """
+    try:
+        active_setup = config_setup.for_backend(backend)
+    except ChipConfigError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return ListConfigSourcesResponse(
-        available=config_setup.available,
-        deployment_backend=config_setup.deployment_backend,
-        controller_backends=list(config_setup.controller_backends),
-        default_controller_backend=config_setup.default_controller_backend,
+        available=active_setup.available,
+        deployment_backend=active_setup.deployment_backend,
+        controller_backends=list(active_setup.controller_backends),
+        default_controller_backend=active_setup.default_controller_backend,
         sources=[
             ConfigSourceResponse(
                 system_id=source.system_id,
@@ -109,7 +122,7 @@ def list_chip_config_sources(
                 mux_count=source.mux_count,
                 files=list(source.files),
             )
-            for source in config_setup.list_sources()
+            for source in active_setup.list_sources()
         ],
         presets=[
             ConfigPresetResponse(
@@ -121,7 +134,7 @@ def list_chip_config_sources(
                 mux_count=preset.mux_count,
                 workflow_template_id=preset.workflow_template_id,
             )
-            for preset in config_setup.list_presets()
+            for preset in active_setup.list_presets()
         ],
     )
 
@@ -156,7 +169,8 @@ def create_chip(
     ``config.source_system_id`` when given; parameter files always start from the
     backend's templates. ``config.preset`` writes a complete virtual
     configuration instead; a preset is accepted only when the deployment backend
-    publishes it and the chip uses the preset's topology.
+    publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+    selects another backend's configuration tree and presets.
 
     Parameters
     ----------
@@ -186,14 +200,15 @@ def create_chip(
     create_config = options is None or options.create
 
     try:
+        active_setup = config_setup.for_backend(options.deployment_backend if options else None)
         ChipInitializer.check_chip_available(request.chip_id, ctx.project_id)
         topology_id, topology = ChipInitializer._load_topology(request.topology_id, request.size)
         preset_id = options.preset if options else None
         if preset_id is not None:
-            _check_preset_topology(config_setup, preset_id, topology_id)
+            _check_preset_topology(active_setup, preset_id, topology_id)
         config_result = None
         if create_config:
-            outcome = config_setup.create(
+            outcome = active_setup.create(
                 chip_id=request.chip_id,
                 n_qubits=topology.num_qubits,
                 source_system_id=options.source_system_id if options else None,
@@ -223,7 +238,7 @@ def create_chip(
             raise
         except Exception:
             if config_result is not None and config_result.status == "created":
-                config_setup.remove(request.chip_id)
+                active_setup.remove(request.chip_id)
             raise
 
         # qubit_count and coupling_count are derived from topology

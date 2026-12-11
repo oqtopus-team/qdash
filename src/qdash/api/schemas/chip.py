@@ -67,6 +67,21 @@ class ChipConfigOptions(BaseModel):
             "must use the preset's topology"
         ),
     )
+    deployment_backend: str | None = Field(
+        default=None,
+        description=(
+            "Deployment backend whose configuration tree and presets to use; null, empty or "
+            "whitespace-only uses the configured default backend"
+        ),
+    )
+
+    @field_validator("deployment_backend")
+    @classmethod
+    def normalize_deployment_backend(cls, value: str | None) -> str | None:
+        """Trim the name; an empty one means the default backend, as in listChipConfigSources."""
+        if value is None:
+            return None
+        return value.strip() or None
 
     @model_validator(mode="after")
     def validate_preset(self) -> "ChipConfigOptions":

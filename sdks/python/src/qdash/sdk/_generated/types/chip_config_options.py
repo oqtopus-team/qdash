@@ -31,4 +31,9 @@ class ChipConfigOptions(UniversalBaseModel):
     Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
     """
 
+    deployment_backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

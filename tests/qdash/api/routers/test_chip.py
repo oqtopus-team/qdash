@@ -558,6 +558,97 @@ class TestChipRouter:
             QubitDocument.find({"project_id": "test_project", "chip_id": "emu-16q"}).count() == 16
         )
 
+    def test_list_chip_config_sources_for_another_backend(
+        self, test_client, test_project, auth_headers, monkeypatch
+    ):
+        """``?backend=`` inspects that backend's presets instead of the default backend's."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+        response = test_client.get(
+            "/chips/config-sources", headers=auth_headers, params={"backend": "qubex_emulator"}
+        )
+
+        assert response.status_code == 200
+        body = response.json()
+        assert body["deployment_backend"] == "qubex_emulator"
+        assert [preset["preset_id"] for preset in body["presets"]] == ["qubex_emulator"]
+
+    def test_list_chip_config_sources_rejects_an_invalid_backend(
+        self, test_client, test_project, auth_headers
+    ):
+        response = test_client.get(
+            "/chips/config-sources", headers=auth_headers, params={"backend": "Qubex-1"}
+        )
+
+        assert response.status_code == 400
+        assert "Invalid backend name" in response.json()["detail"]
+
+    def test_create_chip_with_preset_of_a_named_deployment_backend(
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch
+    ):
+        """``config.deployment_backend`` creates the chip with that backend's preset."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+        response = test_client.post(
+            "/chips",
+            headers=auth_headers,
+            json={
+                "chip_id": "emu-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
+                "config": {"preset": "qubex_emulator", "deployment_backend": "qubex_emulator"},
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["config"]["preset"] == "qubex_emulator"
+        assert (config_tree / "emu-16q/config/wiring.yaml").is_file()
+
+    @pytest.mark.parametrize("deployment_backend", ["", "   "])
+    def test_create_chip_with_an_empty_deployment_backend_uses_the_default(
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch, deployment_backend
+    ):
+        """An empty or whitespace-only name means the default backend, as on config-sources."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
+        response = test_client.post(
+            "/chips",
+            headers=auth_headers,
+            json={
+                "chip_id": "emu-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
+                "config": {"preset": "qubex_emulator", "deployment_backend": deployment_backend},
+            },
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["config"]["preset"] == "qubex_emulator"
+        assert (config_tree / "emu-16q/config/wiring.yaml").is_file()
+
+    @pytest.mark.parametrize("backend", ["", "   "])
+    def test_list_chip_config_sources_with_an_empty_backend_uses_the_default(
+        self, test_client, test_project, auth_headers, monkeypatch, backend
+    ):
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
+        response = test_client.get(
+            "/chips/config-sources", headers=auth_headers, params={"backend": backend}
+        )
+
+        assert response.status_code == 200
+        assert response.json()["deployment_backend"] == "qubex_emulator"
+
+    def test_create_chip_rejects_an_invalid_deployment_backend(
+        self, test_client, test_project, auth_headers, config_tree
+    ):
+        response = test_client.post(
+            "/chips",
+            headers=auth_headers,
+            json={"chip_id": "new-chip", "size": 64, "config": {"deployment_backend": "Bad-1"}},
+        )
+
+        assert response.status_code == 400
+        assert "Invalid backend name" in response.json()["detail"]
+        assert not (config_tree / "new-chip").exists()
+        assert ChipDocument.find_one({"chip_id": "new-chip"}).run() is None
+
     def test_create_chip_with_emulator_preset_on_hardware_backend_is_rejected(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch
     ):

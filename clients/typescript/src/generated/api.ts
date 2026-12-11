@@ -156,9 +156,11 @@ import type {
   GetFigureByPathParams,
   GetFileContentParams,
   GetFileImageParams,
+  GetFileTreeParams,
   GetFlowExecutionPlanParams,
   GetFlowResponse,
   GetForumPostRepliesParams,
+  GetGitStatusParams,
   GetHistoricalCouplingTaskResultsParams,
   GetHistoricalQubitTaskResultsParams,
   GetLatestCouplingTaskResultsParams,
@@ -175,7 +177,9 @@ import type {
   GetTaskEvaluationPromptsParams,
   GetTaskKnowledgeParams,
   GetTimeseriesTaskResultsParams,
+  GitPullConfigParams,
   GitPullResponse,
+  GitPushConfigParams,
   GitPushRequest,
   GitPushResponse,
   GitStatusResponse,
@@ -199,6 +203,7 @@ import type {
   ListCalibrationDecisionsResponse,
   ListCalibrationSessionsParams,
   ListCalibrationSessionsResponse,
+  ListChipConfigSourcesParams,
   ListChipCouplingsParams,
   ListChipNoteEventsParams,
   ListChipQubitsParams,
@@ -313,6 +318,7 @@ import type {
   RespondAgentInterventionRequest,
   RetryEvaluationRunResponse,
   RunTriageState,
+  SaveFileContentParams,
   SaveFileRequest,
   SaveFileResponse,
   SaveFlowRequest,
@@ -367,6 +373,7 @@ import type {
   UserListResponse,
   UserProfileUpdate,
   UserWithToken,
+  ValidateFileContentParams,
   ValidateFileRequest,
   ValidateFileResponse,
   ValidatePipelineRequest,
@@ -2476,7 +2483,8 @@ const listChips = (
  * ``config.source_system_id`` when given; parameter files always start from the
  * backend's templates. ``config.preset`` writes a complete virtual
  * configuration instead; a preset is accepted only when the deployment backend
- * publishes it and the chip uses the preset's topology.
+ * publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+ * selects another backend's configuration tree and presets.
  *
  * Parameters
  * ----------
@@ -2521,10 +2529,11 @@ const createChip = (
  * @summary List systems a new chip can copy wiring from
  */
 const listChipConfigSources = (
-
+    params?: ListChipConfigSourcesParams,
  options?: SecondParameter<typeof qdashRequest<ListConfigSourcesResponse>>,) => {
       return qdashRequest<ListConfigSourcesResponse>(
-      {url: `/chips/config-sources`, method: 'GET'
+      {url: `/chips/config-sources`, method: 'GET',
+        params
     },
       options);
     }
@@ -4167,7 +4176,7 @@ const getDeviceTopologyPlot = (
     }
 
 /**
- * Retrieve a list of all registered backends
+ * List the backends the deployment configures or its enabled plugins provide, then the backend records stored only for the current project
  * @summary List all backends
  */
 const listBackends = (
@@ -6070,10 +6079,11 @@ const downloadZipFile = (
  * @summary Get file tree of the config directory
  */
 const getFileTree = (
-
+    params?: GetFileTreeParams,
  options?: SecondParameter<typeof qdashRequest<FileTreeNode[]>>,) => {
       return qdashRequest<FileTreeNode[]>(
-      {url: `/config/files/tree`, method: 'GET'
+      {url: `/config/files/tree`, method: 'GET',
+        params
     },
       options);
     }
@@ -6096,11 +6106,13 @@ const getFileContent = (
  */
 const saveFileContent = (
     saveFileRequest: SaveFileRequest,
+    params?: SaveFileContentParams,
  options?: SecondParameter<typeof qdashRequest<SaveFileResponse>>,) => {
       return qdashRequest<SaveFileResponse>(
       {url: `/config/files/content`, method: 'PUT',
       headers: {'Content-Type': 'application/json', },
-      data: saveFileRequest
+      data: saveFileRequest,
+        params
     },
       options);
     }
@@ -6124,11 +6136,13 @@ const getFileImage = (
  */
 const validateFileContent = (
     validateFileRequest: ValidateFileRequest,
+    params?: ValidateFileContentParams,
  options?: SecondParameter<typeof qdashRequest<ValidateFileResponse>>,) => {
       return qdashRequest<ValidateFileResponse>(
       {url: `/config/files/validate`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: validateFileRequest
+      data: validateFileRequest,
+        params
     },
       options);
     }
@@ -6137,10 +6151,11 @@ const validateFileContent = (
  * @summary Get Git status of the config directory
  */
 const getGitStatus = (
-
+    params?: GetGitStatusParams,
  options?: SecondParameter<typeof qdashRequest<GitStatusResponse>>,) => {
       return qdashRequest<GitStatusResponse>(
-      {url: `/config/files/git/status`, method: 'GET'
+      {url: `/config/files/git/status`, method: 'GET',
+        params
     },
       options);
     }
@@ -6149,10 +6164,11 @@ const getGitStatus = (
  * @summary Pull the latest config from its Git repository
  */
 const gitPullConfig = (
-
+    params?: GitPullConfigParams,
  options?: SecondParameter<typeof qdashRequest<GitPullResponse>>,) => {
       return qdashRequest<GitPullResponse>(
-      {url: `/config/files/git/pull`, method: 'POST'
+      {url: `/config/files/git/pull`, method: 'POST',
+        params
     },
       options);
     }
@@ -6162,11 +6178,13 @@ const gitPullConfig = (
  */
 const gitPushConfig = (
     gitPushRequest: GitPushRequest,
+    params?: GitPushConfigParams,
  options?: SecondParameter<typeof qdashRequest<GitPushResponse>>,) => {
       return qdashRequest<GitPushResponse>(
       {url: `/config/files/git/push`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
-      data: gitPushRequest
+      data: gitPushRequest,
+        params
     },
       options);
     }

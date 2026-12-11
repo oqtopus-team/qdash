@@ -182,6 +182,8 @@ describe("NewFlowPageContent", () => {
         name: "first_calibration",
         chip_id: "chip-a",
         create_only: true,
+        // The selected template backend becomes the flow's target backend.
+        backend: "qubex_emulator",
       }),
     );
     expect(storedJourney("project-1").flowName).toBe("first_calibration");
@@ -420,6 +422,7 @@ describe("NewFlowPageContent metadata form", () => {
       chip_id: "chip-a",
       tags: ["t1", "daily"],
       folder: "daily/t1",
+      backend: "qubex_emulator",
       default_parameters: { username: "bob", chip_id: "chip-a" },
     });
     expect(mocks.toastError).not.toHaveBeenCalled();

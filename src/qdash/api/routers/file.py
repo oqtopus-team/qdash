@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 
-from qdash.api.dependencies import get_file_service
+from qdash.api.dependencies import get_config_file_service, get_file_service
 from qdash.api.lib.auth import get_current_active_user
 from qdash.api.schemas.auth import User
 from qdash.api.schemas.error import Detail, OperationErrorDetail
@@ -101,7 +101,7 @@ def _workspace_router(
     prefix: str,
     label: str,
     operation_prefix: str,
-    get_service: Callable[[], FileService],
+    get_service: Callable[..., FileService],
 ) -> APIRouter:
     """Build the browse/edit/git routes of one workspace."""
     # Dependencies go in defaults, not ``Annotated`` aliases: annotations are
@@ -230,9 +230,13 @@ def _workspace_router(
     return workspace
 
 
-# Qubex config: operation ids unchanged from when it was the only workspace.
+# Qubex config: operation ids unchanged from when it was the only workspace. The optional
+# ``backend`` query parameter selects another backend's configuration tree.
 router.include_router(
     _workspace_router(
-        prefix="/config/files", label="config", operation_prefix="", get_service=get_file_service
+        prefix="/config/files",
+        label="config",
+        operation_prefix="",
+        get_service=get_config_file_service,
     )
 )

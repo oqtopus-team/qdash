@@ -359,3 +359,39 @@ def test_the_emulator_publishes_its_device_preset() -> None:
     assert EMULATOR_PRESET.n_qubits == emulator_device.EMULATOR_DEVICE_QUBITS == 16
     assert EMULATOR_PRESET.mux_count == emulator_device.EMULATOR_DEVICE_MUXES == 4
     assert ChipConfigSetup(deployment_backend=lambda: "qubex").list_presets() == []
+
+
+def test_for_backend_switches_to_that_backends_tree_and_presets(tree, lab, tmp_path) -> None:
+    clear_backend_manifest_cache()
+    _register(tmp_path / "other-tree", lab.spec(presets=False), name="other_lab")
+    _register(tree, lab.spec())
+    try:
+        default = ChipConfigSetup(deployment_backend=lambda: "other_lab")
+        switched = default.for_backend(BACKEND)
+        assert switched.deployment_backend == BACKEND
+        assert switched.list_presets() == [PRESET]
+        assert switched.available
+        assert [source.system_id for source in switched.list_sources()] == ["lab-1"]
+        assert default.deployment_backend == "other_lab"
+    finally:
+        clear_backend_manifest_cache()
+
+
+@pytest.mark.parametrize("backend", [None, "", "   "])
+def test_for_backend_without_a_name_keeps_the_setup(setup, backend) -> None:
+    assert setup.for_backend(backend) is setup
+
+
+def test_for_backend_keeps_an_explicit_config_base(tmp_path) -> None:
+    setup = ChipConfigSetup(config_base=tmp_path, deployment_backend=lambda: "other_lab")
+
+    switched = setup.for_backend(BACKEND)
+
+    assert switched.chip_dir("lab-1") == tmp_path / "lab-1"
+    assert switched.deployment_backend == BACKEND
+
+
+@pytest.mark.parametrize("backend", ["My_Lab", "lab-1", "../lab"])
+def test_for_backend_rejects_an_invalid_name(setup, backend) -> None:
+    with pytest.raises(ChipConfigError, match="Invalid backend name"):
+        setup.for_backend(backend)

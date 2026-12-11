@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { GetFlowResponseArchivedAt } from './getFlowResponseArchivedAt';
+import type { GetFlowResponseBackend } from './getFlowResponseBackend';
 import type { GetFlowResponseDefaultParameters } from './getFlowResponseDefaultParameters';
 import type { GetFlowResponseDefaultRunParameters } from './getFlowResponseDefaultRunParameters';
 import type { GetFlowResponseTargetDefaults } from './getFlowResponseTargetDefaults';
@@ -49,4 +50,6 @@ export interface GetFlowResponse {
   is_archived?: boolean;
   /** When the flow was archived */
   archived_at?: GetFlowResponseArchivedAt;
+  /** Target backend name whose work pool runs this flow; null uses the deployment default backend */
+  backend?: GetFlowResponseBackend;
 }

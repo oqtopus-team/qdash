@@ -118,7 +118,8 @@ class RawChipClient:
         ``config.source_system_id`` when given; parameter files always start from the
         backend's templates. ``config.preset`` writes a complete virtual
         configuration instead; a preset is accepted only when the deployment backend
-        publishes it and the chip uses the preset's topology.
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -221,7 +222,7 @@ class RawChipClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[ListConfigSourcesResponse]:
         """
         List the systems in the backend's configuration tree a new chip can copy.
@@ -232,6 +233,9 @@ class RawChipClient:
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -243,6 +247,9 @@ class RawChipClient:
         _response = self._client_wrapper.httpx_client.request(
             "chips/config-sources",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -1714,7 +1721,8 @@ class AsyncRawChipClient:
         ``config.source_system_id`` when given; parameter files always start from the
         backend's templates. ``config.preset`` writes a complete virtual
         configuration instead; a preset is accepted only when the deployment backend
-        publishes it and the chip uses the preset's topology.
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -1817,7 +1825,7 @@ class AsyncRawChipClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[ListConfigSourcesResponse]:
         """
         List the systems in the backend's configuration tree a new chip can copy.
@@ -1828,6 +1836,9 @@ class AsyncRawChipClient:
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1839,6 +1850,9 @@ class AsyncRawChipClient:
         _response = await self._client_wrapper.httpx_client.request(
             "chips/config-sources",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:

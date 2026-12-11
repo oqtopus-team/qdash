@@ -35,6 +35,7 @@ import type {
   DeleteChipParams,
   GetChipNoteParams,
   HTTPValidationError,
+  ListChipConfigSourcesParams,
   ListChipCouplingsParams,
   ListChipQubitsParams,
   ListChipsResponse,
@@ -185,7 +186,8 @@ export function useListChips<TData = Awaited<ReturnType<typeof listChips>>, TErr
  * ``config.source_system_id`` when given; parameter files always start from the
  * backend's templates. ``config.preset`` writes a complete virtual
  * configuration instead; a preset is accepted only when the deployment backend
- * publishes it and the chip uses the preset's topology.
+ * publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+ * selects another backend's configuration tree and presets.
  *
  * Parameters
  * ----------
@@ -280,13 +282,14 @@ export const useCreateChip = <TError = HTTPValidationError | OperationErrorDetai
  * @summary List systems a new chip can copy wiring from
  */
 export const listChipConfigSources = (
-
+    params?: ListChipConfigSourcesParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<ListConfigSourcesResponse>(
-      {url: `/chips/config-sources`, method: 'GET', signal
+      {url: `/chips/config-sources`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -294,23 +297,23 @@ export const listChipConfigSources = (
 
 
 
-export const getListChipConfigSourcesQueryKey = () => {
+export const getListChipConfigSourcesQueryKey = (params?: ListChipConfigSourcesParams,) => {
     return [
-    `/chips/config-sources`
+    `/chips/config-sources`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListChipConfigSourcesQueryOptions = <TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListChipConfigSourcesQueryOptions = <TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>(params?: ListChipConfigSourcesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListChipConfigSourcesQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListChipConfigSourcesQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listChipConfigSources>>> = ({ signal }) => listChipConfigSources(requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listChipConfigSources>>> = ({ signal }) => listChipConfigSources(params, requestOptions, signal);
 
 
 
@@ -324,7 +327,7 @@ export type ListChipConfigSourcesQueryError = HTTPValidationError
 
 
 export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>> & Pick<
+ params: undefined |  ListChipConfigSourcesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listChipConfigSources>>,
           TError,
@@ -334,7 +337,7 @@ export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listC
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>> & Pick<
+ params?: ListChipConfigSourcesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listChipConfigSources>>,
           TError,
@@ -344,7 +347,7 @@ export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listC
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ params?: ListChipConfigSourcesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -352,11 +355,11 @@ export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listC
  */
 
 export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listChipConfigSources>>, TError = HTTPValidationError>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ params?: ListChipConfigSourcesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listChipConfigSources>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getListChipConfigSourcesQueryOptions(options)
+  const queryOptions = getListChipConfigSourcesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

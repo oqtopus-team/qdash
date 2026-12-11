@@ -82,7 +82,7 @@ export function useFirstCalibrationProgress(
       staleTime: 30_000,
     },
   });
-  const configQuery = useListChipConfigSources({
+  const configQuery = useListChipConfigSources(undefined, {
     query: {
       queryKey: journeyQueryKeys.configSources(scope),
       enabled: setupEnabled,

@@ -97,7 +97,8 @@ class ChipClient:
         ``config.source_system_id`` when given; parameter files always start from the
         backend's templates. ``config.preset`` writes a complete virtual
         configuration instead; a preset is accepted only when the deployment backend
-        publishes it and the chip uses the preset's topology.
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -160,7 +161,7 @@ class ChipClient:
         return _response.data
 
     def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ListConfigSourcesResponse:
         """
         List the systems in the backend's configuration tree a new chip can copy.
@@ -171,6 +172,9 @@ class ChipClient:
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -190,7 +194,7 @@ class ChipClient:
         )
         client.chip.list_chip_config_sources()
         """
-        _response = self._raw_client.list_chip_config_sources(request_options=request_options)
+        _response = self._raw_client.list_chip_config_sources(backend=backend, request_options=request_options)
         return _response.data
 
     def get_chip(self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> ChipResponse:
@@ -1239,7 +1243,8 @@ class AsyncChipClient:
         ``config.source_system_id`` when given; parameter files always start from the
         backend's templates. ``config.preset`` writes a complete virtual
         configuration instead; a preset is accepted only when the deployment backend
-        publishes it and the chip uses the preset's topology.
+        publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+        selects another backend's configuration tree and presets.
 
         Parameters
         ----------
@@ -1310,7 +1315,7 @@ class AsyncChipClient:
         return _response.data
 
     async def list_chip_config_sources(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> ListConfigSourcesResponse:
         """
         List the systems in the backend's configuration tree a new chip can copy.
@@ -1321,6 +1326,9 @@ class AsyncChipClient:
 
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1348,7 +1356,7 @@ class AsyncChipClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.list_chip_config_sources(request_options=request_options)
+        _response = await self._raw_client.list_chip_config_sources(backend=backend, request_options=request_options)
         return _response.data
 
     async def get_chip(self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None) -> ChipResponse:

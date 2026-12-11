@@ -33,10 +33,12 @@ export const flowMetadataSchema = z.object({
 
 /**
  * Properties of a saved flow in the workflow editor: the flow name is fixed by the route, and the
- * chip and the default interval are edited next to the shared metadata.
+ * chip, the target backend and the default interval are edited next to the shared metadata. An
+ * empty backend runs the flow on the deployment default backend.
  */
 export const flowPropertiesSchema = flowMetadataSchema.omit({ name: true }).extend({
   chip_id: z.string().trim(),
+  backend: z.string().trim(),
   default_interval: z.string().trim(),
 });
 

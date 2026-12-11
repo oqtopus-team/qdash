@@ -348,3 +348,68 @@ def test_workspace_responses_keep_their_variable_shapes(
     assert valid.json() == {"valid": True, "message": "Valid YAML"}
     assert set(invalid.json()) == {"valid", "message", "error"}
     assert invalid.json()["valid"] is False
+
+
+def test_config_files_serve_a_named_backends_tree(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+    tmp_path: Path,
+) -> None:
+    """``?backend=`` serves that backend's tree; without it the default workspace is served."""
+    from qdash.api.lib.backend_manifest import (
+        BackendManifest,
+        clear_backend_manifest_cache,
+        register_backend_manifest,
+    )
+    from qdash.plugin_sdk import ConfigTreeSpec
+
+    (config_workspace / "default.yaml").write_text("a: 1\n", encoding="utf-8")
+    other_tree = tmp_path / "other-tree"
+    other_tree.mkdir()
+    (other_tree / "other.yaml").write_text("b: 2\n", encoding="utf-8")
+    register_backend_manifest(
+        BackendManifest(
+            name="other_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: other_tree),)
+        )
+    )
+    try:
+        named = test_client.get(
+            "/config/files/tree", headers=headers, params={"backend": "other_lab"}
+        )
+        default = test_client.get("/config/files/tree", headers=headers)
+        empty = test_client.get("/config/files/tree", headers=headers, params={"backend": ""})
+    finally:
+        clear_backend_manifest_cache()
+
+    assert named.status_code == 200
+    assert [node["name"] for node in named.json()] == ["other.yaml"]
+    assert [node["name"] for node in default.json()] == ["default.yaml"]
+    assert [node["name"] for node in empty.json()] == ["default.yaml"]
+
+
+def test_config_files_of_a_database_only_backend_use_no_other_tree(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+) -> None:
+    (config_workspace / "default.yaml").write_text("a: 1\n", encoding="utf-8")
+
+    response = test_client.get(
+        "/config/files/content",
+        headers=headers,
+        params={"backend": "db_only", "path": "default.yaml"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_config_files_reject_an_invalid_backend(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+) -> None:
+    response = test_client.get("/config/files/tree", headers=headers, params={"backend": "Bad-1"})
+
+    assert response.status_code == 400
+    assert "Invalid backend name" in response.json()["detail"]

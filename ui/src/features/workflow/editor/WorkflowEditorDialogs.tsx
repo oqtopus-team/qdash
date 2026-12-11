@@ -13,6 +13,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/Command";
+import { FlowBackendSelect } from "@/features/workflow/editor/FlowBackendSelect";
 import { FlowSchedulePanel } from "@/features/workflow/FlowSchedulePanel";
 import type { FlowDocument } from "@/features/workflow/useFlowDocument";
 
@@ -31,7 +32,12 @@ export function WorkflowPropertiesDialog({
       <DialogContent className="max-w-md max-h-[calc(100vh-8rem)]">
         <div className="flex justify-between items-center mb-4">
           <DialogTitle>Properties</DialogTitle>
-          <button onClick={onClose} className="btn btn-ghost btn-sm btn-square">
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn btn-ghost btn-sm btn-square"
+            aria-label="Close properties"
+          >
             <X size={16} />
           </button>
         </div>
@@ -122,6 +128,21 @@ export function WorkflowPropertiesDialog({
               value={doc.chipId}
               onChange={(e) => doc.setChipId(e.target.value)}
             />
+          </div>
+
+          <div className="form-control flex flex-col gap-1">
+            <label htmlFor="flow-backend" className="label">
+              <span className="label-text text-xs">Backend</span>
+            </label>
+            <FlowBackendSelect
+              id="flow-backend"
+              value={doc.backend}
+              onChange={doc.setBackend}
+              describedBy="flow-backend-help"
+            />
+            <p id="flow-backend-help" className="label text-xs">
+              Its work pool runs the flow; the default backend when none is chosen
+            </p>
           </div>
 
           <div className="form-control flex flex-col gap-1">

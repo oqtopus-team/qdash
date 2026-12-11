@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 
+from qdash.api.lib.backend_manifest import _check_backend_name
 from qdash.api.lib.errors import ValidationError
 from qdash.api.services.flow.flow_metadata import (
     is_flow_decorator,
@@ -36,6 +37,21 @@ def normalize_folder(folder: str) -> str:
             "Folder must be segments of alphanumeric characters and underscores separated by /"
         )
     return normalized
+
+
+def normalize_flow_backend(backend: str) -> str | None:
+    """Return the flow's target backend in canonical form, or raise 400.
+
+    Surrounding whitespace is dropped; an empty name means the deployment default
+    backend and is returned as None.
+    """
+    normalized = backend.strip()
+    if normalized == "":
+        return None
+    try:
+        return _check_backend_name(normalized)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 def validate_flow_code(code: str, expected_function_name: str) -> None:

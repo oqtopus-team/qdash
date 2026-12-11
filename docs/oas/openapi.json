@@ -7476,7 +7476,7 @@
           "chip"
         ],
         "summary": "Create a new chip",
-        "description": "Create a new chip in the current project.\n\nBesides the database records, this has the deployment backend create\n``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless\n``config.create`` is false, the backend keeps chips in the database only, or the\ndirectory already exists. Hardware files are copied from\n``config.source_system_id`` when given; parameter files always start from the\nbackend's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; a preset is accepted only when the deployment backend\npublishes it and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nconfig_setup : ChipConfigSetup\n    Creator of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
+        "description": "Create a new chip in the current project.\n\nBesides the database records, this has the deployment backend create\n``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless\n``config.create`` is false, the backend keeps chips in the database only, or the\ndirectory already exists. Hardware files are copied from\n``config.source_system_id`` when given; parameter files always start from the\nbackend's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; a preset is accepted only when the deployment backend\npublishes it and the chip uses the preset's topology. ``config.deployment_backend``\nselects another backend's configuration tree and presets.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nconfig_setup : ChipConfigSetup\n    Creator of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
         "operationId": "createChip",
         "security": [
           {
@@ -7559,6 +7559,24 @@
           }
         ],
         "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Deployment backend whose configuration sources and presets to inspect; defaults to the configured default backend"
+          },
           {
             "name": "X-Project-Id",
             "in": "header",
@@ -13587,7 +13605,7 @@
           "backend"
         ],
         "summary": "List all backends",
-        "description": "Retrieve a list of all registered backends",
+        "description": "List the backends the deployment configures or its enabled plugins provide, then the backend records stored only for the current project",
         "operationId": "listBackends",
         "security": [
           {
@@ -22216,27 +22234,57 @@
         ],
         "summary": "Get file tree of the config directory",
         "operationId": "getFileTree",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/FileTreeNode"
                   },
-                  "type": "array",
                   "title": "Response Getfiletree"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/config/files/content": {
@@ -22260,6 +22308,24 @@
               "type": "string",
               "title": "Path"
             }
+          },
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
           }
         ],
         "responses": {
@@ -22324,6 +22390,26 @@
         "security": [
           {
             "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
           }
         ],
         "requestBody": {
@@ -22401,6 +22487,24 @@
               "type": "string",
               "title": "Path"
             }
+          },
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
           }
         ],
         "responses": {
@@ -22435,15 +22539,40 @@
         ],
         "summary": "Validate file content (YAML/JSON)",
         "operationId": "validateFileContent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ValidateFileRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -22486,12 +22615,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/config/files/git/status": {
@@ -22501,6 +22625,31 @@
         ],
         "summary": "Get Git status of the config directory",
         "operationId": "getGitStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -22531,13 +22680,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/config/files/git/pull": {
@@ -22547,6 +22701,31 @@
         ],
         "summary": "Pull the latest config from its Git repository",
         "operationId": "gitPullConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -22567,13 +22746,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
+        }
       }
     },
     "/config/files/git/push": {
@@ -22583,15 +22767,40 @@
         ],
         "summary": "Open a pull request with the config changes",
         "operationId": "gitPushConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backend",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Backend whose configuration tree to access; defaults to the configured default backend",
+              "title": "Backend"
+            },
+            "description": "Backend whose configuration tree to access; defaults to the configured default backend"
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GitPushRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -22624,12 +22833,7 @@
               }
             }
           }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
+        }
       }
     }
   },
@@ -27858,20 +28062,57 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "title": "Name",
+            "description": "Backend name"
           },
           "username": {
             "type": "string",
-            "title": "Username"
+            "title": "Username",
+            "description": "Creator username for project database records, or empty for deployment-configured/plugin backends",
+            "default": ""
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "description": "Human-readable backend display name from its manifest, or the backend name",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "Backend description from plugins.yaml, when configured",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "plugin",
+              "configured",
+              "database"
+            ],
+            "title": "Source",
+            "description": "Where the backend comes from: an enabled plugin, a plugins.yaml entry, or only a project database record",
+            "default": "database"
+          },
+          "work_pool": {
+            "type": "string",
+            "title": "Work Pool",
+            "description": "Prefect work pool that runs this backend",
+            "default": "user-flows-pool"
+          },
+          "is_default": {
+            "type": "boolean",
+            "title": "Is Default",
+            "description": "Whether this backend is the deployment default backend",
+            "default": false
           }
         },
         "type": "object",
         "required": [
-          "name",
-          "username"
+          "name"
         ],
         "title": "BackendResponseModel",
-        "description": "Response model for backend operations.\n\nInherits from BackendModel and is used to format the response\nfor backend-related API endpoints."
+        "description": "One backend a project can run calibrations on."
       },
       "Body_bulkImportUsers": {
         "properties": {
@@ -30728,6 +30969,18 @@
             ],
             "title": "Preset",
             "description": "Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology"
+          },
+          "deployment_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Backend",
+            "description": "Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend"
           }
         },
         "type": "object",
@@ -37643,6 +37896,18 @@
             ],
             "title": "Archived At",
             "description": "When the flow was archived"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "Target backend name whose work pool runs this flow; null uses the deployment default backend"
           }
         },
         "type": "object",
@@ -39063,6 +39328,18 @@
             ],
             "title": "Archived At",
             "description": "When the flow was archived"
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "Target backend name whose work pool runs this flow; null uses the deployment default backend"
           }
         },
         "type": "object",
@@ -39944,7 +40221,14 @@
               "$ref": "#/components/schemas/BackendResponseModel"
             },
             "type": "array",
-            "title": "Backends"
+            "title": "Backends",
+            "description": "Backends, deduplicated by name"
+          },
+          "default_backend": {
+            "type": "string",
+            "title": "Default Backend",
+            "description": "Deployment default backend name, or empty when none is configured",
+            "default": ""
           }
         },
         "type": "object",
@@ -39952,7 +40236,7 @@
           "backends"
         ],
         "title": "ListBackendsResponse",
-        "description": "Response model for listing all backends.\n\nWraps list of backends for API consistency and future extensibility."
+        "description": "The backends of the deployment and of the current project."
       },
       "ListCalibrationDecisionsResponse": {
         "properties": {
@@ -47955,6 +48239,18 @@
             ],
             "title": "Folder",
             "description": "Folder path inside the creator's space, e.g. \"daily/t1\"; \"\" is the root. Omitted keeps an existing flow's folder (a new flow goes to the root)."
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "Target backend whose work pool runs this flow. Omitted or null keeps an existing flow's stored backend (a new flow uses the deployment default backend); an empty or whitespace-only string (\"\") resets the flow to the deployment default backend. Surrounding whitespace is trimmed."
           },
           "create_only": {
             "type": "boolean",
