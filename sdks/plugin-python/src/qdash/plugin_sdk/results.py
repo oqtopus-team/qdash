@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.parameters import (
     InputParameterModel,
     OutputParameterModel,
@@ -48,10 +49,11 @@ class PostProcessResult(BaseModel):
 
     Attributes
     ----------
-    figures : list[Any]
-        Figures to save with the result. QDash saves Plotly ``Figure`` and
-        ``FigureWidget`` objects; the SDK does not depend on Plotly, so the
-        field accepts any object.
+    figures : list[FigureLike]
+        Figures to save with the result: Plotly ``Figure`` or ``FigureWidget``
+        objects, :class:`~qdash.plugin_sdk.figures.FigureArtifact` instances,
+        Plotly JSON mappings, PNG ``bytes``, or Matplotlib-like figures (any
+        object with ``savefig``). See :mod:`qdash.plugin_sdk.figures`.
     validation_error : str | None
         If set, the task will be marked as failed **after** figures and output
         parameters have been saved.  This allows callers to reject a result
@@ -67,7 +69,7 @@ class PostProcessResult(BaseModel):
     model_config = {"arbitrary_types_allowed": True}
 
     output_parameters: dict[str, OutputParameterModel]
-    figures: list[Any] = Field(default_factory=list)
+    figures: list[FigureLike] = Field(default_factory=list)
     raw_data: list[Any] = Field(default_factory=list)
     validation_error: str | None = None
     warnings: list[TaskWarning] = Field(default_factory=list)

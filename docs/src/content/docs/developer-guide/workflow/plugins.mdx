@@ -391,14 +391,28 @@ code; they are not part of `qdash.plugin_sdk`.
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
-completed. `figures` accepts any object, but QDash saves only Plotly figures.
+completed.
+
+`figures` accepts these types, and QDash saves each one in the `fig` directory of the
+calibration run:
+
+| Figure | Saved files |
+| --- | --- |
+| Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and a Chrome or Chromium browser can render it. If PNG export fails, QDash logs a warning, keeps the JSON, and the task continues |
+| `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and the Plotly JSON it carries; give at least one |
+| A Plotly figure as a JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
+| PNG `bytes` | PNG |
+| An object with a `savefig` method, such as a Matplotlib figure | PNG |
+
+`FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an
+image renderer in its environment. Any other object fails the task with a `TypeError`.
 
 The SDK also provides the helpers the built-in Qubex tasks use:
 
 | Helper | Use |
 | --- | --- |
 | `run_logger(fallback)` | Returns the Prefect run logger inside a flow or task run, so messages reach the Prefect UI, and `fallback` outside a run or when Prefect is not installed |
-| `set_figure_role(fig, role)` | Tags a Plotly figure as `"raw"` or `"marked"`; QDash adds the role to the saved figure's file name |
+| `set_figure_role(fig, role)` | Tags a figure as `"raw"` or `"marked"`; QDash adds the role to the saved figure's file name. It updates a Plotly figure in place and returns a tagged copy of a `FigureArtifact` or a Plotly JSON mapping |
 | `frequency_edge_warning(frequency, low, high, range_name=...)` | Returns a `TaskWarning` when a frequency in GHz lies within 5 MHz of the searched range's bounds, else `None`; add it to `warnings` |
 
 A stored value can be in another unit than the declaration, such as `5000` `MHz` for a `GHz`
