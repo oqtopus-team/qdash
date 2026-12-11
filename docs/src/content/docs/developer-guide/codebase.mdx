@@ -103,7 +103,10 @@ Important mounted paths:
 - `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` ↔
   `/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` in the API and worker, likewise for
   `qdash-qubex-emulator`
-- `CALIB_DATA_PATH` ↔ `/app/calib_data`
+- `CALIB_DATA_PATH` ↔ `/app/calib_data`. Inside the API and worker containers, Compose sets
+  `CALIB_DATA_PATH` to `/app/calib_data` and `QDASH_CONFIG_DIR` to `/app/config`; a process on
+  the host reads both variables instead, through `resolve_calib_data_base()` and
+  `resolve_config_dir()` in `src/qdash/common/config/paths.py`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
 - `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as
   `/app/plugins/calibtasks`, that the worker and the API add to the built-in tasks; see

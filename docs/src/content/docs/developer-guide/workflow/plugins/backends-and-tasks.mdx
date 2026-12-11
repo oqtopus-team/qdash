@@ -1,0 +1,281 @@
+---
+title: "Backends and Tasks"
+description: "How a plugin implements BaseBackend, declares parameters and units, writes BaseTask classes, returns figures, and builds tasks from functions."
+---
+
+A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
+and a plugin task is a `BaseTask` subclass, or a function turned into one, that drives that
+session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
+`plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
+registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
+
+## Implement the backend
+
+Subclass `BaseBackend`, set `name` to the backend name, and implement the two abstract members
+`connect()` and `get_instance()`. Override the others when the backend has a session to release
+or a version to report:
+
+| Member | Contract | Default |
+| --- | --- | --- |
+| `connect()` | Open the session; calling it twice keeps one session | Abstract |
+| `get_instance()` | The session object tasks drive; connect on demand | Abstract |
+| `disconnect()` | Release the session without opening one | Does nothing |
+| `is_connected` | Property; whether a live session exists | `False` |
+| `version()` | Version string of the software stack behind the backend | `"unknown"` |
+
+```python title="my_lab/backend.py"
+from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
+
+
+class MyBackend(BaseBackend):
+    name = "my_backend"
+    sdk_api_version = "1.0.0"
+
+    def __init__(self, config: BackendSessionConfig) -> None:
+        self.options = dict(config.get("backend_options") or {})
+        self._session: object | None = None
+
+    def connect(self) -> None:
+        # my_lab.hardware stands for the lab's own hardware library.
+        from my_lab.hardware import open_session
+
+        self._session = self._session or open_session(self.options)
+
+    def disconnect(self) -> None:
+        self._session = None
+
+    @property
+    def is_connected(self) -> bool:
+        return self._session is not None
+
+    def get_instance(self) -> object:
+        self.connect()
+        return self._session
+```
+
+QDash calls the backend with the session config, a mapping with the keys of
+`BackendSessionConfig`. Only `chip_id` is required, so a unit test can build a backend from
+`{"chip_id": "my-chip"}`. A calibration execution always adds `task_type`, `username`, `qids`,
+`note_path`, `classifier_dir`, `project_id`, and `readout_duration`, and adds `muxes`,
+`configuration_mode`, and `backend_options` only when it sets them. Read backend settings only
+from `backend_options`: QDash fills it with the backend's `options` from `plugins.yaml`,
+overridden key by key by the run's own, and omits it when both are empty. Validate the options
+in the constructor and reject unknown keys, as `QibocalEmulatorOptions.from_mapping` in
+`qdash_qibocal_emulator/backend/adapter.py` does, so a typo fails before any hardware work.
+
+Import the hardware library inside `connect()`, not at module level. The task modules import the
+backend module, so a module-level import would make loading the tasks, and every unit test,
+require the hardware library.
+
+### Read stored calibration
+
+During an execution, `self.get_qubit_calibration_data(qid)` and
+`self.get_coupling_calibration_data(qid)` return the stored calibration of the execution's chip,
+keyed by parameter name, each value a mapping with at least `value` and `unit`. QDash binds the
+database reader, a `CalibrationDataProvider`, with `bind_calibration_data_provider()` before the
+execution starts; outside an execution both methods return an empty mapping.
+`self.get_task_result_parameters(task_id)` returns the `input_parameters` and `run_parameters`
+an earlier task result recorded, or `None` when the result is unknown or the provider does not
+implement `TaskResultProvider`.
+
+The optional hooks, such as `prepare_for_execution`, `create_params_updater`, and the MUX and
+wiring class hooks, are listed in
+[Add a backend](/developer-guide/workflow/engine-architecture/#add-a-backend). Hooks that receive
+QDash server objects type them with structural protocols from `qdash.plugin_sdk`, so annotate
+overrides with the same protocols, not with a server class such as `CalibConfig`:
+
+| Hook | Argument or result type |
+| --- | --- |
+| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` |
+| `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` |
+| `accepts_task(task)` | `TaskDescriptorProtocol` |
+| `create_params_updater(chip_id)` | `ParamsUpdater \| None` |
+
+### Use QDash's server services
+
+A plugin that needs QDash's database or deployment settings calls `get_services()`, which
+returns the `QDashServices` the QDash process installed. The API installs them at startup, and a
+worker before it imports a plugin's adapter or task modules:
+
+| Member | Returns |
+| --- | --- |
+| `calibration_notes` | A `CalibrationNoteStore`: `latest_master_note`, `create_master_note`, and `merge_master_note` |
+| `chip_size(project_id=..., chip_id=...)` | The chip's number of qubits, or `None` for an unknown chip |
+| `resolve_mux_mapping(project_id=..., chip_id=..., topology_id=...)` | The chip's `MuxMappingProtocol`: the topology's, then the chip's, then the legacy `qid // 4` layout |
+| `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
+
+Outside QDash, `get_services()` raises `ServicesUnavailableError` until a test installs its own
+with `install_services()`. A backend whose wiring file uses QDash's MUX row format reads it with
+`wiring_rows()` and converts it with `wiring_rows_to_ir()`, so its resource claims match the
+ones QDash's schedulers and execution locks derive from the same file.
+
+## Declare parameters
+
+A task declares its inputs, run parameters, and outputs with `InputParameterSpec`,
+`RunParameterSpec`, and `OutputParameterSpec`, which share the `ParameterSpec` fields `unit`,
+`value_type`, and `description`. A plugin that reuses a parameter across tasks keeps one
+`ParameterDef` per parameter in a module of its own and derives the task declarations from it
+with `inputs(...)` and `outputs(...)`. Store each value in its canonical unit, and reuse the
+names and units of the Qubex parameters when the quantity is the same, so results from either
+backend land on the same metrics.
+
+```python title="my_lab/params.py"
+from qdash.plugin_sdk import ParameterDef, Unit
+
+qubit_frequency = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Qubit frequency")
+t1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
+flux_bias = ParameterDef(name="flux_bias", unit="mV", description="Flux bias")
+```
+
+A `unit` is a `Unit` member or a custom unit label (`UnitLabel`), such as `"mV"`, `"dBm"`, or
+`"MHz/V"`. `normalize_unit_label()` turns every spelling of a canonical unit, such as `"us"`,
+into its `Unit` member and keeps any other label as a string. It rejects a frequency or time unit
+in the wrong case, such as `"KHz"`, a label with a non-printable character, and a label longer
+than `MAX_UNIT_LABEL_LENGTH` (32 characters). QDash stores and displays a custom label but never
+converts it; see [Units](/developer-guide/conventions/units/).
+
+The API task catalog reads these declarations from source without running them, so keep them
+literal: module-level `ParameterDef(...)` calls with literal arguments; class-level `name`,
+`task_type`, `inputs(...)`, `outputs(...)`, and `TaskDocumentation(...)`; and `run_spec` as a
+literal dict of `RunParameterSpec(...)` calls. A value computed at import time is invisible to
+the catalog. The `ParameterDef` modifiers `optional()`, `or_default(...)`, `role(...)`, and
+`publish(...)` are explained in
+[Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
+
+## Implement a task
+
+Subclass `BaseTask` and set `name`, `task_type`, and `backend`. A task class with a non-empty
+`name` and no `backend` raises `ValueError` when it is defined. A shared base class keeps
+`name = ""`, which registration skips, and can set `backend` once for every subclass.
+
+```python title="my_lab/tasks/check_t1.py"
+from typing import ClassVar
+
+from qdash.plugin_sdk import (
+    BaseBackend, BaseTask, PostProcessResult, PreProcessResult, RunParameterSpec, RunResult,
+    TaskDocumentation, Unit, batch_run_stub, convert_unit, inputs, outputs, parse_unit,
+)
+from my_lab import params
+from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
+
+
+class CheckT1(BaseTask):
+    name = "CheckT1"
+    backend = "my_backend"
+    task_type = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description="Measure the energy relaxation time T1."
+    )
+    input_spec = inputs(params.qubit_frequency)
+    output_spec = outputs(params.t1)
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
+    }
+
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        if not self.input_parameters_from_snapshot:
+            stored = backend.get_qubit_calibration_data(qid)["qubit_frequency"]
+            self.input_parameters["qubit_frequency"].value = convert_unit(
+                float(stored["value"]), parse_unit(stored["unit"]), Unit.GHz
+            )
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        shots = self.run_parameters["shots"].value
+        return RunResult(raw_result=measure_t1(backend.get_instance(), qid, shots=shots))
+
+    def postprocess(
+        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        t1_us = fit_t1(run_result.raw_result)
+        if t1_us is None:
+            return PostProcessResult(output_parameters={}, validation_error="T1 fit failed")
+        self.output_parameters["t1"].value = t1_us
+        return PostProcessResult(output_parameters=self.attach_execution_id(execution_id))
+
+    @batch_run_stub
+    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+        raise NotImplementedError
+```
+
+`TaskExecutor` calls the task's methods in this order for each qid:
+
+| Method | Responsibility |
+| --- | --- |
+| `preprocess(backend, qid)` | Resolve `input_spec` from the stored calibration. Skip the lookup when `input_parameters_from_snapshot` is true: the executor has applied a re-execution snapshot |
+| `resolve_run_parameters(backend, qid)` | Optional. Derive run parameters from the final, validated inputs |
+| `prepare_run(backend, qid)` | Optional. Apply the validated inputs to the hardware just before it runs |
+| `run(backend, qid)` | Drive the hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` when the task fits a curve |
+| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in canonical units and return `PostProcessResult` with figures |
+
+`PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
+data, then marks the task failed. `warnings` record borderline quality and leave the task
+completed. A stored value can be in another unit than the declaration, such as `5000` `MHz` for
+a `GHz` input, so convert it with `parse_unit` and `convert_unit`, which handle frequency and
+time units. `resolve_inputs` in `qdash_qibocal_emulator/tasks/base.py` is a complete resolver
+that also follows `parameter_aliases` and `fallback_parameter_names`. Decorate `batch_run` with
+`batch_run_stub` until the task supports batch execution. The `documentation` fields are in
+[Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
+
+### Return figures
+
+QDash saves each entry of `figures` in the `fig` directory of the calibration run:
+
+| Figure | Saved files |
+| --- | --- |
+| Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and a Chrome or Chromium browser can render it; a failed PNG export logs a warning and keeps the JSON |
+| `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and the Plotly JSON it carries; give at least one |
+| A Plotly JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
+| PNG `bytes` | PNG |
+| An object with a `savefig` method, such as a Matplotlib figure | PNG |
+
+`FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an
+image renderer installed. Any other object fails the task with a `TypeError`.
+`set_figure_role(fig, role)` tags a figure as `"raw"` or `"marked"`, `run_logger(fallback)`
+returns the Prefect run logger inside a run, and `frequency_edge_warning(...)` returns a
+`TaskWarning` when a fitted frequency lies within 5 MHz of the searched range.
+
+## Build tasks from functions
+
+`calibration_task` turns a function into a registered `BaseTask` subclass, and `make_task`
+builds one at run time, such as one task per protocol of a third-party calibration library. The
+function runs as the task's `run` phase. It takes `(backend, qid)` and receives `inputs`,
+`run_params` (sweeps expanded), or `task` only when it declares them; a signature that requires
+anything else raises `TypeError` when the task is built.
+
+```python title="my_lab/tasks/functional.py"
+from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec, Unit, calibration_task, make_task
+
+from my_lab.experiments import PROTOCOLS, measure_rabi
+from my_lab.tasks.base import MyLabTask  # the plugin's task base class with its preprocess
+
+
+@calibration_task(
+    name="CheckLabRabi",
+    backend="my_backend",
+    base=MyLabTask,
+    run_spec={"shots": RunParameterSpec(value_type="int", default=1024)},
+    output_spec={"rabi_amplitude": OutputParameterSpec(unit=Unit.none)},
+)
+def check_lab_rabi(backend, qid, *, run_params):
+    """Measure Rabi oscillations and fit the amplitude."""
+    amplitude, error = measure_rabi(backend.get_instance(), qid, shots=run_params["shots"])
+    return {"rabi_amplitude": {"value": amplitude, "error": error}}
+
+
+for protocol in PROTOCOLS:
+    make_task(protocol.run, name=f"Lab{protocol.name}", backend="my_backend", module=__name__)
+```
+
+The function returns a `PostProcessResult`, `None` for no outputs, or a mapping from output name
+to a bare value, a mapping of model fields, or an `OutputParameterModel`; each value keeps the
+unit its `output_spec` declares. To return a `RunResult` with `r2`, pass a `postprocess` hook.
+Without a `preprocess` hook, the task uses `base`'s preprocess; with `BaseTask` it records the
+declared defaults only. Function-built tasks do not support batch execution.
+
+Pass `module=__name__` to `make_task` when the function comes from another package, so the
+worker re-registers the module's function-built tasks in declaration order and removes them when
+the module fails to import. The source parser cannot see these tasks, so list them in a
+[declared task catalog](/developer-guide/workflow/plugins/manifest-and-resources/#list-tasks-the-source-parser-cannot-see).

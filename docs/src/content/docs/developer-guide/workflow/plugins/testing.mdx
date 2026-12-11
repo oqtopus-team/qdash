@@ -1,0 +1,129 @@
+---
+title: "Testing and Conformance"
+description: "How to unit test a plugin's backend and tasks without MongoDB or Prefect, guard its import and catalog boundaries, and run the qdash.plugin_sdk.testing conformance kit."
+---
+
+A plugin is tested at two levels: unit tests of its own measurement and fitting logic, built on
+the plugin SDK alone, and the conformance kit in `qdash.plugin_sdk.testing`, which checks the
+contracts QDash relies on when it loads and runs the plugin. Neither needs MongoDB, Prefect, or
+the QDash server.
+
+## Unit test the backend and tasks
+
+Construct the backend from a `BackendSessionConfig` mapping, in which only `chip_id` is required,
+replace its session with an in-memory double, and bind a `CalibrationDataProvider` that holds the
+stored calibration the test needs. Any object with `get_qubit_calibration_data(qid)` and
+`get_coupling_calibration_data(qid)` satisfies the protocol; add
+`get_task_result_parameters(task_id)` when the code under test reads earlier task results.
+
+```python title="tests/test_check_t1.py"
+from my_lab.backend import MyBackend
+from my_lab.tasks.check_t1 import CheckT1
+
+
+class StoredCalibration:
+    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
+        self.data = data
+
+    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
+        return self.data.get(qid, {})
+
+
+def test_check_t1_reads_the_stored_qubit_frequency() -> None:
+    backend = MyBackend({"chip_id": "lab-chip", "backend_options": {"shots_cap": 1024}})
+    backend.bind_calibration_data_provider(
+        StoredCalibration({"0": {"qubit_frequency": {"value": 5.0, "unit": "GHz"}}})
+    )
+    task = CheckT1()
+    task.preprocess(backend, "0")
+    assert task.input_parameters["qubit_frequency"].value == 5.0
+```
+
+Then call `run` and `postprocess` against the double and assert the output values, their units,
+and the `validation_error` of a failed fit. The `qdash-qibocal-emulator` suite does this with the
+`CalibrationStore` and `make_backend` fixtures in `tests/conftest.py` and the emulator double in
+`tests/fake_emulator.py`.
+
+## Guard the import and catalog boundaries
+
+Two tests keep the plugin loadable:
+
+- An import test checks that the plugin imports only `qdash.plugin_sdk` from QDash and that
+  importing the task package does not import the hardware library; see `tests/test_backend.py`
+  in `qdash-qibocal-emulator`. `assert_plugin_entry_point_isolation` covers the entry point
+  module.
+- A catalog test checks the task names, units, and defaults the API will list. For a plugin
+  whose tasks the API parses from source, `tests/test_catalog.py` in `qdash-qibocal-emulator`
+  runs `discover_tasks` from `qdash.api.lib.task_catalog` in a fresh interpreter; it needs the
+  QDash server package in the test environment. A declared catalog is checked by
+  `assert_task_catalog_conforms` without the server.
+
+The Develop section of `plugins/qdash-qibocal-emulator/README.md` shows how to run these suites
+from the QDash development environment. The SDK's own tests are in `sdks/plugin-python/tests/`
+and run with `task test-plugin-sdk`.
+
+## Run the conformance kit
+
+`qdash.plugin_sdk.testing` ships with the SDK and needs no test framework: each helper raises an
+`AssertionError` that names the broken contract. `run_plugin_conformance` runs every check that
+applies to a spec and returns a `ConformanceReport` of what it checked:
+
+```python title="tests/test_conformance.py"
+from qdash_minimal_backend.backend import MinimalLabBackend
+from qdash_minimal_backend.plugin import PLUGIN
+
+from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
+
+ENTRY_POINT = "qdash_minimal_backend.plugin:PLUGIN"
+FORBIDDEN = ("numpy", "qdash_minimal_backend.backend", "qdash_minimal_backend.tasks")
+
+
+def test_plugin_conforms() -> None:
+    with isolated_task_registry("qdash_minimal_backend.tasks"):
+        report = run_plugin_conformance(
+            PLUGIN,
+            entry_point=ENTRY_POINT,
+            backend_factories={"minimal_lab": lambda: MinimalLabBackend({"chip_id": "lab-chip"})},
+            extra_forbidden_prefixes=FORBIDDEN,
+            check_references=True,
+        )
+
+    assert report.tasks == (("minimal_lab", "CheckRabi"), ("minimal_lab", "CheckResonator"))
+    assert report.knowledge == ("minimal-lab-tasks",)
+```
+
+`run_plugin_conformance` checks the spec, then the entry point's imports when `entry_point` is
+given, each backend manifest, each knowledge set, and each declared task catalog. For each
+backend in `backend_factories`, it checks the backend's lifecycle, imports its task modules, and
+runs every task they define once on `sample_qid`. When a declared catalog describes the backend,
+it must list exactly the tasks the modules define. `check_references=True` also imports every
+target the spec names. Add the plugin's control software packages to `extra_forbidden_prefixes`
+so the test fails if the spec module ever imports them.
+
+| Helper | Checks |
+| --- | --- |
+| `assert_valid_plugin_spec` | The constructor checks of the spec and every spec it nests, and an `sdk_api_version` on the spec and its manifests that the installed SDK honors. `check_references=True` also imports every target and task module and checks the knowledge and catalogs |
+| `assert_plugin_entry_point_isolation` | Importing the entry point module in a fresh interpreter loads none of `DEFAULT_FORBIDDEN_IMPORTS` (QDash server packages, `prefect`, `fastapi`, `pymongo`, `plotly`, `matplotlib`) or `extra_forbidden_prefixes`; a failure names the line that imported each one |
+| `assert_manifest_conforms` | The manifest's name, an `sdk_api_version` the SDK honors, and four resolvers: `bundled_task_catalog_resolver` returns an existing file, `flow_templates_dir_resolver` a directory with `templates.json`, the `ConfigTreeSpec` `root_resolver` a path or `None`, and `topologies_dir_resolver` a directory with at least one readable `*.yaml` or `*.yml` file inside it. It does not call `metrics_path_resolver` or other capability callbacks |
+| `assert_backend_conforms` | `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
+| `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration, including function-built tasks; with a connected backend, one run through the executor's steps without a `validation_error` and with only figures QDash can save |
+| `assert_knowledge_conforms` | A `KnowledgeSpec` root resolves as QDash resolves it, to a `task-knowledge.json` or a directory of `task.md` task directories; returns the path |
+| `assert_task_catalog_conforms` | A `BackendSpec.task_catalog` or `TaskSpec.catalog` reference resolves to valid catalog entries for the backend; returns the task names |
+
+Importing task modules registers their tasks in `BaseTask.registry`, as QDash does.
+`isolated_task_registry(...)` restores the registry on exit and forgets the named packages'
+modules imported inside it, so the next test registers them again.
+
+The kit does not read a plugin's `metrics.yaml` or call capability callbacks such as a
+`ChipSetupSpec` writer or a `ReanalysisSpec` analyzer. Test those in the plugin's own suite, for
+example by validating each metric with `MetricMetadata` from `qdash.common.config.metrics` in a
+test environment that has the QDash server package.
+
+`examples/minimal-backend-plugin/tests/test_conformance.py` is the starter's suite, and
+`tests/infra/test_minimal_backend_plugin_example.py` runs the kit on the starter from the QDash
+test suite. Each workspace plugin runs the kit in its own `tests/test_*_conformance.py`, such as
+`plugins/qdash-qubex/tests/test_qubex_conformance.py` and
+`plugins/qdash-slack/tests/test_slack_conformance.py`.
