@@ -34,6 +34,7 @@ from qdash.api.services.flow.validation import (
     validate_flow_name,
 )
 from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
+from qdash.common.config.plugins import get_backend_work_pool
 from qdash.common.user_flows import user_flow_logical_path
 from qdash.repository.flow import DuplicateFlowError
 
@@ -159,6 +160,9 @@ class FlowLibrary:
                 flow_function_name=flow_function_name,
                 deployment_name=deployment_name,
                 old_deployment_id=old_deployment_id,
+                # A saved flow names no backend before it runs, so it goes to the pool
+                # of the deployment's default backend.
+                work_pool_name=get_backend_work_pool(),
             )
             logger.info("Registered deployment: %s", deployment_id)
         except Exception as exc:

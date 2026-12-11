@@ -179,3 +179,127 @@ async def test_register_system_flows_logs_and_raises_a_rejection(
 
     first_name = get_system_flows()[0].deployment_name
     assert any(first_name in record.getMessage() for record in caplog.records)
+
+
+def test_backend_only_leaves_out_the_agent_flows() -> None:
+    names = [flow.deployment_name for flow in get_system_flows(backend_only=True)]
+
+    assert names == ["system-single-task", "system-calibration-pipeline"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("plain_prefect")
+async def test_register_system_flow_on_a_backend_pool_names_its_own_copy(tmp_path: Any) -> None:
+    """A backend pool's copy is read and created under ``<name>--<pool>`` on that pool."""
+    client = _fake_client()
+
+    await register_module.register_system_flow(
+        client, get_system_flows()[0], work_pool_name="lab-pool", path=tmp_path
+    )
+
+    client.read_deployment_by_name.assert_awaited_once_with(
+        "single-task-executor/system-single-task--lab-pool"
+    )
+    kwargs = client.create_deployment.await_args.kwargs
+    assert kwargs["name"] == "system-single-task--lab-pool"
+    assert kwargs["work_pool_name"] == "lab-pool"
+    assert kwargs["path"] == str(tmp_path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("plain_prefect")
+async def test_register_system_flows_backend_only_on_a_backend_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _fake_client()
+    setup_work_pool = AsyncMock()
+    monkeypatch.setattr(register_module, "setup_work_pool", setup_work_pool)
+    monkeypatch.setattr(register_module, "get_client", lambda: _ClientCtx(client))
+
+    await register_module.register_system_flows("lab-pool", backend_only=True)
+
+    setup_work_pool.assert_awaited_once_with("lab-pool")
+    calls = client.create_deployment.await_args_list
+    assert [(call.kwargs["name"], call.kwargs["work_pool_name"]) for call in calls] == [
+        ("system-single-task--lab-pool", "lab-pool"),
+        ("system-calibration-pipeline--lab-pool", "lab-pool"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("argv", "env_pool", "expected"),
+    [
+        ([], None, ("user-flows-pool", False)),
+        (["--backend-only"], "lab-pool", ("lab-pool", True)),
+        (["--pool", "other", "--backend-only"], "lab-pool", ("other", True)),
+    ],
+)
+def test_main_registers_on_the_requested_pool(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+    argv: list[str],
+    env_pool: str | None,
+    expected: tuple[str, bool],
+) -> None:
+    if env_pool is None:
+        monkeypatch.delenv("QDASH_WORK_POOL", raising=False)
+    else:
+        monkeypatch.setenv("QDASH_WORK_POOL", env_pool)
+    register = AsyncMock()
+    monkeypatch.setattr(register_module, "register_system_flows", register)
+    monkeypatch.setattr(register_module, "deployment_path", lambda: tmp_path)
+
+    register_module.main(argv)
+
+    pool, backend_only = expected
+    register.assert_awaited_once_with(pool, backend_only=backend_only, path=tmp_path)
+
+
+def test_deployment_path_is_the_container_workflow_dir_when_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    monkeypatch.setattr(register_module, "WORKFLOW_DIR", tmp_path)
+
+    assert register_module.deployment_path() == tmp_path
+
+
+def test_deployment_path_falls_back_to_the_installed_package(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """A worker in a lab's own virtual environment has no /app/qdash/workflow."""
+    monkeypatch.setattr(register_module, "WORKFLOW_DIR", tmp_path / "missing")
+
+    path = register_module.deployment_path()
+
+    assert (path / "service" / "single_task_flow.py").is_file()
+
+
+@pytest.mark.parametrize(("argv", "env_pool"), [([], "lab-pool"), (["--pool", "lab-pool"], None)])
+def test_main_refuses_every_system_flow_on_a_backend_pool(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], env_pool: str | None
+) -> None:
+    """The API reaches the agent candidate apply flow on the default pool only."""
+    if env_pool is None:
+        monkeypatch.delenv("QDASH_WORK_POOL", raising=False)
+    else:
+        monkeypatch.setenv("QDASH_WORK_POOL", env_pool)
+    register = AsyncMock()
+    monkeypatch.setattr(register_module, "register_system_flows", register)
+
+    with pytest.raises(SystemExit, match="with --backend-only"):
+        register_module.main(argv)
+
+    register.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_register_system_flows_refuses_agent_flows_on_a_backend_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup_work_pool = AsyncMock()
+    monkeypatch.setattr(register_module, "setup_work_pool", setup_work_pool)
+
+    with pytest.raises(ValueError, match="Only the default pool user-flows-pool"):
+        await register_module.register_system_flows("lab-pool")
+
+    setup_work_pool.assert_not_awaited()

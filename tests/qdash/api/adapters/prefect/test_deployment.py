@@ -108,6 +108,7 @@ async def _register(
     *,
     flow_name: str = "my_flow",
     old_deployment_id: str | None = None,
+    work_pool_name: str | None = None,
 ) -> str:
     return await _deployments(client).register(
         project_id="project-1",
@@ -116,6 +117,7 @@ async def _register(
         flow_function_name="my_flow",
         deployment_name="project-1-my_flow",
         old_deployment_id=old_deployment_id,
+        work_pool_name=work_pool_name,
     )
 
 
@@ -193,6 +195,36 @@ async def test_register_creates_a_missing_work_pool() -> None:
         }
     )
     client.create_deployment.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_register_targets_and_creates_a_named_work_pool() -> None:
+    """A backend's own pool is read, created when missing, and receives the deployment."""
+    client = _fake_client()
+    client.read_work_pool.side_effect = _ObjectNotFoundError()
+
+    await _register(client, work_pool_name="lab-pool")
+
+    client.read_work_pool.assert_awaited_once_with("lab-pool")
+    client.create_work_pool.assert_awaited_once_with(
+        {
+            "name": "lab-pool",
+            "type": "process",
+            "description": "Work pool for user-defined flows",
+        }
+    )
+    assert client.create_deployment.await_args.kwargs["work_pool_name"] == "lab-pool"
+
+
+@pytest.mark.asyncio
+async def test_register_leaves_an_existing_named_work_pool_alone() -> None:
+    client = _fake_client()
+
+    await _register(client, work_pool_name="lab-pool")
+
+    client.read_work_pool.assert_awaited_once_with("lab-pool")
+    client.create_work_pool.assert_not_awaited()
+    assert client.create_deployment.await_args.kwargs["work_pool_name"] == "lab-pool"
 
 
 @pytest.mark.asyncio
