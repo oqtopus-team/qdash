@@ -112,6 +112,26 @@ def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any =
 
 
 @pytest.fixture
+def reset_topology_config_caches() -> Generator[None, None, None]:
+    """Clear topology and plugin-config caches around a test that swaps the config dir.
+
+    ``list_topologies`` and a ``load_topology`` miss read the plugin specs, which cache
+    ``plugins.yaml`` from the current ``ConfigLoader`` directory. Request this fixture through
+    ``pytest.mark.usefixtures`` and without ``monkeypatch``, so it is set up before and torn
+    down after the ``monkeypatch`` that restores the directory, and drops what the temporary
+    directory cached.
+    """
+    from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
+    from qdash.common.config.topology import clear_topology_cache
+
+    clear_topology_cache()
+    clear_plugins_config_cache()
+    yield
+    clear_topology_cache()
+    clear_plugins_config_cache()
+
+
+@pytest.fixture
 def init_db() -> Generator[Database[Any], None, None]:
     """Initialize the ODM with an in-memory mongomock database.
 

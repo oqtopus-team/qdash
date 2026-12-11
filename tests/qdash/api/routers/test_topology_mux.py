@@ -15,6 +15,8 @@ from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
 
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
+
 
 @pytest.fixture(autouse=True)
 def bundled_topologies(monkeypatch: pytest.MonkeyPatch):

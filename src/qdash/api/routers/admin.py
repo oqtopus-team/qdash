@@ -30,6 +30,7 @@ from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import clear_metrics_config_cache
+from qdash.common.config.topology import clear_topology_cache
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ def reload_config_caches(
     ConfigLoader.clear_cache()
     clear_metrics_config_cache()
     clear_agent_config_cache()
+    clear_topology_cache()
     return ConfigReloadResponse(
         cleared=[
             "app/settings.yaml",
@@ -61,6 +63,7 @@ def reload_config_caches(
             "agent/evaluation.yaml",
             "app/plugins.yaml",
             "app/workflow.yaml",
+            "domain/topologies",
         ]
     )
 

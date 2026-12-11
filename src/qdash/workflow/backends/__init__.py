@@ -8,8 +8,9 @@ Components
 BaseBackend (``qdash.plugin_sdk``)
     Abstract base class defining the backend interface; import it from
     ``qdash.plugin_sdk``, not from this package.
-    All backends must implement connect(), disconnect(), is_connected,
-    version() and get_instance(). Optional hooks with no-op defaults:
+    All backends must implement connect() and get_instance(). Optional hooks
+    with defaults:
+    - disconnect() / is_connected / version(): Connection lifecycle and version
     - validate_mux_mapping() / requires_mux_mapping: Reject a MUX layout
       the backend cannot drive before anything is reserved
     - default_wiring_config_path(): The chip's wiring.yaml for the schedulers

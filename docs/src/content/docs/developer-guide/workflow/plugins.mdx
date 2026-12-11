@@ -199,15 +199,17 @@ is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior;
 
 ## Implement the backend
 
-Subclass `BaseBackend`, set `name` to the backend name, and implement the five abstract members:
+Subclass `BaseBackend`, set `name` to the backend name, and implement the two abstract members
+`connect()` and `get_instance()`. Override the other members when the backend has a session to
+release or a version to report:
 
-| Member | Contract |
-| --- | --- |
-| `connect()` | Open the session to the hardware or simulator; calling it twice keeps one session |
-| `disconnect()` | Release the session without opening one |
-| `is_connected` | Property; whether a live session exists |
-| `version()` | Version string of the software stack behind the backend |
-| `get_instance()` | The session object tasks drive; connect on demand |
+| Member | Contract | Default |
+| --- | --- | --- |
+| `connect()` | Open the session to the hardware or simulator; calling it twice keeps one session | Abstract |
+| `get_instance()` | The session object tasks drive; connect on demand | Abstract |
+| `disconnect()` | Release the session without opening one | Does nothing |
+| `is_connected` | Property; whether a live session exists. QDash does not read it | `False` |
+| `version()` | Version string of the software stack behind the backend | `"unknown"` |
 
 ```python
 from collections.abc import Mapping
@@ -245,7 +247,10 @@ class MyBackend(BaseBackend):
 ```
 
 QDash calls the backend with the session config, a mapping with the keys of
-`BackendSessionConfig`. Read backend settings only from `config.get("backend_options")`: QDash
+`BackendSessionConfig`. Only `chip_id` is a required key, so a unit test can build a backend
+from `{"chip_id": "my-chip"}`. A calibration execution always adds `task_type`, `username`,
+`qids`, `note_path`, `classifier_dir`, `project_id`, and `readout_duration`, and adds `muxes`,
+`configuration_mode`, and `backend_options` only when it sets them. Read backend settings only from `config.get("backend_options")`: QDash
 fills it with the backend's `options` from `plugins.yaml`, overridden key by key by the run's
 own `backend_options`, and omits the key when both are empty. Validate the options in the
 constructor and reject unknown keys, as `QibocalEmulatorOptions.from_mapping` in
@@ -640,6 +645,7 @@ The other manifest fields apply to every backend:
 | --- | --- |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
+| `topologies_dir_resolver` | Returns a directory of chip topology templates the backend contributes, or `None`. Each `*.yaml` or `*.yml` file holds one topology in the format of `config/domain/topologies/`, including `muxes: {}` for a chip without MUX, and its `id` must equal the file name without the suffix. The topology list and lookup include these templates while the plugin is enabled. A core topology keeps its ID over a plugin one, and the first plugin by plugin ID keeps an ID two plugins declare. QDash logs and skips a file it cannot parse or validate, a file whose `id` differs from its name, and a resolver that raises or returns a missing directory. `POST /admin/config/reload` reads the templates again |
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
 | `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |

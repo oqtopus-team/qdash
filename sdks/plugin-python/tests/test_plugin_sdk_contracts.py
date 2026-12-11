@@ -308,13 +308,21 @@ def test_manifest_publishes_no_config_presets_by_default() -> None:
     assert BackendManifest(name="plain").config_presets == ()
 
 
-def test_manifest_contributes_no_tasks_or_flow_templates_by_default() -> None:
+def test_manifest_contributes_no_tasks_templates_or_topologies_by_default() -> None:
     manifest = BackendManifest(name="plain")
 
     assert manifest.bundled_task_module is None
     assert manifest.bundled_task_catalog_resolver is None
     assert manifest.flow_templates_dir_resolver is None
     assert manifest.resolve_flow_templates_dir() is None
+    assert manifest.topologies_dir_resolver is None
+    assert manifest.resolve_topologies_dir() is None
+
+
+def test_manifest_resolves_its_topologies_directory(tmp_path: Path) -> None:
+    manifest = BackendManifest(name="lab", topologies_dir_resolver=lambda: tmp_path)
+
+    assert manifest.resolve_topologies_dir() == tmp_path
 
 
 def test_manifest_resolves_its_flow_templates_directory(tmp_path: Path) -> None:
