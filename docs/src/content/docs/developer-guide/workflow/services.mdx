@@ -78,7 +78,9 @@ A save holds a per-flow lock on the API host and runs in this order:
    deployment, so the unique `(project_id, name)` index claims the name; a create-only save of a
    taken name returns 409 before Prefect is called.
 3. Register the deployment with the Prefect REST API. It replaces the previous deployment and
-   pulls the source stored in step 2.
+   pulls the source stored in step 2. The deployment goes to `get_backend_work_pool(backend)`,
+   the work pool of the flow's stored `backend`, or of the default backend when the flow has
+   none; see [Run a backend on its own work pool](/developer-guide/workflow/plugins/deployment-and-diagnostics/#run-a-backend-on-its-own-work-pool).
 4. Store the deployment ID and the remaining metadata.
 
 A new deployment therefore never pulls a source other than the one it was registered for.

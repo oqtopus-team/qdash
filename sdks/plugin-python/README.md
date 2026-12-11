@@ -1,6 +1,11 @@
 # qdash-plugin-sdk
 
-`qdash-plugin-sdk` holds the contracts a QDash backend or calibration task plugin is written
+`qdash-plugin-sdk` is how QDash supports Bring Your Own Control (BYOC): a lab connects its own
+control stack to QDash as a plugin package built on this SDK, with no change to QDash itself.
+See [Plugins](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/) for the
+guide.
+
+The SDK holds the contracts a QDash backend or calibration task plugin is written
 against: `BaseBackend`, `BaseTask`, the parameter specs and models, the result types, and the
 canonical `Unit` labels. It installs as the `qdash.plugin_sdk` package and depends only on
 Pydantic and `typing-extensions`, so a plugin can be developed and unit tested without the QDash
@@ -187,8 +192,15 @@ class CheckT1(BaseTask):
 
 Store values in the canonical unit of each parameter. `convert_unit(value, from_unit, to_unit)`
 converts between frequency units (`Hz` to `GHz`) and between time units (`ns` to `s`) when a
-backend reads or writes another unit. `PostProcessResult.figures` accepts any figure object;
-QDash saves Plotly figures.
+backend reads or writes another unit. `PostProcessResult.figures` takes a list of figures, and
+QDash saves each by its type, so a task can save figures without Plotly or an image renderer:
+
+- a `FigureArtifact`, which carries PNG bytes, a Plotly JSON mapping, or both;
+- a Plotly `Figure` or `FigureWidget`, saved as JSON and, when an image renderer is installed,
+  as PNG;
+- a Plotly figure as a plain mapping (`{"data": [...], "layout": {...}}`);
+- PNG `bytes`;
+- a Matplotlib figure, or any object with a `savefig` method, saved as PNG.
 
 ## Register the plugin
 
@@ -222,15 +234,18 @@ my-lab = "my_lab.plugin:PLUGIN"
 To add tasks to a backend another plugin provides, such as `qubex`, use
 `TaskSpec(backend="qubex", modules=("my_lab.qubex_tasks",))` in `tasks` instead.
 
-Then enable the backend in QDash's `config/app/plugins.yaml`, for both the API and the worker:
+Installing the package is enough: the backend and all its tasks become available in the API and
+the worker with no `config/app/plugins.yaml` entry. Add an entry only to set deployment options,
+run the backend on its own `work_pool`, list and group its tasks, or hide some with
+`disabled_tasks`:
 
 ```yaml
 backends:
   my_backend:
     description: "Lab backend"
-    adapter: "my_lab.backend:MyBackend"
     options:
       shots_cap: 1024
+    work_pool: "my-lab-pool"
     tasks:
       One Qubit:
         - CheckT1

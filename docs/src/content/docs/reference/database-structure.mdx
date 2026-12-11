@@ -55,6 +55,9 @@ For HTTP schemas, use [OpenAPI](/api/).
 A `flows` document holds a saved flow's metadata and, in `code`, its Python source. The worker
 reads `code` through the deployment's pull step before each run; no other copy of the source
 exists. `file_path` is a display path, `<project_id>/<name>.py`, and names no file on disk.
+`backend` names the backend whose work pool runs the flow; `None`, the default, uses the work pool
+of the deployment's default backend. A document without `backend` reads as `None`, so older flows
+need no migration.
 
 Documents written before sources moved to MongoDB have no `code` and a `file_path` to the old
 shared file. The `import-user-flows-to-mongodb-v1` migration, which the API applies at startup,

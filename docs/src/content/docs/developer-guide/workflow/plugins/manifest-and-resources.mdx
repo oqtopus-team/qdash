@@ -227,7 +227,7 @@ A core metric keeps its key over a plugin one, and among plugins the backend who
 first keeps a key two backends declare. QDash logs and skips a file that is missing, resolves
 outside its own directory through a symlink, does not parse, or is not a mapping, and skips each
 invalid metric on its own, so one broken entry never hides the core metrics or another plugin's.
-`load_metrics_config()` caches the result; `POST /admin/config/reload` calls
+`load_metrics_config()` caches the result; `POST /api/admin/config/reload` calls
 `clear_metrics_config_cache()` to read the files again.
 
 ## Contribute topologies
@@ -242,7 +242,7 @@ The topology list and lookup include these templates while the plugin is enabled
 topology keeps its ID over a plugin one, and the first backend in plugin ID order keeps an ID two
 backends declare. QDash logs and skips a file it cannot parse or validate, a file whose `id`
 differs from its name, a file that resolves outside the directory through a symlink, and a
-resolver that raises or returns a missing directory. `POST /admin/config/reload` reads the
+resolver that raises or returns a missing directory. `POST /api/admin/config/reload` reads the
 templates again.
 
 ## Set up new chips
@@ -263,8 +263,10 @@ and raises `ChipSetupError` with a message for the user when the request cannot 
 | `presets` | `ConfigPreset` values offered when a chip is created, each writing a virtual device; each `deployment_backend` must equal the manifest's `name` |
 | `preset_writer` | Fills the staging directory with a preset's virtual device; required with `presets` |
 
-`GET /chips/config-sources` returns these choices for the deployment backend, and the
-**Create Chip** dialog builds its options from them. `qdash_qubex.config.chip_setup` is the
+`GET /api/chips/config-sources` returns these choices for the deployment backend, or for the
+backend its `backend` query parameter names (see
+[Use a backend's configuration tree](/developer-guide/workflow/plugins/deployment-and-diagnostics/#use-a-backends-configuration-tree)),
+and the **Create Chip** dialog builds its options from them. `qdash_qubex.config.chip_setup` is the
 reference implementation.
 
 ## Ship task knowledge

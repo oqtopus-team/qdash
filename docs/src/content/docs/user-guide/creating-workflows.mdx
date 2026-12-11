@@ -9,13 +9,26 @@ edit permission; use the Qubex emulator backend to learn without hardware.
 ## Start from a Template
 
 1. Open **Workflow → New Flow**.
-2. Choose **TEMPLATE** before editing; changing it replaces the editor contents.
+2. Under **Template**, select the **Backend**, then a template. Choose the template before
+   editing; changing it replaces the editor contents.
 3. Enter a unique **Flow Name** using letters, digits, and underscores.
 4. Check **Chip ID** and **Entrypoint Function** against the flow function in the source.
 5. Edit the source, then select **Save Flow**.
 
 **Save Flow** creates a new workflow; it does not replace an existing name. To change an existing
 flow, open it and select **Edit**, then **Save**.
+
+## Choose the Backend
+
+A workflow runs on the workers of its backend. **New Flow** saves the **Backend** you chose for
+the template as the workflow's backend. To change it, open the workflow, select **Edit**, choose
+another **Backend** under **Properties**, and select **Save**. Choose **Default backend** to run
+the workflow on the deployment's default backend instead.
+
+A saved backend stays selected even when it no longer appears in the **Backend** list, so opening
+a workflow never changes it.
+
+How this works: [Run a backend on its own work pool](/developer-guide/workflow/plugins/deployment-and-diagnostics/#run-a-backend-on-its-own-work-pool).
 
 ## Name the Calibration Group
 
