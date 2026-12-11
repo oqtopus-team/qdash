@@ -6,8 +6,8 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .color_range import ColorRange
 from .evaluation_config import EvaluationConfig
+from .metric_metadata_unit import MetricMetadataUnit
 from .threshold_config import ThresholdConfig
-from .unit import Unit
 
 
 class MetricMetadata(UniversalBaseModel):
@@ -16,7 +16,11 @@ class MetricMetadata(UniversalBaseModel):
     """
 
     title: str
-    unit: Unit
+    unit: MetricMetadataUnit = pydantic.Field()
+    """
+    A canonical unit, or a custom label such as 'dBm'. Only frequency and time units are converted between stored records; other labels are displayed as is.
+    """
+
     scale: float
     description: typing.Optional[str] = None
     evaluation: EvaluationConfig

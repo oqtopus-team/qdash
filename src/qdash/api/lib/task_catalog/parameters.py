@@ -12,7 +12,9 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
-- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member.
+- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member, and
+  a string literal is normalized with ``normalize_unit_label``: ``unit="us"`` publishes
+  ``"μs"``, ``unit="dBm"`` publishes ``"dBm"``, and a label the SDK rejects is omitted.
 - ``inputs(...)`` and ``outputs(...)`` calls (``qdash.plugin_sdk``) are
   read like the dict displays they return. Their entries are keyword values of the
   forms above, ``**required_rabi_normalization_inputs(...)``, or a shared definition
@@ -42,7 +44,7 @@ from qdash.api.lib.task_catalog.expressions import (
     evaluate_expression,
     validate_value,
 )
-from qdash.api.lib.task_catalog.registry import unit_member
+from qdash.api.lib.task_catalog.registry import unit_label
 from qdash.plugin_sdk import DEFAULT_READOUT_DURATION, InputOverrides, Unit
 
 if TYPE_CHECKING:
@@ -389,16 +391,28 @@ def _constructor_defaults(func: ast.expr) -> dict[str, object]:
     return {}
 
 
+def _unit_value(node: ast.expr, namespace: Mapping[str, object]) -> str | None:
+    """Return the normalized unit a ``unit=`` keyword publishes, or ``None`` to omit it."""
+    if isinstance(node, (ast.Attribute, ast.Constant)):
+        return unit_label(node)
+    value: object = None
+    with contextlib.suppress(*EVALUATION_ERRORS):
+        value = evaluate_expression(node, namespace)
+    if not isinstance(value, str):
+        return None
+    return unit_label(ast.Constant(value))
+
+
 def _apply_keyword(
     metadata: dict[str, object], keyword: ast.keyword, namespace: Mapping[str, object]
 ) -> None:
     metadata_key = "default_value" if keyword.arg == "default" else keyword.arg
     if metadata_key is None or metadata_key not in METADATA_KEYS:
         return
-    if metadata_key == "unit" and isinstance(keyword.value, ast.Attribute):
-        unit = unit_member(keyword.value)
+    if metadata_key == "unit":
+        unit = _unit_value(keyword.value, namespace)
         if unit is not None:
-            metadata[metadata_key] = unit.value
+            metadata[metadata_key] = unit
         return
     try:
         value = ast.literal_eval(keyword.value)

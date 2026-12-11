@@ -4,6 +4,11 @@ A :class:`Unit` value is the exact string QDash stores in the database, the task
 and the configuration files. Because ``Unit`` is a ``StrEnum``, a Pydantic field typed as
 ``Unit`` accepts exactly these strings and serializes back to them.
 
+A field typed as :data:`UnitLabel` also accepts a custom unit label that ``Unit`` does not
+list, such as ``"mV"`` or ``"dBm"``. :func:`normalize_unit_label` turns every spelling of a
+canonical unit into its ``Unit`` member and keeps any other label as a plain string, which
+QDash stores and displays but never converts.
+
 :func:`convert_unit` scales values within the frequency and time families without a unit
 library. The QDash server converts other units through ``qdash.common.units``.
 """
@@ -12,7 +17,9 @@ from __future__ import annotations
 
 import math
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal
+
+from pydantic import BeforeValidator
 
 if TYPE_CHECKING:
     from pydantic import GetJsonSchemaHandler
@@ -88,6 +95,51 @@ def parse_unit(raw: str) -> Unit:
         return Unit(text)
     except ValueError:
         raise ValueError(f"Unknown unit: {raw!r}") from None
+
+
+MAX_UNIT_LABEL_LENGTH: Final = 32
+"""Longest custom unit label, in characters, that :func:`normalize_unit_label` accepts."""
+
+
+def normalize_unit_label(raw: Unit | str) -> Unit | str:
+    """Return the canonical ``Unit`` for a known unit, otherwise the custom label ``raw`` names.
+
+    Surrounding spaces are removed, so an empty or blank label is :attr:`Unit.none`. A
+    canonical value or a spelling :func:`parse_unit` accepts, such as ``"us"``, becomes its
+    ``Unit`` member. Any other label, such as ``"mV"`` or ``"dBm"``, is returned as a plain
+    string; QDash stores and displays it but never converts it.
+
+    Raises:
+        ValueError: If ``raw`` is not a string, holds a non-printable character anywhere,
+            such as a tab, newline or line separator, spells a frequency or time unit in the
+            wrong case (``"KHz"``), or is a custom label longer than
+            ``MAX_UNIT_LABEL_LENGTH``.
+    """
+    if isinstance(raw, Unit):
+        return raw
+    if not isinstance(raw, str):
+        # ValueError, not TypeError, so a Pydantic field reports it as a validation error.
+        raise ValueError(f"A unit must be a string, got {raw!r}")  # noqa: TRY004
+    # Checked before trimming, so a tab or newline cannot hide at either end. The ASCII
+    # space is the only whitespace isprintable() accepts, and the only one trimmed below.
+    if not raw.isprintable():
+        raise ValueError(f"Unit {raw!r} contains a non-printable character")
+    try:
+        return parse_unit(raw)
+    except ValueError:
+        pass
+    text = raw.strip()
+    canonical = scaled_unit(text)
+    if canonical is not None:
+        # A miscased frequency or time unit, such as "KHz", is a typo, not a custom label.
+        raise ValueError(f"Unit {raw!r} is not canonical; write {canonical.value!r}")
+    if len(text) > MAX_UNIT_LABEL_LENGTH:
+        raise ValueError(f"Unit {raw!r} is longer than {MAX_UNIT_LABEL_LENGTH} characters")
+    return text
+
+
+UnitLabel = Annotated[Unit | str, BeforeValidator(normalize_unit_label)]
+"""A canonical :class:`Unit` or a custom unit label, normalized by :func:`normalize_unit_label`."""
 
 
 def _as_unit(unit: Unit | str) -> Unit | None:

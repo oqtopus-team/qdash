@@ -1147,6 +1147,7 @@ export * from './metricMetadata';
 export * from './metricMetadataColorRange';
 export * from './metricMetadataDescription';
 export * from './metricMetadataThreshold';
+export * from './metricMetadataUnit';
 export * from './metricParameterInfo';
 export * from './metricParameterInfoChoices';
 export * from './metricParameterInfoDefault';

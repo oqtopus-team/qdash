@@ -3,6 +3,7 @@
 import pytest
 
 import qdash.common.plugins as plugins_module
+from qdash.common.config.metrics import clear_metrics_config_cache, load_metrics_config
 from qdash.common.config.topology import clear_topology_cache, list_topologies
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -163,6 +164,42 @@ class TestAdminUsersEndpoints:
             assert detail.status_code == 200, detail.text
         finally:
             clear_topology_cache()
+
+    def test_reload_config_caches_rereads_plugin_metrics(
+        self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
+    ):
+        """A metric a plugin adds after the first read is served once caches reload."""
+        metrics_file = tmp_path / "reload_lab" / "metrics.yaml"
+        metrics_file.parent.mkdir()
+        manifest = BackendManifest(name="reload_lab", metrics_path_resolver=lambda: metrics_file)
+        backend = BackendSpec(name="reload_lab", adapter="pkg:Backend", manifest=manifest)
+        plugin = PluginSpec(
+            id="reload-lab",
+            name="Reload lab",
+            version="0.1.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(backend,),
+        )
+        monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: ((plugin, backend),))
+        try:
+            clear_metrics_config_cache()
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+            metrics_file.write_text(
+                "qubit_metrics:\n  reload_drive_power:\n    title: Drive power\n"
+                "    unit: dBm\n    scale: 1\n    evaluation: {mode: none}\n",
+                encoding="utf-8",
+            )
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+
+            response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+            assert response.status_code == 200
+            assert "domain/metrics.yaml" in response.json()["cleared"]
+            config = test_client.get("/metrics/config", headers=admin_headers)
+            assert config.status_code == 200, config.text
+            assert config.json()["qubit_metrics"]["reload_drive_power"]["unit"] == "dBm"
+        finally:
+            clear_metrics_config_cache()
 
     def test_reload_config_caches_requires_admin(
         self, test_client, admin_user, regular_user, user_headers

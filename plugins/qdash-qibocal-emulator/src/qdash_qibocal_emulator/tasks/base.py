@@ -59,7 +59,7 @@ def _stored_in_declared_unit(
     if unit_family(source) != family:
         raise ValueError(
             f"Input {name!r} is stored in {stored_unit!r}, which does not convert to "
-            f"{declaration.unit.value!r}"
+            f"{str(declaration.unit)!r}"
         )
     converted_error = (
         convert_unit(float(error), source, declaration.unit)

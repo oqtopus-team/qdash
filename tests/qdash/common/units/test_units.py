@@ -158,10 +158,17 @@ def test_parameter_specs_validate_units_and_store_plain_strings() -> None:
     assert RunParameterSpec(unit=Unit.ndelay).model_dump(mode="json")["unit"] == "ndelay"
 
 
-@pytest.mark.parametrize("unit", ["KHz", "us", "8 ns"])
-def test_parameter_specs_reject_non_canonical_units(unit: str) -> None:
+@pytest.mark.parametrize("unit", ["KHz", "ghz", "NS", "m\nV"])
+def test_parameter_specs_reject_miscased_and_unprintable_units(unit: str) -> None:
     with pytest.raises(ValidationError):
         OutputParameterSpec(unit=unit)
+
+
+@pytest.mark.parametrize(("unit", "expected"), [("us", Unit.us), ("8 ns", "8 ns"), ("dBm", "dBm")])
+def test_parameter_specs_normalize_aliases_and_keep_custom_labels(
+    unit: str, expected: Unit | str
+) -> None:
+    assert OutputParameterSpec(unit=unit).unit == expected
 
 
 def test_metrics_config_units_are_validated() -> None:

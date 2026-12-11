@@ -10,7 +10,7 @@ import numpy as np
 from qdash.plugin_sdk import Unit, convert_unit
 
 
-def from_ghz(value: Any, unit: Unit) -> float | None:
+def from_ghz(value: Any, unit: Unit | str) -> float | None:
     """Convert a Qubex frequency in GHz to ``unit``, or return ``None`` if it is unreadable.
 
     Anything ``float()`` reads as a finite number, such as a numpy scalar or a numeric
@@ -28,6 +28,6 @@ def from_ghz(value: Any, unit: Unit) -> float | None:
     return convert_unit(number, Unit.GHz, unit)
 
 
-def to_ghz(value: float, unit: Unit) -> float:
+def to_ghz(value: float, unit: Unit | str) -> float:
     """Convert a declared input value in ``unit`` to GHz, the frequency unit of Qubex."""
     return convert_unit(value, unit, Unit.GHz)

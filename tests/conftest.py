@@ -113,21 +113,24 @@ def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any =
 
 @pytest.fixture
 def reset_topology_config_caches() -> Generator[None, None, None]:
-    """Clear topology and plugin-config caches around a test that swaps the config dir.
+    """Clear topology, metrics and plugin-config caches around a test that swaps the config dir.
 
-    ``list_topologies`` and a ``load_topology`` miss read the plugin specs, which cache
-    ``plugins.yaml`` from the current ``ConfigLoader`` directory. Request this fixture through
-    ``pytest.mark.usefixtures`` and without ``monkeypatch``, so it is set up before and torn
-    down after the ``monkeypatch`` that restores the directory, and drops what the temporary
-    directory cached.
+    ``list_topologies``, a ``load_topology`` miss and ``load_metrics_config`` read the plugin
+    specs, which cache ``plugins.yaml`` from the current ``ConfigLoader`` directory. Request
+    this fixture through ``pytest.mark.usefixtures`` and without ``monkeypatch``, so it is set
+    up before and torn down after the ``monkeypatch`` that restores the directory, and drops
+    what the temporary directory cached.
     """
+    from qdash.common.config.metrics import clear_metrics_config_cache
     from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
     from qdash.common.config.topology import clear_topology_cache
 
     clear_topology_cache()
+    clear_metrics_config_cache()
     clear_plugins_config_cache()
     yield
     clear_topology_cache()
+    clear_metrics_config_cache()
     clear_plugins_config_cache()
 
 
@@ -198,13 +201,18 @@ def isolated_config_caches() -> Generator[None, None, None]:
 
     A task-knowledge lookup reads ``plugins.yaml`` to find the enabled knowledge plugins, and
     ``load_plugins_config`` caches what it read. Under a patched config directory that would
-    leave the temporary configuration cached for every later test in the worker.
+    leave the temporary configuration cached for every later test in the worker. The metrics
+    configuration, which merges the metrics enabled plugins contribute, is cleared for the
+    same reason.
     """
+    from qdash.common.config.metrics import clear_metrics_config_cache
     from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
     from qdash.datamodel.task_knowledge import clear_task_knowledge_cache
 
     clear_plugins_config_cache()
+    clear_metrics_config_cache()
     clear_task_knowledge_cache()
     yield
     clear_plugins_config_cache()
+    clear_metrics_config_cache()
     clear_task_knowledge_cache()

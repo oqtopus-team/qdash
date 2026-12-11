@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict, TypeVar, Unpack
 from typing_extensions import override
 
 from qdash.plugin_sdk.parameters import InputParameterSpec, OutputParameterSpec
+from qdash.plugin_sdk.units import normalize_unit_label
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -96,13 +97,21 @@ class ParameterDef(_Modifiers):
 
     Used bare in ``inputs(...)`` it declares a required database input; used bare in
     ``outputs(...)`` it declares an output. The modifiers derive task-specific
-    declarations from it.
+    declarations from it. ``unit`` is a ``Unit`` or a custom unit label such as ``"mV"``,
+    normalized with :func:`~qdash.plugin_sdk.units.normalize_unit_label`.
+
+    Raises:
+        ValueError: If ``unit`` is not a valid unit label.
     """
 
     name: str
-    unit: Unit
+    unit: Unit | str
     description: str
     value_type: str = "float"
+
+    def __post_init__(self) -> None:
+        """Store the canonical ``Unit`` for a known unit spelling."""
+        object.__setattr__(self, "unit", normalize_unit_label(self.unit))
 
     @override
     def _ref(self) -> ParameterRef:

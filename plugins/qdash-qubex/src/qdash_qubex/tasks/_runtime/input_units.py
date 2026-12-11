@@ -57,7 +57,7 @@ def _in_declared_unit(
     if source is None or unit_family(source) != family:
         raise ValueError(
             f"Input parameter {name!r} is stored in {stored_unit!r}, which cannot be "
-            f"converted to the declared {family} unit {target.value!r}"
+            f"converted to the declared {family} unit {str(target)!r}"
         )
     converted_error = convert_unit(error, source, target) if _is_finite_number(error) else error
     return convert_unit(value, source, target), converted_error, target

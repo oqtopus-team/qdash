@@ -311,6 +311,11 @@ class BackendManifest:
             file in it is one topology in the same format as the core
             ``config/domain/topologies/`` files, and its ``id`` must equal the file name
             without the suffix. A core topology wins over a plugin one with the same ID.
+        metrics_path_resolver: Returns the ``metrics.yaml`` file of metric definitions this
+            backend contributes, or ``None`` when it has none. The file uses the
+            ``qubit_metrics`` and ``coupling_metrics`` sections of the core
+            ``config/domain/metrics.yaml``, and a metric's ``unit`` may be a custom label
+            such as ``"dBm"``. A core metric wins over a plugin one with the same key.
     """
 
     name: str
@@ -323,6 +328,7 @@ class BackendManifest:
     capabilities: tuple[BackendCapability, ...] = ()
     sdk_api_version: str | None = None
     topologies_dir_resolver: Callable[[], Path | None] | None = None
+    metrics_path_resolver: Callable[[], Path | None] | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed capabilities, a malformed version, and foreign presets.
@@ -496,6 +502,12 @@ class BackendManifest:
         if self.topologies_dir_resolver is None:
             return None
         return self.topologies_dir_resolver()
+
+    def resolve_metrics_path(self) -> Path | None:
+        """The ``metrics.yaml`` file of metric definitions this backend contributes, or ``None``."""
+        if self.metrics_path_resolver is None:
+            return None
+        return self.metrics_path_resolver()
 
     def resolve_parameter_yaml_file_names(self, parameters: dict[str, Any]) -> set[str]:
         """The ``params/`` YAML files ``parameters`` map to; empty without YAML sync."""

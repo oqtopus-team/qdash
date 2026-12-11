@@ -9,14 +9,15 @@ import type { EvaluationConfig } from './evaluationConfig';
 import type { MetricMetadataColorRange } from './metricMetadataColorRange';
 import type { MetricMetadataDescription } from './metricMetadataDescription';
 import type { MetricMetadataThreshold } from './metricMetadataThreshold';
-import type { Unit } from './unit';
+import type { MetricMetadataUnit } from './metricMetadataUnit';
 
 /**
  * Metadata for a single metric.
  */
 export interface MetricMetadata {
   title: string;
-  unit: Unit;
+  /** A canonical unit, or a custom label such as 'dBm'. Only frequency and time units are converted between stored records; other labels are displayed as is. */
+  unit: MetricMetadataUnit;
   scale: number;
   description?: MetricMetadataDescription;
   evaluation: EvaluationConfig;
