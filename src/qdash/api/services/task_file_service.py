@@ -515,7 +515,9 @@ class TaskFileService:
             for layer in plugin_task_layers(lender)
         ):
             return True
-        return self._base_path is None and lender in load_bundled_task_catalog()["backends"]
+        if self._base_path is not None:
+            return False
+        return bool(load_bundled_task_catalog()["backends"].get(lender))
 
     def _base_tasks(
         self, backend: str, backend_path: Path | None, *, required: bool

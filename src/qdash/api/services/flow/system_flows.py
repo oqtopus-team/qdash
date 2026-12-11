@@ -1,7 +1,10 @@
 """Launches of the system flows: single task, calibration pipeline, agent candidate apply.
 
 These deployments are registered by the worker under fixed names, so a launch resolves the
-deployment by name and sends the fixed parameters of ``flow.types``.
+deployment by name and sends the fixed parameters of ``flow.types``. The single-task and
+pipeline deployments exist once per work pool: a run resolves the copy on its backend's
+pool (``plugins.yaml`` ``work_pool``), which that pool's worker registered at startup.
+The agent candidate apply deployment is not backend-bound and stays on the default pool.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from qdash.api.services.flow.dispatch import (
     PIPELINE_UNAVAILABLE,
     SINGLE_TASK_DEPLOYMENT,
     approved_plan_contract,
+    backend_deployment,
     calibration_note_of,
     calibration_pipeline_parameters,
     execute_response,
@@ -47,6 +51,10 @@ logger = logging.getLogger("uvicorn.app")
 FLOW_TASK_DISPATCH_FAILED = "flow_task_dispatch_failed"
 PIPELINE_DISPATCH_FAILED = "pipeline_dispatch_failed"
 AGENT_APPLY_DISPATCH_FAILED = "agent_apply_dispatch_failed"
+
+_SYSTEM_DEPLOYMENT_UNAVAILABLE = (
+    "System deployment not available. The worker may not have started yet."
+)
 
 
 class SystemFlowLauncher:
@@ -83,7 +91,11 @@ class SystemFlowLauncher:
         The deployment is looked up by name, so no FlowDocument is involved, and
         the run claims the same execution lock as a full workflow.
         """
-        deployment_id = await self._system_deployment(SINGLE_TASK_DEPLOYMENT)
+        target = backend_deployment(SINGLE_TASK_DEPLOYMENT, backend_name)
+        deployment_id = await self._system_deployment(
+            target.name,
+            unavailable_detail=target.unavailable_detail(_SYSTEM_DEPLOYMENT_UNAVAILABLE),
+        )
 
         flow_name = execution_name or f"re-execute:{task_name}"
         parameters = single_task_parameters(
@@ -164,11 +176,12 @@ class SystemFlowLauncher:
         if approved_plan is not None:
             # Resolved and checked in the same read, so the run goes to the deployment whose
             # schema was checked, never to one that would ignore the approval.
-            deployment_id = await self.approved_plan_deployment()
+            deployment_id = await self.approved_plan_deployment(backend_name)
         else:
+            target = backend_deployment(PIPELINE_DEPLOYMENT, backend_name)
             deployment_id = await self._system_deployment(
-                PIPELINE_DEPLOYMENT,
-                unavailable_detail=PIPELINE_UNAVAILABLE,
+                target.name,
+                unavailable_detail=target.unavailable_detail(PIPELINE_UNAVAILABLE),
             )
 
         # An unnamed run stays unnamed for the worker, which then names each step's
@@ -216,8 +229,8 @@ class SystemFlowLauncher:
         logger.info("Pipeline flow run created: %s", result.flow_run_id)
         return execute_response(result, f"Calibration pipeline '{name}' started", calibration_run)
 
-    async def approved_plan_deployment(self) -> UUID:
-        """The pipeline deployment, when it is registered to accept an approved plan.
+    async def approved_plan_deployment(self, backend_name: str | None = None) -> UUID:
+        """The pipeline deployment of ``backend_name``'s work pool, when it accepts an approved plan.
 
         A stored plan's run is dispatched only to a deployment whose recorded parameter
         schema advertises ``APPROVED_PLAN_CONTRACT`` on ``approved_plan``. A deployment
@@ -228,10 +241,11 @@ class SystemFlowLauncher:
         which code a worker runs: the guarantee is that QDash never sends a stored plan to a
         deployment that did not declare it checks one.
         """
+        target = backend_deployment(PIPELINE_DEPLOYMENT, backend_name)
         try:
-            deployment = await self._coordinator.read_deployment(PIPELINE_DEPLOYMENT)
+            deployment = await self._coordinator.read_deployment(target.name)
         except SystemDeploymentUnavailable as exc:
-            raise ExternalDependencyError(PIPELINE_UNAVAILABLE) from exc
+            raise ExternalDependencyError(target.unavailable_detail(PIPELINE_UNAVAILABLE)) from exc
         advertised = approved_plan_contract(deployment.parameter_schema)
         # Exactly the integer: a bool or a float that compares equal is not this contract.
         if type(advertised) is not int or advertised != APPROVED_PLAN_CONTRACT:
@@ -297,9 +311,7 @@ class SystemFlowLauncher:
         self,
         deployment_name: str,
         *,
-        unavailable_detail: str = (
-            "System deployment not available. The worker may not have started yet."
-        ),
+        unavailable_detail: str = _SYSTEM_DEPLOYMENT_UNAVAILABLE,
     ) -> UUID:
         """Resolve a system deployment or report it as not started yet."""
         try:

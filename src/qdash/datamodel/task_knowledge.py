@@ -3,9 +3,11 @@
 Provides a ``TaskKnowledge`` Pydantic model and a registry that maps task
 class names to their knowledge entries.
 
-Knowledge is loaded from ``config/task-knowledge/task-knowledge.json``
-(cloned knowledge repo), which that repo's ``generate.py`` builds from the
-Markdown sources. The registry re-reads the file whenever it changes.
+Knowledge is layered (see ``task_knowledge_layers``): the enabled plugins'
+``KnowledgeSpec`` sets, each a ``task-knowledge.json`` or a directory of Markdown
+task directories, then the local ``config/task-knowledge/task-knowledge.json``
+(cloned knowledge repo, built by that repo's ``generate.py``), which overrides
+them all. The registry re-reads a source whenever its files change.
 
 The registry lives in ``datamodel`` so that both the API container and
 the workflow container can access it without cross-importing.
@@ -20,7 +22,18 @@ import os
 import re
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, model_validator
+
+from qdash.datamodel.task_knowledge_layers import (
+    KnowledgeLayer,
+    KnowledgeSource,
+    LayeredRegistry,
+    clear_layer_caches,
+    load_layer,
+    local_source,
+    plugin_sources,
+    warn_once,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,6 +58,25 @@ _MIME_BY_SUFFIX = {
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
 }
+
+
+def _strictly_inside(path: Path, root: Path) -> bool:
+    """Whether the resolved ``path`` lies below the resolved ``root``, not at it."""
+    return path != root and path.is_relative_to(root)
+
+
+def _task_dir_under(root: Path, parts: tuple[str, ...]) -> Path | None:
+    """``root/<parts>`` resolved, when it is a directory strictly inside ``root``.
+
+    Entry names and categories come from data files, so a ``..`` segment, an absolute part,
+    or a symlink that leaves ``root`` is refused.
+    """
+    if any(not part or part in {".", ".."} or "/" in part or "\\" in part for part in parts):
+        return None
+    candidate = root.joinpath(*parts)
+    if not _strictly_inside(candidate.resolve(), root.resolve()) or not candidate.is_dir():
+        return None
+    return candidate
 
 
 class KnowledgeFigure(BaseModel):
@@ -311,8 +343,12 @@ class TaskKnowledge(BaseModel):
         description="Autonomous-plan step per evaluation status code, from the frontmatter",
     )
 
-    # A draft's figures live in its own directory, not the shared repository.
+    # A draft's or a Markdown plugin's figures live in the entry's own directory.
     _task_dir: Path | None = PrivateAttr(default=None)
+    # A plugin's task-knowledge.json resolves <category>/<name> against its own directory.
+    _knowledge_root: Path | None = PrivateAttr(default=None)
+    _backend: str | None = PrivateAttr(default=None)
+    _source: str = PrivateAttr(default="")
 
     @model_validator(mode="before")
     @classmethod
@@ -331,6 +367,16 @@ class TaskKnowledge(BaseModel):
             ],
         )
         return data
+
+    @property
+    def backend(self) -> str | None:
+        """The backend the entry's source describes; ``None`` for every backend."""
+        return self._backend
+
+    @property
+    def source(self) -> str:
+        """Which layer supplied the entry, such as ``"local config"``; empty for a draft."""
+        return self._source
 
     @property
     def summary(self) -> str:
@@ -379,24 +425,44 @@ class TaskKnowledge(BaseModel):
     # --- figures on disk ---
 
     def task_dir(self) -> Path | None:
-        """The task's directory: a draft's own, else the cloned knowledge repository's."""
+        """The task's directory: its own, else under its source's or the cloned repository's."""
         if self._task_dir is not None:
+            root = self._knowledge_root
+            if root is not None and not _strictly_inside(self._task_dir.resolve(), root.resolve()):
+                return None
             return self._task_dir if self._task_dir.is_dir() else None
+        if self._knowledge_root is not None:
+            candidates = [(self.name,)]
+            if self.category:
+                candidates.insert(0, (self.category, self.name))
+            root = self._knowledge_root
+            return next(
+                (
+                    path
+                    for parts in candidates
+                    if (path := _task_dir_under(root, parts)) is not None
+                ),
+                None,
+            )
         repo_dir = _resolve_repo_dir()
         if repo_dir is None or not self.category:
             return None
-        task_dir = repo_dir / self.category / self.name
-        return task_dir if task_dir.is_dir() else None
+        return _task_dir_under(repo_dir, (self.category, self.name))
 
     def figure_file(self, relative_path: str) -> Path | None:
-        """Resolve a figure path inside the task directory; ``None`` if outside or missing."""
+        """Resolve a figure path inside the task directory; ``None`` if outside or missing.
+
+        The figure must stay inside the task directory and, for a plugin's entry, inside the
+        plugin's knowledge root, after symlinks are resolved.
+        """
         task_dir = self.task_dir()
         if task_dir is None:
             return None
         candidate = (task_dir / relative_path.strip().lstrip("./")).resolve()
-        try:
-            candidate.relative_to(task_dir.resolve())
-        except ValueError:
+        if not _strictly_inside(candidate, task_dir.resolve()):
+            return None
+        root = self._knowledge_root
+        if root is not None and not _strictly_inside(candidate, root.resolve()):
             return None
         return candidate if candidate.is_file() else None
 
@@ -459,8 +525,12 @@ def _resolve_repo_dir() -> Path | None:
     return None
 
 
-def _build_registry(json_path: Path) -> dict[str, TaskKnowledge]:
-    """Build the task knowledge registry from the generated JSON file."""
+def build_registry_from_json(json_path: Path) -> dict[str, TaskKnowledge]:
+    """Read a ``task-knowledge.json`` document into entries by task name.
+
+    Raises:
+        ValueError: The document or an entry is malformed, or its schema version unknown.
+    """
     raw = json.loads(json_path.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         raise ValueError("task-knowledge.json must contain an object")  # noqa: TRY004 - invalid registry data; callers expect ValueError
@@ -480,46 +550,117 @@ def _build_registry(json_path: Path) -> dict[str, TaskKnowledge]:
     return registry
 
 
-# The registry follows the JSON file on disk: it is rebuilt whenever the file's
-# identity (path, mtime, size) changes, so ``task knowledge-pull`` on the host
+# The registry follows its sources on disk: it is rebuilt whenever a source's
+# identity (paths, mtimes, sizes) changes, so ``task knowledge-pull`` on the host
 # reaches every API worker without a restart.
-_REGISTRY_CACHE: tuple[tuple[str, int, int] | None, dict[str, TaskKnowledge]] = (None, {})
+_REGISTRY_CACHE: tuple[tuple[object, ...] | None, LayeredRegistry | dict[str, TaskKnowledge]] = (
+    None,
+    {},
+)
 _WARNED_MISSING = False
+_LAYER_CACHE: dict[KnowledgeSource, tuple[tuple[object, ...], KnowledgeLayer]] = {}
 
 
-def _registry() -> dict[str, TaskKnowledge]:
+def clear_task_knowledge_cache() -> None:
+    """Forget the registry, loaded layers, and resolved plugin roots; for tests and reloads."""
     global _REGISTRY_CACHE, _WARNED_MISSING
+    _REGISTRY_CACHE = (None, {})
+    _WARNED_MISSING = False
+    _LAYER_CACHE.clear()
+    clear_layer_caches()
+
+
+def _layer(source: KnowledgeSource, signature: tuple[object, ...]) -> KnowledgeLayer | None:
+    cached = _LAYER_CACHE.get(source)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    try:
+        layer = load_layer(source)
+    except Exception as error:
+        if source.raise_errors:
+            raise
+        warn_once(source.label, f"{type(error).__name__}: {error}")
+        return None
+    _LAYER_CACHE[source] = (signature, layer)
+    return layer
+
+
+def _sources() -> list[KnowledgeSource]:
+    sources = plugin_sources()
     json_path = _resolve_json_path()
-    if json_path is None:
-        if not _WARNED_MISSING:
-            logger.warning("task-knowledge.json not found; run 'task knowledge-pull' to fetch it")
-            _WARNED_MISSING = True
-        _REGISTRY_CACHE = (None, {})
-        return {}
-    stat = json_path.stat()
-    key = (str(json_path), stat.st_mtime_ns, stat.st_size)
+    if json_path is not None:
+        sources.append(local_source(json_path))
+    return sources
+
+
+def _layered_registry() -> LayeredRegistry:
+    global _REGISTRY_CACHE, _WARNED_MISSING
+    sources = _sources()
+    if not sources and not _WARNED_MISSING:
+        logger.warning("task-knowledge.json not found; run 'task knowledge-pull' to fetch it")
+        _WARNED_MISSING = True
+    signed: list[tuple[KnowledgeSource, tuple[object, ...]]] = []
+    for source in sources:
+        try:
+            signed.append((source, source.signature()))
+        except OSError as error:
+            if source.raise_errors:
+                raise
+            warn_once(source.label, f"{type(error).__name__}: {error}")
+    key = tuple((source, signature) for source, signature in signed)
     cached_key, cached = _REGISTRY_CACHE
-    if cached_key == key:
+    if cached_key == key and isinstance(cached, LayeredRegistry):
         return cached
-    registry = _build_registry(json_path)
+    layers = tuple(
+        layer for source, signature in signed if (layer := _layer(source, signature)) is not None
+    )
+    registry = LayeredRegistry(layers)
     _REGISTRY_CACHE = (key, registry)
     return registry
+
+
+def _default_backend() -> str | None:
+    from qdash.common.config.plugins import get_default_backend
+
+    try:
+        return get_default_backend() or None
+    except Exception as error:
+        warn_once("config/app/plugins.yaml", f"default backend unknown: {type(error).__name__}")
+        return None
+
+
+def _lookup_scope(registry: LayeredRegistry, backend: str | None) -> tuple[str | None, bool]:
+    """The backend a lookup sees and whether it falls back to any backend.
+
+    Without ``backend``, a lookup sees the default backend's layers and falls back to any
+    backend's, so callers that do not know the backend still find every task.
+    """
+    if backend is not None:
+        return backend, False
+    if not registry.scoped_backends:
+        return None, True
+    return _default_backend(), True
 
 
 def parse_task_dir(task_dir: Path, *, category: str = "") -> tuple[TaskKnowledge | None, list[str]]:
     """Parse one task directory with the knowledge repository's own generator.
 
     The same parser builds ``task-knowledge.json``, so a draft reads exactly as
-    the published entry would. Returns the entry, ``None`` when the generator
-    rejects it, and the generator's warnings. Figures resolve inside
-    ``task_dir``.
+    the published entry would. Without a checkout holding ``generate.py``, the
+    built-in reader of the same layout parses it. Returns the entry, ``None``
+    when the parser rejects it, and the parser's warnings. Figures resolve
+    inside ``task_dir``.
+
+    Raises:
+        RuntimeError: The checkout's generator cannot be loaded or answers with an
+            unknown schema version.
     """
     import importlib.util
 
     repo_dir = _resolve_repo_dir()
     generator = repo_dir / "generate.py" if repo_dir is not None else None
     if generator is None or not generator.is_file():
-        raise RuntimeError("generate.py not found in the task-knowledge repository")
+        return _parse_task_dir_builtin(task_dir, category=category)
     spec = importlib.util.spec_from_file_location("_task_knowledge_generate", generator)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"cannot load {generator}")
@@ -549,14 +690,43 @@ def parse_task_dir(task_dir: Path, *, category: str = "") -> tuple[TaskKnowledge
     return knowledge, warnings
 
 
-def get_task_knowledge(task_name: str) -> TaskKnowledge | None:
-    """Look up TaskKnowledge by task class name."""
-    return _registry().get(task_name)
+def _parse_task_dir_builtin(
+    task_dir: Path, *, category: str
+) -> tuple[TaskKnowledge | None, list[str]]:
+    from qdash.datamodel.task_knowledge_markdown import parse_markdown_task_dir
+
+    entry, warnings = parse_markdown_task_dir(task_dir, category)
+    if entry is None:
+        return None, warnings
+    try:
+        knowledge = TaskKnowledge(**entry)
+    except ValidationError as error:
+        return None, [*warnings, f"{task_dir.name}: {error.error_count()} invalid field(s)"]
+    knowledge._task_dir = task_dir
+    return knowledge, warnings
 
 
-def list_all_task_knowledge() -> list[TaskKnowledge]:
-    """Return all task knowledge entries."""
-    return list(_registry().values())
+def get_task_knowledge(task_name: str, *, backend: str | None = None) -> TaskKnowledge | None:
+    """Look up TaskKnowledge by task class name.
+
+    With ``backend``, the entry comes from that backend's or a backend-agnostic layer, so two
+    backends' tasks of one name never mix. Without it, the default backend's layers are
+    preferred and any backend's entry is the fallback.
+    """
+    registry = _layered_registry()
+    scope, any_backend = _lookup_scope(registry, backend)
+    return registry.get(task_name, backend=scope, any_backend=any_backend)
+
+
+def list_all_task_knowledge(*, backend: str | None = None) -> list[TaskKnowledge]:
+    """Return one entry per task name, resolved as :func:`get_task_knowledge` does."""
+    registry = _layered_registry()
+    scope, any_backend = _lookup_scope(registry, backend)
+    entries = (
+        registry.get(name, backend=scope, any_backend=any_backend)
+        for name in registry.names(backend=scope, any_backend=any_backend)
+    )
+    return [entry for entry in entries if entry is not None]
 
 
 def get_task_knowledge_repo_metadata() -> tuple[str | None, str | None]:
@@ -594,7 +764,7 @@ CATEGORY_DISPLAY_NAMES: dict[str, str] = {
 }
 
 
-def get_task_category_dir(task_name: str) -> str:
+def get_task_category_dir(task_name: str, *, backend: str | None = None) -> str:
     """The calibtasks package a task's knowledge lives under, or ``"other"``."""
-    entry = _registry().get(task_name)
+    entry = get_task_knowledge(task_name, backend=backend)
     return entry.category if entry and entry.category else "other"

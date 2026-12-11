@@ -484,20 +484,11 @@ def test_a_backend_without_own_or_inherited_tasks_is_not_found(env: Env, backend
     assert service.enabled_task_names(backend) == []
 
 
-@pytest.mark.parametrize("listed", [False, True], ids=["opt-out", "task-list"])
-def test_inheritance_only_backend_borrows_its_lenders_bundled_tasks(
-    env: Env, tmp_path: Path, listed: bool
-) -> None:
+def bundled_lender(tmp_path: Path, tasks: list[dict[str, object]]) -> None:
+    """Register the lender backend with a bundled catalog listing ``tasks``."""
     catalog_path = tmp_path / "bundled_catalog.json"
-    probe = {"name": "LabProbe", "class_name": "LabProbe", "task_type": "qubit"}
     catalog_path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "backends": {BACKEND: [{**probe, "description": "Probe.", "file_path": "p.py"}]},
-            }
-        ),
-        encoding="utf-8",
+        json.dumps({"version": 1, "backends": {BACKEND: tasks}}), encoding="utf-8"
     )
     register_plugin(
         PluginSpec(
@@ -518,6 +509,24 @@ def test_inheritance_only_backend_borrows_its_lenders_bundled_tasks(
             ),
         )
     )
+
+
+@pytest.mark.parametrize("listed", [False, True], ids=["opt-out", "task-list"])
+def test_inheritance_only_backend_borrows_its_lenders_bundled_tasks(
+    env: Env, tmp_path: Path, listed: bool
+) -> None:
+    bundled_lender(
+        tmp_path,
+        [
+            {
+                "name": "LabProbe",
+                "class_name": "LabProbe",
+                "task_type": "qubit",
+                "description": "Probe.",
+                "file_path": "p.py",
+            }
+        ],
+    )
     borrower_plugin(BACKEND)
     if listed:
         env.plugins_yaml(
@@ -536,3 +545,17 @@ def test_inheritance_only_backend_borrows_its_lenders_bundled_tasks(
         ("LabProbe", True, "Probe.")
     ]
     assert service.task_names(MIRROR) == ["LabProbe"]
+
+
+def test_inheritance_only_backend_with_an_empty_bundled_lender_is_not_found(
+    env: Env, tmp_path: Path
+) -> None:
+    bundled_lender(tmp_path, [])
+    borrower_plugin(BACKEND)
+    service = TaskFileService(extra_paths=[])
+
+    for listing in (service.list_task_info, service.task_names):
+        with pytest.raises(HTTPException) as caught:
+            listing(MIRROR)
+        assert caught.value.status_code == 404
+    assert service.enabled_task_names(MIRROR) == []

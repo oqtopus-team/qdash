@@ -139,6 +139,7 @@ class PluginSummary:
     routes: tuple[str, ...] = ()
     agent_tools: tuple[str, ...] = ()
     exporters: tuple[str, ...] = ()
+    knowledge: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as JSON-serializable data."""
@@ -220,6 +221,7 @@ def _summarize_plugin(spec: PluginSpec, *, enabled: bool) -> PluginSummary:
         routes=tuple(route.name for route in spec.routes),
         agent_tools=tuple(tool.name for tool in spec.agent_tools),
         exporters=tuple(exporter.name for exporter in spec.exporters),
+        knowledge=tuple(knowledge.name for knowledge in spec.knowledge),
     )
 
 
@@ -366,6 +368,18 @@ def _check_consistency(
                     "plugin provides and config/app/plugins.yaml does not configure"
                 )
                 issues.append(DiagnosticIssue("warning", "task_backend_missing", message, origin))
+        for knowledge in spec.knowledge:
+            backend = knowledge.backend
+            if backend is not None and backend not in backends and backend not in definitions:
+                origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
+                message = (
+                    f"{origin} knowledge {knowledge.name!r} describes backend {backend!r}, which "
+                    "no qdash.plugins plugin provides and config/app/plugins.yaml does not "
+                    "configure"
+                )
+                issues.append(
+                    DiagnosticIssue("warning", "knowledge_backend_missing", message, origin)
+                )
 
 
 def _check_manifest_versions(issues: list[DiagnosticIssue], specs: tuple[PluginSpec, ...]) -> None:
@@ -415,6 +429,14 @@ def _module_refs(
         )
         if spec.config_schema is not None:
             refs.append(_ModuleRef(spec.config_schema, f"{origin} config schema", "reference"))
+        refs.extend(
+            _ModuleRef(
+                knowledge.root,
+                f"{origin} knowledge {knowledge.name!r} root",
+                "reference" if ":" in knowledge.root else "module",
+            )
+            for knowledge in spec.knowledge
+        )
         for kind, items in (
             ("hook", spec.hooks),
             ("before-hook", spec.before_hooks),
@@ -684,6 +706,7 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
         lines.append(f"    routes: {_names(plugin.routes)}")
         lines.append(f"    agent tools: {_names(plugin.agent_tools)}")
         lines.append(f"    exporters: {_names(plugin.exporters)}")
+        lines.append(f"    knowledge: {_names(plugin.knowledge)}")
     for failure in failures:
         lines.append(f"  cannot be loaded: {failure.message}")
         lines.append(f"    origin: {failure.source}")

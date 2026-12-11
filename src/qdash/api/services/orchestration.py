@@ -163,10 +163,12 @@ class DeploymentRegistrar(Protocol):
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
+        work_pool_name: str | None = None,
     ) -> str:
         """Register one saved flow and return its deployment ID.
 
         ``code`` is the source being saved; it is inspected, not stored by the registrar.
+        ``work_pool_name`` is the pool whose worker runs it; ``None`` means the default pool.
         Raises ``DeploymentRegistrationError`` when the flow cannot be registered.
         """
         ...

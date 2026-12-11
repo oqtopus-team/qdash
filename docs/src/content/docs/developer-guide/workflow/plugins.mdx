@@ -533,6 +533,7 @@ schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`
 | `ExporterSpec` | `exporters` | An event sink for an external system; QDash delivers events to it after the hooks, with the same rules |
 | `ApiRouteSpec` | `routes` | A FastAPI `APIRouter`, or a callable returning one, mounted under `/api/plugins/<id><prefix>`; see [Add API routes](#add-api-routes) |
 | `AgentToolSpec` | `agent_tools` | A tool offered to the QDash agent: its `name`, `target`, `description`, `read_only` flag, and optional `input_schema`; see [Offer tools to the QDash agent](#offer-tools-to-the-qdash-agent) |
+| `KnowledgeSpec` | `knowledge` | Task knowledge the plugin ships as data: its `name`, the `root` holding it, an optional `backend`, and a `priority`; see [Ship task knowledge](#ship-task-knowledge) |
 
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
 model, a dataclass, or a callable that the plugin's `plugins.yaml` `config` is validated into; see
@@ -978,6 +979,53 @@ without approval sends `require_read_only: true`, so a tool that reports a write
 to run is refused instead of running. The QDash
 web Agent does not offer the plugin tools yet. See [pi-qdash](/reference/pi-qdash/#plugin-agent-tools).
 
+### Ship task knowledge
+
+A `KnowledgeSpec` adds task backgrounds, labeled examples, and their figures to the knowledge the
+API and the agent read. A knowledge plugin can be data only, with no hardware dependency. `root`
+names either a package directory by its dotted path, or a `<module>:<attribute>` that is a
+`Path` or `str`, or a callable returning one. QDash resolves it on the first knowledge lookup,
+never when it loads the spec. The path is one of:
+
+- a `task-knowledge.json` file, or a directory holding one, in the `schema_version: 1` format
+  that `task knowledge-pull` deploys; figures resolve under `<category>/<TaskName>/` (or
+  `<TaskName>/`) next to the JSON file
+- a directory of Markdown task directories, `<category>/<TaskName>/task.md` or
+  `<TaskName>/task.md`, with `examples/*.md` and their images, laid out as in the
+  [task-knowledge repository](https://github.com/qiqb-osaka/qdash-task-knowledge); QDash parses
+  it with a built-in reader of that layout, so no generator is needed
+
+```python title="my_lab_knowledge/plugin.py"
+from qdash.plugin_sdk import KnowledgeSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab-knowledge",
+    name="My Lab knowledge",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    knowledge=(
+        KnowledgeSpec(name="qubex", root="my_lab_knowledge.qubex", backend="qubex"),
+        KnowledgeSpec(name="site", root="my_lab_knowledge.site", priority=100),
+    ),
+)
+```
+
+Ship the data directories as package data. Knowledge is layered, and for each task the highest
+layer that describes it wins:
+
+| Layer | Order |
+| --- | --- |
+| Plugin knowledge sets | By `priority`, then a `backend`-scoped set above an agnostic one, then plugin `id` and spec `name` |
+| `config/task-knowledge/task-knowledge.json` | Always above every plugin, so a deployment's checkout overrides them |
+| A knowledge draft | Only for the evaluation run or preview that names it |
+
+`backend` scopes a set to one backend, so two backends may each describe a task of one name,
+such as `CheckRabi`. A lookup for a backend sees that backend's sets and the agnostic ones; a
+lookup that names no backend prefers the default backend's sets and falls back to any backend's.
+QDash re-reads a set when its files change. A set whose `root` cannot be imported, does not
+exist, or holds a malformed JSON document is logged once and skipped; the other layers keep
+working.
+
 ### Install the plugin in the images
 
 The API and worker images install the workspace plugins and nothing else. Add an external plugin
@@ -1000,6 +1048,115 @@ it. With Docker Compose, set the same arguments under `build.args` of the `api` 
 nothing. The plugin's `qdash-plugin-sdk` requirement must accept the SDK version the image
 already installs, or the install replaces it.
 
+### Run a backend on its own worker
+
+A backend whose dependencies conflict with the main worker image, such as a different `plotly`
+major version or a hardware SDK, runs on a Prefect work pool of its own. Set `work_pool` on the
+backend in `config/app/plugins.yaml`; a backend without it stays on the default
+`user-flows-pool`, which the main `user-flow-worker` serves:
+
+```yaml title="config/app/plugins.yaml"
+backends:
+  my_backend:
+    adapter: "my_lab.backend:MyBackend"
+    work_pool: "my-lab-pool"
+```
+
+A pool name is 1 to 63 lowercase letters, digits, hyphens, or underscores, starting with a
+letter or digit; `load_plugins_config()` rejects any other value. Single-task and calibration
+pipeline runs of the backend go to that pool. A saved flow names no backend until it runs, so
+the API registers its deployment on the pool of the default backend
+(`get_backend_work_pool()` in `src/qdash/common/config/plugins.py`) when the flow is saved.
+Changing `work_pool` does not move deployments already registered: a saved flow stays on its
+previous pool until it is saved again. The worker that polls a saved flow's pool runs the flow
+source, so every package the flow imports must be installed in that worker's environment.
+
+Each pool has its own copies of the system deployments: `src/qdash/workflow/register_system_flows.py`
+registers `system-single-task` and `system-calibration-pipeline` on a pool other than the default
+as `system-single-task--<pool>` and `system-calibration-pipeline--<pool>`
+(`system_deployment_name()` in `src/qdash/common/work_pools.py`). The API resolves the copy on
+the run's backend pool, and the worker of that pool picks up the run. Until that worker has
+started, the API answers 503 and names the pool. The agent candidate apply deployment serves no
+backend and stays on the default pool.
+
+Start the backend's worker with `src/qdash/workflow/start_worker.py` in the `backend` role. It
+creates the pool, registers the two system deployments on it, and becomes
+`prefect worker start --pool <pool>`; it skips the saved-flow relocation and the automations,
+which the main worker owns, and refuses to start on `user-flows-pool`. The `default` role
+refuses any other pool, because it registers the agent candidate apply deployment, which the API
+reaches on `user-flows-pool` only:
+
+| Setting | Variable | Argument | Default |
+| --- | --- | --- | --- |
+| Work pool | `QDASH_WORK_POOL` | `--pool` | `user-flows-pool` |
+| Role | `QDASH_WORKER_ROLE` (`default` or `backend`) | `--role`, `--backend-only` | `default` |
+| Log directory | `QDASH_LOG_DIR` | | `/app/logs`, else `~/.local/state/qdash/logs` |
+
+In a separate virtual environment, install the worker's dependencies the way the worker image
+does: sync the `qdash-workflow` workspace package from the repository root into its own
+environment, then add the plugin. `qdash-workflow` is not an installable package and does not
+ship QDash's own source, so `PYTHONPATH` puts `src/` and the two SDK source trees on the path,
+as the image's `PYTHONPATH` does. Add `--extra qubex` to the sync only when the worker also runs
+the Qubex backends:
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$PWD/.venv-my-lab"
+uv sync --locked --package qdash-workflow --no-dev
+source .venv-my-lab/bin/activate
+uv pip install "my-lab-plugin[backend]==1.2.0"
+export PYTHONPATH="$PWD/src:$PWD/sdks/python/src:$PWD/sdks/plugin-python/src"
+export PREFECT_API_URL=http://localhost:4200/api QDASH_LOG_DIR="$PWD/logs/my-lab"
+export MONGO_HOST=localhost MONGO_PORT=27017 MONGO_INITDB_ROOT_USERNAME=root MONGO_INITDB_ROOT_PASSWORD=example
+python -m qdash.workflow.start_worker --backend-only --pool my-lab-pool
+```
+
+The worker becomes the `prefect` command of its own environment: `start_worker` puts the `bin`
+directory of the Python that runs it first on `PATH`, so an environment started by its full
+path, such as `.venv-my-lab/bin/python -m qdash.workflow.start_worker`, never runs another
+environment's `prefect`.
+
+Importing `qdash.workflow` connects to MongoDB, so the `MONGO_*` variables must reach the same
+database as the main worker. The worker still reads its configuration from `/app/config` and
+writes calibration data under `/app/calib_data`, so those paths must reach the repository's
+`config/` and the shared `calib_data/` directory, for example through symbolic links. Outside the
+container the worker registers its deployments relative to the `qdash.workflow` package on
+`PYTHONPATH`, loads `config/app/logging/prefect.yaml` from the source checkout when `/app/config`
+has none, and resolves a relative `QDASH_LOG_DIR` against the directory it starts in.
+
+With Docker Compose, add a service in `compose.override.yaml` built from an image that holds the
+backend's dependencies, with the same volumes as `user-flow-worker` so both workers share
+`calib_data/` and `config/`:
+
+```yaml title="compose.override.yaml"
+services:
+  my-lab-worker:
+    restart: always
+    env_file:
+      - .env
+    networks:
+      - custom_net
+    build:
+      context: .
+      dockerfile: ./src/qdash/workflow/Dockerfile
+      args:
+        WORKFLOW_EXTRA_PLUGINS: "my-lab-plugin[backend]==1.2.0"
+    depends_on:
+      prefect-server:
+        condition: service_started
+    volumes:
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ./config:/app/config
+    command: python start_worker.py
+    environment:
+      PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_LOGGING_SETTINGS_PATH: /app/config/app/logging/prefect.yaml
+      QDASH_WORKER_ROLE: backend
+      QDASH_WORK_POOL: my-lab-pool
+```
+
+The service also needs the MongoDB credentials the `user-flow-worker` service receives through
+`x-workflow-environment` in `compose.yaml`.
+
 ### Check the installed plugins
 
 Run the plugin diagnostics in the environment of the API or the worker, from the repository
@@ -1015,7 +1172,7 @@ uv run python -m qdash.common.plugins list
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
 problem is an error. Disabled plugins are left out of the checks. Add `--check-modules` to also
 check that every adapter, task module, scheduler, hook, before-hook, route, agent tool, exporter,
-and config schema module that an enabled plugin or `plugins.yaml` names is well formed and can be
+knowledge root, and config schema module that an enabled plugin or `plugins.yaml` names is well formed and can be
 found, without importing it. A module under a package that a custom, non-file-system importer serves
 is assumed to exist:
 
@@ -1037,6 +1194,7 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
 | `plugin_config_unknown` | warning | `plugins.yaml` has a `plugins` entry for an id no installed plugin has |
 | `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
+| `knowledge_backend_missing` | warning | A `KnowledgeSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
 
 Both commands accept `--json` for scripts and CI.
 

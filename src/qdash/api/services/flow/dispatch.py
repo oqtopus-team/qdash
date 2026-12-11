@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.flow import ExecuteFlowResponse
+from qdash.common.config.plugins import get_backend_work_pool
+from qdash.common.work_pools import DEFAULT_WORK_POOL, system_deployment_name
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, step_name
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT_KEY
 from qdash.datamodel.run import RUN_CONTEXT_KEY
@@ -33,6 +35,34 @@ PIPELINE_UNAVAILABLE = (
     "Calibration pipeline deployment not available. The worker may not have started yet."
 )
 _UNNAMED_PIPELINE_LABEL = "calibration-pipeline"
+
+
+@dataclass(frozen=True, slots=True)
+class BackendDeployment:
+    """The system deployment that serves one backend, on that backend's work pool."""
+
+    name: str
+    work_pool: str
+
+    def unavailable_detail(self, detail: str) -> str:
+        """``detail``, naming the pool's worker when the backend has a pool of its own."""
+        if self.work_pool == DEFAULT_WORK_POOL:
+            return detail
+        return (
+            f"{detail} No worker has registered it on work pool '{self.work_pool}'; start one "
+            f"with QDASH_WORKER_ROLE=backend QDASH_WORK_POOL={self.work_pool}."
+        )
+
+
+def backend_deployment(deployment_name: str, backend_name: str | None) -> BackendDeployment:
+    """The copy of a system deployment that runs on ``backend_name``'s work pool.
+
+    ``None`` means the deployment's default backend, which is also what the worker runs.
+    """
+    work_pool = get_backend_work_pool(backend_name)
+    return BackendDeployment(
+        name=system_deployment_name(deployment_name, work_pool), work_pool=work_pool
+    )
 
 
 def _empty_context() -> FlowRunContext:

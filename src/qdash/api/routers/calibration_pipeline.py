@@ -255,9 +255,9 @@ def get_plan(
     return plans.get(project_id=ctx.project_id, username=ctx.user.username, plan_id=plan_id)
 
 
-async def _require_plan_deployment(flows: FlowService) -> None:
+async def _require_plan_deployment(flows: FlowService, backend_name: str | None) -> None:
     """Refuse a stored plan's run while no deployment accepts an approved plan."""
-    await flows.approved_plan_deployment()
+    await flows.approved_plan_deployment(backend_name)
 
 
 @router.post(
@@ -364,7 +364,7 @@ async def execute_plan(
         ),
         # Before anything is recorded or reserved: a pipeline deployment that does not accept
         # an approved plan refuses the run (503). Dispatch resolves and checks it again.
-        async_preflight=lambda _: _require_plan_deployment(flows),
+        async_preflight=lambda plan: _require_plan_deployment(flows, plan.backend_name),
     )
     return ExecutePipelineResponse.model_validate(
         {

@@ -215,7 +215,8 @@ class KnowledgeDraftStore:
         """Store an uploaded zip as a draft, or return the draft it already is.
 
         Raises 400 when the zip is not one usable task directory and 503 when
-        the knowledge repository's generator is not available to parse it.
+        the knowledge repository's generator cannot parse it. Without a checkout
+        holding ``generate.py``, QDash's built-in reader of the same layout parses it.
         """
         if len(data) > MAX_ZIP_BYTES:
             raise _bad_request(f"the zip exceeds {MAX_ZIP_BYTES // 2**20} MB")
