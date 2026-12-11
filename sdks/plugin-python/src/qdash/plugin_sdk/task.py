@@ -1,5 +1,6 @@
 """The calibration task contract QDash executes on a backend."""
 
+import itertools
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 _BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
 _BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
+_DEFINITION_ORDER = itertools.count(1)
 
 
 def batch_run_stub(method: _BatchRun) -> _BatchRun:
@@ -74,9 +76,13 @@ class BaseTask(ABC):
     # usually by inheriting from their backend's task base class.
     backend: str = ""
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
+    # Increases with each subclass created, so a loader that registers a module's tasks
+    # again can follow the order they were defined in, however they were built.
+    __qdash_definition_order__: ClassVar[int] = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
         if not task_name:

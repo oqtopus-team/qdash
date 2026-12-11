@@ -18,6 +18,11 @@ search locations, as the path finder does: a regular package (a directory with
 ``__init__.py``) wins over a ``.py`` module, which wins over a namespace directory. A
 package is parsed whole, including its ``__init__.py`` files; a module is parsed alone.
 
+A plugin may instead describe a backend's tasks with a declared catalog,
+``BackendSpec.task_catalog`` or ``TaskSpec.catalog``, for tasks built from functions or
+generated at run time, which source parsing cannot see. A declared catalog takes the place of
+the spec's own modules in the load order, which are then not parsed (see ``declared``).
+
 A malformed ``plugins.yaml`` module name, a plugin that cannot be loaded, or a module whose
 source cannot be found is logged and skipped, so one broken plugin does not hide the other tasks.
 """
@@ -32,12 +37,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.backend_manifest import list_registered_backend_manifests
+from qdash.api.lib.task_catalog.declared import declared_catalog_tasks
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
 from qdash.common.plugins import iter_backend_specs, iter_task_specs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from qdash.plugin_sdk import BackendSpec, PluginSpec, TaskSpec
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +55,10 @@ PLUGIN_TASK_MODULE_SOURCE: Final = "qdash.plugins task module"
 """Source label of a ``BackendSpec.task_modules`` entry."""
 TASK_SPEC_SOURCE: Final = "qdash.plugins task spec"
 """Source label of a ``TaskSpec.modules`` entry."""
+TASK_CATALOG_SOURCE: Final = "qdash.plugins task catalog"
+"""Source label of a ``BackendSpec.task_catalog``."""
+TASK_SPEC_CATALOG_SOURCE: Final = "qdash.plugins task spec catalog"
+"""Source label of a ``TaskSpec.catalog``."""
 
 
 @dataclass(frozen=True)
@@ -75,6 +87,23 @@ class PluginTaskSource:
         return is_task_entry(name, is_dir)
 
 
+@dataclass(frozen=True)
+class PluginTaskCatalog:
+    """A catalog a plugin declares for the tasks it adds to ``backend``.
+
+    ``target`` is the ``"<module>:<attribute>"`` reference the spec names; it is resolved by
+    ``declared.declared_catalog_tasks`` only when the tasks are listed.
+    """
+
+    backend: str
+    target: str
+    source: str
+
+
+PluginTaskLayer = PluginTaskSource | PluginTaskCatalog
+"""One plugin layer of a backend's tasks: parsed module sources or a declared catalog."""
+
+
 def is_dotted_module_name(name: object) -> bool:
     """Return whether ``name`` is a dotted Python module path such as ``my_lab.tasks``."""
     return isinstance(name, str) and all(
@@ -82,41 +111,62 @@ def is_dotted_module_name(name: object) -> bool:
     )
 
 
-def plugin_task_sources(backend: str) -> list[PluginTaskSource]:
-    """Return the resolvable plugin task sources of ``backend`` in the workflow's load order.
+def plugin_task_layers(backend: str) -> list[PluginTaskLayer]:
+    """Return the plugin task layers of ``backend`` in the workflow's load order.
 
-    The ``task_modules`` of the plugin that provides ``backend`` come first, then the
-    configured ``task_modules`` in the listed order, then the ``TaskSpec`` modules of
-    other plugins. A bundled task package is served from its plugin's catalog and is
-    never listed.
+    The backend's own tasks come first: the declared catalog of the plugin that provides
+    ``backend``, or else its ``task_modules``. Then come the configured ``task_modules`` in
+    the listed order, then each other plugin's ``TaskSpec``, in plugin id order, as its
+    declared catalog or else its modules. A module whose source cannot be found is left out,
+    and a bundled task package is served from its plugin's catalog and is never listed.
     """
-    sources: list[PluginTaskSource] = []
-    for module, origin in _declared_modules(backend):
-        resolved = resolve_module_source(module)
+    layers: list[PluginTaskLayer] = []
+    for kind, value, origin in _declared_layers(backend):
+        if kind == "catalog":
+            layers.append(PluginTaskCatalog(backend, value, origin))
+            continue
+        resolved = resolve_module_source(value)
         if not resolved:
             logger.warning(
                 "Backend %r %s %r has no Python source the task catalog can read; "
                 "its tasks are not listed",
                 backend,
                 origin,
-                module,
+                value,
             )
-        sources.extend(
-            PluginTaskSource(backend, module, origin, directory, module_file)
+        layers.extend(
+            PluginTaskSource(backend, value, origin, directory, module_file)
             for directory, module_file in resolved
         )
-    return sources
+    return layers
+
+
+def plugin_task_sources(backend: str) -> list[PluginTaskSource]:
+    """Return the resolvable plugin task sources of ``backend`` in the workflow's load order.
+
+    These are the parsed layers of ``plugin_task_layers``, without the declared catalogs.
+    """
+    return [layer for layer in plugin_task_layers(backend) if isinstance(layer, PluginTaskSource)]
 
 
 def plugin_backends() -> set[str]:
-    """Return the backends that have at least one resolvable plugin task source."""
+    """Return the backends with a resolvable plugin task source or a loadable declared catalog."""
     candidates = {
         name for name, definition in _backend_definitions().items() if definition.task_modules
     }
-    own, others = _plugin_task_modules()
-    candidates.update(own)
-    candidates.update(others)
-    return {backend for backend in candidates if plugin_task_sources(backend)}
+    backend_specs, task_specs = _plugin_specs()
+    candidates.update(
+        spec.name for _, spec in backend_specs if spec.task_modules or spec.task_catalog is not None
+    )
+    candidates.update(spec.backend for _, spec in task_specs)
+    return {backend for backend in candidates if _has_listable_layer(backend)}
+
+
+def _has_listable_layer(backend: str) -> bool:
+    return any(
+        isinstance(layer, PluginTaskSource) or declared_catalog_tasks(layer) is not None
+        for layer in plugin_task_layers(backend)
+    )
 
 
 def resolve_module_source(module: str) -> list[tuple[Path, str | None]]:
@@ -210,61 +260,57 @@ def bundled_task_directories() -> dict[str, Path]:
     return directories
 
 
-def _plugin_task_modules() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Return the ``qdash.plugins`` task modules by backend: the own ones, then the others.
+def _plugin_specs() -> tuple[
+    tuple[tuple[PluginSpec, BackendSpec], ...], tuple[tuple[PluginSpec, TaskSpec], ...]
+]:
+    """Return the ``qdash.plugins`` backend and task specs, each in plugin id order.
 
-    The own modules are the ``task_modules`` of each ``BackendSpec``; the others the
-    ``modules`` of each ``TaskSpec``. Plugins that cannot be loaded are logged and
-    leave nothing, so one broken plugin does not hide the other tasks.
+    Plugins that cannot be loaded are logged and leave nothing, so one broken plugin does
+    not hide the other tasks.
     """
     try:
-        backends = iter_backend_specs()
-        tasks = iter_task_specs()
+        return iter_backend_specs(), iter_task_specs()
     except (ImportError, RuntimeError, TypeError, ValueError) as exc:
         logger.warning("Cannot load qdash.plugins plugins to find their task modules: %s", exc)
-        return {}, {}
-    own: dict[str, list[str]] = {}
-    for _, backend in backends:
-        if backend.task_modules:
-            own.setdefault(backend.name, []).extend(backend.task_modules)
-    others: dict[str, list[str]] = {}
-    for _, task_spec in tasks:
-        others.setdefault(task_spec.backend, []).extend(task_spec.modules)
-    return own, others
+        return (), ()
 
 
-def _backend_task_modules(backend: str) -> tuple[list[str], list[str]]:
-    """Return the backend's own and the other plugin task modules, each without repeats.
+def _declared_layers(backend: str) -> Iterator[tuple[str, str, str]]:
+    """Yield ``(kind, value, source)`` for each plugin task layer of ``backend``, in order.
 
-    The bundled task module is left out of both, and a module in the own list is dropped
-    from the other list.
+    ``kind`` is ``"module"`` for a module path or ``"catalog"`` for a declared catalog
+    reference. The bundled task module is left out, each module is yielded once, and a
+    ``TaskSpec`` module that is also one of the backend's own is left to the backend, as
+    the worker loads it.
     """
+    backend_specs, task_specs = _plugin_specs()
     bundled = bundled_task_modules().get(backend)
-    own_by_backend, others_by_backend = _plugin_task_modules()
-    own = [module for module in own_by_backend.get(backend, []) if module != bundled]
-    own = list(dict.fromkeys(own))
-    # A module that is also the backend's own is listed only there, ahead of plugins.yaml's
-    # task_modules, as the worker loads it.
-    others = [
-        module
-        for module in dict.fromkeys(others_by_backend.get(backend, []))
-        if module not in own and module != bundled
-    ]
-    return own, others
-
-
-def _declared_modules(backend: str) -> Iterator[tuple[str, str]]:
-    own, others = _backend_task_modules(backend)
-    for module in own:
-        yield module, PLUGIN_TASK_MODULE_SOURCE
+    own_specs = [spec for _, spec in backend_specs if spec.name == backend]
+    own_modules = [module for spec in own_specs for module in spec.task_modules]
+    own_catalogs = [spec.task_catalog for spec in own_specs if spec.task_catalog is not None]
+    for catalog in own_catalogs:
+        yield "catalog", catalog, TASK_CATALOG_SOURCE
+    if not own_catalogs:
+        for module in dict.fromkeys(own_modules):
+            if module != bundled:
+                yield "module", module, PLUGIN_TASK_MODULE_SOURCE
     definition = _backend_definitions().get(backend)
     for module in definition.task_modules if definition is not None else []:
         if is_dotted_module_name(module):
-            yield module, TASK_MODULE_SOURCE
+            yield "module", module, TASK_MODULE_SOURCE
         else:
             logger.warning("Skipping malformed backend %r task module %r", backend, module)
-    for module in others:
-        yield module, TASK_SPEC_SOURCE
+    seen = {*own_modules, bundled}
+    for _, task_spec in task_specs:
+        if task_spec.backend != backend:
+            continue
+        if task_spec.catalog is not None:
+            yield "catalog", task_spec.catalog, TASK_SPEC_CATALOG_SOURCE
+            continue
+        for module in task_spec.modules:
+            if module not in seen:
+                seen.add(module)
+                yield "module", module, TASK_SPEC_SOURCE
 
 
 def _backend_definitions() -> dict[str, BackendDefinition]:

@@ -402,11 +402,13 @@ def _module_refs(
                 _ModuleRef(module, f"{source} task module", "module")
                 for module in backend.task_modules
             )
-        refs.extend(
-            _ModuleRef(module, f"{origin} tasks for backend {tasks.backend!r}", "module")
-            for tasks in spec.tasks
-            for module in tasks.modules
-        )
+            if backend.task_catalog is not None:
+                refs.append(_ModuleRef(backend.task_catalog, f"{source} task catalog", "reference"))
+        for tasks in spec.tasks:
+            source = f"{origin} tasks for backend {tasks.backend!r}"
+            refs.extend(_ModuleRef(module, source, "module") for module in tasks.modules)
+            if tasks.catalog is not None:
+                refs.append(_ModuleRef(tasks.catalog, f"{source} catalog", "reference"))
         refs.extend(
             _ModuleRef(scheduler.target, f"{origin} scheduler {scheduler.name!r}", "reference")
             for scheduler in spec.schedulers

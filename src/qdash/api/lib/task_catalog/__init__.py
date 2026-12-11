@@ -12,6 +12,9 @@ modules, so listing tasks cannot run workflow code:
 - ``manifest``: the versioned catalog schema and the catalogs plugins ship.
 - ``overlay``: layering of plugin and ``CALIB_TASKS_EXTRA_PATHS`` tasks over the base tasks.
 - ``plugins``: static location of ``plugins.yaml`` and ``qdash.plugins`` task module sources.
+- ``declared``: the catalogs plugins declare for tasks that source parsing cannot see, such as
+  tasks built from functions; resolving one imports plugin code, so it is the one exception
+  to the rule above.
 
 ``scripts/generate_task_catalog.py`` writes the catalog of each bundled plugin task package
 (each manifest's ``bundled_task_module``, such as ``qdash_qubex.tasks``) to the file the
@@ -28,6 +31,10 @@ from qdash.api.lib.task_catalog.catalog import (
     render_task_catalog,
 )
 from qdash.api.lib.task_catalog.constants import ConstantCollector, default_import_roots
+from qdash.api.lib.task_catalog.declared import (
+    clear_declared_catalog_cache,
+    declared_catalog_tasks,
+)
 from qdash.api.lib.task_catalog.discovery import (
     TaskDiscovery,
     discover_tasks,
@@ -61,10 +68,13 @@ from qdash.api.lib.task_catalog.parameters import (
     extract_run_parameters,
 )
 from qdash.api.lib.task_catalog.plugins import (
+    PluginTaskCatalog,
+    PluginTaskLayer,
     PluginTaskSource,
     bundled_task_directories,
     bundled_task_modules,
     plugin_backends,
+    plugin_task_layers,
     plugin_task_sources,
     resolve_module_source,
     task_inheritance,
@@ -75,6 +85,8 @@ __all__ = [
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
     "ConstantCollector",
+    "PluginTaskCatalog",
+    "PluginTaskLayer",
     "PluginTaskSource",
     "SourceExtraction",
     "TaskCatalog",
@@ -87,6 +99,8 @@ __all__ = [
     "bundled_task_catalog_paths",
     "bundled_task_directories",
     "bundled_task_modules",
+    "clear_declared_catalog_cache",
+    "declared_catalog_tasks",
     "default_import_roots",
     "discover_tasks",
     "evaluate_expression",
@@ -100,6 +114,7 @@ __all__ = [
     "overlay_tasks",
     "parse_task_catalog",
     "plugin_backends",
+    "plugin_task_layers",
     "plugin_task_sources",
     "read_task_catalog",
     "render_task_catalog",

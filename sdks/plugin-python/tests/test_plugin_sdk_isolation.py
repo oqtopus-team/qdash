@@ -99,6 +99,16 @@ class Task(sdk.BaseTask):
 
 task = Task()
 result = sdk.PostProcessResult(output_parameters=task.output_parameters, figures=[object()])
+Generated = sdk.make_task(
+    lambda backend, qid: {"t1": 12.5},
+    name="IsolatedFunctionTask",
+    backend="isolated",
+    output_spec=sdk.outputs(params),
+    module="isolated_tasks",
+)
+generated = Generated()
+generated_result = generated.postprocess(None, "e", generated.run(None, "0"), "0")
+catalog = sdk.build_plugin_task_catalog("isolated", [Task, Generated])
 try:
     sdk.RunParameterModel(value_type="np.linspace", value=(0, 1, 3)).get_value()
     linspace = "evaluated"
@@ -121,6 +131,8 @@ print(json.dumps({
     "namespace": [str(Path(entry).resolve()) for entry in qdash.__path__],
     "registered": sorted(sdk.BaseTask.registry["isolated"]),
     "delays": list(task.run_parameters["delays"].get_value()),
+    "generated": generated_result.output_parameters["t1"].value,
+    "catalog": [entry["name"] for entry in catalog["backends"]["isolated"]],
     "converted": sdk.convert_unit(25.5, "us", "ns"),
     "figures": len(result.figures),
     "linspace": linspace,
@@ -140,6 +152,7 @@ print(json.dumps({
                 adapter="isolated.backend:Backend",
                 manifest=sdk.BackendManifest(name="isolated"),
                 task_modules=("isolated.tasks",),
+                task_catalog="isolated.catalog:CATALOG",
             ),
         ),
         schedulers=(sdk.SchedulerSpec(name="isolated-1q", target="isolated.s:S"),),
@@ -175,8 +188,10 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
     report = json.loads(completed.stdout)
     assert report == {
         "namespace": [str((SDK_SRC / "qdash").resolve())],
-        "registered": ["IsolatedTask"],
+        "registered": ["IsolatedFunctionTask", "IsolatedTask"],
         "delays": [0, 5],
+        "generated": 12.5,
+        "catalog": ["IsolatedFunctionTask", "IsolatedTask"],
         "converted": 25500.0,
         "figures": 1,
         "linspace": "needs numpy",

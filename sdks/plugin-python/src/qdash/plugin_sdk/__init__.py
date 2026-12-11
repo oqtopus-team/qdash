@@ -20,6 +20,12 @@ from qdash.plugin_sdk.backend import (
     TaskResultProvider,
 )
 from qdash.plugin_sdk.calibration import DEFAULT_READOUT_DURATION
+from qdash.plugin_sdk.catalog import (
+    TASK_CATALOG_VERSION,
+    TaskCatalogEntry,
+    build_plugin_task_catalog,
+    task_catalog_entry_from_task,
+)
 from qdash.plugin_sdk.compatibility import (
     PLUGIN_SDK_API_VERSION,
     PluginCompatibilityError,
@@ -55,6 +61,7 @@ from qdash.plugin_sdk.figures import (
     figure_role_suffix,
     set_figure_role,
 )
+from qdash.plugin_sdk.functional import calibration_task, make_task
 from qdash.plugin_sdk.logging import run_logger
 from qdash.plugin_sdk.manifest import (
     BackendCapability,
@@ -214,6 +221,7 @@ __all__ = [
     "PLUGIN_SDK_API_VERSION",
     "SWEEP_OVERRIDE_VALUE_TYPES",
     "SWEEP_VALUE_TYPES",
+    "TASK_CATALOG_VERSION",
     "TIME_UNITS",
     "WIRING_ROWS_SOURCE_FORMAT",
     "AgentInterventionEvent",
@@ -311,6 +319,7 @@ __all__ = [
     "SeedParameterFile",
     "ServicesUnavailableError",
     "SessionReadoutSpec",
+    "TaskCatalogEntry",
     "TaskCompletedEvent",
     "TaskDescriptorProtocol",
     "TaskDocumentation",
@@ -329,6 +338,8 @@ __all__ = [
     "UnitFamily",
     "WiringIR",
     "batch_run_stub",
+    "build_plugin_task_catalog",
+    "calibration_task",
     "canonical_qid",
     "channel_box_type",
     "channel_module_id",
@@ -345,6 +356,7 @@ __all__ = [
     "is_sdk_api_compatible",
     "is_sweep_value_type",
     "is_time_unit",
+    "make_task",
     "mux_box_types",
     "mux_module_resources",
     "normalize_qid",
@@ -359,6 +371,7 @@ __all__ = [
     "run_logger",
     "scaled_unit",
     "set_figure_role",
+    "task_catalog_entry_from_task",
     "unit_family",
     "wiring_rows",
     "wiring_rows_to_ir",
