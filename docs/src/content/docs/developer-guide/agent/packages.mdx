@@ -60,7 +60,7 @@ Configure Trusted Publishing for organization `oqtopus-team`, repository `qdash`
 | Registry | Packages | Authorized workflow |
 | --- | --- | --- |
 | npm | Client, SDK, both pi packages | `publish-typescript-packages.yml` |
-| PyPI | `qdash-client`, `qdash-sdk` | `publish-qdash-client.yml` |
+| PyPI | `qdash-client`, `qdash-sdk`, `qdash-cli`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
 
 Authorize the calling npm workflow, not the reusable client workflow. Enable direct npm publishing.
 Create new packages/pending publishers before release; repository configuration alone does not
