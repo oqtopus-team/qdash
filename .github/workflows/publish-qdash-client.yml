@@ -1,17 +1,15 @@
 name: Publish qdash-client
 
-# Publishes the Python packages qdash-client, qdash-sdk, and qdash-cli. PyPI Trusted
-# Publishing for all three must be registered for this filename, and PyPI does not support reusable workflows, so
-# this stays a top-level workflow. It never computes a publishable version itself:
-# publish-typescript-packages.yml computes one QDash version per run, publishes the npm
-# client, and uploads a qdash-client-release record. When that run completes,
-# workflow_run builds both packages from the same commit with the record's PEP 440
-# version, publishes qdash-client, then qdash-sdk, then qdash-cli. qdash-sdk is
-# self-contained (it does not depend on qdash-client); all three carry the same version.
-# qdash-cli publishes last, so a failure there never holds back the client or the SDK.
-# qdash-plugin-sdk is built and validated with the same version but not published yet: add
-# a publish job for it once PyPI Trusted Publishing is registered for qdash-plugin-sdk, or
-# develop releases would fail at upload.
+# Publishes the Python packages qdash-client, qdash-sdk, qdash-cli, and qdash-plugin-sdk.
+# PyPI Trusted Publishing for all four must be registered for this filename, and PyPI does
+# not support reusable workflows, so this stays a top-level workflow. It never computes a
+# publishable version itself: publish-typescript-packages.yml computes one QDash version
+# per run, publishes the npm client, and uploads a qdash-client-release record. When that
+# run completes, workflow_run builds every package from the same commit with the record's
+# PEP 440 version, publishes qdash-client, then qdash-sdk, then qdash-cli and qdash-plugin-sdk in
+# parallel. qdash-sdk and qdash-plugin-sdk are self-contained (neither depends on
+# qdash-client); all four carry the same version. qdash-cli and qdash-plugin-sdk publish
+# independently, so a failure in one never holds back the other, the client, or the SDK.
 # Pull requests and manual runs only validate.
 on:
   pull_request:
@@ -196,9 +194,10 @@ jobs:
           uv run --package qdash-client ruff format --check cli
           uv run --project cli --frozen ty check cli/src cli/tests
           sh -n cli/install.sh
+          uv run --package qdash-plugin-sdk ruff check sdks/plugin-python
+          uv run --package qdash-plugin-sdk ruff format --check sdks/plugin-python
 
-      # One artifact per package, so each publish job uploads only its own files. The
-      # qdash-plugin-sdk files in dist/ match none of these globs and are not uploaded.
+      # One artifact per package, so each publish job uploads only its own files.
       - name: Upload qdash-client artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -218,6 +217,13 @@ jobs:
         with:
           name: qdash-cli-dist
           path: source/dist/qdash_cli-*
+          if-no-files-found: error
+
+      - name: Upload qdash-plugin-sdk artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: qdash-plugin-sdk-dist
+          path: source/dist/qdash_plugin_sdk-*
           if-no-files-found: error
 
   publish:
@@ -290,6 +296,33 @@ jobs:
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
           name: qdash-cli-dist
+          path: dist
+
+      - name: Publish package
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  # qdash-plugin-sdk publishes after qdash-sdk, in parallel with qdash-cli, so neither
+  # holds back the other. Rerun the failed jobs to retry; skip-existing skips a version
+  # already on PyPI.
+  publish-plugin-sdk:
+    name: Publish qdash-plugin-sdk to PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [build, publish-sdk]
+    if: >-
+      github.event_name == 'workflow_run' &&
+      (needs.build.outputs.channel == 'latest' || needs.build.outputs.channel == 'beta')
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download package artifact
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: qdash-plugin-sdk-dist
           path: dist
 
       - name: Publish package
