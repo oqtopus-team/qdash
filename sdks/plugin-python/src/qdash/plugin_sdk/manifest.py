@@ -124,6 +124,10 @@ class BackendManifest:
             generator parses it into the built-in catalog, and the API does not parse its
             task module again. Leave it ``None`` for an external plugin, whose tasks the API
             reads from their sources.
+        inherits_tasks_from: Name of the backend whose tasks this backend runs when
+            ``plugins.yaml`` lists a task for it that it does not define itself, such as
+            ``"qubex"`` for a simulator of Qubex hardware. The task catalog then lists the
+            other backend's declaration of each such task. ``None`` inherits nothing.
         flow_templates_dir_resolver: Returns the directory of flow templates this backend
             contributes, or ``None`` when it has none. The directory holds a
             ``templates.json`` index in the same format as the core one and the template
@@ -144,6 +148,7 @@ class BackendManifest:
     session_readout_duration: bool = False
     source_dependencies: tuple[str, ...] = ()
     bundled_task_module: str | None = None
+    inherits_tasks_from: str | None = None
     flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     sdk_api_version: str | None = None
 
@@ -156,7 +161,8 @@ class BackendManifest:
             TypeError: ``config_tree``, ``parameter_yaml_sync`` or ``mux_layout`` is neither
                 ``None`` nor its spec type.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
-            ValueError: A preset names a ``deployment_backend`` other than ``name``.
+            ValueError: A preset names a ``deployment_backend`` other than ``name``, or
+                ``inherits_tasks_from`` is empty or names this backend.
         """
         for field_name, value, expected in (
             ("config_tree", self.config_tree, ConfigTreeSpec),
@@ -171,6 +177,14 @@ class BackendManifest:
                 raise TypeError(msg)
         if self.sdk_api_version is not None:
             parse_semver(self.sdk_api_version)
+        if self.inherits_tasks_from is not None and (
+            not self.inherits_tasks_from or self.inherits_tasks_from == self.name
+        ):
+            msg = (
+                f"Backend manifest {self.name!r} inherits_tasks_from must name another "
+                f"backend, not {self.inherits_tasks_from!r}"
+            )
+            raise ValueError(msg)
         for preset in self.config_presets:
             if preset.deployment_backend != self.name:
                 msg = (

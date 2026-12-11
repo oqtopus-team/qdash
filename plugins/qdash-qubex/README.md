@@ -34,6 +34,10 @@ manifest, and its `PluginSpec` contributes one backend:
 | `adapter` | `qdash_qubex.backend:QubexBackend` | The `qubex` backend of the worker |
 | `task_modules` | `qdash_qubex.tasks` | The Qubex calibration tasks |
 
+The manifest's `flow_templates_dir_resolver` returns `src/qdash_qubex/templates/`, so the
+flow editor offers the Qubex templates that `templates.json` there lists only on a `qubex`
+deployment.
+
 A `config/app/plugins.yaml` renamed from an earlier release's `backend.yaml` may still set
 `adapter: qdash.workflow.backends.qubex:QubexBackend`. That module no longer exists: delete the
 line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit entry.
@@ -47,6 +51,7 @@ line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit ent
 | `qdash_qubex.units` | Unit conversion between QDash and Qubex | Same as `qdash_qubex.config` |
 | `qdash_qubex.backend` | `QubexBackend` (`adapter.py`) and its session helpers | The `qubex` library, imported when a session starts |
 | `qdash_qubex.tasks` | The tasks, in one package per category, and `registry.py`, which lists them | The `qubex` library and the QDash workflow |
+| `templates/` | The flow templates and their `templates.json` index; a directory of source files the API reads, not a package it imports | `qdash.calibration` and `qdash.workflow`, when a flow runs |
 
 The API imports the first three modules. `tests/test_api_layer_isolation.py` imports them in a
 fresh interpreter that refuses `qubex`, `qxcore`, `prefect`, `qdash.api`, and `qdash.workflow`,

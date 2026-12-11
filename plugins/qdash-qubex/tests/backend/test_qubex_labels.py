@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from qdash.common.domain.qubit import DEFAULT_NUM_QUBITS
+from qdash.plugin_sdk import DEFAULT_NUM_QUBITS
 from qdash_qubex.backend.labels import _get_chip_size, qid_to_label_from_chip
 
 

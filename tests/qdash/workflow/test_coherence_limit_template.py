@@ -14,7 +14,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, settings
 
-coherence_limit_module = importlib.import_module("qdash.workflow.templates.coherence_limit")
+coherence_limit_module = importlib.import_module("qdash_qubex.templates.coherence_limit")
 
 
 FakeCalibService = fake_session_class()

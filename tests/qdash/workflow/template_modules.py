@@ -1,7 +1,7 @@
 """Import a flow template module by its short name, wherever the template ships.
 
-Core templates live in ``qdash.workflow.templates``; a backend plugin ships its own in its
-package and lists them through its manifest's ``flow_templates_dir_resolver``.
+A backend plugin ships its templates in its package and lists them through its manifest's
+``flow_templates_dir_resolver``; core templates would live in ``qdash.workflow.templates``.
 """
 
 from __future__ import annotations
@@ -18,7 +18,10 @@ PLUGIN_TEMPLATE_MODULES: Final[dict[str, str]] = {
 
 
 def import_template(name: str) -> ModuleType:
-    """Return the template module ``name``, such as ``simple`` or ``qubex_emulator``."""
+    """Return the template module ``name``, such as ``simple`` or ``qubex_emulator``.
+
+    A name without an entry in ``PLUGIN_TEMPLATE_MODULES`` is a Qubex template.
+    """
     return importlib.import_module(
-        PLUGIN_TEMPLATE_MODULES.get(name, f"qdash.workflow.templates.{name}")
+        PLUGIN_TEMPLATE_MODULES.get(name, f"qdash_qubex.templates.{name}")
     )

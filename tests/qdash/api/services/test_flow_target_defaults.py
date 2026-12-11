@@ -1,17 +1,15 @@
 """Source target inspection must not execute user Python."""
 
-from pathlib import Path
-
 import pytest
 
-import qdash.workflow
 from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
 )
 from qdash.datamodel.flow_targets import TargetMode
+from qdash_qubex.manifest import FLOW_TEMPLATES_DIR
 
-TEMPLATES = Path(qdash.workflow.__file__).parent / "templates"
+TEMPLATES = FLOW_TEMPLATES_DIR
 
 
 @pytest.mark.parametrize(

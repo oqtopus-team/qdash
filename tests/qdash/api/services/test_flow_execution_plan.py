@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -21,12 +20,16 @@ from qdash.api.services.flow.service import FlowService
 from qdash.api.services.flow.target_defaults import supported_target_modes
 from qdash.api.services.manual_round_checks import ChipRoundModel
 from qdash.common.mux_mapping import MuxMapping
+from qdash_qubex.manifest import FLOW_TEMPLATES_DIR
 from tests.qdash.api.services.test_flow_service import (
     _FakeFlowRepository,
     _make_flow,
     _StubCoordinator,
     _StubDeploymentClient,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 UPDATED = datetime(2026, 11, 1, tzinfo=UTC)
 WIRING = [
@@ -130,9 +133,7 @@ def test_known_parameters_select_the_branch_that_runs() -> None:
 
 def test_the_bundled_fast_template_previews_both_configure_all_steps() -> None:
     # The fast template reconfigures before fine-tuning; each ConfigureAll keeps its own name.
-    import qdash.workflow as workflow
-
-    code = (Path(workflow.__file__).parent / "templates" / "fast_full_calibration.py").read_text()
+    code = (FLOW_TEMPLATES_DIR / "fast_full_calibration.py").read_text()
     response = build_execution_plan(
         flow_name="fast_full_calibration",
         chip_id="chip-1",
@@ -725,9 +726,7 @@ def test_automatic_preview_distinguishes_pair_selection(target):
 
 
 def test_bundled_manual_template_previews_and_disallows_overrides():
-    import qdash.workflow as workflow
-
-    code = (Path(workflow.__file__).parent / "templates" / "two_qubit_manual_rounds.py").read_text()
+    code = (FLOW_TEMPLATES_DIR / "two_qubit_manual_rounds.py").read_text()
     plan = build_execution_plan(
         flow_name="manual",
         chip_id="chip-1",

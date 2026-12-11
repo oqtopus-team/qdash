@@ -38,6 +38,8 @@ src = ["src", "../../sdks/plugin-python/src", "../../src", "../../sdks/python/sr
 
 [tool.ruff.lint.extend-per-file-ignores]
 "tests/**" = ["ANN", "S101", "S106", "S108", "T201", "RUF002"]
+# User-facing flow templates ship commented-out overrides to uncomment.
+"src/qdash_qubex/templates/**" = ["ERA001"]
 
 # Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
 [tool.pytest.ini_options]

@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
-TEMPLATES_DIR = REPO_ROOT / "src" / "qdash" / "workflow" / "templates"
+TEMPLATES_DIR = REPO_ROOT / "plugins" / "qdash-qubex" / "src" / "qdash_qubex" / "templates"
 TEMPLATE_ID = "two_qubit_pairs"
 
 

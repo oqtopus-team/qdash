@@ -34,7 +34,7 @@ from qdash.api.schemas.reanalysis import (
 from qdash.api.services.reanalysis import inline_figure, resonator_assignment
 from qdash.api.services.reanalysis import service as module
 from qdash.api.services.reanalysis.service import ReanalysisService
-from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.plugin_sdk import set_figure_role
 
 if TYPE_CHECKING:
     from pathlib import Path

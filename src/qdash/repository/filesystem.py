@@ -11,7 +11,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.visualization.figure_metadata import figure_role_suffix
+from qdash.plugin_sdk import figure_role_suffix
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

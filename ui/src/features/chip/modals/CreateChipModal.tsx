@@ -118,7 +118,7 @@ export function CreateChipModal({
   const toast = useToast();
   const navigate = useNavigate();
 
-  // Systems in the Qubex configuration tree whose wiring a new chip can copy
+  // Systems in the backend configuration tree whose wiring a new chip can copy
   const { data: configSourcesData, isError: isConfigSourcesError } = useListChipConfigSources({
     query: { enabled: isOpen },
   });
@@ -498,15 +498,16 @@ export function CreateChipModal({
                 <>
                   {topologyField}
 
-                  {/* Qubex configuration directory (system_id == chip_id) */}
+                  {/* Backend configuration directory (system_id == chip_id) */}
                   <fieldset
                     className="min-w-0 space-y-2 rounded-lg border border-base-300 p-3"
                     data-coachmark="chip-config"
                   >
-                    <legend className="px-1 text-sm font-medium">Qubex configuration</legend>
+                    <legend className="px-1 text-sm font-medium">Backend configuration</legend>
                     {!configAvailable ? (
                       <p className="text-sm text-base-content/60">
-                        No Qubex configuration tree is mounted, so only the chip record is created.
+                        No backend configuration tree is mounted, so only the chip record is
+                        created.
                       </p>
                     ) : (
                       <>
@@ -648,7 +649,7 @@ interface ExistingConfigSetupProps {
   disabled: boolean;
 }
 
-/** Choose a configuration directory in the Qubex tree to register as a chip, used as is. */
+/** Choose a directory in the backend configuration tree to register as a chip, used as is. */
 function ExistingConfigSetup({
   sources,
   registeredChipIds,
@@ -659,7 +660,7 @@ function ExistingConfigSetup({
   const allRegistered = sources.every((source) => registeredChipIds.has(source.system_id));
   return (
     <fieldset className="min-w-0 space-y-2 rounded-lg border border-base-300 p-3">
-      <legend className="px-1 text-sm font-medium">Qubex configuration</legend>
+      <legend className="px-1 text-sm font-medium">Backend configuration</legend>
       <div className="form-control">
         <label className="label" htmlFor="existing-config-select">
           <span className="label-text">Existing configuration</span>

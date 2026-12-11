@@ -12,11 +12,9 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names, settings
 
-two_qubit_module = importlib.import_module("qdash.workflow.templates.two_qubit")
-two_qubit_pairs_module = importlib.import_module("qdash.workflow.templates.two_qubit_pairs")
-two_qubit_manual_module = importlib.import_module(
-    "qdash.workflow.templates.two_qubit_manual_rounds"
-)
+two_qubit_module = importlib.import_module("qdash_qubex.templates.two_qubit")
+two_qubit_pairs_module = importlib.import_module("qdash_qubex.templates.two_qubit_pairs")
+two_qubit_manual_module = importlib.import_module("qdash_qubex.templates.two_qubit_manual_rounds")
 
 
 FakeCalibService = fake_session_class()

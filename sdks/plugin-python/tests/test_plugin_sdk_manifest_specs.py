@@ -102,6 +102,7 @@ def test_the_specs_are_the_only_stored_behavior_fields() -> None:
         "session_readout_duration",
         "source_dependencies",
         "bundled_task_module",
+        "inherits_tasks_from",
         "flow_templates_dir_resolver",
         "sdk_api_version",
     ]
@@ -188,6 +189,17 @@ def test_a_spec_of_another_type_is_rejected(field_name: str, value: Any, expecte
 def test_a_preset_of_another_backend_is_rejected() -> None:
     with pytest.raises(ValueError, match="may publish only its own presets"):
         BackendManifest(name="lab", config_tree=ConfigTreeSpec(presets=(_preset("other"),)))
+
+
+def test_a_manifest_inherits_tasks_from_another_backend() -> None:
+    assert BackendManifest(name="lab").inherits_tasks_from is None
+    assert BackendManifest(name="lab_sim", inherits_tasks_from="lab").inherits_tasks_from == "lab"
+
+
+@pytest.mark.parametrize("lender", ["", "lab"])
+def test_a_manifest_cannot_inherit_tasks_from_nothing_or_itself(lender: str) -> None:
+    with pytest.raises(ValueError, match="inherits_tasks_from must name another backend"):
+        BackendManifest(name="lab", inherits_tasks_from=lender)
 
 
 def test_specs_are_immutable() -> None:

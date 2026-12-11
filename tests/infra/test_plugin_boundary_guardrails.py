@@ -41,7 +41,10 @@ RATCHETED_PLUGIN_SRCS = (
 # Flow template sources a plugin publishes through `flow_templates_dir_resolver`. QDash copies
 # them into user flows that the worker runs, so they are written against the flow API
 # (`qdash.workflow`, `qdash.calibration`) like the core templates, not against the plugin SDK.
-FLOW_TEMPLATE_DIRS = (PLUGINS_DIR / "qdash-qubex-emulator/src/qdash_qubex_emulator/templates",)
+FLOW_TEMPLATE_DIRS = (
+    PLUGINS_DIR / "qdash-qubex/src/qdash_qubex/templates",
+    PLUGINS_DIR / "qdash-qubex-emulator/src/qdash_qubex_emulator/templates",
+)
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
 # silently empty the plugin set and turn the ratchet into a no-op.
@@ -59,7 +62,7 @@ _CORE_TO_PLUGIN_IMPORT_BASELINE: dict[str, int] = {}
 _PLUGIN_NON_SDK_IMPORT_BASELINE: dict[str, int] = {
     "plugins/qdash-qubex/src/qdash_qubex/backend/adapter.py": 7,
     "plugins/qdash-qubex/src/qdash_qubex/backend/labels.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py": 2,
+    "plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py": 1,
     "plugins/qdash-qubex/src/qdash_qubex/config/paths.py": 2,
     "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/candidates.py": 1,
     "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/measurement.py": 1,

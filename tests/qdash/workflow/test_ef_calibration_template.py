@@ -18,9 +18,9 @@ from tests.qdash.workflow.calibration_session_fake import (
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
 if TYPE_CHECKING:
-    from qdash.workflow.templates.ef_calibration import ConfigurationMode
+    from qdash_qubex.templates.ef_calibration import ConfigurationMode
 
-ef_calibration_module = importlib.import_module("qdash.workflow.templates.ef_calibration")
+ef_calibration_module = importlib.import_module("qdash_qubex.templates.ef_calibration")
 
 
 FakeCalibService = fake_session_class()

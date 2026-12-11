@@ -210,8 +210,9 @@ file system. It then parses a package's whole directory, including its `__init__
 module's single file. It skips the task packages of the default workspace plugins, such as
 `qdash_qubex.tasks`, because the built-in manifest already holds them. The catalog layers the
 other plugin tasks between the built-in manifest and the
-`CALIB_TASKS_EXTRA_PATHS` directories in the loader's order, and the `qubex_emulator` backend
-follows a `qubex` plugin task it borrows. A backend with a readable plugin module appears in the catalog's
+`CALIB_TASKS_EXTRA_PATHS` directories in the loader's order, and a backend whose manifest sets
+`inherits_tasks_from`, such as `qubex_emulator`, follows a plugin task it borrows from that
+backend. A backend with a readable plugin module appears in the catalog's
 backend list. A module the catalog cannot find as Python source, a malformed entry, or a plugin
 that cannot be loaded is logged and skipped, without failing other backends. A task the catalog
 lists is attributed to the backend whose `task_modules` or `TaskSpec` names its module,

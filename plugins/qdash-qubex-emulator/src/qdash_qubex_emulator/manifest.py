@@ -70,6 +70,8 @@ MANIFEST: Final = BackendManifest(
         presets=(EMULATOR_PRESET,),
     ),
     bundled_task_module="qdash_qubex_emulator.tasks",
+    # The emulator runs the Qubex class of each configured task it does not implement itself.
+    inherits_tasks_from="qubex",
     flow_templates_dir_resolver=flow_templates_dir,
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )

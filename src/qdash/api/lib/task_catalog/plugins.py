@@ -178,6 +178,24 @@ def bundled_task_modules() -> dict[str, str]:
     return modules
 
 
+def task_inheritance() -> dict[str, str]:
+    """Return the backend each backend manifest inherits its unimplemented tasks from.
+
+    Maps a backend to its manifest's ``inherits_tasks_from``. Manifests that cannot be
+    loaded leave nothing inherited.
+    """
+    try:
+        manifests = list_registered_backend_manifests()
+    except (ImportError, RuntimeError, TypeError, ValueError) as exc:
+        logger.warning("Cannot load backend manifests to find task inheritance: %s", exc)
+        return {}
+    return {
+        name: manifest.inherits_tasks_from
+        for name, manifest in manifests.items()
+        if manifest.inherits_tasks_from is not None
+    }
+
+
 def bundled_task_directories() -> dict[str, Path]:
     """Return the package directory of each bundled task module that can be located.
 

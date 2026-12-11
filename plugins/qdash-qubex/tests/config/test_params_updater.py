@@ -7,8 +7,7 @@ import pytest
 from filelock import FileLock, Timeout
 from ruamel.yaml import YAML
 
-from qdash.common.config.params_updater import ParamsApplyRecord
-from qdash.plugin_sdk import ParameterModel
+from qdash.plugin_sdk import ParameterModel, ParamsApplyRecord
 from qdash_qubex.config.params_updater import YamlParamsUpdater
 
 
