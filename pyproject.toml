@@ -163,6 +163,7 @@ extend-immutable-calls = [
     "S108",
     "RUF002",
 ]
+"examples/*/tests/**" = ["S101"]  # Example plugin tests assert what the kit reports
 "cli/tests/**" = [
     "ANN",
     "S101",
