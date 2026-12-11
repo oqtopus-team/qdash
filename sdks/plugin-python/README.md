@@ -241,8 +241,11 @@ backends:
 `qdash.plugin_sdk.testing` checks a plugin against the contracts QDash relies on, with no test
 framework required: each helper raises an `AssertionError` that names the broken contract.
 `run_plugin_conformance` checks the `PluginSpec`, imports the entry point module in a fresh
-interpreter to confirm it loads no QDash server module or heavy library, drives each backend
-through `connect()` and `disconnect()`, and runs every task the backend's task modules register:
+interpreter to confirm it loads no QDash server module or heavy library, and checks each backend
+manifest, including its topology templates. It resolves each knowledge set and declared task
+catalog as QDash reads them, drives each backend through `connect()` and `disconnect()`, and runs
+every task the backend's task modules define, hand-written or built by `calibration_task` or
+`make_task`. A declared task catalog must list exactly those tasks:
 
 ```python
 from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance

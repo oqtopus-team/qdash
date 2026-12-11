@@ -28,23 +28,31 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
-import json
-import os
-import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final
 
-from qdash.plugin_sdk import figures as sdk_figures
+from qdash.plugin_sdk._testing_isolation import forbidden_imports
+from qdash.plugin_sdk._testing_resources import check as _check
+from qdash.plugin_sdk._testing_resources import (
+    check_knowledge_path,
+    knowledge_root,
+    resolve_reference,
+    task_catalog_names,
+    topology_ids,
+)
+from qdash.plugin_sdk._testing_resources import fail as _fail
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
+from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
+from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 from qdash.plugin_sdk.manifest import BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
-from qdash.plugin_sdk.plugin import PluginSpec
+from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
 from qdash.plugin_sdk.task import BaseTask
 
@@ -56,8 +64,10 @@ __all__ = [
     "DEFAULT_FORBIDDEN_IMPORTS",
     "ConformanceReport",
     "assert_backend_conforms",
+    "assert_knowledge_conforms",
     "assert_manifest_conforms",
     "assert_plugin_entry_point_isolation",
+    "assert_task_catalog_conforms",
     "assert_task_conforms",
     "assert_valid_plugin_spec",
     "isolated_task_registry",
@@ -85,51 +95,6 @@ worker, so anything the spec module imports is paid for by every QDash process."
 _TASK_TYPES: Final = frozenset(
     {TaskTypes.QUBIT, TaskTypes.COUPLING, TaskTypes.GLOBAL, TaskTypes.SYSTEM, TaskTypes.MUX}
 )
-_ISOLATION_TIMEOUT_SECONDS: Final = 120
-_PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
-
-# Runs in a fresh interpreter, so modules the calling test process already imported cannot
-# hide an eager import. It records where each forbidden module was first imported from.
-_ISOLATION_PROBE: Final = """
-import importlib
-import json
-import sys
-import traceback
-
-module_name, forbidden, path = sys.argv[1], tuple(json.loads(sys.argv[2])), json.loads(sys.argv[3])
-sys.path[:] = path
-
-
-def is_forbidden(name):
-    return any(name == prefix or name.startswith(prefix + ".") for prefix in forbidden)
-
-
-first_import = {}
-
-
-class Recorder:
-    def find_spec(self, name, path=None, target=None):
-        if is_forbidden(name) and name not in first_import:
-            frames = [f for f in traceback.extract_stack()[:-1] if not f.filename.startswith("<")]
-            first_import[name] = f"{frames[-1].filename}:{frames[-1].lineno}" if frames else "?"
-        return None
-
-
-preloaded = {name for name in sys.modules if is_forbidden(name)}
-sys.meta_path.insert(0, Recorder())
-importlib.import_module(module_name)
-loaded = sorted(name for name in sys.modules if is_forbidden(name) and name not in preloaded)
-print(json.dumps({name: first_import.get(name, "?") for name in loaded}))
-"""
-
-
-def _fail(message: str) -> NoReturn:
-    raise AssertionError(message)
-
-
-def _check(condition: object, message: str) -> None:
-    if not condition:
-        _fail(message)
 
 
 def _is_within(module: str, package: str) -> bool:
@@ -158,19 +123,6 @@ def _revalidate(owner: str, spec: object) -> None:
         _fail(f"{owner} is invalid: {err}")
 
 
-def _resolve_reference(owner: str, reference: str) -> object:
-    module_name, _, attribute = reference.partition(":")
-    try:
-        target: object = importlib.import_module(module_name)
-    except Exception as err:
-        _fail(f"{owner} module {module_name!r} cannot be imported: {err!r}")
-    for part in attribute.split("."):
-        if not hasattr(target, part):
-            _fail(f"{owner} reference {reference!r} names a missing attribute {part!r}")
-        target = getattr(target, part)
-    return target
-
-
 def _import_task_module(owner: str, module_name: str) -> None:
     try:
         importlib.import_module(module_name)
@@ -178,27 +130,23 @@ def _import_task_module(owner: str, module_name: str) -> None:
         _fail(f"{owner} task module {module_name!r} cannot be imported: {err!r}")
 
 
-def _parse_probe_output(stdout: str) -> dict[str, str]:
-    """Return the probe's report: each forbidden module mapped to where it was imported."""
-    report = json.loads(stdout.strip().splitlines()[-1])
-    return {str(name): str(where) for name, where in report.items()}
-
-
 def assert_valid_plugin_spec(plugin: PluginSpec, *, check_references: bool = False) -> None:
     """Assert that ``plugin`` is a ``PluginSpec`` QDash would load.
 
-    The spec's constructor checks run again, and the spec and each backend manifest must pin
-    an ``sdk_api_version`` the installed SDK honors.
+    The spec's constructor checks run again, on the spec and every spec it nests, and the
+    spec and each backend manifest must pin an ``sdk_api_version`` the installed SDK honors.
 
     Args:
         plugin: The plugin's spec.
         check_references: Also import every ``"<module>:<attribute>"`` target and task module
-            the spec names and check that the attribute exists. Importing them may pull in
-            the plugin's hardware libraries.
+            the spec names and check that the attribute exists, check each knowledge set with
+            :func:`assert_knowledge_conforms`, and resolve each declared task catalog with
+            :func:`assert_task_catalog_conforms`. Importing them may pull in the plugin's
+            hardware libraries.
 
     Raises:
         AssertionError: The spec is malformed, incompatible, or, with ``check_references``,
-            names a target that cannot be imported.
+            names a target that cannot be imported or data QDash cannot read.
     """
     _check(
         isinstance(plugin, PluginSpec),
@@ -221,6 +169,7 @@ def assert_valid_plugin_spec(plugin: PluginSpec, *, check_references: bool = Fal
         ("route", plugin.routes),
         ("agent tool", plugin.agent_tools),
         ("exporter", plugin.exporters),
+        ("knowledge set", plugin.knowledge),
     )
     for kind, specs in nested:
         for spec in specs:
@@ -247,13 +196,76 @@ def _check_references(owner: str, plugin: PluginSpec) -> None:
     if plugin.config_schema is not None:
         references.append((f"{owner} config schema", plugin.config_schema))
     for label, reference in references:
-        _resolve_reference(label, reference)
+        resolve_reference(label, reference)
     for backend in plugin.backends:
         for module in backend.task_modules:
             _import_task_module(f"{owner} backend {backend.name!r}", module)
     for tasks in plugin.tasks:
         for module in tasks.modules:
             _import_task_module(f"{owner} tasks for backend {tasks.backend!r}", module)
+    for knowledge in plugin.knowledge:
+        assert_knowledge_conforms(knowledge)
+    for backend_name, catalog in _declared_catalogs(plugin).items():
+        assert_task_catalog_conforms(catalog, backend=backend_name)
+
+
+def _declared_catalogs(plugin: PluginSpec) -> dict[str, str]:
+    """Return the declared task catalog of each backend the plugin describes with one."""
+    catalogs = {
+        backend.name: backend.task_catalog
+        for backend in plugin.backends
+        if backend.task_catalog is not None
+    }
+    catalogs.update(
+        {tasks.backend: tasks.catalog for tasks in plugin.tasks if tasks.catalog is not None}
+    )
+    return catalogs
+
+
+def assert_knowledge_conforms(knowledge: KnowledgeSpec) -> Path | None:
+    """Assert that QDash can read the task knowledge ``knowledge`` names, and return its path.
+
+    The root is resolved as QDash resolves it: a dotted package path names the package's
+    directory, found without running the package, and a ``"<module>:<attribute>"`` reference
+    is imported and, when callable, called. A resolver may return ``None`` for no knowledge.
+    Otherwise the path must be a ``task-knowledge.json`` file or a directory holding one, or
+    ``<TaskName>/task.md`` (or ``<category>/<TaskName>/task.md``) task directories.
+
+    Returns:
+        The resolved path, or ``None`` when the resolver returned ``None``.
+
+    Raises:
+        AssertionError: The spec is malformed, its root cannot be resolved, or the path holds
+            no knowledge QDash can read.
+    """
+    _check(
+        isinstance(knowledge, KnowledgeSpec),
+        f"Expected a KnowledgeSpec, got {type(knowledge).__name__}",
+    )
+    owner = f"Knowledge {knowledge.name!r}"
+    _revalidate(owner, knowledge)
+    root = knowledge_root(owner, knowledge)
+    if root is not None:
+        check_knowledge_path(owner, root)
+    return root
+
+
+def assert_task_catalog_conforms(target: str, *, backend: str) -> tuple[str, ...]:
+    """Assert that a declared task catalog lists ``backend``'s tasks as the QDash API reads them.
+
+    ``target`` is the ``BackendSpec.task_catalog`` or ``TaskSpec.catalog`` reference. It is
+    imported and, when it is a callable other than a class, called; the value must be a
+    ``task_catalog.json`` path (relative to the module's directory), a ``version: 1`` catalog
+    document listing ``backend``, or a sequence of ``TaskCatalogEntry`` records, task classes,
+    or task mappings. Every task must validate as a catalog entry with a ``file_path``.
+
+    Returns:
+        The names of the tasks the catalog lists for ``backend``, in catalog order.
+
+    Raises:
+        AssertionError: The catalog cannot be resolved or is malformed.
+    """
+    return task_catalog_names(f"Task catalog {target!r} of backend {backend!r}", target, backend)
 
 
 def assert_plugin_entry_point_isolation(
@@ -279,31 +291,7 @@ def assert_plugin_entry_point_isolation(
     """
     module_name, _, attribute = entry_point.partition(":")
     forbidden = (*DEFAULT_FORBIDDEN_IMPORTS, *extra_forbidden_prefixes)
-    path = [entry or str(Path.cwd()) for entry in sys.path]
-    try:
-        completed = subprocess.run(  # noqa: S603 - fixed interpreter and probe source
-            [
-                sys.executable,
-                "-I",
-                "-c",
-                _ISOLATION_PROBE,
-                module_name,
-                json.dumps(forbidden),
-                json.dumps(path),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_ISOLATION_TIMEOUT_SECONDS,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
-        )
-    except subprocess.TimeoutExpired:
-        _fail(f"Importing {module_name!r} took longer than {_ISOLATION_TIMEOUT_SECONDS} s")
-    if completed.returncode != 0:
-        _fail(
-            f"Importing {module_name!r} in a fresh interpreter failed:\n{completed.stderr.strip()}"
-        )
-    loaded = _parse_probe_output(completed.stdout)
+    loaded = forbidden_imports(module_name, forbidden)
     if loaded:
         roots = sorted(
             {
@@ -335,7 +323,10 @@ def assert_manifest_conforms(
 
     Every resolver the manifest sets is called: the bundled task catalog must be an existing
     file, the flow templates directory must hold a ``templates.json``, and the configuration
-    tree root must be a path or ``None``.
+    tree root must be a path or ``None``. A topologies directory, unless its resolver returns
+    ``None``, must exist and hold at least one ``*.yaml`` or ``*.yml`` file, each a readable,
+    non-empty file that resolves inside the directory, as QDash skips one that resolves
+    outside it, such as through a symlink, or not at all.
 
     Raises:
         AssertionError: The manifest is malformed, incompatible, names another backend, or a
@@ -372,6 +363,13 @@ def assert_manifest_conforms(
         root is None or isinstance(root, Path),
         f"{owner} config tree root_resolver returned {root!r}, not a Path or None",
     )
+    if manifest.topologies_dir_resolver is not None:
+        try:
+            topologies = manifest.resolve_topologies_dir()
+        except Exception as err:
+            _fail(f"{owner} topologies_dir_resolver raised {err!r}")
+        if topologies is not None:
+            topology_ids(owner, topologies)
 
 
 def assert_backend_conforms(
@@ -482,33 +480,15 @@ def _check_task_parameters(task: BaseTask) -> None:
         )
 
 
-def _is_png(data: bytes | bytearray) -> bool:
-    return bytes(data).startswith(_PNG_SIGNATURE)
-
-
-def _artifact_like_problem(figure: object) -> str | None:
-    """Check an object shaped like ``FigureArtifact`` for an SDK that does not define it."""
-    png_bytes = getattr(figure, "png_bytes", None)
-    plotly_json = getattr(figure, "plotly_json", None)
-    if png_bytes is None and plotly_json is None:
-        return "carries neither png_bytes nor plotly_json"
-    if png_bytes is not None and not (isinstance(png_bytes, bytes) and _is_png(png_bytes)):
-        return "has png_bytes that are not PNG data"
-    if plotly_json is not None and not isinstance(plotly_json, Mapping):
-        return "has a plotly_json that is not a mapping"
-    return None
-
-
 def _figure_problem(figure: object) -> str | None:
     """Return why QDash cannot save ``figure``, or ``None`` when it can.
 
     The cases follow the order in which QDash's figure saver dispatches on a figure's type.
     """
-    artifact_type = getattr(sdk_figures, "FigureArtifact", None)
-    if isinstance(artifact_type, type) and isinstance(figure, artifact_type):
+    if isinstance(figure, FigureArtifact):
         return None  # FigureArtifact validates its own payload when it is constructed.
     if isinstance(figure, bytes | bytearray):
-        return None if _is_png(figure) else "is bytes but not PNG data"
+        return None if bytes(figure).startswith(PNG_SIGNATURE) else "is bytes but not PNG data"
     if isinstance(figure, Mapping):
         return None
     if callable(getattr(figure, "write_json", None)) and callable(
@@ -517,8 +497,6 @@ def _figure_problem(figure: object) -> str | None:
         return None
     if callable(getattr(figure, "savefig", None)):
         return None
-    if artifact_type is None and (hasattr(figure, "png_bytes") or hasattr(figure, "plotly_json")):
-        return _artifact_like_problem(figure)
     return (
         f"is a {type(figure).__name__}, which QDash cannot save; return a Plotly figure, a "
         "FigureArtifact, a Plotly JSON mapping, PNG bytes, or an object with savefig()"
@@ -615,6 +593,8 @@ class ConformanceReport:
         manifests: Names of the backends whose manifest was checked.
         backends: Names of the backends built and driven through their lifecycle.
         tasks: ``(backend, task name)`` of each task checked and run.
+        knowledge: Names of the knowledge sets whose root was checked.
+        catalog_tasks: ``(backend, task name)`` of each task a declared task catalog lists.
     """
 
     plugin_id: str
@@ -622,6 +602,8 @@ class ConformanceReport:
     manifests: tuple[str, ...]
     backends: tuple[str, ...]
     tasks: tuple[tuple[str, str], ...]
+    knowledge: tuple[str, ...] = ()
+    catalog_tasks: tuple[tuple[str, str], ...] = ()
 
 
 def _task_modules_by_backend(plugin: PluginSpec) -> dict[str, tuple[str, ...]]:
@@ -632,13 +614,22 @@ def _task_modules_by_backend(plugin: PluginSpec) -> dict[str, tuple[str, ...]]:
 
 
 def _plugin_tasks(backend_name: str, modules: Sequence[str]) -> list[type[BaseTask]]:
-    """Return the tasks registered for ``backend_name`` by classes in ``modules``."""
-    registered = BaseTask.registry.get(backend_name, {})
-    return [
+    """Return the tasks for ``backend_name`` that ``modules`` define, sorted by name.
+
+    These are the tasks registered by classes in ``modules`` and the tasks that
+    ``calibration_task`` or ``make_task`` recorded on a loaded module in ``modules``, so a
+    function-built task that another registration replaced is still checked, and fails.
+    """
+    found = {
         task_cls
-        for _, task_cls in sorted(registered.items())
+        for task_cls in BaseTask.registry.get(backend_name, {}).values()
         if any(_is_within(task_cls.__module__, module) for module in modules)
-    ]
+    }
+    for name in [name for name in sys.modules if any(_is_within(name, m) for m in modules)]:
+        loaded = sys.modules.get(name)
+        if loaded is not None:
+            found.update(t for t in module_task_classes(loaded) if t.backend == backend_name)
+    return sorted(found, key=lambda task_cls: (task_cls.name, task_cls.__qualname__))
 
 
 def run_plugin_conformance(
@@ -657,11 +648,14 @@ def run_plugin_conformance(
     2. With ``entry_point``, :func:`assert_plugin_entry_point_isolation`; the entry point
        must resolve to ``plugin`` itself.
     3. :func:`assert_manifest_conforms` for each backend that publishes a manifest.
-    4. For each backend in ``backend_factories``: :func:`assert_backend_conforms` on a
-       freshly built backend, then its task modules are imported and each task they register
-       is checked and run once on ``sample_qid`` with :func:`assert_task_conforms`, on the
-       connected backend. A factory may also name a backend the plugin adds tasks to
-       through a ``TaskSpec``.
+    4. :func:`assert_knowledge_conforms` for each knowledge set, and
+       :func:`assert_task_catalog_conforms` for each declared task catalog.
+    5. For each backend in ``backend_factories``: :func:`assert_backend_conforms` on a
+       freshly built backend, then its task modules are imported and each task they define,
+       hand-written or built by ``calibration_task`` or ``make_task``, is checked and run once
+       on ``sample_qid`` with :func:`assert_task_conforms`, on the connected backend. When a
+       declared catalog describes the backend's tasks, it must list exactly those tasks. A
+       factory may also name a backend the plugin adds tasks to through a ``TaskSpec``.
 
     Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
     wrap the call in :func:`isolated_task_registry` to undo that afterwards.
@@ -685,6 +679,14 @@ def run_plugin_conformance(
         if backend_spec.manifest is not None:
             assert_manifest_conforms(backend_spec.manifest, expected_name=backend_spec.name)
             manifests.append(backend_spec.name)
+    knowledge = []
+    for knowledge_spec in plugin.knowledge:
+        assert_knowledge_conforms(knowledge_spec)
+        knowledge.append(knowledge_spec.name)
+    catalogs = {
+        name: assert_task_catalog_conforms(target, backend=name)
+        for name, target in _declared_catalogs(plugin).items()
+    }
     task_modules = _task_modules_by_backend(plugin)
     checked_backends: list[str] = []
     checked_tasks: list[tuple[str, str]] = []
@@ -706,6 +708,8 @@ def run_plugin_conformance(
             f"Plugin {plugin.id!r} task modules {list(modules)} register no task for backend "
             f"{name!r}; set each task's 'backend' to {name!r}",
         )
+        if name in catalogs:
+            _check_catalog_lists(plugin.id, name, catalogs[name], tasks)
         backend.connect()
         try:
             for task_cls in tasks:
@@ -719,6 +723,26 @@ def run_plugin_conformance(
         manifests=tuple(manifests),
         backends=tuple(checked_backends),
         tasks=tuple(checked_tasks),
+        knowledge=tuple(knowledge),
+        catalog_tasks=tuple((name, task) for name, listed in catalogs.items() for task in listed),
+    )
+
+
+def _check_catalog_lists(
+    plugin_id: str, backend: str, listed: Sequence[str], tasks: Sequence[type[BaseTask]]
+) -> None:
+    """Assert that a declared catalog lists exactly the tasks the task modules define."""
+    owner = f"Plugin {plugin_id!r} task catalog of backend {backend!r}"
+    defined = {task_cls.name for task_cls in tasks}
+    unlisted = sorted(defined - set(listed))
+    _check(
+        not unlisted,
+        f"{owner} leaves out {unlisted}; the QDash task catalog lists only the tasks it names",
+    )
+    unknown = sorted(set(listed) - defined)
+    _check(
+        not unknown,
+        f"{owner} lists {unknown}, which no task module defines; the worker cannot run them",
     )
 
 
@@ -734,17 +758,23 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
     imported, so ``from my_lab import tasks`` in a later block imports it again instead of
     returning the forgotten module.
 
+    Every module that stays imported gets back the ``__qdash_tasks__`` record it had on
+    entry, so a task that ``make_task`` built inside the block for an already imported
+    module, such as the test module itself, is forgotten too.
+
     Args:
         packages: Packages, such as ``"my_lab"`` or ``"my_lab.tasks"``, whose modules first
             imported inside the block are removed from ``sys.modules`` on exit.
     """
     saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     before = set(sys.modules)
+    recorded = _module_task_records()
     try:
         yield
     finally:
         BaseTask.registry.clear()
         BaseTask.registry.update(saved)
+        _restore_module_task_records(recorded)
         added = [
             name
             for name in sys.modules
@@ -756,3 +786,45 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
             parent = sys.modules.get(parent_name) if parent_name else None
             if parent is not None and getattr(parent, child, None) is module:
                 delattr(parent, child)
+
+
+def _module_namespace(module: object) -> dict[str, Any] | None:
+    """Return ``module``'s namespace; ``None`` for a ``sys.modules`` entry without one."""
+    try:
+        return vars(module)
+    except TypeError:
+        return None
+
+
+def _module_task_records() -> dict[int, tuple[object, dict[object, object] | None]]:
+    """Return a copy of each loaded module's ``__qdash_tasks__``, ``None`` where it has none.
+
+    Keyed by module identity, so a module that was forgotten and imported again is new.
+    """
+    records: dict[int, tuple[object, dict[object, object] | None]] = {}
+    for module in list(sys.modules.values()):
+        namespace = _module_namespace(module)
+        if namespace is None:
+            continue
+        tasks = namespace.get(MODULE_TASKS_ATTRIBUTE)
+        records[id(module)] = (module, dict(tasks) if isinstance(tasks, dict) else None)
+    return records
+
+
+def _restore_module_task_records(
+    records: dict[int, tuple[object, dict[object, object] | None]],
+) -> None:
+    for module, tasks in records.values():
+        namespace = _module_namespace(module)
+        if namespace is None:
+            continue
+        current = namespace.get(MODULE_TASKS_ATTRIBUTE)
+        if tasks is None:
+            if isinstance(current, dict):
+                del namespace[MODULE_TASKS_ATTRIBUTE]
+        elif isinstance(current, dict):
+            # In place, so code holding the module's record sees the restored tasks.
+            current.clear()
+            current.update(tasks)
+        else:
+            namespace[MODULE_TASKS_ATTRIBUTE] = tasks

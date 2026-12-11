@@ -7,14 +7,14 @@ Replace :class:`MockController` with the client of your own control software and
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from qdash.plugin_sdk import BackendSessionConfig
 
 
 class MockController:
@@ -45,12 +45,17 @@ def _index(qid: str) -> int:
 
 
 class MinimalLabBackend(BaseBackend):
-    """Backend QDash builds from the session config of each calibration execution."""
+    """Backend QDash builds from the session config of each calibration execution.
+
+    The config needs only ``chip_id``; ``backend_options`` carries the ``plugins.yaml``
+    options of the backend merged with the run's own.
+    """
 
     name = "minimal_lab"
     sdk_api_version = "1.0.0"
 
-    def __init__(self, config: Mapping[str, Any]) -> None:
+    def __init__(self, config: BackendSessionConfig) -> None:
+        self.chip_id = config["chip_id"]
         self.options = dict(config.get("backend_options") or {})
         self._controller: MockController | None = None
 

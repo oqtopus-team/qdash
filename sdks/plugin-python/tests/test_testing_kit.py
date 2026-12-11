@@ -7,6 +7,7 @@ import dataclasses
 import importlib
 import sys
 import textwrap
+import types
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -18,14 +19,17 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     ConfigTreeSpec,
+    FigureArtifact,
+    KnowledgeSpec,
     OutputParameterSpec,
     PluginSpec,
     PostProcessResult,
     PreProcessResult,
     RunResult,
     TaskSpec,
+    make_task,
 )
-from qdash.plugin_sdk import figures as sdk_figures
+from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
     assert_backend_conforms,
@@ -114,11 +118,83 @@ KIT_LAB_FILES = {
 }
 
 
+FN_LAB_FILES = {
+    "__init__.py": "",
+    "plugin.py": """
+        from qdash.plugin_sdk import BackendSpec, KnowledgeSpec, PluginSpec
+
+        PLUGIN = PluginSpec(
+            id="fn-lab",
+            name="Function lab",
+            version="0.1.0",
+            sdk_api_version="1.0.0",
+            backends=(
+                BackendSpec(
+                    name="fn_lab",
+                    adapter="fn_lab.backend:FnBackend",
+                    task_modules=("fn_lab.tasks",),
+                    task_catalog="fn_lab.catalog:catalog",
+                ),
+            ),
+            knowledge=(KnowledgeSpec(name="fn-lab-tasks", root="fn_lab.knowledge"),),
+        )
+    """,
+    "backend.py": KIT_LAB_FILES["backend.py"].replace("kit_lab", "fn_lab").replace("Kit", "Fn"),
+    "tasks.py": """
+        from qdash.plugin_sdk import (
+            FigureArtifact, OutputParameterSpec, PostProcessResult, calibration_task, make_task,
+        )
+
+
+        @calibration_task(
+            name="CheckFn", backend="fn_lab", output_spec={"t1": OutputParameterSpec(unit="μs")}
+        )
+        def check_fn(backend, qid, *, task):
+            task.output_parameters["t1"].value = 1.0
+            figure = FigureArtifact(plotly_json={"data": [], "layout": {}})
+            return PostProcessResult(output_parameters=task.output_parameters, figures=[figure])
+
+
+        def measure(backend, qid):
+            return {"t2": 2.0}
+
+
+        # Built at run time and bound to no module attribute; only __qdash_tasks__ records it.
+        make_task(measure, name="Generated", backend="fn_lab", output_spec={"t2": OutputParameterSpec()})
+    """,
+    "catalog.py": """
+        from qdash.plugin_sdk import TaskCatalogEntry
+        from qdash.plugin_sdk.functional import module_task_classes
+
+
+        def catalog():
+            from fn_lab import tasks
+
+            return list(module_task_classes(tasks))
+
+
+        PARTIAL = [TaskCatalogEntry(name="CheckFn", class_name="CheckFn")]
+        EXTRA = [*PARTIAL, {"name": "Ghost", "class_name": "Ghost", "file_path": ""}]
+        EXTRA.append({"name": "Generated", "class_name": "Generated", "file_path": ""})
+    """,
+    "knowledge/CheckFn/task.md": """
+        # CheckFn
+
+        Measures T1.
+
+        ## Expected plot
+
+        An exponential decay.
+    """,
+}
+
+
 def write_package(root: Path, name: str, files: dict[str, str]) -> None:
     package = root / name
-    package.mkdir()
     for filename, source in files.items():
-        (package / filename).write_text(textwrap.dedent(source), encoding="utf-8")
+        path = package / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(source), encoding="utf-8")
 
 
 @pytest.fixture
@@ -131,6 +207,18 @@ def kit_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 def kit_lab_attr(module: str, attribute: str) -> Any:
     return getattr(importlib.import_module(f"kit_lab.{module}"), attribute)
+
+
+@pytest.fixture
+def fn_lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    write_package(tmp_path, "fn_lab", FN_LAB_FILES)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with isolated_task_registry("fn_lab"):
+        yield tmp_path
+
+
+def fn_lab_attr(module: str, attribute: str) -> Any:
+    return getattr(importlib.import_module(f"fn_lab.{module}"), attribute)
 
 
 def _spec(**overrides: Any) -> PluginSpec:
@@ -246,6 +334,14 @@ def test_spec_check_reruns_the_constructor_checks() -> None:
 
     with pytest.raises(AssertionError, match="contributes backend 'my_lab' more than once"):
         assert_valid_plugin_spec(spec)
+
+
+def test_spec_check_reruns_the_knowledge_constructor_checks() -> None:
+    knowledge = KnowledgeSpec(name="lab-tasks", root="my_lab.knowledge")
+    object.__setattr__(knowledge, "priority", "high")
+
+    with pytest.raises(AssertionError, match=r"knowledge set 'lab-tasks' is invalid: .*priority"):
+        assert_valid_plugin_spec(_spec(knowledge=(knowledge,)))
 
 
 def test_reference_check_imports_every_target(kit_lab: Path) -> None:
@@ -470,20 +566,6 @@ class SavefigLike:
     def savefig(self, path: str, **kwargs: Any) -> None: ...
 
 
-@dataclasses.dataclass(frozen=True)
-class ArtifactLike:
-    png_bytes: bytes | None = None
-    plotly_json: dict[str, Any] | None = None
-
-
-def figure_artifact() -> object:
-    """A ``FigureArtifact``, or an object shaped like one while the SDK does not define it."""
-    artifact_type = getattr(sdk_figures, "FigureArtifact", None)
-    if artifact_type is not None:
-        return artifact_type(png_bytes=PNG)
-    return ArtifactLike(png_bytes=PNG)
-
-
 def run_with_figures(figures: list[object]) -> PostProcessResult | None:
     with isolated_task_registry():
 
@@ -503,7 +585,11 @@ def run_with_figures(figures: list[object]) -> PostProcessResult | None:
     "figure",
     [
         pytest.param(PlotlyLike(), id="plotly"),
-        pytest.param(figure_artifact(), id="figure-artifact"),
+        pytest.param(FigureArtifact(png_bytes=PNG), id="figure-artifact-png"),
+        pytest.param(
+            FigureArtifact(plotly_json={"data": [], "layout": {}}, role="raw"),
+            id="figure-artifact-plotly-json",
+        ),
         pytest.param({"data": [], "layout": {}}, id="plotly-json-mapping"),
         pytest.param(PNG, id="png-bytes"),
         pytest.param(bytearray(PNG), id="png-bytearray"),
@@ -533,12 +619,16 @@ def test_task_check_rejects_figures_qdash_cannot_save(figure: object, message: s
         run_with_figures([figure])
 
 
-@pytest.mark.skipif(hasattr(sdk_figures, "FigureArtifact"), reason="the SDK defines FigureArtifact")
-def test_task_check_validates_an_artifact_shaped_figure() -> None:
-    with pytest.raises(AssertionError, match="figure 1 has png_bytes that are not PNG data"):
-        run_with_figures([PNG, ArtifactLike(png_bytes=b"GIF89a")])
-    with pytest.raises(AssertionError, match="figure 0 carries neither png_bytes nor"):
-        run_with_figures([ArtifactLike()])
+@dataclasses.dataclass(frozen=True)
+class ArtifactLike:
+    png_bytes: bytes | None = None
+    plotly_json: dict[str, Any] | None = None
+
+
+def test_task_check_rejects_an_object_only_shaped_like_a_figure_artifact() -> None:
+    # QDash dispatches on the FigureArtifact type, so a look-alike is not saved.
+    with pytest.raises(AssertionError, match="figure 1 is a ArtifactLike, which QDash cannot"):
+        run_with_figures([PNG, ArtifactLike(png_bytes=PNG)])
 
 
 def test_task_check_reports_a_rejected_result() -> None:
@@ -620,6 +710,71 @@ def test_run_plugin_conformance_reports_what_it_checked(kit_lab: Path) -> None:
     )
 
 
+def test_conformance_report_defaults_the_fields_added_later() -> None:
+    report = ConformanceReport("my-lab", False, (), (), ())
+
+    assert (report.knowledge, report.catalog_tasks) == ((), ())
+
+
+def test_run_plugin_conformance_checks_function_built_tasks_catalogs_and_knowledge(
+    fn_lab: Path,
+) -> None:
+    report = run_plugin_conformance(
+        fn_lab_attr("plugin", "PLUGIN"),
+        entry_point="fn_lab.plugin:PLUGIN",
+        backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")},
+        check_references=True,
+    )
+
+    assert report == ConformanceReport(
+        plugin_id="fn-lab",
+        entry_point_checked=True,
+        manifests=(),
+        backends=("fn_lab",),
+        tasks=(("fn_lab", "CheckFn"), ("fn_lab", "Generated")),
+        knowledge=("fn-lab-tasks",),
+        catalog_tasks=(("fn_lab", "CheckFn"), ("fn_lab", "Generated")),
+    )
+
+
+@pytest.mark.parametrize(
+    ("catalog", "message"),
+    [
+        ("PARTIAL", r"leaves out \['Generated'\]; the QDash task catalog lists only"),
+        ("EXTRA", r"lists \['Ghost'\], which no task module defines"),
+    ],
+)
+def test_run_plugin_conformance_requires_the_catalog_to_list_the_defined_tasks(
+    fn_lab: Path, catalog: str, message: str
+) -> None:
+    plugin = fn_lab_attr("plugin", "PLUGIN")
+    [backend] = plugin.backends
+    spec = dataclasses.replace(
+        plugin, backends=(dataclasses.replace(backend, task_catalog=f"fn_lab.catalog:{catalog}"),)
+    )
+
+    with pytest.raises(AssertionError, match=message):
+        run_plugin_conformance(
+            spec, backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")}
+        )
+
+
+def test_run_plugin_conformance_checks_a_function_built_task_another_class_replaced(
+    fn_lab: Path,
+) -> None:
+    importlib.import_module("fn_lab.tasks")
+
+    class Impostor(_GoodTaskBase):
+        name = "Generated"
+        backend = "fn_lab"
+
+    with pytest.raises(AssertionError, match=r"Task Generated is not .*; .*Impostor replaced it"):
+        run_plugin_conformance(
+            fn_lab_attr("plugin", "PLUGIN"),
+            backend_factories={"fn_lab": fn_lab_attr("backend", "FnBackend")},
+        )
+
+
 def test_run_plugin_conformance_rejects_an_unknown_factory(kit_lab: Path) -> None:
     PLUGIN = kit_lab_attr("plugin", "PLUGIN")
 
@@ -687,3 +842,44 @@ def test_isolated_task_registry_reimports_a_submodule_of_a_kept_package(kit_lab:
         assert BaseTask.registry["kit_lab"]["KitTask"] is tasks.KitTask
         assert tasks is not modules[0]
     assert modules[0] is not modules[1]
+
+
+def measure_nothing(backend: BaseBackend, qid: str) -> None:
+    return None
+
+
+def test_isolated_task_registry_forgets_tasks_built_for_a_preloaded_module() -> None:
+    module = sys.modules[__name__]
+    had_record = MODULE_TASKS_ATTRIBUTE in vars(module)
+    before = module_task_classes(module)
+
+    with isolated_task_registry(__name__):
+        built = make_task(
+            measure_nothing, name="BuiltInside", backend="kit_inside", module=__name__
+        )
+        assert module_task_classes(module)[-1] is built
+        assert BaseTask.registry["kit_inside"]["BuiltInside"] is built
+
+    assert "kit_inside" not in BaseTask.registry
+    assert module_task_classes(module) == before
+    assert (MODULE_TASKS_ATTRIBUTE in vars(module)) == had_record
+
+
+def test_isolated_task_registry_restores_a_preloaded_module_record_in_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = types.ModuleType("kit_preloaded")
+    monkeypatch.setitem(sys.modules, "kit_preloaded", module)
+    # The outer block only cleans up after the test; the inner one is under test.
+    with isolated_task_registry():
+        kept = make_task(measure_nothing, name="Kept", backend="kit_kept", module="kit_preloaded")
+        record = vars(module)[MODULE_TASKS_ATTRIBUTE]
+
+        with isolated_task_registry("kit_preloaded"):
+            make_task(measure_nothing, name="Inside", backend="kit_kept", module="kit_preloaded")
+            assert [task.name for task in module_task_classes(module)] == ["Kept", "Inside"]
+
+        assert vars(module)[MODULE_TASKS_ATTRIBUTE] is record
+        assert module_task_classes(module) == (kept,)
+        assert BaseTask.registry["kit_kept"] == {"Kept": kept}
+    assert MODULE_TASKS_ATTRIBUTE not in vars(module)
