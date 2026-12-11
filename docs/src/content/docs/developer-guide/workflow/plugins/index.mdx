@@ -1,0 +1,245 @@
+---
+title: "Plugins"
+description: "What a QDash plugin is, a five-minute walkthrough of the starter plugin, how QDash loads plugins, and the qdash-plugin-sdk contract they build against."
+---
+
+A plugin is a separately installed Python package that adds a backend, calibration tasks,
+hooks, routes, agent tools, or task knowledge to QDash without changing the QDash source. It is
+written against `qdash-plugin-sdk`, declares everything it adds in one `PluginSpec` published
+through a `qdash.plugins` entry point, and is configured in `config/app/plugins.yaml`. To add a
+task to the built-in package instead, see
+[Add a calibration task](/developer-guide/workflow/engine-architecture/#add-a-calibration-task);
+to drop a single task file into a deployment, see
+[custom task directories](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
+
+| Plugin | What it shows |
+| --- | --- |
+| `examples/minimal-backend-plugin/` | The starter: a standalone package, outside the QDash workspace, that imports only the standard library and `qdash.plugin_sdk` |
+| `plugins/qdash-qibocal-emulator/` | A complete external backend: the `qibocal_emulator` backend runs [Qibocal](https://github.com/qiboteam/qibocal) protocols on a Qibolab emulator, with its adapter in `backend/` and its tasks in `tasks/<category>/` |
+| `plugins/qdash-qubex/` | The default plugin, installed through the optional `qubex` extra; see [The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin) |
+| `plugins/qdash-qubex-emulator/` | The `qubex_emulator` backend, which reuses the Qubex tasks; see [The Qubex emulator plugin](/developer-guide/workflow/engine-architecture/#the-qubex-emulator-plugin) |
+| `plugins/qdash-slack/` | An integration with no backend: a lifecycle hook that posts to Slack |
+
+## Five-minute quickstart
+
+`examples/minimal-backend-plugin/` adds the `minimal_lab` backend, which drives an in-memory mock
+controller, two tasks, a chip topology, and task knowledge. Its `README.md` lists what to
+rename. Copy it out of the repository, then follow its four files.
+
+<Steps>
+
+1. **Implement the backend.** `MinimalLabBackend` in `backend.py` subclasses `BaseBackend` and
+   reads its settings from the session config, a `BackendSessionConfig` in which only
+   `chip_id` is required:
+
+   ```python title="src/qdash_minimal_backend/backend.py"
+   class MinimalLabBackend(BaseBackend):
+       name = "minimal_lab"
+       sdk_api_version = "1.0.0"
+
+       def __init__(self, config: BackendSessionConfig) -> None:
+           self.chip_id = config["chip_id"]
+           self.options = dict(config.get("backend_options") or {})
+           self._controller: MockController | None = None
+   ```
+
+2. **Write the tasks.** `tasks.py` builds `CheckResonator` from a function with
+   `@calibration_task` and writes `CheckRabi` as a `BaseTask` subclass. Both return their plot
+   as a `FigureArtifact` built from Plotly JSON, so the plugin needs no plotting library.
+   `TASK_CATALOG` lists every task the module defines, because the API cannot parse a
+   function-built task from source:
+
+   ```python title="src/qdash_minimal_backend/tasks.py"
+   @calibration_task(
+       name="CheckResonator",
+       backend="minimal_lab",
+       task_type="qubit",
+       output_spec={
+           "readout_frequency": OutputParameterSpec(unit=Unit.GHz, description="Readout frequency"),
+       },
+   )
+   def check_resonator(
+       backend: BaseBackend, qid: str, *, run_params: Mapping[str, Any], task: BaseTask
+   ) -> PostProcessResult:
+       """Find the readout resonator by sweeping the readout frequency."""
+       ...
+
+
+   TASK_CATALOG: tuple[type[BaseTask], ...] = (check_resonator, CheckRabi)
+   ```
+
+3. **Declare the plugin.** `plugin.py` holds the `PluginSpec` and imports nothing but
+   `qdash.plugin_sdk`, because the API and the worker import it to discover the plugin:
+
+   ```python title="src/qdash_minimal_backend/plugin.py"
+   PLUGIN: Final = PluginSpec(
+       id="minimal-lab",
+       name="Minimal lab backend",
+       version="0.1.0",
+       sdk_api_version="1.0.0",
+       backends=(
+           BackendSpec(
+               name="minimal_lab",
+               adapter="qdash_minimal_backend.backend:MinimalLabBackend",
+               manifest=MANIFEST,
+               task_modules=("qdash_minimal_backend.tasks",),
+               task_catalog="qdash_minimal_backend.tasks:TASK_CATALOG",
+           ),
+       ),
+       knowledge=(
+           KnowledgeSpec(
+               name="minimal-lab-tasks", root="qdash_minimal_backend.knowledge", backend="minimal_lab"
+           ),
+       ),
+   )
+   ```
+
+   ```toml title="pyproject.toml"
+   [project.entry-points."qdash.plugins"]
+   minimal-lab = "qdash_minimal_backend.plugin:PLUGIN"
+   ```
+
+4. **Check it.** `tests/test_conformance.py` runs `run_plugin_conformance` from
+   `qdash.plugin_sdk.testing`, which checks the spec, the entry point's imports, the manifest,
+   the knowledge, the catalog, the backend lifecycle, and one run of each task:
+
+   ```bash
+   uv pip install -e ".[test]"
+   pytest
+   ```
+
+5. **Install it next to QDash** and confirm that QDash finds every module it names:
+
+   ```bash
+   uv pip install -e path/to/qdash-minimal-backend
+   uv run python -m qdash.common.plugins doctor --check-modules
+   ```
+
+</Steps>
+
+The backend is available as soon as the package is installed, with every task enabled; no
+`plugins.yaml` entry is needed.
+
+## How QDash loads a plugin
+
+Two QDash processes read a plugin. Both import the entry point to get the `PluginSpec`; each
+then imports only the parts it uses, when it first uses them.
+
+```mermaid
+flowchart LR
+    EP["qdash.plugins entry point"] --> PS["PluginSpec"]
+    PS --> API
+    PS --> W
+    Y["config/app/plugins.yaml"] --> API
+    Y --> W
+    subgraph API["API process"]
+        direction TB
+        M["BackendManifest"]
+        C["Parsed task source, or the task_catalog module"]
+        K["KnowledgeSpec"]
+        R["ApiRouteSpec"]
+        T["AgentToolSpec"]
+        HA["HookSpec, ExporterSpec for API events"]
+    end
+    subgraph W["Workflow worker"]
+        direction TB
+        B["BackendSpec adapter"]
+        TS["task_modules and TaskSpec"]
+        HW["HookSpec, ExporterSpec for task and execution events"]
+        BH["BeforeHookSpec"]
+        S["SchedulerSpec"]
+    end
+```
+
+- The worker builds the backend from its `adapter` and imports the task modules the first time
+  a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
+- The API reads the `BackendManifest` and lists tasks by parsing task source, which imports no
+  task module, or from a declared `task_catalog`, which imports the module the catalog reference
+  names. The starter's `qdash_minimal_backend.tasks:TASK_CATALOG` imports its task module, which
+  is light; a plugin whose tasks need hardware libraries points `task_catalog` at a small
+  catalog module or a JSON file instead. The modules the spec and manifest import must not need
+  those libraries either.
+- A backend exists when `plugins.yaml` configures it or an enabled plugin provides it.
+
+The loader order and override rules are in
+[Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
+
+## Trust and security model
+
+A plugin runs inside the QDash API and workflow worker processes with the same permissions as
+QDash itself. Its code can import any module, read the environment variables that hold QDash's
+secrets, read and write any file the process can reach, and use the MongoDB, PostgreSQL, and
+Prefect credentials of the process. Install and enable only plugins whose code you trust as much
+as QDash's own.
+
+The `qdash.plugin_sdk` boundary is a dependency and contract boundary, not a security boundary.
+`tests/infra/test_plugin_boundary_guardrails.py` stops the workspace plugins from importing
+server modules, but nothing stops a plugin from doing so at run time.
+
+When a plugin raises, QDash logs and reports the error through `describe_error`: it keeps the
+exception type and the line that raised it and withholds the message, which may quote a secret
+from the plugin's config. QDash's own `PluginError`, `PluginCompatibilityError`, and
+`PluginsConfigError` keep their messages, and a `ModuleNotFoundError` keeps the name of the
+missing module. This redaction prevents accidental leaks; it does not sandbox the plugin.
+
+## Depend on the plugin SDK
+
+`qdash-plugin-sdk` (`sdks/plugin-python/`) installs the `qdash.plugin_sdk` package and is
+published to PyPI with `qdash-client`, `qdash-sdk`, and `qdash-cli`. It depends only on Pydantic
+and `typing-extensions`, so a plugin can pin its own NumPy, Plotly, or hardware libraries and run
+its unit tests without a QDash server. QDash's own backends and tasks import the same classes, so
+a plugin task registers in the worker's task registry.
+
+```toml title="pyproject.toml"
+[project]
+dependencies = ["qdash-plugin-sdk"]
+```
+
+Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.workflow`, or any
+other server module: they are not part of the contract and pull in the server's dependencies.
+From a QDash checkout, install a plugin under development with
+`uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin`.
+
+### Pin the SDK contract version
+
+`PLUGIN_SDK_API_VERSION` is the version of the plugin contract the installed SDK defines,
+currently `1.0.0`. It changes only when the contract does, independently of the package version,
+which follows the QDash release tags. Set `sdk_api_version` on the `PluginSpec`, the backend
+class, and the `BackendManifest` to that value as a literal, as the quickstart does. Do not
+assign the imported constant in a plugin distributed on its own: it would take the value of
+whichever SDK is installed, and the check would never fail. Only the workspace plugins, released
+together with the SDK, import it.
+
+QDash loads the plugin when the major versions match and its own contract version is at least
+the pinned one: a plugin pinned to `1.0.0` loads on contract `1.2.0` but not on `2.0.0`. The
+backend registry raises `BackendRegistrationError`, and the API's manifest loader raises
+`PluginCompatibilityError`, naming the plugin and both versions. `sdk_api_version` is required on
+a `PluginSpec`; a backend or manifest that leaves it `None` skips the check.
+
+### Contract stability and deprecation
+
+`PLUGIN_SDK_API_VERSION` follows [Semantic Versioning](https://semver.org/). The public contract
+is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior; a name outside
+`__all__`, or a submodule imported directly, can change in any release. A `1.x` release only adds
+to the contract. A name to be removed first emits a `DeprecationWarning` for at least one minor
+contract release, and removals happen only in contract `2.0.0`.
+
+## Topics
+
+<CardGrid>
+  <Card title="Backends and Tasks" icon="ph:cpu" href="/developer-guide/workflow/plugins/backends-and-tasks/">
+    Implement `BaseBackend`, declare parameters and units, and write tasks as classes or functions.
+  </Card>
+  <Card title="Manifest and Resources" icon="ph:package" href="/developer-guide/workflow/plugins/manifest-and-resources/">
+    Register the plugin, configure it in `plugins.yaml`, and ship catalogs, metrics, topologies, and knowledge.
+  </Card>
+  <Card title="Hooks, Routes, and Agent Tools" icon="ph:plugs-connected" href="/developer-guide/workflow/plugins/extensions/">
+    React to lifecycle events, gate executions, add API routes, and offer tools to the agent.
+  </Card>
+  <Card title="Deployment and Diagnostics" icon="ph:rocket-launch" href="/developer-guide/workflow/plugins/deployment-and-diagnostics/">
+    Install plugins in images, run a backend on its own work pool, and check what QDash loaded.
+  </Card>
+  <Card title="Testing and Conformance" icon="ph:check-circle" href="/developer-guide/workflow/plugins/testing/">
+    Unit test without MongoDB or Prefect and run the SDK conformance kit.
+  </Card>
+</CardGrid>

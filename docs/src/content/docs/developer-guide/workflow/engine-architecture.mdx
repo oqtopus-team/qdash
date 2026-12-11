@@ -276,7 +276,7 @@ embed QDash can call `register_backend(name, target)` from `qdash.workflow.backe
 
 A distributed package can enable its backend on installation instead, with a
 `BackendSpec` in its `qdash.plugins` `PluginSpec` whose `adapter` has the same form; see
-[Register the plugin](/developer-guide/workflow/plugins/#register-the-plugin).
+[Register the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#register-the-plugin).
 
 The deployment still lists the backend in `plugins.yaml` for its `options` and `tasks`, but the
 entry can omit `adapter`.
@@ -305,7 +305,7 @@ backend by its `backend_name`, and looks up tasks registered under the same name
 tasks with a [custom task directory](#add-a-custom-task-outside-the-package) named after the
 backend or from an [installed package](#load-tasks-from-an-installed-package), and enable them under the backend's `tasks` in `config/app/plugins.yaml`.
 `config/app/plugins.yaml` replaces the `config/app/backend.yaml` of earlier releases; see
-[Register the plugin](/developer-guide/workflow/plugins/#register-the-plugin) for the rename.
+[Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin) for the rename.
 
 Express backend-specific behavior through the `BaseBackend` hooks instead of backend-name
 branches in the engine:

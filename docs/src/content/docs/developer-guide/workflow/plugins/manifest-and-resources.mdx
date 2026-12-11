@@ -1,0 +1,310 @@
+---
+title: "Manifest and Plugin Resources"
+description: "How a plugin registers its PluginSpec, is configured in plugins.yaml, describes its backend to the API, and ships task catalogs, metrics, topologies, chip setup, and task knowledge."
+---
+
+A plugin tells QDash what it adds through one `PluginSpec`, and tells the API what its backend
+can do through a `BackendManifest`. The manifest also points the API at the data the plugin
+ships: a task catalog, metric definitions, chip topologies, and flow templates. The backend and
+task classes these specs name are in
+[Backends and Tasks](/developer-guide/workflow/plugins/backends-and-tasks/).
+
+## Register the plugin
+
+Declare the plugin in a module that imports nothing but `qdash.plugin_sdk` and its manifest, and
+publish it through a single `qdash.plugins` entry point named after the spec's `id`.
+`qdash.plugins` is the only entry point group QDash reads.
+
+```python title="my_lab/plugin.py"
+from qdash.plugin_sdk import BackendSpec, PluginSpec, SchedulerSpec
+
+from my_lab.manifest import MANIFEST
+
+PLUGIN = PluginSpec(
+    id="my-lab",
+    name="My Lab",
+    version="0.3.0",
+    sdk_api_version="1.0.0",
+    backends=(
+        BackendSpec(
+            name="my_backend",
+            adapter="my_lab.backend:MyBackend",
+            manifest=MANIFEST,
+            task_modules=("my_lab.tasks",),
+        ),
+    ),
+    schedulers=(SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyScheduler"),),
+)
+```
+
+```toml title="pyproject.toml"
+[project.entry-points."qdash.plugins"]
+my-lab = "my_lab.plugin:PLUGIN"
+```
+
+The entry point names a `PluginSpec` or a callable that returns one. QDash imports an adapter,
+task module, or other target only when it uses that spec. A plugin that cannot be loaded is
+skipped with one logged warning, and the other plugins stay available.
+
+| Spec | Field | Meaning |
+| --- | --- | --- |
+| `BackendSpec` | `backends` | A backend: `name`, the `adapter` the worker builds it from, an optional `manifest`, its own `task_modules`, and an optional `task_catalog`. The adapter also receives `mux_mapping=` and `plugin_config=` when it declares them |
+| `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`, and an optional `catalog` |
+| `SchedulerSpec` | `schedulers` | A scheduler: its `name` and the `target` class, factory, or instance |
+| `HookSpec`, `BeforeHookSpec`, `ExporterSpec` | `hooks`, `before_hooks`, `exporters` | Lifecycle subscribers and gates; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
+| `ApiRouteSpec`, `AgentToolSpec` | `routes`, `agent_tools` | API routes and agent tools; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
+| `KnowledgeSpec` | `knowledge` | Task knowledge shipped as data; see [Ship task knowledge](#ship-task-knowledge) |
+
+`config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
+model, dataclass, or callable that the plugin's `plugins.yaml` `config` is validated into. Each
+task module is a dotted module path whose import registers the tasks. The worker loads the
+backend's own modules, then the `plugins.yaml` `task_modules`, then the `TaskSpec` modules, then
+the custom task directories, so a later source overrides a task of the same name.
+
+A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails,
+and a plugin cannot claim a built-in scheduler. A `plugins.yaml` `adapter` and the in-process
+`register_backend()`, `register_backend_manifest()`, `register_scheduler_plugin()`, and
+`register_plugin()` replace a plugin's spec.
+
+## Enable and configure the plugin
+
+An installed plugin's backend needs no `config/app/plugins.yaml` entry: it is available to runs,
+and every task it defines is enabled. Add an entry under `backends` only to change that:
+
+```yaml title="config/app/plugins.yaml"
+default_backend: qubex
+backends:
+  my_backend:
+    description: "Lab backend"
+    options:
+      shots_cap: 1024
+    disabled_tasks:
+      - CheckExperimental
+```
+
+| Key | Meaning |
+| --- | --- |
+| `default_backend` | Backend a run uses when it names none; `DEFAULT_BACKEND` overrides it. Unset, the first backend under `backends` is used, else the first an enabled plugin provides |
+| `adapter` | `<module.path>:<AttributeName>` of a backend class or factory, for a backend no plugin provides |
+| `task_modules` | Dotted module paths imported to register tasks where the package metadata is not installed |
+| `options` | Deployment defaults passed to the backend as `backend_options` |
+| `tasks` | Optional allowlist of task names, grouped for the UI. Without it, every task the backend's sources define is enabled and grouped by `task_type`. A Python flow resolves tasks from `BaseTask.registry` and does not check it |
+| `disabled_tasks` | Task names to hide, listed or not |
+| `work_pool` | The Prefect work pool that runs the backend; see [Run a backend on its own work pool](/developer-guide/workflow/plugins/deployment-and-diagnostics/#run-a-backend-on-its-own-work-pool) |
+
+Every installed plugin is enabled. An entry under `plugins`, keyed by the plugin `id`, disables
+it or passes it settings:
+
+```yaml title="config/app/plugins.yaml"
+plugins:
+  slack:
+    config:
+      channel_id: C0123456789
+  my-lab:
+    enabled: false
+```
+
+QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it. A
+hook, before-hook, exporter, scheduler, agent tool, or route factory whose constructor takes a
+`config` parameter receives the plugin's `config`, validated into `config_schema` when the plugin
+declares one; `${NAME}` in a value reads an environment variable. A backend adapter receives the
+same value as its `plugin_config` keyword argument. A config the schema rejects fails only the
+target that needed it, and the error names the rejected settings without their values. While
+the configuration directory holds the old `backend.yaml` and no `plugins.yaml`, loading the
+configuration raises a `ValueError`; rename the file without changing its contents.
+
+## Describe the backend to the API
+
+The API never imports the backend, so it treats an unknown backend as database-only: no
+configuration tree, no parameter YAML write-back, no session-wide `readout_duration`, and no MUX
+layout rule. To change that, set `BackendSpec.manifest` to a `BackendManifest` whose `name`
+equals the `BackendSpec`'s, and list the behaviors the backend has as capabilities, at most one
+of each type:
+
+| Capability | Meaning |
+| --- | --- |
+| `ConfigTreeSpec` | Chips have a `<chip_id>/` directory in a configuration tree: `root_resolver` returns the root, `wiring_path_resolver` the chip's `wiring.yaml` |
+| `ChipSetupSpec` | The backend writes a new chip's directory; needs `ConfigTreeSpec`. See [Set up new chips](#set-up-new-chips) |
+| `SeedImportSpec` | Seed parameters import from the chip's parameter files through `params_dir_resolver`, `parameter_lister`, `parameter_reader`, and `qid_parser`; needs `ConfigTreeSpec` |
+| `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML through `file_names_resolver` and `applier`; needs `ConfigTreeSpec` |
+| `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
+| `SessionReadoutSpec` | The session opens with one `readout_duration` for every task in the run |
+| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure through `TaskReanalyzer` entries |
+
+The other manifest fields apply to every backend:
+
+| Field | Meaning |
+| --- | --- |
+| `label` | Display name of the backend |
+| `sdk_api_version` | The contract version the manifest was built against, as a literal |
+| `source_dependencies` | Installed packages the Agent may read source from |
+| `flow_templates_dir_resolver` | A directory with a `templates.json` index of flow templates the backend contributes |
+| `topologies_dir_resolver` | A directory of chip topology templates; see [Contribute topologies](#contribute-topologies) |
+| `metrics_path_resolver` | A `metrics.yaml` file of metric definitions; see [Contribute metrics](#contribute-metrics) |
+| `bundled_task_module`, `bundled_task_catalog_resolver` | For workspace plugins only: the task package `scripts/generate_task_catalog.py` parses, and the generated catalog JSON the API reads |
+| `inherits_tasks_from` | Another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator` |
+
+A malformed capability, a capability listed twice, and a capability without the `ConfigTreeSpec`
+it needs fail when the manifest is constructed. Two plugins cannot publish the manifest of one
+backend, so a plugin cannot claim `qubex` beside `qdash-qubex`.
+
+## List tasks the source parser cannot see
+
+The API lists a plugin's tasks by parsing the sources of its task modules, which finds only
+`BaseTask` subclasses with literal declarations. For tasks built from functions or generated at
+run time, name a catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as
+`"<module>:<attribute>"`. The API then reads that catalog instead of parsing the modules. The
+attribute is one of:
+
+- a sequence of task classes or `TaskCatalogEntry` records, as `TASK_CATALOG` in the
+  [quickstart](/developer-guide/workflow/plugins/#five-minute-quickstart);
+- the path of a `task_catalog.json` file, relative to the module's directory;
+- a catalog document, `{"version": 1, "backends": {"my_backend": [...]}}`;
+- a callable without arguments that returns one of those.
+
+The API imports the module the reference names when it first lists the backend's tasks and keeps
+the result for the life of the process, so a `TASK_CATALOG` in the task module pulls the task
+dependencies into the API. To keep them out, point the spec at a small module whose attribute is
+the path of a JSON file that the plugin's release step writes with `build_plugin_task_catalog`:
+
+```python title="my_lab/scripts/write_catalog.py"
+import json
+from pathlib import Path
+
+from qdash.plugin_sdk import BaseTask, build_plugin_task_catalog
+
+import my_lab.tasks  # registers every task, including the function-built ones
+
+tasks = list(BaseTask.registry["my_backend"].values())
+catalog = build_plugin_task_catalog("my_backend", tasks)
+Path("my_lab/task_catalog.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
+```
+
+```python title="my_lab/catalog.py"
+TASK_CATALOG = "task_catalog.json"  # the API imports only this module
+```
+
+```python title="my_lab/plugin.py"
+BackendSpec(
+    name="my_backend",
+    adapter="my_lab.backend:MyBackend",
+    task_modules=("my_lab.tasks",),
+    task_catalog="my_lab.catalog:TASK_CATALOG",
+)
+```
+
+A declared catalog's tasks count as tasks the backend's sources define, so they are enabled
+unless `disabled_tasks` hides them. A catalog that fails to import, raises, or is malformed is
+logged and skipped without hiding other plugins' tasks.
+
+## Contribute metrics
+
+A backend adds metric definitions with a `metrics.yaml` file that its manifest's
+`metrics_path_resolver` returns. QDash reads only the file's `qubit_metrics` and
+`coupling_metrics` sections, in the format of the core `config/domain/metrics.yaml`, and a
+metric's `unit` may be a custom label:
+
+```yaml title="my_lab/metrics.yaml"
+qubit_metrics:
+  flux_bias:
+    title: Flux Bias
+    unit: mV
+    scale: 1
+    description: Flux bias at the qubit's sweet spot
+    evaluation:
+      mode: none
+```
+
+```python title="my_lab/manifest.py"
+MANIFEST = BackendManifest(
+    name="my_backend",
+    sdk_api_version="1.0.0",
+    metrics_path_resolver=lambda: Path(__file__).parent / "metrics.yaml",
+)
+```
+
+A core metric keeps its key over a plugin one, and among plugins the backend whose name sorts
+first keeps a key two backends declare. QDash logs and skips a file that is missing, resolves
+outside its own directory through a symlink, does not parse, or is not a mapping, and skips each
+invalid metric on its own, so one broken entry never hides the core metrics or another plugin's.
+`load_metrics_config()` caches the result; `POST /admin/config/reload` calls
+`clear_metrics_config_cache()` to read the files again.
+
+## Contribute topologies
+
+A backend adds chip topology templates with a directory that its manifest's
+`topologies_dir_resolver` returns. Each `*.yaml` or `*.yml` file holds one topology in the
+format of `config/domain/topologies/`, including `muxes: {}` for a chip without MUX, and its
+`id` must equal the file name without the suffix, as in
+`examples/minimal-backend-plugin/src/qdash_minimal_backend/topologies/minimal-2q.yaml`.
+
+The topology list and lookup include these templates while the plugin is enabled. A core
+topology keeps its ID over a plugin one, and the first backend in plugin ID order keeps an ID two
+backends declare. QDash logs and skips a file it cannot parse or validate, a file whose `id`
+differs from its name, a file that resolves outside the directory through a symlink, and a
+resolver that raises or returns a missing directory. `POST /admin/config/reload` reads the
+templates again.
+
+## Set up new chips
+
+A `ChipSetupSpec` lets the API write a new chip's `<chip_id>/` directory when a user creates a
+chip. The API creates an empty staging directory inside the tree and passes it with a
+`ChipSetupRequest` to `writer`. Only when the writer returns does the API rename it to
+`<tree>/<chip_id>/`, so a failed writer leaves no partial chip, and the API never modifies an
+existing chip directory. The writer returns the controller backend the files are for, or `None`,
+and raises `ChipSetupError` with a message for the user when the request cannot be met.
+
+| Field | Meaning |
+| --- | --- |
+| `writer` | Required. Fills the staging directory from the request: `chip_id`, `n_qubits`, `backend_label`, `controller_backend`, and `source_dir` |
+| `source_describer` | Returns a `ChipSetupSource` for a tree directory a new chip can copy hardware files from, or `None` |
+| `controller_backends` | Controller hardware families a new chip may run, such as `("quel1", "quel3")` |
+| `default_controller_backend` | Used when the user chooses none; required when `controller_backends` is not empty |
+| `presets` | `ConfigPreset` values offered when a chip is created, each writing a virtual device; each `deployment_backend` must equal the manifest's `name` |
+| `preset_writer` | Fills the staging directory with a preset's virtual device; required with `presets` |
+
+`GET /chips/config-sources` returns these choices for the deployment backend, and the
+**Create Chip** dialog builds its options from them. `qdash_qubex.config.chip_setup` is the
+reference implementation.
+
+## Ship task knowledge
+
+A `KnowledgeSpec` adds task backgrounds, labeled examples, and their figures to the knowledge
+the API and the agent read. A knowledge plugin can be data only. `root` names a package directory
+by its dotted path, or a `<module>:<attribute>` that is a `Path`, a `str`, or a callable
+returning one; QDash resolves it on the first knowledge lookup. The path is one of:
+
+- a `task-knowledge.json` file, or a directory holding one, in the `schema_version: 1` format
+  that `task knowledge-pull` deploys;
+- a directory of `<category>/<TaskName>/task.md` or `<TaskName>/task.md` task directories, with
+  `examples/*.md` and their images, laid out as in the
+  [task-knowledge repository](https://github.com/qiqb-osaka/qdash-task-knowledge).
+
+```python title="my_lab_knowledge/plugin.py"
+from qdash.plugin_sdk import KnowledgeSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab-knowledge",
+    name="My Lab knowledge",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    knowledge=(
+        KnowledgeSpec(name="qubex", root="my_lab_knowledge.qubex", backend="qubex"),
+        KnowledgeSpec(name="site", root="my_lab_knowledge.site", priority=100),
+    ),
+)
+```
+
+Ship the data directories as package data. For each task, the highest layer that describes it
+wins:
+
+| Layer | Order |
+| --- | --- |
+| Plugin knowledge sets | By `priority`, then a `backend`-scoped set above an agnostic one, then plugin `id` and spec `name` |
+| `config/task-knowledge/task-knowledge.json` | Above every plugin, so a deployment's checkout overrides them |
+| A knowledge draft | Only for the evaluation run or preview that names it |
+
+`backend` scopes a set to one backend, so two backends may each describe a task of one name. A
+lookup for a backend sees that backend's sets and the agnostic ones. QDash re-reads a set when
+its files change, and logs and skips a set whose `root` cannot be imported, does not exist, or
+holds a malformed JSON document.

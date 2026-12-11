@@ -274,7 +274,30 @@ const nimbusConfig = defineNimbusConfig({
               { label: "Overview", link: "/developer-guide/workflow/" },
               { label: "Quickstart", link: "/developer-guide/workflow/quickstart/" },
               { label: "Engine Architecture", link: "/developer-guide/workflow/engine-architecture/" },
-              { label: "Plugins", link: "/developer-guide/workflow/plugins/" },
+              {
+                label: "Plugins",
+                collapsed: true,
+                items: [
+                  { label: "Overview & Quickstart", link: "/developer-guide/workflow/plugins/" },
+                  {
+                    label: "Backends and Tasks",
+                    link: "/developer-guide/workflow/plugins/backends-and-tasks/",
+                  },
+                  {
+                    label: "Manifest and Resources",
+                    link: "/developer-guide/workflow/plugins/manifest-and-resources/",
+                  },
+                  {
+                    label: "Hooks, Routes, and Agent Tools",
+                    link: "/developer-guide/workflow/plugins/extensions/",
+                  },
+                  {
+                    label: "Deployment and Diagnostics",
+                    link: "/developer-guide/workflow/plugins/deployment-and-diagnostics/",
+                  },
+                  { label: "Testing and Conformance", link: "/developer-guide/workflow/plugins/testing/" },
+                ],
+              },
               { label: "Services", link: "/developer-guide/workflow/services/" },
               { label: "Task Calls", link: "/developer-guide/workflow/task-calls/" },
               { label: "Pipeline Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
