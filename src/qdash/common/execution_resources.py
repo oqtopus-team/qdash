@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.common.wiring_resources import mux_module_resources
+from qdash.plugin_sdk import mux_module_resources
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

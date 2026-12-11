@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,12 +23,10 @@ from tests.qdash.workflow.calibration_session_fake import install_fake_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from fastapi.testclient import TestClient
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-PARAMS_TEMPLATES = REPO_ROOT / "config" / "domain" / "qubex-params"
-CONFIG_TEMPLATES = REPO_ROOT / "config" / "domain" / "qubex-config"
 CHIP_ID = "emu-16q"
 PROJECT_ID = "fake_project"
 USERNAME = "alice"
@@ -66,9 +63,9 @@ def project(init_db: Any) -> None:
 @pytest.fixture
 def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A Qubex emulator deployment whose API and workflow share one temporary config tree."""
-    from qdash.api.dependencies import get_chip_config_scaffolder
+    from qdash.api.dependencies import get_chip_config_setup
     from qdash.api.main import app
-    from qdash.api.services.chip import ChipConfigScaffolder
+    from qdash.api.services.chip import ChipConfigSetup
     from qdash.workflow import paths as workflow_paths
     from qdash.workflow.engine import task_runner
     from qdash_qubex.config import paths as qubex_paths
@@ -77,10 +74,8 @@ def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
     config_root.mkdir()
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
     monkeypatch.chdir(tmp_path)
-    app.dependency_overrides[get_chip_config_scaffolder] = lambda: ChipConfigScaffolder(
-        config_base=config_root,
-        templates_dir=PARAMS_TEMPLATES,
-        config_templates_dir=CONFIG_TEMPLATES,
+    app.dependency_overrides[get_chip_config_setup] = lambda: ChipConfigSetup(
+        config_base=config_root
     )
     monkeypatch.setattr(
         qubex_paths, "_default_qubex_paths", qubex_paths.QubexPaths(config_base=config_root)
@@ -99,7 +94,7 @@ def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
             run_task, "with_options", lambda _task=run_task, **_: _task, raising=False
         )
     yield config_root
-    app.dependency_overrides.pop(get_chip_config_scaffolder, None)
+    app.dependency_overrides.pop(get_chip_config_setup, None)
 
 
 def _create_emulator_chip(client: TestClient) -> dict[str, Any]:

@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     from fastapi import BackgroundTasks
 
     from qdash.api.services.notification_service import NotificationService
-    from qdash.api.services.slack_notification_service import SlackNotificationService
 
 
 def _user_id_for_username(username: str) -> str | None:
@@ -61,17 +60,13 @@ class ForumService:
     """Service for project forum CRUD operations.
 
     Categories and labels live in :mod:`taxonomy`, image storage in :mod:`media`, the
-    ``@qdash`` assistant's context in :mod:`ai_reply`, and in-app and Slack delivery in
-    :class:`ForumNotifier`; this class composes them around thread CRUD.
+    ``@qdash`` assistant's context in :mod:`ai_reply`, and in-app notifications and plugin
+    events in :class:`ForumNotifier`; this class composes them around thread CRUD.
     """
 
-    def __init__(
-        self,
-        notification_service: NotificationService | None = None,
-        slack_notification_service: SlackNotificationService | None = None,
-    ) -> None:
+    def __init__(self, notification_service: NotificationService | None = None) -> None:
         """Initialize the service with an optional notification dependency."""
-        self._notifier = ForumNotifier(notification_service, slack_notification_service)
+        self._notifier = ForumNotifier(notification_service)
         self._posts = MongoForumPostRepository()
 
     @staticmethod
@@ -411,9 +406,7 @@ class ForumService:
             project_id=project_id, parent_id=parent_id, content=content
         )
 
-        self._notifier.ai_reply_saved(
-            doc=ai_doc, root_post_id=parent_id, actor_username=ai_reply.AI_REPLY_USERNAME
-        )
+        self._notifier.ai_reply_saved(doc=ai_doc)
 
         return post_to_response(ai_doc)
 
@@ -579,7 +572,7 @@ class ForumService:
         action: str,
         background_tasks: BackgroundTasks | None,
     ) -> None:
-        """Set a root thread's status as its author or the project owner, then notify Slack."""
+        """Set a root thread's status as its author or the project owner, then notify plugin hooks."""
         doc = find_live_thread(project_id, post_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum thread not found")

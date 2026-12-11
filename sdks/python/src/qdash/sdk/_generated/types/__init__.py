@@ -59,8 +59,6 @@ from .agent_intervention_response import AgentInterventionResponse
 from .agent_intervention_response_record import AgentInterventionResponseRecord
 from .agent_intervention_status import AgentInterventionStatus
 from .agent_model_identity import AgentModelIdentity
-from .agent_notification_delivery_response import AgentNotificationDeliveryResponse
-from .agent_notification_status import AgentNotificationStatus
 from .agent_parameter_update_policy import AgentParameterUpdatePolicy
 from .agent_plan_checkpoint import AgentPlanCheckpoint
 from .agent_plan_checkpoint_node import AgentPlanCheckpointNode
@@ -86,8 +84,6 @@ from .agent_session_group_counts import AgentSessionGroupCounts
 from .agent_session_group_summary import AgentSessionGroupSummary
 from .agent_session_in_flight_operation import AgentSessionInFlightOperation
 from .agent_session_in_flight_operation_kind import AgentSessionInFlightOperationKind
-from .agent_session_lifecycle_event import AgentSessionLifecycleEvent
-from .agent_session_notification_response import AgentSessionNotificationResponse
 from .agent_session_policy import AgentSessionPolicy
 from .agent_session_response import AgentSessionResponse
 from .agent_session_status import AgentSessionStatus
@@ -171,7 +167,6 @@ from .cell_check_value import CellCheckValue
 from .cell_reference import CellReference
 from .chat_model_selection import ChatModelSelection
 from .chip_config_options import ChipConfigOptions
-from .chip_config_options_backend import ChipConfigOptionsBackend
 from .chip_config_result import ChipConfigResult
 from .chip_config_result_status import ChipConfigResultStatus
 from .chip_dates_response import ChipDatesResponse
@@ -342,6 +337,7 @@ from .list_metric_scripts_response import ListMetricScriptsResponse
 from .list_mux_response import ListMuxResponse
 from .list_note_events_response import ListNoteEventsResponse
 from .list_notifications_response import ListNotificationsResponse
+from .list_plugins_response import ListPluginsResponse
 from .list_qubits_response import ListQubitsResponse
 from .list_source_roots_response import ListSourceRootsResponse
 from .list_tag_response import ListTagResponse
@@ -463,6 +459,9 @@ from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
 from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
+from .plugin_info import PluginInfo
+from .plugin_issue import PluginIssue
+from .plugin_issue_severity import PluginIssueSeverity
 from .position import Position
 from .project_list_item import ProjectListItem
 from .project_response import ProjectResponse
@@ -693,8 +692,6 @@ __all__ = [
     "AgentInterventionResponseRecord",
     "AgentInterventionStatus",
     "AgentModelIdentity",
-    "AgentNotificationDeliveryResponse",
-    "AgentNotificationStatus",
     "AgentParameterUpdatePolicy",
     "AgentPlanCheckpoint",
     "AgentPlanCheckpointNode",
@@ -720,8 +717,6 @@ __all__ = [
     "AgentSessionGroupSummary",
     "AgentSessionInFlightOperation",
     "AgentSessionInFlightOperationKind",
-    "AgentSessionLifecycleEvent",
-    "AgentSessionNotificationResponse",
     "AgentSessionPolicy",
     "AgentSessionResponse",
     "AgentSessionStatus",
@@ -803,7 +798,6 @@ __all__ = [
     "CellReference",
     "ChatModelSelection",
     "ChipConfigOptions",
-    "ChipConfigOptionsBackend",
     "ChipConfigResult",
     "ChipConfigResultStatus",
     "ChipDatesResponse",
@@ -974,6 +968,7 @@ __all__ = [
     "ListMuxResponse",
     "ListNoteEventsResponse",
     "ListNotificationsResponse",
+    "ListPluginsResponse",
     "ListQubitsResponse",
     "ListSourceRootsResponse",
     "ListTagResponse",
@@ -1083,6 +1078,9 @@ __all__ = [
     "PipelineStepTypeInfo",
     "PipelineStepTypeInfoKind",
     "PipelineTargets",
+    "PluginInfo",
+    "PluginIssue",
+    "PluginIssueSeverity",
     "Position",
     "ProjectListItem",
     "ProjectResponse",

@@ -19,36 +19,43 @@ hardware runtime in `backend/` and the task classes in `tasks/`, grouped by cate
 `tasks/one_qubit_coarse/`. `tasks/registry.py` imports every category, so importing the `tasks`
 package registers all of them. The examples on this page follow its layout.
 
-`plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that every
-QDash install includes. It provides the `qubex` backend, its manifest, and the Qubex tasks through
-a `qdash.plugins` entry point like any other plugin, with the same `backend/` and `tasks/` layout. Its
-base install holds only the modules the API imports, and its `backend` extra adds the `qubex`
-library; see [The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
+`plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that QDash
+installs through its optional `qubex` extra; core QDash runs without it and never imports it. It
+provides the `qubex` backend, its manifest, and the Qubex tasks through a `qdash.plugins` entry
+point like any other plugin, with the same `backend/` and `tasks/` layout. Its base install holds
+only the modules the API imports, and its `backend` extra adds the `qubex` library; see
+[The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
 `plugins/qdash-qubex-emulator/` provides the `qubex_emulator` backend the same way and reuses the
 Qubex tasks; see
 [The Qubex emulator plugin](/developer-guide/workflow/engine-architecture/#the-qubex-emulator-plugin).
 
 ## How QDash loads a plugin
 
-Two QDash processes read a plugin, and only the workflow worker imports it.
+Two QDash processes read a plugin. Only the workflow worker imports the backend adapter and the
+tasks; the API imports the plugin's `qdash.plugins` entry point for its spec and backend manifest.
 
 ```mermaid
 flowchart LR
-    P["Plugin package: my_lab.backend, my_lab.tasks"]
+    P["Plugin package: my_lab.plugin, my_lab.backend, my_lab.tasks"]
     Y["config/app/plugins.yaml: adapter, task_modules, options, tasks"]
     W["Workflow worker"]
-    A["API task catalog"]
+    A["API"]
     P -->|"adapter imported by create_backend"| W
     P -->|"task modules of its qdash.plugins spec imported by the task loader"| W
-    P -->|"source parsed, not imported"| A
+    P -->|"entry point imported for the spec and manifest"| A
+    P -->|"task catalog JSON read, or task source parsed"| A
     Y --> W
     Y --> A
 ```
 
 - The worker creates the backend from its `adapter` and imports the task modules the first time
   a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
-- The API lists the plugin's tasks by parsing their source with the static task catalog, so the
-  API process needs the plugin package on its import path but none of its dependencies.
+- The API imports the entry point to read the plugin's `PluginSpec` and `BackendManifest`, so the
+  modules they import must not need the backend's hardware libraries.
+- The API lists a workspace plugin's tasks from the JSON catalog its manifest names through
+  `bundled_task_catalog_resolver`, and an external plugin's tasks by parsing their source with
+  the static task catalog. Neither path imports the tasks, so the API process needs the plugin
+  package on its import path but not the task dependencies.
 - `plugins.yaml` decides which backends exist and which of their tasks the API catalog enables.
 
 The loader order, the override rules, and the catalog's failure handling are in
@@ -73,8 +80,33 @@ my-lab = "my_lab.plugin:PLUGIN"
 
 Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.workflow`, or
 any other server module; they are not part of the contract and pull in the server's
-dependencies. NumPy is needed only when the plugin evaluates a sweep run parameter with
-`RunParameterModel.get_value()`.
+dependencies. Every plugin in the QDash workspace, including `qdash-qubex`, follows this rule,
+and `tests/infra/test_plugin_boundary_guardrails.py` enforces it. NumPy is needed only when the
+plugin evaluates a sweep run parameter with `RunParameterModel.get_value()`.
+
+### Use QDash's server services
+
+A plugin that needs QDash's database or deployment settings calls
+`qdash.plugin_sdk.get_services()`, which returns the `QDashServices` the QDash process installed.
+The API installs them at startup, and a worker installs them before it imports a plugin's
+backend adapter or task modules, so the call also works while those modules are imported:
+
+| Member | Returns |
+| --- | --- |
+| `calibration_notes` | A `CalibrationNoteStore` of the per-execution master calibration notes: `latest_master_note`, `create_master_note`, and `merge_master_note` |
+| `chip_size(project_id=..., chip_id=...)` | The chip's number of qubits, or `None` for an unknown chip |
+| `resolve_mux_mapping(project_id=..., chip_id=..., topology_id=...)` | The `MuxMappingProtocol` QDash schedules the chip with: the topology's, then the chip's, then the legacy `qid // 4` layout |
+| `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
+
+Outside QDash, such as in a unit test that calls plugin code directly, `get_services()` raises
+`ServicesUnavailableError` until the test installs its own services with `install_services()`.
+`CONTAINER_CONFIG_DIR` and `resolve_runtime_base_path()` locate a configuration tree in the
+container or, on the host, through an environment variable, as `qdash_qubex.config.paths` does.
+
+A backend whose wiring file uses QDash's MUX row format reads it with `wiring_rows()` and converts
+it with `wiring_rows_to_ir()`, so its resource claims match the ones QDash's schedulers and
+execution locks derive from the same file. `mux_module_resources()`, `mux_box_types()`, and
+`channel_box_type()` expose the per-row rules.
 
 Install the plugin and the SDK into the workflow worker's environment, and the plugin into the
 API's import path. From a QDash checkout:
@@ -201,7 +233,7 @@ protocols; narrowing them to a server class such as `CalibConfig` breaks the ove
 
 | Hook | Argument or result type | Members a plugin may use |
 | --- | --- | --- |
-| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `label()` |
+| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `find_mux(qid)`, `mux_of(qid)`, `slot_of(qid)`, `check_mux_ids(mux_ids)`, `label()` |
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` | `username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` | `backend` |
 | `create_params_updater(chip_id)` | `ParamsUpdater \| None` | The writer protocol and its undo records `ParamsApplyRecord`, `ParamsFileUndo`, `ParamsFieldUndo`, and `ParamsRollbackResult` |
@@ -390,6 +422,14 @@ schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`
 | `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendSpec.task_modules` instead |
 | `SchedulerSpec` | `schedulers` | A scheduler plugin: its `name` and the `target` class or instance |
 | `HookSpec` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
+| `BeforeHookSpec` | `before_hooks` | A hook that may stop an execution or task before it starts; see [Stop an execution or task before it starts](#stop-an-execution-or-task-before-it-starts) |
+| `ExporterSpec` | `exporters` | An event sink for an external system; QDash delivers events to it after the hooks, with the same rules |
+| `ApiRouteSpec` | `routes` | A FastAPI `APIRouter`, or a callable returning one, mounted under `/api/plugins/<id><prefix>`; see [Add API routes](#add-api-routes) |
+| `AgentToolSpec` | `agent_tools` | A tool offered to the QDash agent: its `name`, `target`, and `description` |
+
+`config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
+model, a dataclass, or a callable that the plugin's `plugins.yaml` `config` is validated into; see
+[Enable and configure a plugin](#enable-and-configure-a-plugin).
 
 Each task module is a dotted module path whose import registers the tasks, such as a `tasks`
 package whose `__init__.py` imports every task module; `my_lab.tasks:register` is rejected when
@@ -439,6 +479,26 @@ backends:
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
 | `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
 
+### Enable and configure a plugin
+
+Every installed plugin is enabled. An entry under `plugins`, keyed by the plugin `id`, disables
+it or passes it settings:
+
+```yaml title="config/app/plugins.yaml"
+plugins:
+  slack:
+    config:
+      channel_id: C0123456789
+  my-lab:
+    enabled: false
+```
+
+QDash never loads the entry point of a disabled plugin, so none of its specs apply; `list` and
+`doctor` still report it. A hook, before-hook, or exporter class whose constructor takes a
+`config` parameter, and a route factory that takes one, receives the plugin's `config` mapping,
+validated into `config_schema` when the plugin declares one; `${NAME}` in a value reads an
+environment variable. A config the schema rejects fails only the target that needed it.
+
 Earlier releases read the same keys from `config/app/backend.yaml`. Rename that file to
 `config/app/plugins.yaml` without changing its contents. While the configuration directory holds
 `backend.yaml` and no `plugins.yaml`, loading the configuration raises a `ValueError` that names
@@ -450,54 +510,106 @@ The API never imports the backend, so it treats an unknown backend as database-o
 configuration tree, no parameter YAML write-back, no session-wide `readout_duration`, and no MUX
 layout rule. To change that, set the `manifest` of the backend's `BackendSpec` to a
 `BackendManifest` whose `name` equals the `BackendSpec`'s `name`, a lowercase identifier such as
-`my_backend`.
+`my_backend`, and list the behaviors the backend has as capabilities.
 
 ```python title="my_lab/manifest.py"
 from pathlib import Path
 
-from qdash.plugin_sdk import BackendManifest, ConfigTreeSpec
+from qdash.plugin_sdk import BackendManifest, ChipSetupRequest, ChipSetupSpec, ConfigTreeSpec
 
 CONFIG_ROOT = Path("/srv/my_lab/config")
+
+
+def write_chip(staging: Path, request: ChipSetupRequest) -> str:
+    (staging / "config").mkdir()
+    (staging / "config/wiring.yaml").write_text(f"{request.chip_id}: []\n")
+    return request.controller_backend or "rack_a"
+
 
 MANIFEST = BackendManifest(
     name="my_backend",
     label="My Lab",
-    config_tree=ConfigTreeSpec(
-        root_resolver=lambda: CONFIG_ROOT,
-        wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
+    capabilities=(
+        ConfigTreeSpec(
+            root_resolver=lambda: CONFIG_ROOT,
+            wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
+        ),
+        ChipSetupSpec(
+            writer=write_chip,
+            controller_backends=("rack_a", "rack_b"),
+            default_controller_backend="rack_a",
+        ),
     ),
     sdk_api_version="1.0.0",
 )
 ```
 
-Each optional behavior is one field that holds a spec, or `None` to leave the behavior off. A
-spec's own fields are optional; a resolver left `None` resolves nothing.
+Each behavior only some backends have is a `BackendCapability` in `capabilities`, at most one of
+each type; a behavior whose capability is absent is off. A capability's own fields are optional,
+and a resolver left `None` resolves nothing. `manifest.get_capability(ConfigTreeSpec)` returns
+a capability or `None`, and `has_capability` tests for one.
+
+| Capability | Meaning |
+| --- | --- |
+| `ConfigTreeSpec` | Chips have a `<chip_id>/` directory in a configuration tree. `root_resolver` returns the tree's root directory; `wiring_path_resolver` returns the chip's `wiring.yaml` that execution locks read, matching `BaseBackend.resource_wiring_path` |
+| `ChipSetupSpec` | The backend writes a new chip's directory in the tree; needs `ConfigTreeSpec`. See [Set up new chips](#set-up-new-chips) |
+| `SeedImportSpec` | Seed parameters can be imported from the chip's parameter files in the tree; needs `ConfigTreeSpec`. `params_dir_resolver` returns the chip's parameter directory from the tree root and chip ID, `parameter_lister` the parameter names it holds, `parameter_reader` one parameter's unit and values as a `SeedParameterFile` (or `None` when the file is missing), and `qid_parser` the QDash qubit ID of a label, or `None` for a coupling |
+| `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs `ConfigTreeSpec`. `file_names_resolver` returns the `params/` file names that a set of output parameters maps to; `applier` returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
+| `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
+| `SessionReadoutSpec` | The session opens with one `readout_duration` for every task in the run |
+| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure. Each `TaskReanalyzer` names a task and an `analyze` callable that takes a `ReanalysisRequest` (the qubit, a fresh Plotly figure, the stored run parameters, and the caller's overrides) and returns a `ReanalysisResult` with the marked figure and `ReanalysisOutput` values. It raises `ReanalysisInputError` (HTTP 422 with its message), `ReanalysisQubitError` (HTTP 400), or `ReanalysisParameterError` (HTTP 422 with a generic message). The API asks the default backend first, then the other backends; `qdash-qubex` registers the resonator and qubit spectroscopy analyzers |
+
+The other manifest fields apply to every backend:
 
 | Field | Meaning |
 | --- | --- |
-| `config_tree` | A `ConfigTreeSpec`: chips have a `<chip_id>/` directory in a configuration tree. `root_resolver` returns the tree's root directory; `wiring_path_resolver` returns the chip's `wiring.yaml` that execution locks read, matching `BaseBackend.resource_wiring_path`; `presets` lists `ConfigPreset` values a deployment of the backend offers when a user creates a chip. A preset writes a virtual device into the configuration tree: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
-| `parameter_yaml_sync` | A `ParameterYamlSyncSpec`: manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs a configuration tree. `file_names_resolver` returns the `params/` file names that a set of output parameters maps to; `applier` returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
-| `mux_layout` | A `MuxLayoutSpec`: `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
-| `session_readout_duration` | The session opens with one `readout_duration` for every task in the run |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
-| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its task module again. Leave it unset in an external plugin, whose task sources the API reads |
-| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The backend's own `on_tasks_loaded` hook still routes the tasks in the worker. An empty name or the manifest's own `name` fails when the manifest is constructed |
+| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
+| `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |
+| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
-The manifest also exposes `config_presets` and `mux_layout_requirement`, read from its specs,
-and a spec of the wrong type fails when the manifest is constructed.
+The manifest also exposes `config_tree`, `chip_setup`, `seed_import`, `parameter_yaml_sync`,
+`mux_layout`, `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read
+from its capabilities. A value that is not a `BackendCapability`, a capability type listed twice, and a
+capability without the `ConfigTreeSpec` it needs fail when the manifest is constructed.
 
 QDash core builds in no manifest. Two plugins cannot publish the manifest of one backend, so a
 plugin cannot claim `qubex` beside `qdash-qubex`; the API reports the conflict with both plugins.
 Install the plugin in the API's environment so the API finds its spec.
 
+### Set up new chips
+
+A `ChipSetupSpec` lets the API write a new chip's `<chip_id>/` directory when a user creates a
+chip. The API validates the chip ID, creates an empty staging directory inside the tree, and
+passes it with a `ChipSetupRequest` to `writer`. Only when the writer returns does the API rename
+the staging directory to `<tree>/<chip_id>/`, so a failed writer leaves no partial chip, and the
+API never modifies a chip directory that already exists. The writer returns the controller
+backend the files are for, or `None`, and raises `ChipSetupError` with a message for the user
+when the request cannot be met, such as a source system without wiring.
+
+| Field | Meaning |
+| --- | --- |
+| `writer` | Required. Fills the staging directory from the request: `chip_id`, `n_qubits`, `backend_label` for messages, the chosen `controller_backend`, and `source_dir` |
+| `source_describer` | Returns a `ChipSetupSource` (system ID, controller backend, MUX count, files to copy) for a tree directory a new chip can copy hardware files from, or `None`. Without it, a new chip cannot copy another system's files |
+| `controller_backends` | Controller hardware families a new chip may run, such as `("quel1", "quel3")` for Qubex. The API rejects a request for any other value |
+| `default_controller_backend` | Controller backend used when the user chooses none; must be one of `controller_backends` and is required when that list is not empty |
+| `presets` | `ConfigPreset` values a deployment offers when a chip is created, each writing a virtual device whose `params/` values come from its `param_value_generators`. Each preset's `deployment_backend` must equal the manifest's `name` |
+| `preset_writer` | Fills the staging directory with a preset's virtual device; required with `presets` |
+
+`GET /chips/config-sources` returns the sources, `controller_backends`,
+`default_controller_backend`, and presets of the deployment backend, and the **Create Chip**
+dialog builds its choices from that response. A spec with inconsistent fields fails when it is
+constructed. `qdash_qubex.config.chip_setup` is the reference implementation: it ships its
+QuEL templates under `qdash_qubex/chip_templates/`.
+
 ### Subscribe to lifecycle events
 
 A `HookSpec` subscribes the plugin to lifecycle events,
 such as to notify a chat service or write an audit log. Its `target` names a callable that takes
-one event, or a class or object with an `on_event(event)` method; QDash instantiates a class
-without arguments. `events` lists the `event_type` values the hook receives; leave it empty or
+one event, or a class or object with an `on_event(event)` method; QDash builds a class once,
+passing `config` when its constructor takes it. `events` lists the `event_type` values the hook receives; leave it empty or
 use `"*"` to receive every event.
 
 ```python title="my_lab/plugin.py"
@@ -523,39 +635,114 @@ PLUGIN = PluginSpec(
 | `TaskCompletedEvent` | `task.completed` | The worker, when a task completes for one qubit or coupling |
 | `TaskFailedEvent` | `task.failed` | The worker, when a task fails for one qubit or coupling |
 | `ParametersUpdatedEvent` | `parameters.updated` | The API, after a manual parameter edit is saved |
-| `ForumPostCreatedEvent` | `forum.post.created` | The API, after a Forum thread or reply is created |
+| `ExecutionStartedEvent` | `execution.started` | The worker, when an execution starts |
+| `ExecutionCompletedEvent` | `execution.completed` | The worker, when an execution ends with `status` `completed`, `failed`, or `cancelled`; the Prefect terminal hooks and the API's cancellation, when they close an execution the run left open |
+| `ForumPostCreatedEvent` | `forum.post.created` | The API, after a Forum thread is created |
+| `ForumReplyCreatedEvent` | `forum.reply.created` | The API, after a reply is posted to a Forum thread |
+| `ForumStatusChangedEvent` | `forum.status.changed` | The API, after a Forum thread's status changes |
+| `AgentInterventionEvent` | `agent.intervention` | The API, when an agent session opens an intervention (`action` `opened`, once per intervention), when a person answers it (`action` is the decision, `resume` or `stop`), when a runner claims a resume (`resumed`) and reports its outcome (`resume_outcome`), and when stopping the session closes it (`closed`). It carries the question, a one-sentence `detail`, and the intervention page `url`, never the expert's guidance |
+| `AgentSessionEvent` | `agent.session` | The API, when an agent session is created (`action` `started`) and once when it ends (`completed`, `cancelled`, or `expired`), with the session page `url`. The API's sweeper expires overdue sessions, so an expiry is announced without a reader |
 
-The SDK also defines `ExecutionStartedEvent` and `ExecutionCompletedEvent`, which QDash does not
-emit yet. Install the plugin in each process whose events it needs: the worker for task events
-and the API for the others.
+An execution emits `execution.completed` once, from the first transition that ends it. Install
+the plugin in each process whose events it needs: the worker for task and execution events and
+the API for the others.
 
 QDash imports a hook's module the first time it emits an event the hook subscribes to, and calls
 hooks synchronously in the emitting process, after the action has happened. A hook cannot change
 or stop that action: an exception from importing or calling it is logged and the remaining hooks
-still run. Hand slow work, such as an HTTP request, to a thread or queue.
+still run. Hand slow work, such as an HTTP request, to a thread or queue. A hook object with a
+`close(timeout=None)` method (`ClosableHook`) is closed when the API shuts down and when a worker
+process exits, so it can flush queued work.
+
+The message of an exception a plugin raises can quote its config, such as a webhook URL, so QDash
+never logs or reports it. Logs, `doctor`, and `GET /api/plugins` describe the failure by its type
+and the file, line, and function that raised it, such as
+`RuntimeError at hook.py:42 in post (message withheld)`. A config that `config_schema` rejects is
+reported by the settings it names, without their values. To see a message, reproduce the failure
+in a test of the plugin.
 
 `plugins/qdash-slack/` is the reference plugin for an external integration. It imports nothing
-from QDash except `qdash.plugin_sdk`, and its `slack-events` hook posts task, parameter, and
-Forum events to Slack from a background thread. It is the root project's `slack` extra and does
-nothing until `QDASH_SLACK_WEBHOOK_URL`, or `QDASH_SLACK_BOT_TOKEN` with
-`QDASH_SLACK_CHANNEL_ID`, is set; `plugins/qdash-slack/README.md` lists the settings. QDash's
-built-in Slack notifications are separate and work without it.
+from QDash except `qdash.plugin_sdk`, and its `slack-events` hook posts execution, task,
+parameter, Forum, and agent events to Slack from a background thread. It is the only Slack
+integration: QDash core has no Slack code, settings, or `slack-sdk` dependency, and a guardrail
+test keeps `slack_sdk` out of `src/qdash/`. The plugin is the `slack` extra of the root
+project, `qdash-api`, and `qdash-workflow`, installed in the default images, and does nothing
+until a webhook URL, or a bot token with a channel ID, is set in its `plugins.yaml` `config` or
+in `QDASH_SLACK_WEBHOOK_URL`, `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID`;
+`plugins/qdash-slack/README.md` lists the settings.
+
+### Stop an execution or task before it starts
+
+A `BeforeHookSpec` names a callable that takes a `BeforeEvent`, or an object with an
+`on_before(event)` method, and returns an `InterceptDecision` or `None`. QDash asks the
+before-hooks with a `BeforeExecutionEvent` (`execution.before_start`) before an execution starts
+and a `BeforeTaskEvent` (`task.before_run`) before a task runs for each qubit or coupling.
+
+```python title="my_lab/gates.py"
+from qdash.plugin_sdk import BeforeEvent, BeforeTaskEvent, InterceptDecision
+
+
+def block_parked_qubits(event: BeforeEvent) -> InterceptDecision | None:
+    if isinstance(event, BeforeTaskEvent) and event.qid in {"12", "13"}:
+        return InterceptDecision(allow=False, reason=f"Q{event.qid} is parked")
+    return None
+```
+
+Plugin before-hooks run in plugin id and hook name order, then in-process ones. The first
+decision with `allow=False` stops the action and skips the rest: a stopped execution is recorded
+as failed with the reason and never started, and a stopped task fails like any other task error,
+emitting `task.failed`; one stopped qubit stops a whole batch. A before-hook that raises, or
+returns something other than an `InterceptDecision` or `None`, is logged and treated as allowing
+the action. QDash merges the `overrides` of the hooks that allowed the action but does not apply
+them to executions or tasks yet.
+
+### Add API routes
+
+An `ApiRouteSpec` mounts a FastAPI `APIRouter`, or a callable returning one, under
+`/api/plugins/<plugin id><prefix>` when the API starts. The routes require a signed-in user and
+are left out of the OpenAPI document, so the generated clients do not change with the installed
+plugins. A router that cannot be imported or built is logged and skipped. `GET /api/plugins`
+returns the same report as `list --json`.
+
+### Install the plugin in the images
+
+The API and worker images install the workspace plugins and nothing else. Add an external plugin
+at build time with the `API_EXTRA_PLUGINS` and `WORKFLOW_EXTRA_PLUGINS` build arguments. Each
+takes space-separated pip requirement specs, such as a PyPI name with a version or a Git URL,
+and installs them into the image's virtual environment after the locked dependencies:
+
+```bash
+docker build -f src/qdash/api/Dockerfile -t qdash-api:my-lab \
+  --build-arg API_EXTRA_PLUGINS="my-lab-plugin==1.2.0" .
+docker build -f src/qdash/workflow/Dockerfile -t qdash-workflow:my-lab \
+  --build-arg WORKFLOW_EXTRA_PLUGINS="my-lab-plugin[backend]==1.2.0 git+https://github.com/example/qdash-lab-tasks.git@v1.0.0" .
+```
+
+Install a plugin in both images when it has parts on both sides: the API reads its `PluginSpec`,
+backend manifest, task catalog, and routes, and the worker imports its backend adapter, tasks,
+and hooks. A plugin that only adds worker-side tasks or hooks still needs the API image to list
+it. With Docker Compose, set the same arguments under `build.args` of the `api` and
+`user-flow-worker` services in a `compose.override.yaml`. An empty argument, the default, adds
+nothing. The plugin's `qdash-plugin-sdk` requirement must accept the SDK version the image
+already installs, or the install replaces it.
 
 ### Check the installed plugins
 
 Run the plugin diagnostics in the environment of the API or the worker, from the repository
 root or the container's working directory, so they read the same `config/app/plugins.yaml` and
 installed packages. `list` prints the plugin contract version, the backends `plugins.yaml`
-configures, each `qdash.plugins` plugin with its specs, and each plugin that cannot be loaded:
+configures, each `qdash.plugins` plugin with its specs, marking the disabled ones, and each plugin
+that cannot be loaded:
 
 ```bash
 uv run python -m qdash.common.plugins list
 ```
 
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
-problem is an error. Add `--check-modules` to also check that every adapter, task module,
-scheduler, and hook module that a plugin or `plugins.yaml` names is well formed and can be found,
-without importing it. A module under a package that a custom, non-file-system importer serves
+problem is an error. Disabled plugins are left out of the checks. Add `--check-modules` to also
+check that every adapter, task module, scheduler, hook, before-hook, route, agent tool, exporter,
+and config schema module that an enabled plugin or `plugins.yaml` names is well formed and can be
+found, without importing it. A module under a package that a custom, non-file-system importer serves
 is assumed to exist:
 
 ```bash
@@ -574,6 +761,7 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `module_check_error` | error | With `--check-modules`, the import system failed while looking up a module; the other modules are still checked |
 | `default_backend_unconfigured` | warning | The default backend is not configured under `backends` |
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
+| `plugin_config_unknown` | warning | `plugins.yaml` has a `plugins` entry for an id no installed plugin has |
 | `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
 
 Both commands accept `--json` for scripts and CI.

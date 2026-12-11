@@ -6,15 +6,20 @@ entry point names a ``PluginSpec`` instance or a callable that returns one witho
 arguments. An in-process :func:`register_plugin` call replaces an entry point of the same id.
 
 ``qdash.plugins`` is the only entry point group QDash reads. The subsystem registries read the
-backend, task, scheduler, and hook specs from here: backends (``qdash.workflow.backends.registry``), manifests
+specs from here: backends (``qdash.workflow.backends.registry``), manifests
 (``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
-``qdash.api.lib.task_catalog.plugins``), and schedulers
-(``qdash.workflow.engine.scheduler.registry``).
+``qdash.api.lib.task_catalog.plugins``), schedulers
+(``qdash.workflow.engine.scheduler.registry``), hooks, before-hooks and exporters
+(``qdash.common.plugins.events``), and API routes (``qdash.api.app.plugin_routes``).
 
-Loading a spec imports only the module that defines it; the adapters, schedulers, and hooks
-it names are imported by their subsystems when used. Loaded entry points are cached until
+A plugin that ``plugins.yaml`` disables (``plugins: {<id>: {enabled: false}}``) is left out of
+every lookup unless the caller passes ``include_disabled=True``, as diagnostics do; its entry
+point is then not loaded at all.
+
+Loading a spec imports only the module that defines it; the targets it names are imported by
+their subsystems when used. Loaded entry points are cached until
 :func:`clear_plugin_registry_cache`. This module is imported by the API and the worker, so
-it depends on nothing but the plugin SDK.
+it depends on nothing but the plugin SDK and the deployment configuration.
 """
 
 from __future__ import annotations
@@ -27,8 +32,19 @@ from functools import cache
 from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
+from qdash.common.config.plugins import is_plugin_enabled
+from qdash.common.plugins.errors import (
+    PluginError,
+    PluginImportError,
+    PluginTargetError,
+    describe_error,
+)
 from qdash.plugin_sdk import (
+    AgentToolSpec,
+    ApiRouteSpec,
     BackendSpec,
+    BeforeHookSpec,
+    ExporterSpec,
     HookSpec,
     PluginSpec,
     SchedulerSpec,
@@ -44,8 +60,12 @@ __all__ = [
     "discover_plugins",
     "discover_plugins_with_errors",
     "get_plugin",
+    "iter_agent_tool_specs",
     "iter_backend_specs",
+    "iter_before_hook_specs",
+    "iter_exporter_specs",
     "iter_hook_specs",
+    "iter_route_specs",
     "iter_scheduler_specs",
     "iter_task_specs",
     "plugin_origin",
@@ -67,7 +87,7 @@ _reported_load_errors: set[tuple[str, str]] = set()
 """The ``(plugin id, error)`` pairs already logged, so a broken plugin warns once."""
 
 
-class PluginRegistrationError(ValueError):
+class PluginRegistrationError(PluginError, ValueError):
     """A ``qdash.plugins`` entry point or registration violates the plugin contract."""
 
 
@@ -86,9 +106,10 @@ def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
     """Load, check, and return the spec ``entry_point`` publishes.
 
     Raises:
-        ImportError: The module cannot be imported, or the factory raised ``ImportError``.
-        RuntimeError: The factory raised another exception.
-        TypeError: The entry point names neither a spec nor a callable returning one.
+        PluginImportError: The module cannot be imported, or the factory raised. The message
+            describes the cause with :func:`describe_error` and the cause is not chained, so
+            neither quotes a value the cause carried.
+        PluginTargetError: The entry point names neither a spec nor a callable returning one.
         PluginRegistrationError: The spec's ``id`` differs from the entry point name.
         PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
     """
@@ -96,24 +117,26 @@ def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
     try:
         target = entry_point.load()
     except (ImportError, AttributeError) as e:
-        msg = f"Plugin {entry_point.name!r} could not be loaded from the {origin}"
-        raise ImportError(msg) from e
+        msg = (
+            f"Plugin {entry_point.name!r} could not be loaded from the {origin}: "
+            f"{describe_error(e)}"
+        )
+        raise PluginImportError(msg) from None
     spec = target
     if not isinstance(spec, PluginSpec) and callable(spec):
         try:
             spec = spec()
-        except ImportError as e:
-            msg = f"Plugin {entry_point.name!r} factory from the {origin} failed to import"
-            raise ImportError(msg) from e
         except Exception as e:
-            msg = f"Plugin {entry_point.name!r} factory from the {origin} raised {e!r}"
-            raise RuntimeError(msg) from e
+            msg = (
+                f"Plugin {entry_point.name!r} factory from the {origin} raised {describe_error(e)}"
+            )
+            raise PluginImportError(msg) from None
     if not isinstance(spec, PluginSpec):
         msg = (
             f"Plugin {entry_point.name!r} from the {origin} is {type(spec).__name__}, not a "
             "PluginSpec or a callable returning one"
         )
-        raise TypeError(msg)
+        raise PluginTargetError(msg)
     if spec.id != entry_point.name:
         msg = (
             f"Plugin from the {origin} has id {spec.id!r}, but the entry point is named "
@@ -186,17 +209,32 @@ def clear_plugin_registry_cache() -> None:
     _entry_point_plugin.cache_clear()
 
 
-def discover_plugins() -> tuple[PluginSpec, ...]:
-    """Return every known plugin spec, sorted by id.
+def _wanted(plugin_id: str, *, include_disabled: bool) -> bool:
+    return include_disabled or is_plugin_enabled(plugin_id)
+
+
+def _registered_snapshot() -> dict[str, PluginSpec]:
+    with _registry_lock:
+        return dict(_registered)
+
+
+def discover_plugins(*, include_disabled: bool = False) -> tuple[PluginSpec, ...]:
+    """Return every known, enabled plugin spec, sorted by id.
 
     A registration replaces an entry point of the same id, which is then never loaded, so
-    registering a working spec masks a broken entry point.
+    registering a working spec masks a broken entry point. With ``include_disabled``, the
+    plugins ``plugins.yaml`` disables are loaded and returned too.
     """
-    with _registry_lock:
-        plugins = dict(_registered)
+    registered = _registered_snapshot()
+    plugins = {
+        plugin_id: spec
+        for plugin_id, spec in registered.items()
+        if _wanted(plugin_id, include_disabled=include_disabled)
+    }
     for plugin_id in _entry_point_claims():
-        if plugin_id not in plugins:
-            plugins[plugin_id] = _entry_point_plugin(plugin_id)
+        if plugin_id in registered or not _wanted(plugin_id, include_disabled=include_disabled):
+            continue
+        plugins[plugin_id] = _entry_point_plugin(plugin_id)
     return tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
 
 
@@ -217,15 +255,22 @@ def _claims_origin(plugin_id: str) -> str:
     return "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
 
 
-def discover_plugins_with_errors() -> tuple[tuple[PluginSpec, ...], tuple[PluginLoadError, ...]]:
-    """Return every plugin spec that loads, sorted by id, and the error of each that does not.
+def discover_plugins_with_errors(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, ...], tuple[PluginLoadError, ...]]:
+    """Return every enabled plugin spec that loads, sorted by id, and the error of each that does not.
 
     Unlike :func:`discover_plugins`, one broken entry point does not hide the others: each is
     loaded on its own and any ``Exception`` it raises is collected. A registration replaces an
-    entry point of the same id, which is then never loaded.
+    entry point of the same id, which is then never loaded. A disabled plugin is neither
+    loaded nor reported unless ``include_disabled`` is set.
     """
-    with _registry_lock:
-        plugins = dict(_registered)
+    registered = _registered_snapshot()
+    plugins = {
+        plugin_id: spec
+        for plugin_id, spec in registered.items()
+        if _wanted(plugin_id, include_disabled=include_disabled)
+    }
     errors: list[PluginLoadError] = []
     try:
         claimed = sorted(_entry_point_claims())
@@ -233,7 +278,7 @@ def discover_plugins_with_errors() -> tuple[tuple[PluginSpec, ...], tuple[Plugin
         claimed = []
         errors.append(PluginLoadError("*", f"{PLUGIN_ENTRY_POINT_GROUP} entry points", error))
     for plugin_id in claimed:
-        if plugin_id in plugins:
+        if plugin_id in registered or not _wanted(plugin_id, include_disabled=include_disabled):
             continue
         try:
             plugins[plugin_id] = _entry_point_plugin(plugin_id)
@@ -255,11 +300,13 @@ def plugin_source(plugin_id: str) -> str:
     return _claims_origin(plugin_id)
 
 
-def get_plugin(plugin_id: str) -> PluginSpec | None:
-    """Return the spec of ``plugin_id``, or ``None`` when no plugin has that id.
+def get_plugin(plugin_id: str, *, include_disabled: bool = False) -> PluginSpec | None:
+    """Return the spec of ``plugin_id``, or ``None`` when no enabled plugin has that id.
 
     Only the entry point of ``plugin_id`` is loaded, and only when no registration replaces it.
     """
+    if not include_disabled and not is_plugin_enabled(plugin_id):
+        return None
     with _registry_lock:
         registered = _registered.get(plugin_id)
     if registered is not None:
@@ -269,15 +316,15 @@ def get_plugin(plugin_id: str) -> PluginSpec | None:
     return _entry_point_plugin(plugin_id)
 
 
-def _loadable_plugins() -> tuple[PluginSpec, ...]:
+def _loadable_plugins(*, include_disabled: bool = False) -> tuple[PluginSpec, ...]:
     """Return the specs that load; log each plugin that does not, once.
 
     The subsystem registries read specs through this, so one broken plugin does not hide
     the others. :func:`discover_plugins` stays strict for explicit checks.
     """
-    specs, errors = discover_plugins_with_errors()
+    specs, errors = discover_plugins_with_errors(include_disabled=include_disabled)
     for error in errors:
-        key = (error.plugin_id, f"{type(error.error).__name__}: {error.error}")
+        key = (error.plugin_id, describe_error(error.error))
         with _registry_lock:
             if key in _reported_load_errors:
                 continue
@@ -289,25 +336,65 @@ def _loadable_plugins() -> tuple[PluginSpec, ...]:
     return specs
 
 
-def iter_backend_specs() -> tuple[tuple[PluginSpec, BackendSpec], ...]:
+def iter_backend_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, BackendSpec], ...]:
     """Return each backend spec with its plugin, in plugin id order.
 
-    A plugin that cannot be loaded is logged and skipped, here and in the other
-    ``iter_*_specs`` functions.
+    A plugin that cannot be loaded is logged and skipped, and a disabled plugin is left out
+    unless ``include_disabled`` is set, here and in the other ``iter_*_specs`` functions.
     """
-    return tuple((spec, backend) for spec in _loadable_plugins() for backend in spec.backends)
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, backend) for spec in specs for backend in spec.backends)
 
 
-def iter_task_specs() -> tuple[tuple[PluginSpec, TaskSpec], ...]:
+def iter_task_specs(*, include_disabled: bool = False) -> tuple[tuple[PluginSpec, TaskSpec], ...]:
     """Return each task spec for another backend with its plugin, in plugin id order."""
-    return tuple((spec, tasks) for spec in _loadable_plugins() for tasks in spec.tasks)
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, tasks) for spec in specs for tasks in spec.tasks)
 
 
-def iter_scheduler_specs() -> tuple[tuple[PluginSpec, SchedulerSpec], ...]:
+def iter_scheduler_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, SchedulerSpec], ...]:
     """Return each scheduler spec with its plugin, in plugin id order."""
-    return tuple((spec, scheduler) for spec in _loadable_plugins() for scheduler in spec.schedulers)
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, scheduler) for spec in specs for scheduler in spec.schedulers)
 
 
-def iter_hook_specs() -> tuple[tuple[PluginSpec, HookSpec], ...]:
-    """Return each hook spec with its plugin, in plugin id order."""
-    return tuple((spec, hook) for spec in _loadable_plugins() for hook in spec.hooks)
+def iter_hook_specs(*, include_disabled: bool = False) -> tuple[tuple[PluginSpec, HookSpec], ...]:
+    """Return each after-hook spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, hook) for spec in specs for hook in spec.hooks)
+
+
+def iter_before_hook_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, BeforeHookSpec], ...]:
+    """Return each before-hook spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, hook) for spec in specs for hook in spec.before_hooks)
+
+
+def iter_route_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, ApiRouteSpec], ...]:
+    """Return each API route spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, route) for spec in specs for route in spec.routes)
+
+
+def iter_agent_tool_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, AgentToolSpec], ...]:
+    """Return each agent tool spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, tool) for spec in specs for tool in spec.agent_tools)
+
+
+def iter_exporter_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, ExporterSpec], ...]:
+    """Return each exporter spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, exporter) for spec in specs for exporter in spec.exporters)

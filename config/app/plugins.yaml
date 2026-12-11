@@ -18,6 +18,29 @@
 default_backend: qubex
 
 # =============================================================================
+# Plugins
+# =============================================================================
+# Every installed `qdash.plugins` plugin is enabled unless an entry under
+# `plugins`, keyed by the plugin id, sets `enabled: false`. A disabled plugin's
+# entry point is never loaded, so its backends, tasks, schedulers, hooks,
+# routes, agent tools, and exporters are all left out; `python -m
+# qdash.common.plugins list` still reports it.
+#
+# `config` is passed to the plugin's hook and exporter classes whose
+# constructor takes a `config` parameter, validated into the plugin's
+# `config_schema` when it declares one. Values may reference environment
+# variables as ${NAME}.
+#
+#   plugins:
+#     slack:
+#       enabled: true
+#       config:
+#         channel_id: C0123456789
+#     my-lab:
+#       enabled: false
+plugins: {}
+
+# =============================================================================
 # Backend Definitions
 # =============================================================================
 # Every backend is enabled the same way: `adapter` points at a BaseBackend

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-CONFIG_DIR: Path = Path("/app/config")
+from qdash.plugin_sdk import CONTAINER_CONFIG_DIR
+
+CONFIG_DIR: Path = CONTAINER_CONFIG_DIR
 """Base directory for configuration files grouped under app/, domain/, and agent/."""
 
 CALIB_DATA_BASE: Path = Path("/app/calib_data")

@@ -15,8 +15,6 @@ from qdash.datamodel.agent_session import (
     AgentInterventionForumThread,
     AgentInterventionReason,
     AgentInterventionStatus,
-    AgentNotificationDelivery,
-    AgentNotificationStatus,
     AgentSessionPolicy,
     AgentSessionStatus,
 )
@@ -141,43 +139,6 @@ def test_list_in_statuses_filters_the_session(init_db: Any) -> None:
     docs = MongoAgentInterventionRepository().list_in_statuses(PROJECT, SESSION, ["open"])
 
     assert [doc.intervention_id for doc in docs] == ["i-1"]
-
-
-def test_notification_lease_is_taken_once_while_it_runs(init_db: Any) -> None:
-    repo = MongoAgentInterventionRepository()
-    _stored(
-        "i-1",
-        notification=AgentNotificationDelivery(
-            status=AgentNotificationStatus.PENDING, next_attempt_at=BASE
-        ),
-    )
-    lease_until = BASE + timedelta(minutes=2)
-
-    assert [d.intervention_id for d in repo.list_due_notifications(at=BASE, limit=10)] == ["i-1"]
-    assert repo.lease_notification("i-1", at=BASE, lease_until=lease_until, explicit=False)
-    assert not repo.lease_notification("i-1", at=BASE, lease_until=lease_until, explicit=False)
-    assert repo.list_due_notifications(at=BASE, limit=10) == []
-    raw = _raw("i-1")["notification"]
-    assert (raw["status"], raw["attempts"]) == ("sending", 1)
-    # The lease ran out: another attempt may take it.
-    after = lease_until + timedelta(seconds=1)
-    assert repo.lease_notification("i-1", at=after, lease_until=after, explicit=False)
-
-    repo.set_notification("i-1", {"status": "failed", "lease_until": None})
-    assert not repo.lease_notification("i-1", at=after, lease_until=after, explicit=False)
-    assert repo.lease_notification("i-1", at=after, lease_until=after, explicit=True)
-
-
-def test_disable_notification_leaves_a_sent_delivery(init_db: Any) -> None:
-    repo = MongoAgentInterventionRepository()
-    _stored("i-1", notification=AgentNotificationDelivery(status=AgentNotificationStatus.PENDING))
-    _stored("i-2", notification=AgentNotificationDelivery(status=AgentNotificationStatus.SENT))
-
-    repo.disable_notification("i-1")
-    repo.disable_notification("i-2")
-
-    assert _raw("i-1")["notification"]["status"] == "disabled"
-    assert _raw("i-2")["notification"]["status"] == "sent"
 
 
 def test_forum_thread_outcome_is_fenced_by_its_attempt(init_db: Any) -> None:

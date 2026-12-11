@@ -16,10 +16,14 @@ from qdash.plugin_sdk import (
     ConfigTreeSpec,
     MuxLayoutSpec,
     ParameterYamlSyncSpec,
+    SessionReadoutSpec,
 )
+from qdash_qubex.config.chip_setup import qubex_chip_setup_spec
 from qdash_qubex.config.mux_mapping import qubex_mux_mapping_errors
 from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
+from qdash_qubex.reanalysis import REANALYSIS
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -44,30 +48,51 @@ def flow_templates_dir() -> Path:
     return FLOW_TEMPLATES_DIR
 
 
+TASK_CATALOG_PATH: Final = Path(__file__).resolve().parent / "task_catalog.json"
+"""The generated catalog of ``qdash_qubex.tasks`` that the API serves the Qubex tasks from."""
+
+
+def task_catalog_path() -> Path:
+    """Return the generated task catalog of this backend's bundled task package."""
+    return TASK_CATALOG_PATH
+
+
 MANIFEST: Final = BackendManifest(
     name="qubex",
     label="Qubex",
-    session_readout_duration=True,
     source_dependencies=("qdash_qubex", "qubex", "qubecalib"),
-    config_tree=ConfigTreeSpec(
-        root_resolver=resolve_qubex_config_dir,
-        wiring_path_resolver=qubex_wiring_path,
-    ),
-    parameter_yaml_sync=ParameterYamlSyncSpec(
-        file_names_resolver=resolve_param_yaml_file_names,
-        applier=_apply_qubex_parameter_yaml,
-    ),
-    mux_layout=MuxLayoutSpec(
-        validator=qubex_mux_mapping_errors,
-        requirement=(
-            "Qubex requires every qubit to be in a MUX, and MUX N to list qubits "
-            "4N, 4N+1, 4N+2, 4N+3 in this order"
-        ),
-    ),
     bundled_task_module="qdash_qubex.tasks",
+    bundled_task_catalog_resolver=task_catalog_path,
     flow_templates_dir_resolver=flow_templates_dir,
+    capabilities=(
+        ConfigTreeSpec(
+            root_resolver=resolve_qubex_config_dir,
+            wiring_path_resolver=qubex_wiring_path,
+        ),
+        qubex_chip_setup_spec(),
+        QUBEX_SEED_IMPORT,
+        ParameterYamlSyncSpec(
+            file_names_resolver=resolve_param_yaml_file_names,
+            applier=_apply_qubex_parameter_yaml,
+        ),
+        MuxLayoutSpec(
+            validator=qubex_mux_mapping_errors,
+            requirement=(
+                "Qubex requires every qubit to be in a MUX, and MUX N to list qubits "
+                "4N, 4N+1, 4N+2, 4N+3 in this order"
+            ),
+        ),
+        SessionReadoutSpec(),
+        REANALYSIS,
+    ),
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 
-__all__ = ["FLOW_TEMPLATES_DIR", "MANIFEST", "flow_templates_dir"]
+__all__ = [
+    "FLOW_TEMPLATES_DIR",
+    "MANIFEST",
+    "TASK_CATALOG_PATH",
+    "flow_templates_dir",
+    "task_catalog_path",
+]

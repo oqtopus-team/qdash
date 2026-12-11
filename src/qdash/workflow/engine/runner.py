@@ -246,6 +246,8 @@ class ExecutionRunner:
             tags=config.tags,
             note=config.note,
             project_id=config.project_id,
+            backend=config.backend_name,
+            qids=config.qids,
         )
         if not config.skip_execution:
             self._execution_record.save()

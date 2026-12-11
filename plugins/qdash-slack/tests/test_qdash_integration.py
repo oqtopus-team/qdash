@@ -4,7 +4,8 @@ import json
 import logging
 import subprocess
 import sys
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, ClassVar
 
 import pytest
 from qdash.common.plugins import EventBus, discover_plugins, get_plugin
@@ -12,7 +13,7 @@ from qdash.common.plugins import EventBus, discover_plugins, get_plugin
 import qdash_slack.hook as hook_module
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
-    ExecutionStartedEvent,
+    PluginEvent,
     TaskCompletedEvent,
     TaskFailedEvent,
 )
@@ -98,7 +99,11 @@ def test_events_the_hook_does_not_subscribe_to_never_reach_it(
     monkeypatch.setenv("QDASH_SLACK_WEBHOOK_URL", WEBHOOK)
     monkeypatch.setenv("QDASH_SLACK_EVENTS", "*")
 
-    EventBus().emit(ExecutionStartedEvent(execution_id="e1"))
+    @dataclass(frozen=True, kw_only=True)
+    class LabEvent(PluginEvent):
+        event_type: ClassVar[str] = "lab.fridge_warmed"
+
+    EventBus().emit(LabEvent(chip_id="64Q"))
 
     assert built_hooks == []
     assert posted == []
@@ -153,10 +158,15 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "version": "0.1.0",
             "sdk_api_version": PLUGIN_SDK_API_VERSION,
             "origin": slack[0]["origin"],
+            "enabled": True,
             "backends": [],
             "tasks": [],
             "schedulers": [],
             "hooks": ["slack-events"],
+            "before_hooks": [],
+            "routes": [],
+            "agent_tools": [],
+            "exporters": [],
         }
     ]
     assert "qdash-slack" in slack[0]["origin"]

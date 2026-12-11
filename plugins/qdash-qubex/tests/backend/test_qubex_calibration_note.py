@@ -11,9 +11,8 @@ from qdash_qubex.backend import QubexBackend
 def test_update_note_keeps_base_and_transition_labels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    backend = QubexBackend({})
-    repository = MagicMock()
-    backend._calibration_note_repo = repository
+    store = MagicMock()
+    backend = QubexBackend({}, calibration_note_store=store)
     monkeypatch.setattr(
         backend,
         "get_note",
@@ -46,7 +45,7 @@ def test_update_note_keeps_base_and_transition_labels(
         qid="0",
     )
 
-    saved = repository.merge_note_fields.call_args.kwargs["calib_note"]
+    saved = store.merge_master_note.call_args.kwargs["note"]
     assert saved == {
         "rabi_params": {
             "Q00": {"r2": 0.9},

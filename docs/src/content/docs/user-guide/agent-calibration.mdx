@@ -39,14 +39,14 @@ summary, and available evidence links. The thread uses **agent**, **calibration*
 then follow its intervention link to record the expert's decision. Forum replies do not
 answer the intervention or resume the agent.
 
-Open the intervention link from the agent or configured [Slack notifications](/user-guide/setup/#notify-experts-of-agent-interventions-in-slack).
+Open the intervention link from the agent or from [Slack notifications](/user-guide/setup/#notify-experts-of-agent-interventions-in-slack), when configured.
 Review the attempts and evidence, enter **Guidance**, then choose **Reactivate session** or
 **Stop session**. Guidance does not expand the approved scope.
 
 No new step starts while paused; an already dispatched measurement may finish. Expired,
 exhausted, or stopped sessions cannot reactivate. An unknown measurement-start outcome must be
 investigated; the session can only be stopped. Slack links open QDash; replies in Slack do not
-answer the intervention.
+answer the intervention, and a Slack message that fails to send is not retried.
 
 Forum threads are created even without Slack. If creation fails, QDash retries automatically
 without changing the session's state. If every Forum category is archived, restore a category so

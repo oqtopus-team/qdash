@@ -116,7 +116,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+        "qdash_qubex.config.params_updater._workflow_settings",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {
@@ -168,7 +168,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
         context.backend, "create_params_updater", lambda _chip_id=None: FakeUpdater()
     )
     monkeypatch.setattr(
-        "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+        "qdash_qubex.config.params_updater._workflow_settings",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

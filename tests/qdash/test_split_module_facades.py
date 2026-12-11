@@ -53,7 +53,7 @@ _FACADE_NAMES: dict[str, tuple[str, ...]] = {
         "step_tasks",
         "validate_step_chain",
     ),
-    "qdash.analysis.spectroscopy.estimate_resonator_frequency": (
+    "qdash_qubex.analysis.spectroscopy.estimate_resonator_frequency": (
         "MARKER_COLORS",
         "MIN_BARE_SHIFT_X_SPAN",
         "ComposeResonancesConfig",

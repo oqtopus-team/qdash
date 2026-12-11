@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from qdash.analysis.spectroscopy import (
+from qdash.plugin_sdk import run_logger
+from qdash_qubex.analysis.spectroscopy import (
     QubitFrequencyWindowResult,
     ResonatorQubitMappingResult,
     detect_telegraph_columns,
     estimate_qubit_frequency_window,
 )
-from qdash.plugin_sdk import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

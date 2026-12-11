@@ -28,13 +28,10 @@ from qdash.api.schemas.agent_session import (
     SubmitAgentActionRequest,
 )
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.agent_intervention import (
-    AgentInterventionService,
-    AgentInterventionSlackNotifier,
-)
+from qdash.api.services import agent_plugin_events
+from qdash.api.services.agent_intervention import AgentInterventionService
 from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
-from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentInterventionDecision,
@@ -52,6 +49,7 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import AgentInterventionEvent, PluginEvent
 
 if TYPE_CHECKING:
     from qdash.api.services.flow import FlowService
@@ -63,15 +61,6 @@ TASK = "CheckQubitSpectroscopy"
 
 class Crash(RuntimeError):
     """Stands for the API process dying at an injected point."""
-
-
-class FakeSlack:
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
-        self.calls.append({"channel": channel, **kwargs})
-        return {"channel": channel, "ts": f"{len(self.calls)}.000"}
 
 
 class FakeFlowService:
@@ -94,12 +83,19 @@ class FakeFlowService:
 
 
 @pytest.fixture
-def slack() -> FakeSlack:
-    return FakeSlack()
+def emitted(monkeypatch: pytest.MonkeyPatch) -> list[PluginEvent]:
+    """Every ``agent.intervention`` and ``agent.session`` event, in emission order."""
+    events: list[PluginEvent] = []
+
+    def record(event: PluginEvent) -> None:
+        events.append(event)
+
+    monkeypatch.setattr(agent_plugin_events, "emit_event", record)
+    return events
 
 
 @pytest.fixture
-def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
+def interventions(init_db, emitted: list[PluginEvent]) -> AgentInterventionService:
     ChipDocument(
         project_id=PROJECT,
         chip_id="chip-001",
@@ -118,15 +114,7 @@ def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
     ProjectDocument(
         project_id=PROJECT, name="Lab A", owner_user_id="u-1", owner_username="tester"
     ).insert()
-    settings = get_settings().model_copy(
-        update={
-            "slack_bot_token": "xoxb-test",
-            "slack_agent_notification": True,
-            "slack_agent_channel_id": "C-agent",
-        }
-    )
-    notifier = AgentInterventionSlackNotifier(settings=settings, client=slack)
-    return AgentInterventionService(notifier=notifier)
+    return AgentInterventionService()
 
 
 @pytest.fixture
@@ -372,10 +360,10 @@ async def test_crash_after_the_pause_keeps_every_gate_closed_and_a_retry_recover
     assert _state(session_id).action_count == budget_before
 
 
-def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashed(
+def test_the_sweep_writes_and_announces_a_pause_whose_request_crashed(
     sessions: AgentSessionService,
     interventions: AgentInterventionService,
-    slack: FakeSlack,
+    emitted: list[PluginEvent],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session_id = _session(sessions)
@@ -384,7 +372,9 @@ def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashe
         with pytest.raises(Crash):
             _pause(interventions, session_id)
 
-    interventions.retry_due_notifications()
+    assert not [e for e in emitted if isinstance(e, AgentInterventionEvent)]
+    interventions.materialize_pending_pauses()
+    interventions.materialize_pending_pauses()
 
     paused = _state(session_id)
     assert paused.pending_intervention is None
@@ -392,8 +382,11 @@ def test_the_notification_sweep_writes_and_notifies_a_pause_whose_request_crashe
         {"intervention_id": paused.active_intervention_id}
     ).run()
     assert record is not None
-    assert record.notification.status.value == "sent"
-    assert len(slack.calls) == 1
+    # Announced once, by the write that inserted the record, however often the sweep runs.
+    announced = [e for e in emitted if isinstance(e, AgentInterventionEvent)]
+    assert [(e.action, e.intervention_id) for e in announced] == [
+        ("opened", record.intervention_id)
+    ]
 
 
 def test_crash_after_the_record_is_written_keeps_the_pause_and_never_duplicates(

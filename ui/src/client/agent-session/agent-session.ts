@@ -82,8 +82,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
 /**
  * Create a bounded authorization scope for a user-operated local agent.
  *
- * The new session's Slack start message, when agent notifications are on, is sent after
- * the response; the notification sweeper retries it.
+ * The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
  * @summary Create an agent session
  */
 export const createAgentSession = (
@@ -404,7 +403,7 @@ export const useEvaluateAgentCandidateGate = <TError = HTTPValidationError,
  * Authorize and audit an action proposal without executing it.
  *
  * An authorized ``request_human`` also records an intervention, pauses the session on it,
- * and queues its Slack message and its Forum thread.
+ * announces it to plugin hooks, and queues its Forum thread.
  * @summary Submit an agent action
  */
 export const submitAgentAction = (
@@ -1305,8 +1304,8 @@ export const useExecuteAgentAction = <TError = HTTPValidationError,
     /**
  * Record that the agent needs a person and pause the session if it is active.
  *
- * The record is saved before any Slack message or Forum thread is attempted, and it is
- * saved even when the session has no actions left or has expired.
+ * The record is saved before it is announced to plugin hooks or its Forum thread is
+ * attempted, and it is saved even when the session has no actions left or has expired.
  * @summary Record an agent intervention
  */
 export const createAgentIntervention = (
@@ -1766,70 +1765,6 @@ export const useRecordAgentResumeOutcome = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getRecordAgentResumeOutcomeMutationOptions(options), queryClient);
-    }
-    /**
- * Try once more to send an unsent Slack message; a sent message is never posted again.
- * @summary Retry an agent intervention Slack message
- */
-export const retryAgentInterventionNotification = (
-    sessionId: string,
-    interventionId: string,
- options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
-) => {
-
-
-      return customInstance<AgentInterventionResponse>(
-      {url: `/agent-sessions/${sessionId}/interventions/${interventionId}/notification/retry`, method: 'POST', signal
-    },
-      options);
-    }
-
-
-
-
-export const getRetryAgentInterventionNotificationMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryAgentInterventionNotification>>, TError,{sessionId: string;interventionId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof retryAgentInterventionNotification>>, TError,{sessionId: string;interventionId: string}, TContext> => {
-
-const mutationKey = ['retryAgentInterventionNotification'];
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryAgentInterventionNotification>>, {sessionId: string;interventionId: string}> = (props) => {
-          const {sessionId,interventionId} = props ?? {};
-
-          return  retryAgentInterventionNotification(sessionId,interventionId,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type RetryAgentInterventionNotificationMutationResult = NonNullable<Awaited<ReturnType<typeof retryAgentInterventionNotification>>>
-
-    export type RetryAgentInterventionNotificationMutationError = HTTPValidationError
-
-    /**
- * @summary Retry an agent intervention Slack message
- */
-export const useRetryAgentInterventionNotification = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryAgentInterventionNotification>>, TError,{sessionId: string;interventionId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof retryAgentInterventionNotification>>,
-        TError,
-        {sessionId: string;interventionId: string},
-        TContext
-      > => {
-      return useMutation(getRetryAgentInterventionNotificationMutationOptions(options), queryClient);
     }
     /**
  * Append the agent's reading of a result and its next step to the session's audit.

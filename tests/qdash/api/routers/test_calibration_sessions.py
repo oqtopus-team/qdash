@@ -1306,8 +1306,7 @@ class TestAgentAdmission:
         ]
         assert self._operational_refusals(test_client, raw.session_id) == [409] * 4
         assert not pass_execution_gate("lab-a", raw.session_id)
-        rejected = _agent_doc(raw.session_id)
-        assert rejected.end_notification is not None
+        assert _agent_doc(raw.session_id).status.value == "cancelled"
         assert _session_doc(session_id).admitted_reservation_ids == []
 
     def test_crash_after_the_winning_finalize_is_admitted_on_the_next_load(self, test_client, lab):

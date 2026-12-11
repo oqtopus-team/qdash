@@ -2,7 +2,7 @@
 
 import pytest
 
-from qdash.common.wiring_resources import mux_module_resources
+from qdash.plugin_sdk import mux_module_resources
 
 
 @pytest.mark.parametrize(

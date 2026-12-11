@@ -7,12 +7,6 @@
  */
 
 /**
- * Backend of the new system; taken from the source system when one is given
+ * Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
  */
-export type ChipConfigOptionsBackend = typeof ChipConfigOptionsBackend[keyof typeof ChipConfigOptionsBackend] | null;
-
-
-export const ChipConfigOptionsBackend = {
-  quel1: 'quel1',
-  quel3: 'quel3',
-} as const;
+export type ChipConfigOptionsBackend = string | null;

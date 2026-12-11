@@ -3343,7 +3343,7 @@ qubex = [
     { name = "qdash-qubex-emulator" },
 ]
 slack = [
-    { name = "qdash-slack" },
+    { name = "qdash-slack", extra = ["bot"] },
 ]
 
 [package.dev-dependencies]
@@ -3381,7 +3381,7 @@ requires-dist = [
     { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
     { name = "qdash-sdk", editable = "sdks/python" },
-    { name = "qdash-slack", marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
+    { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
 provides-extras = ["qubex", "slack"]
@@ -3443,7 +3443,6 @@ dependencies = [
     { name = "ruff" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "slack-sdk" },
     { name = "typing-extensions" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -3455,6 +3454,9 @@ otel = [
 qubex = [
     { name = "qdash-qubex" },
     { name = "qdash-qubex-emulator" },
+]
+slack = [
+    { name = "qdash-slack", extra = ["bot"] },
 ]
 
 [package.metadata]
@@ -3485,15 +3487,15 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
     { name = "reportlab", specifier = ">=4.4.1" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "ruff", specifier = "==0.15.14" },
     { name = "scipy" },
-    { name = "slack-sdk", specifier = "==3.41.0" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
     { name = "uvicorn", extras = ["standard"] },
 ]
-provides-extras = ["otel", "qubex"]
+provides-extras = ["otel", "qubex", "slack"]
 
 [[package]]
 name = "qdash-client"
@@ -3559,10 +3561,15 @@ version = "0.1.0"
 source = { editable = "plugins/qdash-qubex" }
 dependencies = [
     { name = "filelock" },
+    { name = "numpy" },
     { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pint", version = "0.26.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "plotly" },
+    { name = "pyyaml" },
     { name = "qdash-plugin-sdk" },
     { name = "ruamel-yaml" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
 ]
 
@@ -3574,10 +3581,14 @@ backend = [
 [package.metadata]
 requires-dist = [
     { name = "filelock", specifier = ">=3.17.0" },
+    { name = "numpy", specifier = ">=1.26.0" },
     { name = "pint", specifier = ">=0.24" },
+    { name = "plotly", specifier = ">=5.18.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
     { name = "qubex", extras = ["backend"], marker = "extra == 'backend'", git = "https://github.com/amachino/qubex.git?branch=develop" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
+    { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
 provides-extras = ["backend"]
@@ -3688,6 +3699,9 @@ qubex = [
     { name = "qdash-qubex", extra = ["backend"] },
     { name = "qdash-qubex-emulator" },
 ]
+slack = [
+    { name = "qdash-slack", extra = ["bot"] },
+]
 
 [package.metadata]
 requires-dist = [
@@ -3706,11 +3720,12 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
     { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
-provides-extras = ["qubex"]
+provides-extras = ["qubex", "slack"]
 
 [[package]]
 name = "qdldl"

@@ -102,15 +102,31 @@ def test_database_only_backend_serves_the_config_path_mount(monkeypatch, tmp_pat
     assert FileService()._base_path == tmp_path.resolve()
 
 
-def test_database_only_backend_falls_back_to_the_repo_local_mount(monkeypatch) -> None:
+def test_database_only_backend_falls_back_to_an_installed_backend_tree(
+    monkeypatch, tmp_path: Path
+) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
     monkeypatch.delenv("CONFIG_PATH", raising=False)
-    monkeypatch.chdir(Path(__file__).parents[4])
-    monkeypatch.setattr(
-        "qdash.api.services.file_service._MOUNTED_CONFIG_TREE", Path("/missing/qubex-config")
+    register_backend_manifest(
+        BackendManifest(
+            name="other_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: tmp_path),)
+        )
     )
+    try:
+        assert FileService()._base_path == tmp_path
+    finally:
+        clear_backend_manifest_cache()
 
-    assert FileService()._base_path == (Path.cwd() / "config/qubex-config").resolve()
+
+def test_database_only_backend_without_any_tree_serves_no_qdash_config(monkeypatch) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.delenv("CONFIG_PATH", raising=False)
+    monkeypatch.setattr("qdash.api.services.file_service.list_registered_backend_manifests", dict)
+
+    base = FileService()._base_path
+
+    assert base.name == "backend-config"
+    assert not base.exists()
 
 
 def test_defaults_to_the_tree_a_custom_backend_manifest_resolves(
@@ -119,7 +135,9 @@ def test_defaults_to_the_tree_a_custom_backend_manifest_resolves(
     monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
     monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "ignored"))
     register_backend_manifest(
-        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: tmp_path))
+        BackendManifest(
+            name="my_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: tmp_path),)
+        )
     )
     try:
         assert FileService()._base_path == tmp_path

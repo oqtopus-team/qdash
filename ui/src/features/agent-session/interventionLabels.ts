@@ -1,6 +1,9 @@
 import type { AgentInterventionResponse } from "@/schemas";
 
-/** Reason labels; keep in sync with REASON_LABELS in src/qdash/api/services/agent_intervention/slack.py. */
+/**
+ * Reason labels; keep in sync with REASON_LABELS in
+ * src/qdash/api/services/agent_intervention/labels.py and plugins/qdash-slack.
+ */
 const REASON_LABELS: Record<string, string> = {
   unknown_outcome: "Unknown outcome",
   recovery_exhausted: "Recovery exhausted",
@@ -11,8 +14,8 @@ const REASON_LABELS: Record<string, string> = {
 };
 
 /**
- * Intervention status labels and badge colors. The Slack message uses the same labels
- * (STATUS_STYLES in src/qdash/api/services/agent_intervention/slack.py).
+ * Intervention status labels and badge colors. The qdash-slack plugin's messages use the same
+ * labels (INTERVENTION_STATUS_LABELS in plugins/qdash-slack/src/qdash_slack/formatter.py).
  */
 const STATUS_STYLES: Record<string, { label: string; badge: string }> = {
   open: { label: "Waiting for an expert", badge: "badge-warning" },
@@ -21,14 +24,6 @@ const STATUS_STYLES: Record<string, { label: string; badge: string }> = {
   resumed: { label: "Resumed", badge: "badge-success" },
   stopped: { label: "Stopped", badge: "badge-neutral" },
   discarded: { label: "Discarded", badge: "badge-ghost" },
-};
-
-const NOTIFICATION_STYLES: Record<string, { label: string; badge: string }> = {
-  disabled: { label: "Slack not configured", badge: "badge-ghost" },
-  pending: { label: "Slack pending", badge: "badge-warning" },
-  sending: { label: "Slack sending", badge: "badge-info" },
-  sent: { label: "Slack sent", badge: "badge-success" },
-  failed: { label: "Slack failed", badge: "badge-error" },
 };
 
 const SESSION_LABELS: Record<string, string> = {
@@ -47,15 +42,11 @@ export function interventionStatusStyle(status: string): { label: string; badge:
   return STATUS_STYLES[status] ?? { label: status.replace(/_/g, " "), badge: "badge-ghost" };
 }
 
-export function notificationStyle(status: string): { label: string; badge: string } {
-  return NOTIFICATION_STYLES[status] ?? { label: status, badge: "badge-ghost" };
-}
-
 export function sessionStatusLabel(status: string): string {
   return SESSION_LABELS[status] ?? status.replace(/_/g, " ");
 }
 
-/** The intervention page path, with the project selected so a Slack link opens the right one. */
+/** The intervention page path, with the project selected so a shared link opens the right one. */
 export function interventionHref(intervention: AgentInterventionResponse): string {
   return `${intervention.page_path}?project=${encodeURIComponent(intervention.project_id)}`;
 }

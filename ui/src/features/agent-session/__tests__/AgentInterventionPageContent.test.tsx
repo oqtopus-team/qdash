@@ -66,13 +66,6 @@ const BASE = {
   pauses_session: true,
   status: "open",
   response: null,
-  notification: {
-    status: "sent",
-    attempts: 1,
-    last_error: "",
-    sent_at: "2026-11-21T01:00:00Z",
-    last_reply_error: "",
-  },
   events: [{ at: "2026-11-21T01:00:00Z", actor: "agent-user", kind: "created", detail: "" }],
   created_at: "2026-11-21T01:00:00Z",
   updated_at: "2026-11-21T01:00:00Z",
@@ -145,9 +138,6 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
         },
       };
     }
-    if (config.url?.endsWith("/notification/retry")) {
-      current = { ...current, notification: { ...BASE.notification, status: "sent", attempts: 2 } };
-    }
   }
   return { data: current, status: 200, statusText: "OK", headers: {}, config };
 };
@@ -206,7 +196,7 @@ describe("AgentInterventionPageContent", () => {
     );
     // The agent's own words are labelled as reported; the links as checked by QDash.
     expect(screen.getByText(/Outcome and reason are as the agent reported them/)).toBeTruthy();
-    expect(screen.getByText("Slack sent")).toBeTruthy();
+    expect(screen.queryByText(/Slack/)).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
@@ -263,27 +253,6 @@ describe("AgentInterventionPageContent", () => {
     setup();
     expect(await screen.findByText(/An editor of this project can answer/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Authorize resume" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Retry Slack" })).toBeNull();
-  });
-
-  it("shows a failed Slack delivery and retries it for an editor", async () => {
-    current = {
-      ...BASE,
-      notification: {
-        ...BASE.notification,
-        status: "failed",
-        attempts: 6,
-        last_error: "ConnectionError",
-      },
-    };
-    setup();
-    expect(await screen.findByText("Slack failed")).toBeTruthy();
-    expect(screen.getByText(/ConnectionError/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Retry Slack" }));
-    await waitFor(() =>
-      expect(posts[0]?.url).toBe("/agent-sessions/ses-1/interventions/int-1/notification/retry"),
-    );
-    expect(await screen.findByText("Slack sent")).toBeTruthy();
   });
 });
 
@@ -303,7 +272,7 @@ describe("AgentInterventionPageContent project link", () => {
   });
 
   it("waits for the linked project before loading, then asks only that project", async () => {
-    // The browser still has another project selected when the Slack link opens.
+    // The browser still has another project selected when the shared link opens.
     openLink("lab-a");
     project = { projectId: "lab-b", projects: PROJECTS, loading: false };
     const { rerender } = setup();

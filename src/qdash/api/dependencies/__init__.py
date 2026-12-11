@@ -33,7 +33,7 @@ from qdash.api.services.agent_investigation_service import AgentInvestigationSer
 from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.calibration_service import CalibrationService
-from qdash.api.services.chip import ChipConfigScaffolder, ChipService
+from qdash.api.services.chip import ChipConfigSetup, ChipService
 from qdash.api.services.config_service import ConfigService
 from qdash.api.services.cooldown_service import CooldownService
 from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEventService
@@ -56,7 +56,6 @@ from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
 from qdash.api.services.seed_import_service import SeedImportService
-from qdash.api.services.slack_notification_service import SlackNotificationService
 from qdash.api.services.source_access_service import SourceAccessService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
@@ -155,13 +154,13 @@ def get_task_result_repository() -> MongoTaskResultHistoryRepository:
     return MongoTaskResultHistoryRepository()
 
 
-def get_chip_config_scaffolder() -> ChipConfigScaffolder:
-    """Get the writer of new chips' Qubex configuration directories.
+def get_chip_config_setup() -> ChipConfigSetup:
+    """Get the service that creates new chips' configuration directories.
 
     Not cached: the configuration tree is resolved per request, so a mount
     that appears after startup is picked up.
     """
-    return ChipConfigScaffolder()
+    return ChipConfigSetup()
 
 
 @cached_dependency_provider
@@ -419,16 +418,7 @@ def get_provenance_service() -> ProvenanceService:
 @cached_dependency_provider
 def get_forum_service() -> ForumService:
     """Get the forum service instance."""
-    return ForumService(
-        notification_service=get_notification_service(),
-        slack_notification_service=get_slack_notification_service(),
-    )
-
-
-@cached_dependency_provider
-def get_slack_notification_service() -> SlackNotificationService:
-    """Get the Slack notification service instance."""
-    return SlackNotificationService()
+    return ForumService(notification_service=get_notification_service())
 
 
 @cached_dependency_provider

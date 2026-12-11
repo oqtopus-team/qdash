@@ -8,11 +8,14 @@
 
 /**
  * Source of seed parameters.
+ *
+ * ``backend_params`` reads the chip's parameter files in the deployment backend's
+ * configuration tree; ``manual`` takes the values in the request.
  */
 export type SeedImportSource = typeof SeedImportSource[keyof typeof SeedImportSource];
 
 
 export const SeedImportSource = {
-  qubex_params: 'qubex_params',
+  backend_params: 'backend_params',
   manual: 'manual',
 } as const;

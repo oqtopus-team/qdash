@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 
-from qdash.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
+from qdash_qubex.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash_qubex.tasks.cw.check_qubit_frequency_window import (
     CheckQubitFrequencyWindow,
 )

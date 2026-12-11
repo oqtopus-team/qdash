@@ -344,7 +344,6 @@ def _intervention_opened_event(item: AgentInterventionRecord) -> AgentAuditEvent
             "session_status_at_open": item.session_status_at_open.value,
             "plan_hash": item.plan_hash or None,
             "stopped_node_id": item.checkpoint.stopped_node_id if item.checkpoint else None,
-            "notification_status": item.notification.status.value,
         },
     )
 

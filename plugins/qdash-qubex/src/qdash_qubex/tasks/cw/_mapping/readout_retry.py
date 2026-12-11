@@ -4,7 +4,7 @@ CheckResonatorSpectroscopy can store an optimal readout power a few dB too high.
 The candidate column read out at that power then shows broadband noise for every
 qubit driven, so a healthy qubit comes out ambiguous or the column is flagged as
 telegraph noise. The candidate columns that qualify (see
-:func:`~qdash.analysis.spectroscopy.readout_retry_columns`) are re-measured once
+:func:`~qdash_qubex.analysis.spectroscopy.readout_retry_columns`) are re-measured once
 at a lower readout power, only for those columns, and the retried mapping is
 kept only when it strictly increases the publishable qubits without losing any.
 """
@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 
-from qdash.analysis.spectroscopy import (
+from qdash.plugin_sdk import run_logger
+from qdash_qubex.analysis.spectroscopy import (
     MultiPowerMappingResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
@@ -29,7 +30,6 @@ from qdash.analysis.spectroscopy import (
     replace_candidates,
     solve_resonator_qubit_mapping_multi_power,
 )
-from qdash.plugin_sdk import run_logger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

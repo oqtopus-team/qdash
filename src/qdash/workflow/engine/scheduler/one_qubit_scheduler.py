@@ -56,13 +56,13 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.manual_rounds import channel_box_type
 from qdash.common.mux_mapping import (
     MuxMapping,
     MuxMappingError,
     canonical_qid,
     normalize_qid,
 )
+from qdash.plugin_sdk import channel_box_type
 from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit_grouping import (
     build_box_b_module_map,

@@ -21,7 +21,7 @@ from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services import calibration_pipeline_service, source_access_service
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
 from qdash.api.services.catalog_task_run import run_catalog_task
-from qdash.api.services.chip import ChipConfigScaffolder
+from qdash.api.services.chip import ChipConfigSetup
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.common.mux_mapping import MuxMapping
@@ -57,13 +57,13 @@ def _files(root: Path) -> set[Path]:
     return {path for path in root.rglob("*") if path.is_file()}
 
 
-def test_chip_scaffold_is_skipped_even_with_a_mounted_tree(config_tree: Path) -> None:
-    scaffolder = ChipConfigScaffolder(config_base=config_tree)
+def test_chip_setup_is_skipped_even_with_a_mounted_tree(config_tree: Path) -> None:
+    config_setup = ChipConfigSetup(config_base=config_tree)
 
-    result = scaffolder.scaffold(chip_id="lab_chip", n_qubits=16)
+    result = config_setup.create(chip_id="lab_chip", n_qubits=16)
 
-    assert not scaffolder.available
-    assert scaffolder.list_sources() == []
+    assert not config_setup.available
+    assert config_setup.list_sources() == []
     assert result.status == "skipped"
     assert BACKEND in result.message
     assert not (config_tree / "lab_chip").exists()
@@ -74,7 +74,7 @@ def test_file_seed_import_is_refused_but_manual_import_works(init_db, config_tre
 
     with pytest.raises(ValueError, match="no parameter files"):
         service.import_seeds(
-            SeedImportRequest(chip_id="chip-1", source=SeedImportSource.QUBEX_PARAMS),
+            SeedImportRequest(chip_id="chip-1", source=SeedImportSource.BACKEND_PARAMS),
             "project",
             "tester",
         )

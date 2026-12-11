@@ -2,7 +2,8 @@ import pytest
 from pydantic import ValidationError
 
 from qdash.api.schemas.reanalysis import ReanalyzeResonatorSpectroscopyParams
-from qdash.api.services.reanalysis import ReanalysisService
+from qdash.plugin_sdk import ReanalysisRequest
+from qdash_qubex.reanalysis.resonator_assignment import pick_resonator_assignment_order
 
 
 def test_resonator_assignment_order_accepts_each_mux_offset_once() -> None:
@@ -30,9 +31,13 @@ def test_resonator_assignment_order_openapi_constraints() -> None:
 def test_reanalysis_reads_legacy_named_assignment_pattern() -> None:
     params = ReanalyzeResonatorSpectroscopyParams()
 
-    assignment_order = ReanalysisService._pick_resonator_assignment_order(
-        params,
-        {"resonator_assignment_pattern": {"value": "16q", "value_type": "str"}},
+    assignment_order = pick_resonator_assignment_order(
+        ReanalysisRequest(
+            qid="0",
+            figure=None,
+            run_parameters={"resonator_assignment_pattern": {"value": "16q", "value_type": "str"}},
+            overrides=params.model_dump(),
+        )
     )
 
     assert assignment_order == [0, 3, 1, 2]

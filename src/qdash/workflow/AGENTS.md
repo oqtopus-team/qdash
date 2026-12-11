@@ -9,7 +9,7 @@ the engine.
 
 ## Calibration tasks
 
-- The API serves task metadata from a generated manifest:
+- The API serves task metadata from the catalogs the plugins ship:
   `scripts/generate_task_catalog.py` parses the task packages of the workspace plugins
   (`plugins/qdash-qubex/src/qdash_qubex/tasks/`, `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/tasks/`) with `ast`, without importing them,
   through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
@@ -18,8 +18,9 @@ the engine.
 - Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
   `calibtasks/extensions.py`; keep its override and naming rules in step with
   `src/qdash/api/lib/task_catalog/overlay.py`.
-- Run `task generate-task-catalog` after editing declarations and review
-  `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
+- Run `task generate-task-catalog` after editing declarations and review the plugins'
+  `task_catalog.json` files, such as `plugins/qdash-qubex/src/qdash_qubex/task_catalog.json`;
+  a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
   `qdash.plugin_sdk` and the `ParameterDef` registry in
   `plugins/qdash-qubex/src/qdash_qubex/tasks/params.py`; do not repeat a parameter's unit, type, or description.
@@ -39,8 +40,8 @@ the engine.
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`
   `BackendSpec`; `qubex` and `qubex_emulator` come from their workspace plugins. A backend that borrows
-  another backend's tasks does it in an `on_tasks_loaded(backend)` hook of its own task module,
-  never in `calibtasks/loader.py`.
+  another backend's tasks sets `inherits_tasks_from` on its manifest, and the loader routes them
+  without naming either backend; never name a backend in `calibtasks/loader.py`.
 
 ## Tests
 

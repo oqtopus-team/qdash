@@ -1,12 +1,12 @@
 """Build the task catalog from task sources.
 
-``scripts/generate_task_catalog.py`` writes the catalog of the built-in sources, the backend
-directories of ``src/qdash/workflow/calibtasks/`` and the bundled task packages of the default
-workspace plugins (``plugins.bundled_task_modules``), to ``builtin_task_catalog.json`` (see
-``manifest``). The catalog is a JSON object
-``{"version": 1, "backends": {<backend>: [<task>, ...]}}`` where each task is a ``TaskInfo`` dump without the runtime-only ``category`` and
-``enabled`` fields, sorted by name. ``render_task_catalog`` serializes it with
-sorted keys, so the same sources always produce the same bytes.
+``scripts/generate_task_catalog.py`` builds the catalog of the bundled task packages of the
+installed plugins (``plugins.bundled_task_modules``) and writes each backend's tasks to the
+catalog file its plugin ships (see ``manifest``). A catalog is a JSON object
+``{"version": 1, "backends": {<backend>: [<task>, ...]}}`` where each task is a ``TaskInfo``
+dump without the runtime-only ``category`` and ``enabled`` fields, sorted by name.
+``render_task_catalog`` serializes it with sorted keys, so the same sources always produce
+the same bytes.
 """
 
 from __future__ import annotations

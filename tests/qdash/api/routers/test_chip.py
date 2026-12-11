@@ -2,7 +2,6 @@
 
 import logging
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -60,20 +59,17 @@ def test_project(init_db):
 @pytest.fixture(autouse=True)
 def config_tree(tmp_path):
     """Point chip creation at a temporary Qubex configuration tree."""
-    from qdash.api.dependencies import get_chip_config_scaffolder
+    from qdash.api.dependencies import get_chip_config_setup
     from qdash.api.main import app
-    from qdash.api.services.chip import ChipConfigScaffolder
+    from qdash.api.services.chip import ChipConfigSetup
 
     root = tmp_path / "qubex-config"
     wiring = root / "64Qv3" / "config" / "wiring.yaml"
     wiring.parent.mkdir(parents=True)
     wiring.write_text(yaml.safe_dump({"64Qv3": [{"mux": 0, "ctrl": ["S1R-7"]}]}))
-    templates = Path(__file__).resolve().parents[4] / "config" / "domain" / "qubex-params"
-    app.dependency_overrides[get_chip_config_scaffolder] = lambda: ChipConfigScaffolder(
-        config_base=root, templates_dir=templates
-    )
+    app.dependency_overrides[get_chip_config_setup] = lambda: ChipConfigSetup(config_base=root)
     yield root
-    app.dependency_overrides.pop(get_chip_config_scaffolder, None)
+    app.dependency_overrides.pop(get_chip_config_setup, None)
 
 
 @pytest.fixture
@@ -96,9 +92,9 @@ class TestChipRouter:
     def test_rejects_unsafe_chip_ids_before_creation(
         self, test_client, test_project, auth_headers, monkeypatch, chip_id, create_config, mounted
     ):
-        from qdash.api.services.chip import ChipConfigScaffolder
+        from qdash.api.services.chip import ChipConfigSetup
 
-        monkeypatch.setattr(ChipConfigScaffolder, "available", property(lambda self: mounted))
+        monkeypatch.setattr(ChipConfigSetup, "available", property(lambda self: mounted))
         response = test_client.post(
             "/chips",
             headers=auth_headers,
@@ -463,6 +459,31 @@ class TestChipRouter:
         assert data["available"] is True
         assert [source["system_id"] for source in data["sources"]] == ["64Qv3"]
 
+    def test_list_chip_config_sources_lists_the_controller_backends(
+        self, test_client, test_project, auth_headers, monkeypatch
+    ):
+        """The UI offers the controller backends the deployment backend's spec lists."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+        data = test_client.get("/chips/config-sources", headers=auth_headers).json()
+
+        assert data["controller_backends"] == ["quel1", "quel3"]
+        assert data["default_controller_backend"] == "quel1"
+
+    def test_create_chip_rejects_an_unknown_controller_backend(
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch
+    ):
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+        response = test_client.post(
+            "/chips",
+            headers=auth_headers,
+            json={"chip_id": "new-chip", "size": 64, "config": {"backend": "quel9"}},
+        )
+
+        assert response.status_code == 400
+        assert "no controller backend 'quel9'" in response.json()["detail"]
+        assert not (config_tree / "new-chip").exists()
+        assert ChipDocument.find_one({"chip_id": "new-chip"}).run() is None
+
     def test_list_chip_config_sources_offers_no_preset_on_hardware_backend(
         self, test_client, test_project, auth_headers, monkeypatch
     ):
@@ -598,12 +619,12 @@ class TestChipRouter:
         self, test_client, test_project, auth_headers, monkeypatch, tmp_path
     ):
         """An emulator chip is never created without its configuration."""
-        from qdash.api.dependencies import get_chip_config_scaffolder
+        from qdash.api.dependencies import get_chip_config_setup
         from qdash.api.main import app
-        from qdash.api.services.chip import ChipConfigScaffolder
+        from qdash.api.services.chip import ChipConfigSetup
 
         monkeypatch.setenv("DEFAULT_BACKEND", "qubex_emulator")
-        app.dependency_overrides[get_chip_config_scaffolder] = lambda: ChipConfigScaffolder(
+        app.dependency_overrides[get_chip_config_setup] = lambda: ChipConfigSetup(
             config_base=tmp_path / "missing"
         )
         try:
@@ -622,10 +643,10 @@ class TestChipRouter:
                 },
             )
         finally:
-            app.dependency_overrides.pop(get_chip_config_scaffolder, None)
+            app.dependency_overrides.pop(get_chip_config_setup, None)
 
         assert response.status_code == 400
-        assert "No Qubex configuration tree is mounted" in response.json()["detail"]
+        assert "No Qubex emulator configuration tree is mounted" in response.json()["detail"]
         assert ChipDocument.find_one({"chip_id": "emu-16q"}).run() is None
 
     @pytest.mark.parametrize(
@@ -673,12 +694,12 @@ class TestChipRouter:
         )
         chip.insert()
 
-        def unexpected_scaffold(*args, **kwargs):
+        def unexpected_create(*args, **kwargs):
             pytest.fail("Duplicate chips must be rejected before filesystem work")
 
         monkeypatch.setattr(
-            "qdash.api.services.chip.config_scaffold.ChipConfigScaffolder.scaffold",
-            unexpected_scaffold,
+            "qdash.api.services.chip.config_setup.ChipConfigSetup.create",
+            unexpected_create,
         )
 
         response = test_client.post(

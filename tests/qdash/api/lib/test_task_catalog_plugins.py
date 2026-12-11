@@ -7,6 +7,7 @@ import logging
 import sys
 import textwrap
 from importlib.metadata import EntryPoint, EntryPoints
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -37,7 +38,6 @@ from qdash.plugin_sdk import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 PREFIX = "qdash_catalog_plugin_probe"
 
@@ -349,15 +349,24 @@ def test_tasks_declared_with_the_plugin_sdk_are_read_statically(plugin_env: Plug
     assert not [name for name in sys.modules if name.startswith(PREFIX)]
 
 
+def _bundled(name: str, module: str) -> BackendManifest:
+    """A manifest whose plugin ships a catalog of the task package ``module``."""
+    return BackendManifest(
+        name=name,
+        bundled_task_module=module,
+        bundled_task_catalog_resolver=lambda: Path(f"/catalogs/{name}.json"),
+    )
+
+
 def test_bundled_task_modules_come_from_backend_manifests(
     plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
 ) -> None:
     plugin_env.write(f"{PREFIX}/__init__.py")
     plugin_env.write(f"{PREFIX}/tasks/__init__.py")
     plugin_env.manifests(
-        BackendManifest(name="lab", bundled_task_module=f"{PREFIX}.tasks"),
-        BackendManifest(name="missing_lab", bundled_task_module=f"{PREFIX}_missing.tasks"),
-        BackendManifest(name="broken_lab", bundled_task_module="not a module"),
+        _bundled("lab", f"{PREFIX}.tasks"),
+        _bundled("missing_lab", f"{PREFIX}_missing.tasks"),
+        _bundled("broken_lab", "not a module"),
         BackendManifest(name="external_lab"),
     )
 
@@ -400,6 +409,6 @@ def test_bundled_task_module_is_not_parsed_again(plugin_env: PluginEnv) -> None:
         f"{PREFIX}.extra",
     ]
 
-    plugin_env.manifests(BackendManifest(name="lab", bundled_task_module=f"{PREFIX}.tasks"))
+    plugin_env.manifests(_bundled("lab", f"{PREFIX}.tasks"))
 
     assert [source.module for source in plugin_task_sources("lab")] == [f"{PREFIX}.extra"]

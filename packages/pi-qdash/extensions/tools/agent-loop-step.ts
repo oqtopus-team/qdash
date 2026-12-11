@@ -321,7 +321,7 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
     name: "qdash_request_agent_human",
     label: "QDash Request Human",
     description:
-      "Stop an autonomous QDash agent session you created and approved for a person: record an intervention with the reason, a short summary, the question for the expert, and the actions tried. QDash pauses the session (no new measurement, commit, or apply starts in it) and notifies the agent Slack channel when configured; the expert answers on the QDash intervention page. Uses no action budget.",
+      "Stop an autonomous QDash agent session you created and approved for a person: record an intervention with the reason, a short summary, the question for the expert, and the actions tried. QDash pauses the session (no new measurement, commit, or apply starts in it) and announces the intervention to its plugin hooks, such as the Slack plugin when installed; the expert answers on the QDash intervention page. Uses no action budget.",
     promptSnippet: "Pause an autonomous QDash agent session and ask an expert",
     promptGuidelines: [
       "Use qdash_request_agent_human when a result has no documented next step, recovery is exhausted or failed, the evaluation is unreliable, QDash reports an error, or the next step would leave the session's scope.",
@@ -491,7 +491,6 @@ export function registerAgentStepTools(pi: ExtensionAPI, deps: AgentLoopDependen
         `Recorded intervention ${intervention.intervention_id} (${intervention.reason}). ${paused ? "The session is paused until an expert answers in QDash." : `The session is ${intervention.session_status}; the record cannot resume it.`}`,
         `Question: ${intervention.question}`,
         `Intervention page: ${page}`,
-        `Slack: ${intervention.notification.status}`,
         auditLine,
         "Start no measurement, commit, apply, flow, or pipeline for this session now. Wait with qdash_wait_agent_intervention or tell the user; continue only after qdash_get_agent_session_context shows the expert's answer.",
       ].join("\n");

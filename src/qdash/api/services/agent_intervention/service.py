@@ -21,9 +21,10 @@ is closed from that update on.
 Several documents change for one response (the intervention and the session). The session
 update is the single atomic decision; the intervention is written before it in a
 ``responding`` state and settled after it, and a read settles a response that a crash left
-half applied. Slack delivery is recorded on the intervention after it is persisted, and a
-failed delivery is retried without affecting the pause. The intervention's Forum thread is
-tracked the same way, independently of Slack (see ``agent_intervention.forum``).
+half applied. The intervention's Forum thread is opened after it is persisted, and a failed
+attempt is retried without affecting the pause (see ``agent_intervention.forum``). Each
+transition is announced to plugin hooks as ``agent.intervention``, and a session that a
+response ends as ``agent.session`` (see ``agent_plugin_events``).
 """
 
 from __future__ import annotations
@@ -48,7 +49,6 @@ from qdash.api.services.agent_intervention.documents import (
     pause_update,
     request_human_document,
 )
-from qdash.api.services.agent_intervention.notifications import InterventionSlackDelivery
 from qdash.api.services.agent_intervention.plan import (
     intervention_request_hash,
     plan_binding,
@@ -68,28 +68,33 @@ from qdash.api.services.agent_intervention.settlement import (
     settle,
     status_after_response,
 )
-from qdash.api.services.agent_intervention.slack import AgentInterventionSlackNotifier
 from qdash.api.services.agent_intervention.validation import (
     conflict,
     invalid,
     validate_references,
 )
+from qdash.api.services.agent_plugin_events import (
+    CLOSED_ACTION,
+    OPENED_ACTION,
+    RESUME_OUTCOME_ACTION,
+    RESUMED_ACTION,
+    emit_intervention_event,
+    emit_session_event,
+)
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
     admission_refusal,
     autonomous_session_refusal,
-    end_notification_update,
     load_agent_session,
     materialize_pending_intervention,
     to_bson,
 )
-from qdash.common.utils.datetime import ensure_timezone, now
+from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
     AgentInterventionDecision,
     AgentInterventionResponseRecord,
     AgentInterventionStatus,
     AgentModelIdentity,
-    AgentNotificationStatus,
     AgentResumeOutcomeRecord,
     AgentSessionLifecycleEvent,
     AgentSessionStatus,
@@ -110,32 +115,22 @@ MAX_PAUSE_ATTEMPTS = 5
 
 
 class AgentInterventionService:
-    """Record, answer, resume, and notify agent interventions."""
+    """Record, answer, and resume agent interventions, and announce them to plugin hooks."""
 
     def __init__(
         self,
-        notifier: AgentInterventionSlackNotifier | None = None,
         *,
         intervention_repository: MongoAgentInterventionRepository | None = None,
         session_repository: MongoAgentSessionRepository | None = None,
     ) -> None:
-        """Initialize with the Slack notifier for the agent channel."""
-        self._notifier = notifier or AgentInterventionSlackNotifier()
+        """Initialize with the repositories, by default the MongoDB ones."""
         # Every intervention module this service composes reads and writes through it.
         self._interventions = intervention_repository or interventions
         self._sessions = session_repository or MongoAgentSessionRepository()
-        self._delivery = InterventionSlackDelivery(
-            self._notifier, intervention_repository=self._interventions
-        )
         # An attribute, so a test can interleave a concurrent request with the validation.
         self._validate_references: Callable[
             [AgentSessionRecord, CreateAgentInterventionRequest], None
         ] = partial(validate_references, intervention_repository=self._interventions)
-
-    @property
-    def notifier(self) -> AgentInterventionSlackNotifier:
-        """The agent channel notifier, shared with the session lifecycle messages."""
-        return self._notifier
 
     # Lookups
 
@@ -159,9 +154,19 @@ class AgentInterventionService:
         """Close the session's open and resume-authorized records after a stop request.
 
         Idempotent. A record that was being answered when the stop won is rolled back to
-        ``open`` by its response and closed by the next load (``settle``).
+        ``open`` by its response and closed by the next load (``settle``). Each record this
+        call closed is announced to plugin hooks.
         """
-        return close_for_stopped_session(session, repository=self._interventions)
+        closed = close_for_stopped_session(session, repository=self._interventions)
+        stopped_by = session.stop.stopped_by if session.stop is not None else ""
+        for intervention_id in closed:
+            emit_intervention_event(
+                reload_intervention(intervention_id, self._interventions),
+                action=CLOSED_ACTION,
+                actor=stopped_by,
+                detail=f"{stopped_by} stopped the session." if stopped_by else "",
+            )
+        return closed
 
     @staticmethod
     def page_path(doc: AgentInterventionRecord) -> str:
@@ -240,7 +245,6 @@ class AgentInterventionService:
                 body=body,
                 request_hash=request_hash,
                 pauses=True,
-                notify=self._notifier.is_enabled(),
             )
             # The pause binds the plan (first checkpoint) or records how far it got; the
             # state version filter makes the check above and this update one decision.
@@ -260,10 +264,10 @@ class AgentInterventionService:
                 fields={**self.pause_update(doc), **binding_update, "updated_at": now()},
             )
             if paused:
+                # The load writes the record from the pause and announces it.
                 session = self._load_session(project_id, session_id)
-                return intervention_response(
-                    reload_intervention(doc.intervention_id, self._interventions), session
-                )
+                opened = reload_intervention(doc.intervention_id, self._interventions)
+                return intervention_response(opened, session)
             # Another update won; a concurrent request with the same key may have paused it.
             session = self._load_session(project_id, session_id)
             existing = self._find_by_key(project_id, session_id, body.idempotency_key)
@@ -286,12 +290,12 @@ class AgentInterventionService:
             body=body,
             request_hash=request_hash,
             pauses=False,
-            notify=self._notifier.is_enabled(),
         )
         stored = self._interventions.insert_or_stored(doc)
         if stored is not doc:
             # A concurrent request with the same key recorded it first.
             return self._replay(stored, session, request_hash)
+        emit_intervention_event(doc, action=OPENED_ACTION, actor=username)
         return intervention_response(doc, session)
 
     def build_request_human(
@@ -314,7 +318,6 @@ class AgentInterventionService:
             username=username,
             diagnosis=diagnosis,
             model=model,
-            notify=self._notifier.is_enabled(),
         )
 
     # Read
@@ -426,10 +429,6 @@ class AgentInterventionService:
                 next_session |= {
                     "status": AgentSessionStatus.CANCELLED.value,
                     "active_intervention_id": None,
-                    # The end message is stored by the update that ends the session.
-                    **end_notification_update(
-                        session, AgentSessionLifecycleEvent.CANCELLED, actor=username
-                    ),
                 }
             elif doc.checkpoint is None:
                 next_session |= {
@@ -487,9 +486,24 @@ class AgentInterventionService:
             repository=self._interventions,
         )
         session = self._load_session(project_id, session_id)
-        return intervention_response(
-            reload_intervention(intervention_id, self._interventions), session
+        answered = reload_intervention(intervention_id, self._interventions)
+        announcement = {
+            AgentInterventionStatus.STOPPED: (
+                f"{username} stopped the session."
+                if paused_here
+                else f"{username} closed the record."
+            ),
+            AgentInterventionStatus.RESUMED: (f"{username} reactivated the session for the agent."),
+            AgentInterventionStatus.RESUME_AUTHORIZED: (
+                f"{username} authorized a resume; the plan continues when its runner claims it."
+            ),
+        }[final_status]
+        emit_intervention_event(
+            answered, action=body.decision.value, actor=username, detail=announcement
         )
+        if paused_here and body.decision == AgentInterventionDecision.STOP:
+            emit_session_event(session, AgentSessionLifecycleEvent.CANCELLED, actor=username)
+        return intervention_response(answered, session)
 
     # Resume
 
@@ -556,17 +570,12 @@ class AgentInterventionService:
                 "updated_at": timestamp,
             },
         )
-        push_event(
-            intervention_id,
-            username,
-            "resumed",
-            f"A runner resumed the plan from node {doc.response.resume_node_id}",
-            repository=self._interventions,
-        )
+        detail = f"A runner resumed the plan from node {doc.response.resume_node_id}"
+        push_event(intervention_id, username, "resumed", detail, repository=self._interventions)
         session = self._load_session(project_id, session_id)
-        return intervention_response(
-            reload_intervention(intervention_id, self._interventions), session
-        )
+        resumed = reload_intervention(intervention_id, self._interventions)
+        emit_intervention_event(resumed, action=RESUMED_ACTION, actor=username, detail=detail)
+        return intervention_response(resumed, session)
 
     def record_resume_outcome(
         self,
@@ -623,49 +632,19 @@ class AgentInterventionService:
             f"{body.transition}: {body.reason}",
             repository=self._interventions,
         )
-        return intervention_response(
-            reload_intervention(intervention_id, self._interventions), session
+        recorded = reload_intervention(intervention_id, self._interventions)
+        emit_intervention_event(
+            recorded,
+            action=RESUME_OUTCOME_ACTION,
+            actor=username,
+            detail=f"The resumed plan ended: {body.transition}.",
         )
+        return intervention_response(recorded, session)
 
-    # Slack
-
-    def deliver_notification(self, intervention_id: str, *, explicit: bool = False) -> None:
-        """Send the Slack root message once, recording every attempt. Never raises."""
-        self._delivery.deliver(intervention_id, explicit=explicit)
-
-    def retry_notification(
-        self, *, project_id: str, session_id: str, intervention_id: str, username: str
-    ) -> AgentInterventionResponse:
-        """Make one immediate delivery attempt for an unsent intervention."""
-        session = self._load_session(project_id, session_id)
-        doc = self._load(project_id, session_id, intervention_id)
-        if not self._notifier.is_enabled():
-            raise conflict("Slack agent notifications are not configured on this deployment")
-        if doc.notification.status == AgentNotificationStatus.SENT:
-            return intervention_response(doc, session)
-        lease = ensure_timezone(doc.notification.lease_until)
-        if doc.notification.status == AgentNotificationStatus.SENDING and lease and lease > now():
-            raise conflict("A Slack delivery attempt is already in progress")
-        push_event(intervention_id, username, "notification_retry", repository=self._interventions)
-        self.deliver_notification(intervention_id, explicit=True)
-        return intervention_response(
-            reload_intervention(intervention_id, self._interventions), session
-        )
+    # Recovery
 
     def materialize_pending_pauses(self, *, limit: int = 20) -> None:
         """Write the intervention records of pauses whose request crashed before writing them."""
         pending = self._sessions.list_with_pending_intervention(limit=limit)
         for session in pending:
             materialize_pending_intervention(session, intervention_repository=self._interventions)
-
-    def retry_due_notifications(self, *, limit: int = 20) -> int:
-        """Attempt every delivery that is due; used by the API's background sweeper."""
-        if not self._notifier.is_enabled():
-            return 0
-        # Write the records of pauses whose request crashed, so they are notified too.
-        self.materialize_pending_pauses(limit=limit)
-        return self._delivery.retry_due(limit=limit)
-
-    def post_update(self, intervention_id: str, text: str) -> None:
-        """Reply in the Slack thread with a status update; failures are recorded. Never raises."""
-        self._delivery.post_update(intervention_id, text)

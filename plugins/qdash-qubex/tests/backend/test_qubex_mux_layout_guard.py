@@ -167,7 +167,7 @@ def test_backend_resolves_the_chip_mapping_before_building_the_experiment(
 
     with (
         patch(
-            "qdash_qubex.backend.adapter.resolve_chip_mux_mapping",
+            "qdash.repository.plugin_services.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS, topology_id="custom"),
         ) as resolve,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -184,10 +184,10 @@ def test_backend_resolves_an_explicit_topology_id(experiment: MagicMock) -> None
 
     with (
         patch(
-            "qdash_qubex.backend.adapter.resolve_topology_mux_mapping",
+            "qdash.repository.plugin_services.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as resolve,
-        patch("qdash_qubex.backend.adapter.resolve_chip_mux_mapping") as chip_lookup,
+        patch("qdash.repository.plugin_services.resolve_chip_mux_mapping") as chip_lookup,
         pytest.raises(MuxMappingError),
     ):
         backend.get_instance()
@@ -206,7 +206,7 @@ def test_backend_treats_an_empty_topology_id_as_absent(
 
     with (
         patch(
-            "qdash_qubex.backend.adapter.resolve_chip_mux_mapping",
+            "qdash.repository.plugin_services.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_MEMBERSHIP, topology_id="custom"),
         ) as chip_lookup,
         pytest.raises(MuxMappingError, match="topology custom"),
@@ -279,7 +279,7 @@ def test_configure_all_checks_the_layout_before_building_its_experiment(
 
     with (
         patch(
-            "qdash_qubex.backend.adapter.resolve_topology_mux_mapping",
+            "qdash.repository.plugin_services.resolve_topology_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         pytest.raises(MuxMappingError),
@@ -372,7 +372,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
     with (
         patch(
-            "qdash_qubex.backend.adapter.resolve_chip_mux_mapping",
+            "qdash.repository.plugin_services.resolve_chip_mux_mapping",
             return_value=MuxMapping.from_groups(SWAPPED_SLOTS),
         ),
         patch.object(QubexBackend, "save_note") as save_note,

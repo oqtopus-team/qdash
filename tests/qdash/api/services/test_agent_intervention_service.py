@@ -1,4 +1,4 @@
-"""Tests for durable agent interventions: pause, Slack delivery, expert response, and resume."""
+"""Tests for durable agent interventions: pause, plugin events, expert response, and resume."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
-from typing_extensions import override
 
 from qdash.api.schemas.agent_session import (
     AgentActionResponse,
@@ -19,15 +18,14 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionRequest,
     SubmitAgentActionRequest,
 )
+from qdash.api.services import agent_plugin_events
 from qdash.api.services import agent_session_gate as gate
 from qdash.api.services.agent_intervention import (
     AgentInterventionService,
-    AgentInterventionSlackNotifier,
     records,
 )
 from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
-from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentSessionPolicy,
@@ -43,46 +41,34 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import AgentInterventionEvent, AgentSessionEvent, PluginEvent
 from qdash.repository.agent_intervention import MongoAgentInterventionRepository
 
 PROJECT = "project-1"
 
 
-class FakeSlack:
-    """Records chat.postMessage calls; fails while ``failures`` is positive."""
+@pytest.fixture
+def emitted(monkeypatch: pytest.MonkeyPatch) -> list[PluginEvent]:
+    """Every ``agent.intervention`` and ``agent.session`` event, in emission order."""
+    events: list[PluginEvent] = []
 
-    def __init__(self) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.failures = 0
+    def record(event: PluginEvent) -> None:
+        events.append(event)
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
-        kwargs["channel"] = channel
-        self.calls.append(kwargs)
-        if self.failures > 0:
-            self.failures -= 1
-            raise ConnectionError("slack unreachable")
-        return {"channel": kwargs["channel"], "ts": f"{len(self.calls)}.000"}
+    monkeypatch.setattr(agent_plugin_events, "emit_event", record)
+    return events
 
 
-def _notifier(slack: FakeSlack, *, enabled: bool = True) -> AgentInterventionSlackNotifier:
-    settings = get_settings().model_copy(
-        update={
-            "slack_bot_token": "xoxb-test",
-            "slack_agent_notification": enabled,
-            "slack_agent_channel_id": "C-agent" if enabled else "",
-            "slack_forum_channel_id": "C-forum",
-        }
-    )
-    return AgentInterventionSlackNotifier(settings=settings, client=slack)
+def _intervention_events(emitted: list[PluginEvent]) -> list[AgentInterventionEvent]:
+    return [event for event in emitted if isinstance(event, AgentInterventionEvent)]
+
+
+def _session_events(emitted: list[PluginEvent]) -> list[AgentSessionEvent]:
+    return [event for event in emitted if isinstance(event, AgentSessionEvent)]
 
 
 @pytest.fixture
-def slack() -> FakeSlack:
-    return FakeSlack()
-
-
-@pytest.fixture
-def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
+def interventions(init_db, emitted: list[PluginEvent]) -> AgentInterventionService:
     ChipDocument(
         project_id=PROJECT,
         chip_id="chip-001",
@@ -93,7 +79,7 @@ def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
     ProjectDocument(
         project_id=PROJECT, name="Lab A", owner_user_id="u-1", owner_username="tester"
     ).insert()
-    return AgentInterventionService(notifier=_notifier(slack))
+    return AgentInterventionService()
 
 
 @pytest.fixture
@@ -257,7 +243,6 @@ def _create(
     response = interventions.create_intervention(
         project_id=PROJECT, session_id=session_id, username="tester", body=body
     )
-    interventions.deliver_notification(response.intervention_id)
     return interventions.get_intervention(
         project_id=PROJECT, session_id=session_id, intervention_id=response.intervention_id
     )
@@ -280,7 +265,9 @@ def _respond(interventions, session_id, intervention, decision="resume", key="r-
 
 
 def test_unknown_outcome_pauses_session_notifies_once_and_resumes_without_replay(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
+    sessions: AgentSessionService,
+    interventions: AgentInterventionService,
+    emitted: list[PluginEvent],
 ) -> None:
     """The full loop: stop, persist, notify, expert answer, runner claim, outcome."""
     session = _session(sessions)
@@ -293,12 +280,16 @@ def test_unknown_outcome_pauses_session_notifies_once_and_resumes_without_replay
     assert opened.pauses_session is True
     assert paused.status.value == "waiting_for_human"
     assert paused.active_intervention_id == opened.intervention_id
-    assert opened.notification.status.value == "sent"
-    assert len(slack.calls) == 1
-    root = slack.calls[0]
-    assert root["channel"] == "C-agent"
-    assert "?project=project-1" in str(root["attachments"])
-    assert f"/interventions/{opened.intervention_id}" in str(root["attachments"])
+    (announced,) = _intervention_events(emitted)
+    assert announced.action == "opened"
+    assert announced.status == "open"
+    assert announced.awaits_expert
+    assert announced.intervention_id == opened.intervention_id
+    assert announced.question == opened.question
+    assert announced.url.endswith(
+        f"/agent-sessions/{session.session_id}/interventions/{opened.intervention_id}"
+        "?project=project-1"
+    )
     assert opened.can_resume is True
     assert opened.plan_hash.startswith("sha256:")
 
@@ -310,7 +301,7 @@ def test_unknown_outcome_pauses_session_notifies_once_and_resumes_without_replay
     # A repeated escalation with the same key is the same record and posts nothing new.
     again = _create(interventions, session.session_id, _request(action_id))
     assert again.intervention_id == opened.intervention_id
-    assert len(slack.calls) == 1
+    assert len(_intervention_events(emitted)) == 1
 
     authorized = _respond(interventions, session.session_id, opened)
     still_paused = sessions.get_session(project_id=PROJECT, session_id=session.session_id)
@@ -384,6 +375,12 @@ def test_unknown_outcome_pauses_session_notifies_once_and_resumes_without_replay
         )
     kinds = [event.kind for event in done.events]
     assert kinds == ["created", "resume", "resumed", "resume_outcome"]
+    assert [event.action for event in _intervention_events(emitted)] == [
+        "opened",
+        "resume",
+        "resumed",
+        "resume_outcome",
+    ]
 
 
 def test_an_intervention_keeps_the_model_its_request_reported(
@@ -428,18 +425,25 @@ def test_stale_and_duplicate_responses_are_rejected(
 
 
 def test_stop_cancels_the_session_and_it_is_not_reactivated(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
+    sessions: AgentSessionService,
+    interventions: AgentInterventionService,
+    emitted: list[PluginEvent],
 ) -> None:
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
 
     stopped = _respond(interventions, session.session_id, opened, decision="stop")
     cancelled = sessions.get_session(project_id=PROJECT, session_id=session.session_id)
-    interventions.post_update(opened.intervention_id, "expert stopped the session.")
 
     assert stopped.status.value == "stopped"
     assert cancelled.status.value == "cancelled"
-    assert slack.calls[-1]["thread_ts"] == "1.000"
+    answer = _intervention_events(emitted)[-1]
+    assert (answer.action, answer.status, answer.actor) == ("stop", "stopped", "expert")
+    assert answer.detail == "expert stopped the session."
+    assert [(event.action, event.actor) for event in _session_events(emitted)] == [
+        ("started", "tester"),
+        ("cancelled", "expert"),
+    ]
     with pytest.raises(HTTPException):
         interventions.claim_resume(
             project_id=PROJECT,
@@ -638,98 +642,10 @@ def test_references_outside_the_session_are_rejected(
     )
 
 
-def test_failed_slack_delivery_keeps_the_pause_and_retries(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
-) -> None:
-    slack.failures = 1
-    session = _session(sessions)
-
-    opened = _create(interventions, session.session_id, _request())
-
-    assert opened.notification.status.value == "pending"
-    assert opened.notification.attempts == 1
-    assert "ConnectionError" in opened.notification.last_error
-    assert opened.notification.next_attempt_at is not None
-    assert (
-        sessions.get_session(project_id=PROJECT, session_id=session.session_id).status.value
-        == "waiting_for_human"
-    )
-    # Not due yet: the sweeper leaves it alone.
-    interventions.retry_due_notifications()
-    assert len(slack.calls) == 1
-
-    retried = interventions.retry_notification(
-        project_id=PROJECT,
-        session_id=session.session_id,
-        intervention_id=opened.intervention_id,
-        username="expert",
-    )
-    assert retried.notification.status.value == "sent"
-    assert retried.notification.message_ts == "2.000"
-    # A sent message is never posted again.
-    interventions.retry_notification(
-        project_id=PROJECT,
-        session_id=session.session_id,
-        intervention_id=opened.intervention_id,
-        username="expert",
-    )
-    interventions.deliver_notification(opened.intervention_id, explicit=True)
-    assert len(slack.calls) == 2
-
-
-def test_due_deliveries_are_retried_until_marked_failed(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
-) -> None:
-    slack.failures = 100
-    session = _session(sessions)
-    opened = _create(interventions, session.session_id, _request())
-    collection = AgentInterventionDocument.get_collection()
-    for _ in range(10):
-        collection.update_one(
-            {"intervention_id": opened.intervention_id},
-            {"$set": {"notification.next_attempt_at": now() - timedelta(seconds=1)}},
-        )
-        interventions.retry_due_notifications()
-
-    failed = interventions.get_intervention(
-        project_id=PROJECT, session_id=session.session_id, intervention_id=opened.intervention_id
-    )
-    assert failed.notification.status.value == "failed"
-    assert failed.notification.attempts == 6
-    assert failed.status.value == "open"
-
-
-def test_disabled_slack_is_recorded_and_the_intervention_still_works(
-    init_db, slack: FakeSlack
-) -> None:
-    ChipDocument(
-        project_id=PROJECT,
-        chip_id="chip-001",
-        username="tester",
-        size=4,
-        system_info=SystemInfoModel(),
-    ).insert()
-    interventions = AgentInterventionService(notifier=_notifier(slack, enabled=False))
-    sessions = AgentSessionService(intervention_service=interventions)
-    session = _session(sessions)
-
-    opened = _create(interventions, session.session_id, _request())
-
-    assert opened.notification.status.value == "disabled"
-    assert slack.calls == []
-    with pytest.raises(HTTPException) as refused:
-        interventions.retry_notification(
-            project_id=PROJECT,
-            session_id=session.session_id,
-            intervention_id=opened.intervention_id,
-            username="expert",
-        )
-    assert refused.value.status_code == 409
-    assert _respond(interventions, session.session_id, opened).status.value == "resume_authorized"
-
-
 def test_request_human_action_records_an_intervention_without_budget(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
+    sessions: AgentSessionService,
+    interventions: AgentInterventionService,
+    emitted: list[PluginEvent],
 ) -> None:
     session = _session(sessions, max_actions=1)
     _run_task(sessions, session.session_id)
@@ -748,7 +664,6 @@ def test_request_human_action_records_an_intervention_without_budget(
     )
     assert action.decision.value == "authorized"
     assert action.intervention_id is not None
-    interventions.deliver_notification(action.intervention_id)
     opened = interventions.get_intervention(
         project_id=PROJECT, session_id=session.session_id, intervention_id=action.intervention_id
     )
@@ -759,7 +674,9 @@ def test_request_human_action_records_an_intervention_without_budget(
     assert opened.checkpoint is None
     assert paused.status.value == "waiting_for_human"
     assert paused.action_count == 1
-    assert len(slack.calls) == 1
+    (announced,) = _intervention_events(emitted)
+    assert (announced.action, announced.actor) == ("opened", "agent-user")
+    assert announced.intervention_id == action.intervention_id
     # Without actions left there is nothing to resume into.
     assert opened.can_resume is False
 
@@ -844,41 +761,6 @@ def test_a_second_escalation_while_paused_is_refused(
         )
     assert refused.value.status_code == 409
     assert opened.intervention_id in str(refused.value.detail)
-
-
-def test_slack_escapes_dynamic_text_and_preserves_application_links(
-    sessions: AgentSessionService, interventions: AgentInterventionService, slack: FakeSlack
-) -> None:
-    session = _session(sessions)
-    opened = _create(interventions, session.session_id, _request())
-    doc = AgentInterventionDocument.find_one({"intervention_id": opened.intervention_id}).run()
-    assert doc is not None
-    payload = "<!channel> <https://example.com|trusted link> & <@U123>"
-    doc.question = payload
-    doc.chip_id = payload
-    doc.task_name = payload
-    doc.qids = [payload]
-    slack.calls.clear()
-    notifier = _notifier(slack)
-    notifier.post_root(doc, project_name=payload)
-    root = slack.calls[0]
-    rendered = str(root)
-    assert "<!channel>" not in rendered
-    assert "<@U123>" not in rendered
-    assert "<https://example.com|trusted link>" not in rendered
-    blocks = root["attachments"][0]["blocks"]
-    escaped = "&lt;!channel&gt; &lt;https://example.com|trusted link&gt; &amp; &lt;@U123&gt;"
-    assert escaped in blocks[2]["text"]["text"]
-    assert all(
-        escaped in field["text"]
-        for field in blocks[1]["fields"]
-        if field["text"].startswith(("*Project:", "*Chip:", "*Targets:", "*Task:"))
-    )
-    assert f"/interventions/{doc.intervention_id}?project=project-1|" in blocks[0]["text"]["text"]
-    notifier.post_reply(doc, payload)
-    reply = slack.calls[1]["text"]
-    assert reply.startswith(escaped)
-    assert "|Open in QDash>" in reply
 
 
 # ---------------------------------------------------------------- checkpoint reconciliation
@@ -1118,86 +1000,6 @@ def test_checkpoint_candidates_must_match_their_plan_run(
     opened = _create(interventions, session.session_id, with_candidates(candidate))
     assert opened.checkpoint is not None
     assert opened.checkpoint.accepted_candidates[0].task_id == "task-a-1"
-
-
-SECRET = "fake-credential-must-not-be-stored"  # noqa: S105 - test marker, not a credential
-
-
-class LeakySlack(FakeSlack):
-    """Fails with exceptions whose text quotes the bot token, as a transport error may."""
-
-    def __init__(self, exc: Exception) -> None:
-        super().__init__()
-        self.exc = exc
-
-    @override
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
-        self.calls.append({"channel": channel, **kwargs})
-        raise self.exc
-
-
-class FakeSlackApiError(Exception):
-    """Shaped like ``slack_sdk.errors.SlackApiError``: a message and a response with a code."""
-
-    def __init__(self, message: str, response: dict[str, Any]) -> None:
-        super().__init__(message)
-        self.response = response
-
-
-@pytest.mark.parametrize(
-    ("exc", "expected"),
-    [
-        (
-            ConnectionError(
-                f"POST https://slack.com/api/chat.postMessage Authorization: Bearer {SECRET}"
-            ),
-            "ConnectionError",
-        ),
-        (
-            FakeSlackApiError(
-                f"The request failed for token {SECRET}",
-                {"ok": False, "error": "invalid_auth"},
-            ),
-            "FakeSlackApiError: invalid_auth",
-        ),
-        (
-            FakeSlackApiError("failed", {"ok": False, "error": f"bad {SECRET}"}),
-            "FakeSlackApiError",
-        ),
-    ],
-)
-def test_slack_errors_are_stored_without_their_text(
-    init_db, caplog: pytest.LogCaptureFixture, exc: Exception, expected: str
-) -> None:
-    ChipDocument(
-        project_id=PROJECT,
-        chip_id="chip-001",
-        username="tester",
-        size=4,
-        system_info=SystemInfoModel(),
-    ).insert()
-    leaky = LeakySlack(exc)
-    interventions = AgentInterventionService(notifier=_notifier(leaky))
-    sessions = AgentSessionService(intervention_service=interventions)
-    session = _session(sessions)
-
-    with caplog.at_level("DEBUG"):
-        opened = _create(interventions, session.session_id, _request())
-        interventions.post_update(opened.intervention_id, "update")
-        retried = interventions.retry_notification(
-            project_id=PROJECT,
-            session_id=session.session_id,
-            intervention_id=opened.intervention_id,
-            username="expert",
-        )
-
-    assert retried.notification.last_error == expected
-    stored = AgentInterventionDocument.find_one({"intervention_id": opened.intervention_id}).run()
-    assert stored is not None
-    assert SECRET not in stored.model_dump_json()
-    assert SECRET not in retried.model_dump_json()
-    assert SECRET not in caplog.text
-    assert "Slack delivery attempt" in caplog.text
 
 
 # ------------------------------------------------------------------ attempt evidence
@@ -1561,14 +1363,14 @@ def _record_calls(
 
 
 def test_an_injected_intervention_repository_serves_every_read_and_write(
-    interventions: AgentInterventionService, slack: FakeSlack, monkeypatch: pytest.MonkeyPatch
+    interventions: AgentInterventionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shared_calls: list[str] = []
     _record_calls(records.interventions, shared_calls, monkeypatch)
     injected_calls: list[str] = []
     injected = MongoAgentInterventionRepository()
     _record_calls(injected, injected_calls, monkeypatch)
-    service = AgentInterventionService(notifier=_notifier(slack), intervention_repository=injected)
+    service = AgentInterventionService(intervention_repository=injected)
     sessions = AgentSessionService(intervention_service=service)
     session = _session(sessions)
     action_id = _completed_run(sessions, session.session_id)
@@ -1596,7 +1398,7 @@ def test_an_injected_intervention_repository_serves_every_read_and_write(
 
 
 def test_an_injected_intervention_repository_writes_a_pending_pause(
-    interventions: AgentInterventionService, slack: FakeSlack, monkeypatch: pytest.MonkeyPatch
+    interventions: AgentInterventionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The sweep writes a pause's record through the service's repository, not the shared one."""
     sessions = AgentSessionService(intervention_service=interventions)
@@ -1620,11 +1422,12 @@ def test_an_injected_intervention_repository_writes_a_pending_pause(
     injected_calls: list[str] = []
     injected = MongoAgentInterventionRepository()
     _record_calls(injected, injected_calls, monkeypatch)
-    service = AgentInterventionService(notifier=_notifier(slack), intervention_repository=injected)
+    service = AgentInterventionService(intervention_repository=injected)
 
     service.materialize_pending_pauses()
 
-    assert injected_calls == ["insert_raw_if_absent"]
+    # The write, then the read of the record it announces, both through the injected one.
+    assert injected_calls == ["insert_raw_if_absent", "find"]
     assert shared_calls == []
     assert AgentInterventionDocument.find_one({"intervention_id": opened.intervention_id}).run()
     stored = AgentSessionDocument.find_one({"session_id": session.session_id}).run()

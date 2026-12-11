@@ -2,7 +2,7 @@
 
 Importing this module imports each task module, and defining a task class registers it
 under ``BaseTask.registry["qubex_emulator"]``. The backend borrows its other tasks from
-``qubex`` (see :func:`qdash_qubex_emulator.tasks.on_tasks_loaded`).
+``qubex`` through its manifest's ``inherits_tasks_from``.
 """
 
 from __future__ import annotations

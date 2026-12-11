@@ -9,7 +9,6 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.manual_rounds import mux_conflicts
-from qdash.common.wiring_ir import wiring_rows_to_ir
 from qdash.plugin_sdk import (
     BaseBackend,
     OneQubitScheduleInput,
@@ -17,6 +16,7 @@ from qdash.plugin_sdk import (
     ResourceConflictTwoQubitScheduler,
     TwoQubitScheduleInput,
     WiringIR,
+    wiring_rows_to_ir,
 )
 from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
 from qdash_qubex.backend import QubexBackend
@@ -48,7 +48,13 @@ def test_rows_convert_to_module_claims_and_box_tags() -> None:
     }
     assert wiring.mux_tags == {0: {"A"}, 1: {"A", "B"}, 2: {"A", "B"}}
     assert wiring.qubit_resources == {}
-    assert wiring.metadata["source_format"] == "qubex-wiring-yaml"
+    assert dict(wiring.metadata) == {"source_format": "wiring-rows"}
+
+
+def test_rows_record_the_format_and_controller_family_a_caller_names() -> None:
+    wiring = wiring_rows_to_ir(ROWS, source_format="lab-wiring", controller_family="lab1")
+
+    assert dict(wiring.metadata) == {"source_format": "lab-wiring", "controller_family": "lab1"}
 
 
 def test_ir_conflicts_match_the_existing_wiring_model() -> None:
@@ -111,7 +117,9 @@ def test_qubex_backend_loads_its_wiring_file_as_ir(tmp_path: Path) -> None:
         def default_wiring_config_path(cls, chip_id: str) -> Path:
             return path
 
-    assert LocalQubex.load_wiring_ir("chip-x") == wiring_rows_to_ir(ROWS)
+    assert LocalQubex.load_wiring_ir("chip-x") == wiring_rows_to_ir(
+        ROWS, source_format="qubex-wiring-yaml", controller_family="quel1"
+    )
 
 
 def test_qubex_backend_without_a_wiring_file_raises(tmp_path: Path) -> None:

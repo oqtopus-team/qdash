@@ -215,9 +215,9 @@ def check_task_listing() -> str:
 
 
 def check_no_presets() -> str:
-    from qdash.api.services.chip.config_scaffold import ChipConfigScaffolder
+    from qdash.api.services.chip import ChipConfigSetup
 
-    presets = ChipConfigScaffolder(deployment_backend=lambda: DATABASE_ONLY_BACKEND).list_presets()
+    presets = ChipConfigSetup(deployment_backend=lambda: DATABASE_ONLY_BACKEND).list_presets()
     _require(presets == [], f"{DATABASE_ONLY_BACKEND} offers presets {presets}, expected none")
     return f"the {DATABASE_ONLY_BACKEND} deployment offers no configuration preset"
 

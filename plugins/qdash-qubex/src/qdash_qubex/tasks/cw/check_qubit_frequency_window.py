@@ -11,11 +11,6 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import (
-    DEFAULT_MIN_WINDOW_GHZ,
-    create_qubit_frequency_window_figure,
-    estimate_qubit_frequency_window,
-)
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -28,6 +23,11 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
     set_figure_role,
+)
+from qdash_qubex.analysis.spectroscopy import (
+    DEFAULT_MIN_WINDOW_GHZ,
+    create_qubit_frequency_window_figure,
+    estimate_qubit_frequency_window,
 )
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks.base import QubexTask

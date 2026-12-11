@@ -7,9 +7,9 @@ registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The 
 the same tasks by parsing those modules' sources, so it must find the files without running
 any plugin code.
 
-A workspace plugin names its task package in its manifest's ``bundled_task_module`` (see
-``bundled_task_modules``). ``scripts/generate_task_catalog.py`` parses those packages into the
-built-in catalog, so they are not parsed again here.
+A plugin that ships a generated task catalog names its task package in its manifest's
+``bundled_task_module`` (see ``bundled_task_modules``). ``scripts/generate_task_catalog.py``
+parses those packages into the plugins' catalogs, so they are not parsed again here.
 
 ``importlib.util.find_spec("pkg.tasks")`` would import ``pkg``, so only the top-level name
 goes through ``find_spec``, which consults the import finders without executing a module.
@@ -87,8 +87,8 @@ def plugin_task_sources(backend: str) -> list[PluginTaskSource]:
 
     The ``task_modules`` of the plugin that provides ``backend`` come first, then the
     configured ``task_modules`` in the listed order, then the ``TaskSpec`` modules of
-    other plugins. The bundled task package of a
-    default workspace plugin is served from the built-in catalog and is never listed.
+    other plugins. A bundled task package is served from its plugin's catalog and is
+    never listed.
     """
     sources: list[PluginTaskSource] = []
     for module, origin in _declared_modules(backend):
@@ -152,7 +152,7 @@ def resolve_module_source(module: str) -> list[tuple[Path, str | None]]:
 def bundled_task_modules() -> dict[str, str]:
     """Return the bundled task package of each backend manifest that declares one.
 
-    The built-in catalog already lists these packages' tasks, so ``plugin_task_sources``
+    The plugins' bundled catalogs already list these packages' tasks, so ``plugin_task_sources``
     skips them, and ``bundled_task_directories`` locates them for the catalog generator. A
     manifest whose ``bundled_task_module`` is not a dotted module name is logged and skipped,
     and manifests that cannot be loaded leave nothing bundled.

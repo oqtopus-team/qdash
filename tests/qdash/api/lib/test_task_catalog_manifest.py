@@ -1,4 +1,4 @@
-"""The built-in task catalog manifest the API serves instead of the workflow task sources."""
+"""The task catalogs plugins ship, which the API serves instead of the task sources."""
 
 import importlib.util
 import json
@@ -12,15 +12,20 @@ from typing import Any
 import pytest
 
 from qdash.api.dependencies import get_task_file_service
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.lib.task_catalog import (
-    BUILTIN_TASK_CATALOG_PATH,
     TASK_CATALOG_FILENAME,
     TaskCatalog,
     TaskCatalogFormatError,
     build_task_catalog,
+    bundled_task_catalog_paths,
     bundled_task_directories,
     discover_tasks,
-    load_builtin_task_catalog,
+    load_bundled_task_catalog,
     parse_task_catalog,
     render_task_catalog,
 )
@@ -95,39 +100,148 @@ def _dump(
     return [task.model_dump(mode="json") for task in tasks]
 
 
-def test_checked_in_manifest_matches_the_task_sources(live_catalog: TaskCatalog) -> None:
-    """Fails when a built-in task source changes without `task generate-task-catalog`."""
-    assert BUILTIN_TASK_CATALOG_PATH.read_text(encoding="utf-8") == render_task_catalog(
-        live_catalog
-    ), "Built-in task catalog is stale; run: task generate-task-catalog"
+def test_shipped_catalogs_match_the_task_sources(live_catalog: TaskCatalog) -> None:
+    """Fails when a bundled task source changes without `task generate-task-catalog`."""
+    paths = bundled_task_catalog_paths()
+
+    assert set(paths) == set(live_catalog["backends"]) == {"qubex", "qubex_emulator"}
+    for backend, tasks in live_catalog["backends"].items():
+        expected = render_task_catalog({"version": 1, "backends": {backend: tasks}})
+        assert paths[backend].read_text(encoding="utf-8") == expected, (
+            f"The {backend} task catalog is stale; run: task generate-task-catalog"
+        )
 
 
-def test_generator_check_fails_when_a_task_source_changes(
+def test_the_catalogs_ship_inside_their_plugins() -> None:
+    paths = bundled_task_catalog_paths()
+
+    assert paths["qubex"] == ROOT / "plugins/qdash-qubex/src/qdash_qubex/task_catalog.json"
+    assert paths["qubex_emulator"] == (
+        ROOT / "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/task_catalog.json"
+    )
+    assert not list((ROOT / "src/qdash").rglob("*task_catalog*.json"))
+
+
+def test_generator_check_fails_when_a_shipped_catalog_drifts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = tmp_path / "calibtasks"
-    shutil.copytree(CALIBTASKS, source, ignore=shutil.ignore_patterns("__pycache__"))
     script = _load_script()
-    check = ["generate_task_catalog.py", "--source", str(source), "--check"]
+    copies = {}
+    for backend, path in bundled_task_catalog_paths().items():
+        copies[backend] = tmp_path / backend / path.name
+        copies[backend].parent.mkdir()
+        shutil.copyfile(path, copies[backend])
+    monkeypatch.setattr(script, "bundled_task_catalog_paths", lambda: copies)
+    check = ["generate_task_catalog.py", "--check"]
 
     monkeypatch.setattr(sys, "argv", check)
     script.main()
 
+    copies["qubex"].write_text('{"version": 1, "backends": {"qubex": []}}\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="stale"):
+        script.main()
+
+    monkeypatch.setattr(sys, "argv", check[:-1])
+    script.main()
+    monkeypatch.setattr(sys, "argv", check)
+    script.main()
+    assert "CheckRabi" in {
+        task["name"] for task in json.loads(copies["qubex"].read_text())["backends"]["qubex"]
+    }
+
+
+def test_generator_refuses_a_backend_no_plugin_ships_a_catalog_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "calibtasks"
+    shutil.copytree(CALIBTASKS, source, ignore=shutil.ignore_patterns("__pycache__"))
     (source / "drift").mkdir()
     (source / "drift/drift_probe.py").write_text(
         'class DriftProbe:\n    name = "DriftProbeTask"\n    task_type = "qubit"\n',
         encoding="utf-8",
     )
-    with pytest.raises(SystemExit, match="stale"):
+    script = _load_script()
+    monkeypatch.setattr(sys, "argv", ["generate_task_catalog.py", "--source", str(source)])
+
+    with pytest.raises(
+        SystemExit, match=r"No plugin ships a task catalog for the backends \['drift'\]"
+    ):
         script.main()
 
-    output = tmp_path / "manifest.json"
-    monkeypatch.setattr(sys, "argv", [*check[:-1], "--output", str(output)])
-    script.main()
-    monkeypatch.setattr(sys, "argv", [*check[:-1], "--output", str(output), "--check"])
-    script.main()
-    names = {task["name"] for task in json.loads(output.read_text())["backends"]["drift"]}
-    assert "DriftProbeTask" in names
+
+@pytest.fixture
+def lab_catalogs(tmp_path: Path) -> Iterator[Path]:
+    """Register lab backends whose shipped catalogs are well formed, broken, or foreign."""
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps({"version": 1, "backends": {"lab_good": [{"name": "LabTask"}]}}))
+    foreign = tmp_path / "foreign.json"
+    foreign.write_text(json.dumps({"version": 1, "backends": {"qubex": []}}))
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json")
+    undecodable = tmp_path / "undecodable.json"
+    undecodable.write_bytes(b"\xff")
+    clear_backend_manifest_cache()
+    for name, path in (
+        ("lab_good", good),
+        ("lab_foreign", foreign),
+        ("lab_broken", broken),
+        ("lab_missing", tmp_path / "missing.json"),
+        ("lab_undecodable", undecodable),
+    ):
+        register_backend_manifest(
+            BackendManifest(
+                name=name,
+                bundled_task_module=f"{name}.tasks",
+                bundled_task_catalog_resolver=lambda path=path: path,
+            )
+        )
+
+    def failing_resolver() -> Path:
+        raise RuntimeError("plugin data directory is gone")
+
+    register_backend_manifest(
+        BackendManifest(
+            name="lab_failing",
+            bundled_task_module="lab_failing.tasks",
+            bundled_task_catalog_resolver=failing_resolver,
+        )
+    )
+    yield tmp_path
+    clear_backend_manifest_cache()
+
+
+def test_a_broken_or_foreign_plugin_catalog_is_skipped(
+    lab_catalogs: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    catalog = load_bundled_task_catalog()
+
+    assert catalog["backends"]["lab_good"] == [{"name": "LabTask"}]
+    assert not {"lab_foreign", "lab_broken", "lab_missing"} & set(catalog["backends"])
+    assert {"qubex", "qubex_emulator"} <= set(catalog["backends"])
+    assert "lists other backends ['qubex']" in caplog.text
+    assert "broken.json is not valid UTF-8 JSON" in caplog.text
+
+
+def test_a_catalog_that_is_not_utf8_is_skipped_beside_a_healthy_one(
+    lab_catalogs: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    catalog = load_bundled_task_catalog()
+
+    assert catalog["backends"]["lab_good"] == [{"name": "LabTask"}]
+    assert "lab_undecodable" not in catalog["backends"]
+    assert "undecodable.json is not valid UTF-8 JSON" in caplog.text
+
+
+def test_a_failing_catalog_resolver_skips_only_its_backend(
+    lab_catalogs: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    paths = bundled_task_catalog_paths()
+
+    assert "lab_failing" not in paths
+    assert paths["lab_good"] == lab_catalogs / "good.json"
+    assert load_bundled_task_catalog()["backends"]["lab_good"] == [{"name": "LabTask"}]
+    assert "Skipping the 'lab_failing' backend's task catalog: its resolver failed" in caplog.text
+    assert "plugin data directory is gone" in caplog.text
 
 
 def test_builtin_endpoints_serve_without_task_sources(builtin_only: None, test_client) -> None:
@@ -163,7 +277,7 @@ def test_builtin_endpoints_serve_without_task_sources(builtin_only: None, test_c
         "qubex_emulator",
     ]
 
-    manifest = load_builtin_task_catalog()
+    manifest = load_bundled_task_catalog()
     for backend in ("qubex_emulator", "qubex"):
         response = test_client.get(
             "/task-files/tasks", params={"backend": backend}, headers=headers
@@ -187,7 +301,7 @@ def test_builtin_task_names_need_no_task_sources(
     names = get_task_names()
 
     assert "CheckRabi" in names
-    assert len(names) == len(load_builtin_task_catalog()["backends"]["qubex"])
+    assert len(names) == len(load_bundled_task_catalog()["backends"]["qubex"])
 
 
 @pytest.mark.parametrize("backend", ["qubex_emulator", "qubex"])

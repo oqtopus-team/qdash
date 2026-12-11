@@ -1,4 +1,8 @@
-"""In-app, Slack, and plugin hook notifications for Forum activity."""
+"""In-app notifications and plugin hook events for Forum activity.
+
+External channels such as Slack subscribe to the Forum events through plugin hooks
+(``qdash.plugins``); QDash itself sends only the in-app notifications.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,12 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.services.forum.queries import find_live_post
 from qdash.common.plugins import emit_event
-from qdash.plugin_sdk import ForumPostCreatedEvent
+from qdash.plugin_sdk import (
+    ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
+    PluginEvent,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -15,7 +24,6 @@ if TYPE_CHECKING:
     from fastapi import BackgroundTasks
 
     from qdash.api.services.notification_service import NotificationService
-    from qdash.api.services.slack_notification_service import SlackNotificationService
     from qdash.repository.forum import ForumPostRecord
 
 logger = logging.getLogger(__name__)
@@ -34,16 +42,11 @@ def _run_now_or_later(
 
 
 class ForumNotifier:
-    """Send the notifications of Forum writes; either channel may be absent."""
+    """Send the in-app notifications and plugin events of Forum writes."""
 
-    def __init__(
-        self,
-        notification_service: NotificationService | None,
-        slack_notification_service: SlackNotificationService | None,
-    ) -> None:
-        """Initialize with the optional in-app and Slack notification services."""
+    def __init__(self, notification_service: NotificationService | None) -> None:
+        """Initialize with the optional in-app notification service."""
         self._notifications = notification_service
-        self._slack = slack_notification_service
 
     def post_created(
         self,
@@ -62,38 +65,32 @@ class ForumNotifier:
             title=root_post.title,
             parent_author=root_doc.username if root_doc is not None else None,
         )
-        # Plugin hooks are fail-open; run them after the response like the Slack calls.
-        _run_now_or_later(
-            background_tasks,
-            emit_event,
-            event=ForumPostCreatedEvent(
+        event: PluginEvent
+        if root_doc is None:
+            event = ForumPostCreatedEvent(
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),
-                title=root_post.title or "",
+                title=doc.title or "",
                 content=doc.content,
                 author=actor_username,
-                category=root_post.category,
+                category=doc.category,
                 target=doc.target_id,
-            ),
-        )
-        if self._slack is None:
-            return
-        if root_doc is None:
-            _run_now_or_later(
-                background_tasks,
-                self._slack.notify_forum_post,
-                post=doc,
-                actor_username=actor_username,
             )
         else:
-            _run_now_or_later(
-                background_tasks,
-                self._slack.notify_forum_reply,
-                reply_post=doc,
-                root_post_id=doc.parent_id or str(root_doc.id),
-                actor_username=actor_username,
+            event = ForumReplyCreatedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                thread_id=str(root_doc.id),
+                title=root_doc.title or "",
+                content=doc.content,
+                author=actor_username,
+                category=root_doc.category,
+                target=doc.target_id,
             )
+        # Plugin hooks are fail-open; run them after the response.
+        _run_now_or_later(background_tasks, emit_event, event=event)
 
     def post_updated(self, *, doc: ForumPostRecord, actor_username: str) -> None:
         """Notify mentions in an edited post, addressed to its thread."""
@@ -114,16 +111,26 @@ class ForumNotifier:
             parent_author=None,
         )
 
-    def ai_reply_saved(
-        self, *, doc: ForumPostRecord, root_post_id: str, actor_username: str
-    ) -> None:
-        """Post an assistant reply to Slack."""
-        if self._slack is not None:
-            self._slack.notify_forum_reply(
-                reply_post=doc,
-                root_post_id=root_post_id,
-                actor_username=actor_username,
+    def ai_reply_saved(self, *, doc: ForumPostRecord) -> None:
+        """Tell plugin hooks that the ``@qdash`` assistant replied in a thread."""
+        if doc.parent_id is None:
+            return
+        root_doc = find_live_post(doc.project_id, doc.parent_id)
+        if root_doc is None:
+            return
+        emit_event(
+            ForumReplyCreatedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                thread_id=str(root_doc.id),
+                title=root_doc.title or "",
+                content=doc.content,
+                author=doc.username,
+                category=root_doc.category,
+                target=doc.target_id,
             )
+        )
 
     def status_changed(
         self,
@@ -132,15 +139,19 @@ class ForumNotifier:
         actor_username: str,
         background_tasks: BackgroundTasks | None,
     ) -> None:
-        """Notify Slack that a thread's status changed to ``doc.status``."""
-        if self._slack is not None:
-            _run_now_or_later(
-                background_tasks,
-                self._slack.notify_forum_status_change,
-                post=doc,
-                actor_username=actor_username,
+        """Tell plugin hooks that a thread's status changed to ``doc.status``."""
+        _run_now_or_later(
+            background_tasks,
+            emit_event,
+            event=ForumStatusChangedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                title=doc.title or "",
                 status=doc.status,
-            )
+                username=actor_username,
+            ),
+        )
 
     def _forum_event(
         self,

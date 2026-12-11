@@ -658,18 +658,6 @@ class AgentModelIdentity(BaseModel):
     """
 
 
-class AgentNotificationStatus(StrEnum):
-    """
-    Delivery state of the Slack root message for one intervention.
-    """
-
-    disabled = "disabled"
-    pending = "pending"
-    sending = "sending"
-    sent = "sent"
-    failed = "failed"
-
-
 class AgentParameterUpdatePolicy(BaseModel):
     """
     Opt-in authority, approved once with the session, to commit passing results.
@@ -1028,32 +1016,6 @@ class AgentSessionInFlightOperation(BaseModel):
     """
     The measurement's execution, once QDash knows it
     """
-
-
-class AgentSessionLifecycleEvent(StrEnum):
-    """
-    A session lifecycle event announced in the agent Slack channel.
-    """
-
-    started = "started"
-    completed = "completed"
-    cancelled = "cancelled"
-    expired = "expired"
-
-
-class AgentSessionNotificationResponse(BaseModel):
-    """
-    Slack delivery state of one session lifecycle message.
-    """
-
-    event: AgentSessionLifecycleEvent
-    actor: Annotated[str, Field(title="Actor")] = ""
-    status: AgentNotificationStatus
-    attempts: Annotated[int, Field(title="Attempts")]
-    last_error: Annotated[str, Field(title="Last Error")]
-    last_attempt_at: Annotated[AwareDatetime | None, Field(title="Last Attempt At")] = None
-    next_attempt_at: Annotated[AwareDatetime | None, Field(title="Next Attempt At")] = None
-    sent_at: Annotated[AwareDatetime | None, Field(title="Sent At")] = None
 
 
 class MaxRoundsPerQubit(RootModel[int]):
@@ -1704,13 +1666,11 @@ class ChatModelSelection(BaseModel):
     name: Annotated[str, Field(min_length=1, title="Name")]
 
 
-class Backend(StrEnum):
+class Backend(RootModel[str]):
+    root: Annotated[str, Field(min_length=1, title="Backend")]
     """
-    Backend of the new system; taken from the source system when one is given
+    Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
     """
-
-    quel1 = "quel1"
-    quel3 = "quel3"
 
 
 class Preset(RootModel[str]):
@@ -1722,7 +1682,7 @@ class Preset(RootModel[str]):
 
 class ChipConfigOptions(BaseModel):
     """
-    How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id).
+    How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id).
     """
 
     create: Annotated[bool, Field(title="Create")] = True
@@ -1735,7 +1695,7 @@ class ChipConfigOptions(BaseModel):
     """
     backend: Annotated[Backend | None, Field(title="Backend")] = None
     """
-    Backend of the new system; taken from the source system when one is given
+    Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
     """
     preset: Annotated[Preset | None, Field(title="Preset")] = None
     """
@@ -1935,6 +1895,9 @@ class ConfigSourceResponse(BaseModel):
 
     system_id: Annotated[str, Field(title="System Id")]
     backend: Annotated[str, Field(title="Backend")]
+    """
+    Controller backend the system runs
+    """
     mux_count: Annotated[int, Field(title="Mux Count")]
     files: Annotated[list[str], Field(title="Files")]
 
@@ -2089,7 +2052,7 @@ class CreateChipRequest(BaseModel):
     topology_id: Annotated[str | None, Field(title="Topology Id")] = None
     config: ChipConfigOptions | None = None
     """
-    Qubex configuration directory to create; defaults to creating one
+    Configuration directory to create; defaults to creating one
     """
 
 
@@ -4120,16 +4083,26 @@ class ListConfigSourcesResponse(BaseModel):
 
     available: Annotated[bool, Field(title="Available")]
     """
-    Whether a Qubex configuration tree is mounted
+    Whether the deployment backend sets up chips in a configuration tree and the tree is mounted
     """
     sources: Annotated[list[ConfigSourceResponse], Field(title="Sources")]
     deployment_backend: Annotated[str | None, Field(title="Deployment Backend")] = None
     """
     Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator
     """
+    controller_backends: Annotated[list[str] | None, Field(title="Controller Backends")] = None
+    """
+    Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none
+    """
+    default_controller_backend: Annotated[str | None, Field(title="Default Controller Backend")] = (
+        None
+    )
+    """
+    Controller backend a new chip runs when the request names none
+    """
     presets: Annotated[list[ConfigPresetResponse] | None, Field(title="Presets")] = None
     """
-    Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend
+    Presets of the deployment backend, listed even when no tree is mounted
     """
 
 
@@ -5229,6 +5202,61 @@ class Kind6(StrEnum):
     transform = "transform"
 
 
+class PluginInfo(BaseModel):
+    """
+    An installed ``qdash.plugins`` plugin and the names of what it contributes.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    version: Annotated[str, Field(title="Version")]
+    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    """
+    Plugin SDK contract version it was built against
+    """
+    origin: Annotated[str, Field(title="Origin")]
+    """
+    The entry point or registration that provides it
+    """
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    False when config/app/plugins.yaml disables it
+    """
+    backends: Annotated[list[str], Field(title="Backends")]
+    tasks: Annotated[list[str], Field(title="Tasks")]
+    """
+    Backends it adds calibration tasks to
+    """
+    schedulers: Annotated[list[str], Field(title="Schedulers")]
+    hooks: Annotated[list[str], Field(title="Hooks")]
+    before_hooks: Annotated[list[str], Field(title="Before Hooks")]
+    routes: Annotated[list[str], Field(title="Routes")]
+    agent_tools: Annotated[list[str], Field(title="Agent Tools")]
+    exporters: Annotated[list[str], Field(title="Exporters")]
+
+
+class Severity(StrEnum):
+    error = "error"
+    warning = "warning"
+
+
+class PluginIssue(BaseModel):
+    """
+    One problem the plugin diagnostics found; an ``error`` makes the setup unhealthy.
+    """
+
+    severity: Annotated[Severity, Field(title="Severity")]
+    code: Annotated[str, Field(title="Code")]
+    """
+    Stable identifier of the kind of problem
+    """
+    message: Annotated[str, Field(title="Message")]
+    source: Annotated[str, Field(title="Source")] = ""
+    """
+    Where the problem comes from
+    """
+
+
 class Position(BaseModel):
     """
     Position of the qubit on the device.
@@ -6325,9 +6353,12 @@ class SeedImportResultItem(BaseModel):
 class SeedImportSource(StrEnum):
     """
     Source of seed parameters.
+
+    ``backend_params`` reads the chip's parameter files in the deployment backend's
+    configuration tree; ``manual`` takes the values in the request.
     """
 
-    qubex_params = "qubex_params"
+    backend_params = "backend_params"
     manual = "manual"
 
 
@@ -6383,7 +6414,6 @@ class SettingsResponse(BaseModel):
     client_url: Annotated[str, Field(title="Client Url")] = ""
     api_cors_origins: Annotated[list[str], Field(title="Api Cors Origins")] = []
     prefect_api_url: Annotated[str, Field(title="Prefect Api Url")]
-    slack_channel_id: Annotated[str, Field(title="Slack Channel Id")] = ""
     postgres_data_path: Annotated[str, Field(title="Postgres Data Path")]
     mongo_data_path: Annotated[str, Field(title="Mongo Data Path")]
     calib_data_path: Annotated[str, Field(title="Calib Data Path")]
@@ -8519,22 +8549,6 @@ class AgentDecisionResponse(BaseModel):
     """
 
 
-class AgentNotificationDeliveryResponse(BaseModel):
-    """
-    Slack delivery state shown with an intervention.
-    """
-
-    status: AgentNotificationStatus
-    attempts: Annotated[int, Field(title="Attempts")]
-    last_error: Annotated[str, Field(title="Last Error")]
-    last_attempt_at: Annotated[AwareDatetime | None, Field(title="Last Attempt At")] = None
-    next_attempt_at: Annotated[AwareDatetime | None, Field(title="Next Attempt At")] = None
-    channel_id: Annotated[str | None, Field(title="Channel Id")] = None
-    message_ts: Annotated[str | None, Field(title="Message Ts")] = None
-    sent_at: Annotated[AwareDatetime | None, Field(title="Sent At")] = None
-    last_reply_error: Annotated[str, Field(title="Last Reply Error")] = ""
-
-
 class AgentPlanCheckpoint(BaseModel):
     """
     Where a stopped plan was, so a runner can continue it without repeating work.
@@ -8704,14 +8718,6 @@ class AgentSessionResponse(BaseModel):
     active_intervention_id: Annotated[str | None, Field(title="Active Intervention Id")] = None
     """
     The intervention the session waits on, if any
-    """
-    start_notification: AgentSessionNotificationResponse | None = None
-    """
-    Slack delivery of the session's start message; null for a session created before lifecycle messages existed
-    """
-    end_notification: AgentSessionNotificationResponse | None = None
-    """
-    Slack delivery of the session's end message, stored by the update that ended it; null while the session is open
     """
     stop: AgentSessionStopRecord | None = None
     """
@@ -10460,6 +10466,23 @@ class ListNotificationsResponse(BaseModel):
     limit: Annotated[int, Field(title="Limit")]
 
 
+class ListPluginsResponse(BaseModel):
+    """
+    The installed plugins and the problems QDash would hit loading them.
+    """
+
+    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    """
+    Plugin SDK contract version this QDash provides
+    """
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    Whether no issue is an error
+    """
+    plugins: Annotated[list[PluginInfo], Field(title="Plugins")]
+    issues: Annotated[list[PluginIssue], Field(title="Issues")]
+
+
 class ListQubitsResponse(BaseModel):
     """
     Response model for listing qubits with pagination.
@@ -11159,7 +11182,7 @@ class SearchSourceResponse(BaseModel):
 
 class SeedImportRequest(BaseModel):
     """
-    Request to import seed parameters from qubex or manual input.
+    Request to import seed parameters from the backend's parameter files or manual input.
 
     Attributes
     ----------
@@ -11180,7 +11203,7 @@ class SeedImportRequest(BaseModel):
     """
     Target chip ID
     """
-    source: SeedImportSource = SeedImportSource.qubex_params
+    source: SeedImportSource = SeedImportSource.backend_params
     """
     Source of parameters
     """
@@ -11732,7 +11755,6 @@ class AgentInterventionResponse(BaseModel):
     resumed_by: Annotated[str | None, Field(title="Resumed By")] = None
     resumed_at: Annotated[AwareDatetime | None, Field(title="Resumed At")] = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
-    notification: AgentNotificationDeliveryResponse
     forum_thread: AgentInterventionForumThreadResponse | None = None
     """
     The intervention's Forum thread; None for interventions recorded before Forum threads existed

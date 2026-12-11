@@ -24,6 +24,7 @@ import { MetricScriptClient } from "./api/resources/metricScript/client/Client.j
 import { MetricsClient } from "./api/resources/metrics/client/Client.js";
 import { NoteClient } from "./api/resources/note/client/Client.js";
 import { NotificationClient } from "./api/resources/notification/client/Client.js";
+import { PluginsClient } from "./api/resources/plugins/client/Client.js";
 import { ProjectsClient } from "./api/resources/projects/client/Client.js";
 import { ProvenanceClient } from "./api/resources/provenance/client/Client.js";
 import { SettingsClient } from "./api/resources/settings/client/Client.js";
@@ -64,6 +65,7 @@ export class QDashApiClient {
     protected _tag: TagClient | undefined;
     protected _deviceTopology: DeviceTopologyClient | undefined;
     protected _backend: BackendClient | undefined;
+    protected _plugins: PluginsClient | undefined;
     protected _flow: FlowClient | undefined;
     protected _metrics: MetricsClient | undefined;
     protected _note: NoteClient | undefined;
@@ -157,6 +159,10 @@ export class QDashApiClient {
 
     public get backend(): BackendClient {
         return (this._backend ??= new BackendClient(this._options));
+    }
+
+    public get plugins(): PluginsClient {
+        return (this._plugins ??= new PluginsClient(this._options));
     }
 
     public get flow(): FlowClient {

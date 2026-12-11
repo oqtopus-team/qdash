@@ -114,10 +114,12 @@ def post_to_bot(token: str, channel: str, payload: dict[str, Any], *, timeout: f
 class SlackEventHook:
     """Posts each configured event to Slack.
 
-    QDash builds the hook without arguments, which reads :meth:`SlackPluginConfig.from_env`
-    and posts from a daemon thread started with the first message. Tests pass a ``config``,
-    a ``sender`` to post elsewhere, and ``background=False`` to post in the calling thread,
-    where a failed post raises.
+    QDash builds the hook with the ``config`` that
+    :meth:`SlackPluginConfig.from_plugin_config` reads from ``plugins.yaml`` and the
+    environment, and the hook posts from a daemon thread started with the first message.
+    Without a ``config`` it reads :meth:`SlackPluginConfig.from_env`. Tests pass a ``sender``
+    to post elsewhere and ``background=False`` to post in the calling thread, where a failed
+    post raises. QDash calls :meth:`close` when the process shuts down.
     """
 
     def __init__(
@@ -160,7 +162,7 @@ class SlackEventHook:
             with self._cond:
                 if self._closed:
                     return
-            self._send(payload)
+            self._send(event_type, payload)
             return
         with self._cond:
             if self._closed:
@@ -236,14 +238,14 @@ class SlackEventHook:
 
     def _post_logged(self, event_type: str, payload: dict[str, Any]) -> None:
         try:
-            self._send(payload)
+            self._send(event_type, payload)
         except SlackDeliveryError as error:
             logger.warning("Slack plugin could not post %s: %s", event_type, error)
         except Exception as error:
             # Another error's text may quote the webhook URL or token; log its type only.
             logger.warning("Slack plugin could not post %s: %s", event_type, type(error).__name__)
 
-    def _send(self, payload: dict[str, Any]) -> None:
+    def _send(self, event_type: str, payload: dict[str, Any]) -> None:
         if self._sender is not None:
             self._sender(payload)
             return
@@ -252,5 +254,8 @@ class SlackEventHook:
             post_to_webhook(config.webhook_url, payload, timeout=config.timeout_seconds)
         else:
             post_to_bot(
-                config.bot_token, config.channel_id, payload, timeout=config.timeout_seconds
+                config.bot_token,
+                config.channel_for(event_type),
+                payload,
+                timeout=config.timeout_seconds,
             )

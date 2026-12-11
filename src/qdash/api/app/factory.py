@@ -1,5 +1,7 @@
 """FastAPI application factory for QDash API."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
@@ -22,9 +24,11 @@ from qdash.api.lib.request_limits import (
 )
 from qdash.api.middleware.request_id import RequestIdMiddleware
 from qdash.api.middleware.timing import ServerTimingMiddleware
+from qdash.common.plugins import shutdown_event_bus
 from qdash.config import Settings, get_settings, resolve_api_cors_origins
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.dashboard import MetricScriptPanelConfig
+from qdash.repository.plugin_services import ensure_server_services
 
 # Models that request bodies carry as plain JSON objects but that clients should still get as
 # typed models. Publishing them as components changes no route: ValidatePipelineRequest.spec
@@ -137,13 +141,29 @@ def _configure_openapi_schema(app: FastAPI) -> None:
     app.openapi = openapi
 
 
+@asynccontextmanager
+async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    """Run the database lifespan, then close the plugin hooks the API process loaded."""
+    try:
+        async with lifespan(app):
+            yield
+    finally:
+        # Lets a hook such as the Slack plugin post its queued messages before exit.
+        shutdown_event_bus()
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
-    """Create and configure the QDash API app."""
+    """Create and configure the QDash API app.
+
+    QDash's server services are installed first, so plugin code the API runs, such as a
+    route or a manifest callback, can reach them through ``qdash.plugin_sdk.get_services``.
+    """
+    ensure_server_services()
     app = FastAPI(
         **API_METADATA,
         generate_unique_id_function=custom_generate_unique_id,
         separate_input_output_schemas=False,
-        lifespan=lifespan,
+        lifespan=app_lifespan,
         swagger_ui_parameters={"defaultModelsExpandDepth": -1},
         max_body_size=DEFAULT_MAX_BODY_BYTES,
         form_limits={

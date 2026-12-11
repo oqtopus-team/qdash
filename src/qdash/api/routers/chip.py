@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from qdash.api.dependencies import get_chip_config_scaffolder, get_reanalysis_service
+from qdash.api.dependencies import get_chip_config_setup, get_reanalysis_service
 from qdash.api.dependencies.aliases import ChipServiceDep
 from qdash.api.dependencies.concurrency import HeavyRenderSlot
 from qdash.api.lib.errors import OperationFailedError
@@ -46,7 +46,7 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.chip import ChipConfigError, ChipConfigScaffolder, ChipInitializer
+from qdash.api.services.chip import ChipConfigError, ChipConfigSetup, ChipInitializer
 from qdash.api.services.chip.initializer import ChipAlreadyExistsError
 from qdash.api.services.reanalysis import ReanalysisService
 from qdash.datamodel.note import NoteModel
@@ -89,24 +89,27 @@ def list_chips(
 )
 def list_chip_config_sources(
     ctx: ProjectContextDep,
-    scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
+    config_setup: Annotated[ChipConfigSetup, Depends(get_chip_config_setup)],
 ) -> ListConfigSourcesResponse:
-    """List the systems in the Qubex configuration tree that have a wiring file.
+    """List the systems in the backend's configuration tree a new chip can copy.
 
     QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-    chip directory of the tree.
+    chip directory of the tree. The response also lists the controller backends a new
+    chip may run and the presets of the deployment backend.
     """
     return ListConfigSourcesResponse(
-        available=scaffolder.available,
-        deployment_backend=scaffolder.deployment_backend,
+        available=config_setup.available,
+        deployment_backend=config_setup.deployment_backend,
+        controller_backends=list(config_setup.controller_backends),
+        default_controller_backend=config_setup.default_controller_backend,
         sources=[
             ConfigSourceResponse(
                 system_id=source.system_id,
-                backend=source.backend,
+                backend=source.controller_backend,
                 mux_count=source.mux_count,
-                files=source.files,
+                files=list(source.files),
             )
-            for source in scaffolder.list_sources()
+            for source in config_setup.list_sources()
         ],
         presets=[
             ConfigPresetResponse(
@@ -118,16 +121,14 @@ def list_chip_config_sources(
                 mux_count=preset.mux_count,
                 workflow_template_id=preset.workflow_template_id,
             )
-            for preset in scaffolder.list_presets()
+            for preset in config_setup.list_presets()
         ],
     )
 
 
-def _check_preset_topology(
-    scaffolder: ChipConfigScaffolder, preset_id: str, topology_id: str
-) -> None:
+def _check_preset_topology(config_setup: ChipConfigSetup, preset_id: str, topology_id: str) -> None:
     """Raise ``ChipConfigError`` unless the preset targets the chip's topology."""
-    preset = scaffolder.resolve_preset(preset_id)
+    preset = config_setup.resolve_preset(preset_id)
     if topology_id != preset.topology_id:
         raise ChipConfigError(f"The '{preset_id}' preset needs the {preset.topology_id} topology")
 
@@ -144,15 +145,16 @@ def _check_preset_topology(
 def create_chip(
     request: CreateChipRequest,
     ctx: EditorProjectContextDep,
-    scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
+    config_setup: Annotated[ChipConfigSetup, Depends(get_chip_config_setup)],
 ) -> CreateChipResponse:
     """Create a new chip in the current project.
 
-    Besides the database records, this creates ``<chip_id>/`` in the Qubex
-    configuration tree (``system_id == chip_id``) unless ``config.create`` is
-    false or the directory already exists. Wiring and hardware files are copied
-    from ``config.source_system_id`` when given; parameter files always start
-    from QDash's templates. ``config.preset`` writes a complete virtual
+    Besides the database records, this has the deployment backend create
+    ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+    ``config.create`` is false, the backend keeps chips in the database only, or the
+    directory already exists. Hardware files are copied from
+    ``config.source_system_id`` when given; parameter files always start from the
+    backend's templates. ``config.preset`` writes a complete virtual
     configuration instead; a preset is accepted only when the deployment backend
     publishes it and the chip uses the preset's topology.
 
@@ -162,8 +164,8 @@ def create_chip(
         Chip creation request containing chip_id, size and configuration options
     ctx : ProjectContext
         Project context with editor permission
-    scaffolder : ChipConfigScaffolder
-        Writer of the chip's configuration directory
+    config_setup : ChipConfigSetup
+        Creator of the chip's configuration directory
 
     Returns
     -------
@@ -188,10 +190,10 @@ def create_chip(
         topology_id, topology = ChipInitializer._load_topology(request.topology_id, request.size)
         preset_id = options.preset if options else None
         if preset_id is not None:
-            _check_preset_topology(scaffolder, preset_id, topology_id)
+            _check_preset_topology(config_setup, preset_id, topology_id)
         config_result = None
         if create_config:
-            outcome = scaffolder.scaffold(
+            outcome = config_setup.create(
                 chip_id=request.chip_id,
                 n_qubits=topology.num_qubits,
                 source_system_id=options.source_system_id if options else None,
@@ -221,7 +223,7 @@ def create_chip(
             raise
         except Exception:
             if config_result is not None and config_result.status == "created":
-                scaffolder.remove(request.chip_id)
+                config_setup.remove(request.chip_id)
             raise
 
         # qubit_count and coupling_count are derived from topology

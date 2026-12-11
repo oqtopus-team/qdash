@@ -39,6 +39,7 @@ from typing_extensions import override
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
 from qdash.common.plugins import iter_backend_specs, plugin_origin
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
+from qdash.repository.plugin_services import ensure_server_services
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -294,7 +295,10 @@ def backend_class(name: str | None = None) -> type[BaseBackend]:
     ``name`` defaults to the deployment's default backend. A name served by a
     factory, or not configured at all, gets ``BaseBackend`` and so its default
     hooks; ``build_backend`` still rejects an unknown name when the run connects.
+    QDash's server services are installed first, since loading the class imports the
+    plugin's module.
     """
+    ensure_server_services()
     if name is None:
         name = get_default_backend()
     source = _backend_sources().get(name)
@@ -324,8 +328,10 @@ def build_backend(
     The target is called with ``config``, plus ``mux_mapping`` when it declares
     a ``mux_mapping`` parameter. An ``ImportError`` from loading or calling the
     target propagates unchanged; a plugin with an optional dependency raises its
-    own install guidance.
+    own install guidance. QDash's server services are installed first, so the
+    backend can reach them through ``qdash.plugin_sdk.get_services``.
     """
+    ensure_server_services()
     # Every source is collected, so a conflicting configuration fails loudly
     # even when an unrelated backend is selected.
     sources = _backend_sources()

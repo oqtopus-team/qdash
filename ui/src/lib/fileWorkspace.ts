@@ -1,7 +1,7 @@
 /**
  * A git-backed file workspace the UI can browse, edit, pull, and push as a PR.
  *
- * The Qubex configuration tree is the one served; the editor and the git
+ * The deployment backend's configuration tree is the one served; the editor and the git
  * toolbar take a workspace instead of importing its client directly.
  */
 

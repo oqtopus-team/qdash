@@ -18,13 +18,17 @@ registers the tasks of the backend's task sources in this order:
 A later source replaces a task of the same backend and name from an earlier one, so a site's
 local directory always wins over a plugin, and a plugin over the backend's own task.
 
-After every source has loaded, each of the backend's own task modules that defines a callable
+After every source has loaded, a backend whose manifest sets ``inherits_tasks_from`` borrows
+the lender's tasks with :func:`inherit_backend_tasks`: the lender is loaded completely, a no-op
+when it is already loaded, and each task ``plugins.yaml`` lists for the backend that the
+backend does not define itself is routed to the lender's class of that name. The borrower
+therefore runs a replacement of a lender task, and the registry is the same whichever backend
+loads first; ``qubex_emulator`` borrows the ``qubex`` tasks this way.
+
+Then each of the backend's own task modules that defines a callable
 ``on_tasks_loaded(backend: str) -> None`` is called with the backend name, in declaration
-order. A backend that borrows another backend's tasks does it there: ``qubex_emulator``
-loads ``qubex`` completely, a no-op when it is already loaded, and routes the configured
-``qubex`` tasks to itself, so it borrows a replacement of a ``qubex`` task and the registry is
-the same whichever backend loads first. ``TASK_LOAD_LOCK`` is re-entrant, so a hook may call
-``ensure_backend_tasks_loaded`` for another backend.
+order. ``TASK_LOAD_LOCK`` is re-entrant, so a hook may call ``ensure_backend_tasks_loaded``
+for another backend.
 
 Each plugin task module, with its loaded submodules, registers again the tasks it defines
 after its import, so the declared order holds even when an earlier module imports a later one.
@@ -38,26 +42,32 @@ module in its message. The backend then stays unloaded and the next call tries a
 from __future__ import annotations
 
 import importlib
+import logging
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from qdash.common.config.plugins import load_plugins_config
+from qdash.common.config.plugins import get_tasks, load_plugins_config
 from qdash.common.plugins import (
     iter_backend_specs,
     iter_task_specs,
     plugin_origin,
 )
 from qdash.plugin_sdk import BaseTask
+from qdash.repository.plugin_services import ensure_server_services
 from qdash.workflow.backends.registry import is_dotted_identifier
 from qdash.workflow.calibtasks.extensions import TASK_LOAD_LOCK, load_custom_tasks
 
 if TYPE_CHECKING:
     from types import ModuleType
 
+logger = logging.getLogger(__name__)
+
 _TASKS_LOADED_HOOK: Final = "on_tasks_loaded"
 
 _loaded_backends: set[str] = set()
+# Backends being loaded, outermost first; only the thread holding TASK_LOAD_LOCK changes it.
+_loading: list[str] = []
 
 
 @dataclass(frozen=True)
@@ -224,6 +234,44 @@ def _import_plugin_modules(modules: list[_TaskModule]) -> None:
         raise
 
 
+def _lender_of(backend: str) -> str | None:
+    """The backend whose tasks ``backend``'s manifest says it inherits, or ``None``."""
+    for _spec, backend_spec in iter_backend_specs():
+        if backend_spec.name == backend and backend_spec.manifest is not None:
+            return backend_spec.manifest.inherits_tasks_from
+    return None
+
+
+def inherit_backend_tasks(backend: str) -> None:
+    """Route each configured task of ``backend`` without its own class to its lender's class.
+
+    The lender is the backend its manifest names in ``inherits_tasks_from``; a backend
+    without one inherits nothing. The lender is loaded first, so a task that replaces a
+    lender task is routed too. Running it again re-routes borrowed entries to the lender's
+    current classes and keeps the classes that declare ``backend`` themselves.
+    """
+    lender = _lender_of(backend)
+    if lender is None:
+        return
+    ensure_backend_tasks_loaded(lender)
+    lender_registry = BaseTask.registry.get(lender, {})
+    registry = BaseTask.registry.setdefault(backend, {})
+    for task_name in get_tasks(backend):
+        current = registry.get(task_name)
+        if current is not None and current.backend == backend:
+            continue
+        lent = lender_registry.get(task_name)
+        if lent is None:
+            logger.error(
+                "plugins.yaml lists '%s' for the %s backend, but %s defines no such task",
+                task_name,
+                backend,
+                lender,
+            )
+            continue
+        registry[task_name] = lent
+
+
 def _run_tasks_loaded_hooks(backend: str, own_modules: list[_TaskModule]) -> None:
     """Call ``on_tasks_loaded(backend)`` of each own task module that defines it."""
     for item in own_modules:
@@ -236,18 +284,37 @@ def ensure_backend_tasks_loaded(backend: str) -> None:
     """Register the own, plugin, and custom tasks of ``backend`` once per process.
 
     Concurrent callers wait for the first one, and a backend counts as loaded only after every
-    task source and every ``on_tasks_loaded`` hook have finished.
+    task source, the inherited tasks, and every ``on_tasks_loaded`` hook have finished. QDash's
+    server services are installed before any plugin task module is imported.
+
+    Raises:
+        ValueError: The backend inherits tasks, directly or through other backends, from
+            itself.
     """
     if backend in _loaded_backends:
         return
     with TASK_LOAD_LOCK:
         if backend in _loaded_backends:
             return
-        # Validate every entry before importing anything, so a typo fails without side effects.
-        own_modules, contributed_modules = _plugin_task_modules(backend)
-        plugin_modules = [*_configured_task_modules(backend), *contributed_modules]
-        _import_plugin_modules(own_modules)
-        _import_plugin_modules(plugin_modules)
-        load_custom_tasks(backends=frozenset({backend}))
-        _run_tasks_loaded_hooks(backend, own_modules)
-        _loaded_backends.add(backend)
+        if backend in _loading:
+            chain = " -> ".join([*_loading[_loading.index(backend) :], backend])
+            msg = (
+                f"Cyclic task inheritance: {chain}. Remove inherits_tasks_from from one of "
+                "these backend manifests"
+            )
+            raise ValueError(msg)
+        ensure_server_services()
+        _loading.append(backend)
+        try:
+            # Validate every entry before importing anything, so a typo fails without side
+            # effects.
+            own_modules, contributed_modules = _plugin_task_modules(backend)
+            plugin_modules = [*_configured_task_modules(backend), *contributed_modules]
+            _import_plugin_modules(own_modules)
+            _import_plugin_modules(plugin_modules)
+            load_custom_tasks(backends=frozenset({backend}))
+            inherit_backend_tasks(backend)
+            _run_tasks_loaded_hooks(backend, own_modules)
+            _loaded_backends.add(backend)
+        finally:
+            _loading.pop()

@@ -126,10 +126,10 @@ def load_custom_tasks(
     -----
     Load the built-in tasks of a backend first, as ``ensure_backend_tasks_loaded`` does;
     a built-in module imported afterwards registers its classes over the custom ones.
-    A backend's ``on_tasks_loaded`` hook runs when ``ensure_backend_tasks_loaded`` loads it;
-    the ``qubex_emulator`` backend borrows qubex classes there. A caller that loads more tasks
-    later and needs it to borrow a replaced qubex class calls
-    ``qdash_qubex_emulator.tasks.route_qubex_tasks_to_emulator_backend`` afterwards.
+    A backend whose manifest sets ``inherits_tasks_from``, such as ``qubex_emulator``, borrows
+    its lender's classes when ``ensure_backend_tasks_loaded`` loads it. A caller that loads
+    more tasks later and needs it to borrow a replaced lender class calls
+    ``qdash.workflow.calibtasks.inherit_backend_tasks`` afterwards.
 
     """
     if paths is None:

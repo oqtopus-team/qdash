@@ -1,20 +1,18 @@
-"""Resolve Qubex qubit labels from the chip size recorded in the database."""
+"""Resolve Qubex qubit labels from the chip size QDash records."""
 
 import logging
 from functools import lru_cache
 
-from qdash.plugin_sdk import DEFAULT_NUM_QUBITS, qid_to_label
-from qdash.repository import MongoChipRepository
+from qdash.plugin_sdk import DEFAULT_NUM_QUBITS, get_services, qid_to_label
 
 logger = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=128)
 def _get_chip_size(project_id: str, chip_id: str) -> int:
-    """Get chip size from DB with caching."""
-    chip_repo = MongoChipRepository()
-    chip = chip_repo.find_by_id(project_id=project_id, chip_id=chip_id)
-    if chip is None:
+    """Get chip size from QDash's services with caching."""
+    size = get_services().chip_size(project_id=project_id, chip_id=chip_id)
+    if size is None:
         logger.warning(
             "Chip not found for project=%s, chip=%s, defaulting to %d qubits",
             project_id,
@@ -22,7 +20,7 @@ def _get_chip_size(project_id: str, chip_id: str) -> int:
             DEFAULT_NUM_QUBITS,
         )
         return DEFAULT_NUM_QUBITS
-    return chip.size
+    return size
 
 
 def qid_to_label_from_chip(qid: str, *, project_id: str, chip_id: str) -> str:

@@ -34,6 +34,7 @@ import {
   workspaceQueryKeys,
 } from "@/lib/fileWorkspace";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { SeedImportSource } from "@/schemas";
 
 import { useConfigZipDownload } from "./FilesBulkDownloadButton";
 import { GitWorkspaceToolbar, PullRequestBanner } from "./GitWorkspaceToolbar";
@@ -62,7 +63,7 @@ interface SeedImportResponse {
 }
 
 /**
- * Tree editor of one git workspace (the Qubex config or the knowledge repo):
+ * Tree editor of one git workspace (the backend configuration or the knowledge repo):
  * browse, edit with Monaco, review the saved diff, pull, and open a PR.
  * `?path=` opens a file on load.
  */
@@ -155,7 +156,7 @@ export function FilesPageContent({ workspace }: { workspace: FileWorkspace }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chip_id: chipId,
-          source: "qubex_params",
+          source: SeedImportSource.backend_params,
           parameters: [paramName],
         }),
       });

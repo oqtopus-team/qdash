@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 
 from qdash.api.schemas.agent_session import AgentActionResponse, ListAgentActionsResponse
 from qdash.api.services.agent_parameter_update import BASELINE_METADATA_KEY, record_baseline
+from qdash.api.services.agent_plugin_events import emit_session_event
 from qdash.api.services.agent_session.mappers import action_response, request_hash
 from qdash.api.services.agent_session.proposals import (
     autonomous_step_refusal,
@@ -23,7 +24,6 @@ from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
     action_repo,
     autonomous_session_refusal,
-    end_notification_update,
     load_agent_session,
     operation_refusal,
     raw_document,
@@ -113,13 +113,6 @@ def submit_action(
     timestamp = now()
     action_id = str(uuid4())
     session_update: dict[str, Any] = {"status": next_status.value, "updated_at": timestamp}
-    if next_status == AgentSessionStatus.COMPLETED:
-        # The end message is stored by the same update that ends the session.
-        session_update |= end_notification_update(
-            session,
-            AgentSessionLifecycleEvent.COMPLETED,
-            actor=username or session.created_by,
-        )
     increments = {"state_version": 1, "action_count": 1}
     intervention = None
     metadata: dict[str, str] = {}
@@ -196,10 +189,15 @@ def submit_action(
             detail="Agent session changed while the action was being authorized",
         )
     # Loading the session writes the stored records.
-    load_agent_session(project_id, session_id)
+    loaded = load_agent_session(project_id, session_id)
     written = action_repo.find_by_id(action_id)
     if written is None:
         raise HTTPException(status_code=500, detail="Agent action record was not written")
+    # A request_human pause was announced by the load that wrote its intervention.
+    if next_status == AgentSessionStatus.COMPLETED:
+        emit_session_event(
+            loaded, AgentSessionLifecycleEvent.COMPLETED, actor=username or session.created_by
+        )
     return action_response(written)
 
 

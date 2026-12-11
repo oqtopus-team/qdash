@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -24,6 +24,9 @@ from qdash.plugin_sdk import (
     set_figure_role,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 FALLBACK = logging.getLogger("tests.plugin_sdk.fallback")
 
 
@@ -38,6 +41,18 @@ class _EmptyMuxMapping:
 
     def qids_of(self, mux_id: int) -> tuple[str, ...]:
         return ()
+
+    def mux_of(self, qid: str | int) -> int:
+        return int(qid) // 4
+
+    def find_mux(self, qid: str | int) -> int | None:
+        return None
+
+    def slot_of(self, qid: str | int) -> int:
+        return 0
+
+    def check_mux_ids(self, mux_ids: Iterable[Any]) -> list[int]:
+        return [int(mux_id) for mux_id in mux_ids]
 
     def label(self) -> str:
         return "the MUX mapping"
@@ -69,7 +84,7 @@ def test_manifest_report_what_the_mux_validator_returns() -> None:
         return ["MUX 0 is out of order"]
 
     mapping = _EmptyMuxMapping()
-    manifest = BackendManifest(name="my_lab", mux_layout=MuxLayoutSpec(validator=validator))
+    manifest = BackendManifest(name="my_lab", capabilities=(MuxLayoutSpec(validator=validator),))
 
     assert manifest.validate_mux_mapping(mapping) == ["MUX 0 is out of order"]
     assert seen == [mapping]
@@ -79,9 +94,11 @@ def test_manifest_resolve_the_tree_and_wiring_with_a_config_tree() -> None:
     root = Path("/srv/config")
     manifest = BackendManifest(
         name="my_lab",
-        config_tree=ConfigTreeSpec(
-            root_resolver=lambda: root,
-            wiring_path_resolver=lambda chip_id: root / chip_id / "config/wiring.yaml",
+        capabilities=(
+            ConfigTreeSpec(
+                root_resolver=lambda: root,
+                wiring_path_resolver=lambda chip_id: root / chip_id / "config/wiring.yaml",
+            ),
         ),
     )
 
@@ -90,7 +107,7 @@ def test_manifest_resolve_the_tree_and_wiring_with_a_config_tree() -> None:
 
 
 def test_manifest_without_resolvers_have_no_tree_paths() -> None:
-    manifest = BackendManifest(name="my_lab", config_tree=ConfigTreeSpec())
+    manifest = BackendManifest(name="my_lab", capabilities=(ConfigTreeSpec(),))
 
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("chip-1") is None

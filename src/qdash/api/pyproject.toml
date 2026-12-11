@@ -32,7 +32,6 @@ dependencies = [
     "croniter>=6.0.0",
     "python-json-logger>=3.3.0",
     "prefect-client==3.9.6",
-    "slack-sdk==3.41.0",
     "typing-extensions>=4.12.0",
 ]
 
@@ -43,6 +42,9 @@ otel = ["fastapi[opentelemetry]>=0.165.2"]
 # backend extra of qdash-qubex, so the API never installs the qubex library. Without this
 # extra the API serves only database-only custom backends.
 qubex = ["qdash-qubex", "qdash-qubex-emulator"]
+# The qdash-slack plugin, which posts Forum, agent intervention, and agent session events to
+# Slack through plugin hooks; the bot extra posts with a bot token. Idle until configured.
+slack = ["qdash-slack[bot]"]
 
 [tool.uv]
 package = false

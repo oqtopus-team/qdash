@@ -56,3 +56,9 @@ os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
 import plotly.io as _plotly_io  # noqa: E402
 
 _plotly_io.renderers.default = ""
+
+# Plugin code reaches the database and settings through the services QDash installs before
+# it loads plugins; tests that call plugin code directly get the same services.
+from qdash.repository.plugin_services import ensure_server_services  # noqa: E402
+
+ensure_server_services()

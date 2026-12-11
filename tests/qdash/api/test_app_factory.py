@@ -11,6 +11,13 @@ from qdash.api.app import create_app, factory
 from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.plugin_sdk import (
+    ServicesUnavailableError,
+    clear_services,
+    get_services,
+    install_services,
+)
+from qdash.repository.plugin_services import ServerServices
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.
@@ -59,6 +66,23 @@ def test_create_app_accepts_settings_for_cors_origins() -> None:
         if cast("Any", middleware.cls) is CORSMiddleware
     )
     assert cors_middleware.kwargs["allow_origins"] == ["https://app.example.com"]
+
+
+def test_create_app_installs_server_services_for_plugins() -> None:
+    try:
+        previous = get_services()
+    except ServicesUnavailableError:
+        previous = None
+    clear_services()
+    try:
+        create_app(settings=_settings())
+
+        assert isinstance(get_services(), ServerServices)
+    finally:
+        if previous is None:
+            clear_services()
+        else:
+            install_services(previous)
 
 
 def test_create_app_applies_api_metadata(

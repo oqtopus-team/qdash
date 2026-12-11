@@ -16,8 +16,12 @@ from qdash.plugin_sdk import (
     BackendManifest,
     ConfigPreset,
     ConfigTreeSpec,
+    SessionReadoutSpec,
 )
+from qdash_qubex.config.chip_setup import qubex_chip_setup_spec
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
+from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
+from qdash_qubex.reanalysis import REANALYSIS
 from qdash_qubex_emulator import device
 
 EMULATOR_PRESET: Final = ConfigPreset(
@@ -59,20 +63,35 @@ def flow_templates_dir() -> Path:
     return FLOW_TEMPLATES_DIR
 
 
+TASK_CATALOG_PATH: Final = Path(__file__).resolve().parent / "task_catalog.json"
+"""The generated catalog the API serves the emulator's tasks from, inherited ones included."""
+
+
+def task_catalog_path() -> Path:
+    """Return the generated task catalog of this backend's bundled task package."""
+    return TASK_CATALOG_PATH
+
+
 MANIFEST: Final = BackendManifest(
     name="qubex_emulator",
     label="Qubex emulator",
-    session_readout_duration=True,
     source_dependencies=("qdash_qubex", "qdash_qubex_emulator"),
-    config_tree=ConfigTreeSpec(
-        root_resolver=resolve_qubex_config_dir,
-        wiring_path_resolver=qubex_wiring_path,
-        presets=(EMULATOR_PRESET,),
-    ),
     bundled_task_module="qdash_qubex_emulator.tasks",
+    bundled_task_catalog_resolver=task_catalog_path,
     # The emulator runs the Qubex class of each configured task it does not implement itself.
     inherits_tasks_from="qubex",
     flow_templates_dir_resolver=flow_templates_dir,
+    capabilities=(
+        ConfigTreeSpec(
+            root_resolver=resolve_qubex_config_dir,
+            wiring_path_resolver=qubex_wiring_path,
+        ),
+        qubex_chip_setup_spec(presets=(EMULATOR_PRESET,)),
+        QUBEX_SEED_IMPORT,
+        SessionReadoutSpec(),
+        # The emulator runs the Qubex spectroscopy tasks, so their results re-analyze alike.
+        REANALYSIS,
+    ),
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex_emulator`` backend.
@@ -81,4 +100,11 @@ The simulator reads the same Qubex configuration tree as hardware, but its resul
 written back to the tree or published, and it drives any MUX layout.
 """
 
-__all__ = ["EMULATOR_PRESET", "FLOW_TEMPLATES_DIR", "MANIFEST", "flow_templates_dir"]
+__all__ = [
+    "EMULATOR_PRESET",
+    "FLOW_TEMPLATES_DIR",
+    "MANIFEST",
+    "TASK_CATALOG_PATH",
+    "flow_templates_dir",
+    "task_catalog_path",
+]

@@ -56,6 +56,8 @@ const mocks = vi.hoisted(() => ({
     ] as { system_id: string; backend: string; mux_count: number; files: string[] }[],
     presets: [] as unknown[],
     deployment_backend: "qubex" as string | undefined,
+    controller_backends: ["quel1", "quel3"],
+    default_controller_backend: "quel1" as string | null,
   },
 }));
 
@@ -116,6 +118,8 @@ describe("CreateChipModal", () => {
     mocks.configSources.sources = [SOURCE_64Q];
     mocks.configSources.presets = [];
     mocks.configSources.deployment_backend = "qubex";
+    mocks.configSources.controller_backends = ["quel1", "quel3"];
+    mocks.configSources.default_controller_backend = "quel1";
     mocks.isLoadingSources = false;
     mocks.isConfigSourcesError = false;
   });
@@ -230,6 +234,48 @@ describe("CreateChipModal", () => {
           topology_id: "grid-64",
           config: { backend: "quel3" },
         },
+      }),
+    );
+  });
+
+  it("offers the controller backends the deployment lists, starting at its default", async () => {
+    mocks.configSources.controller_backends = ["lab_a", "lab_b"];
+    mocks.configSources.default_controller_backend = "lab_b";
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
+    const select = screen.getByLabelText("Backend");
+    expect(select).toHaveValue("lab_b");
+    expect(
+      screen.getAllByRole("option").filter((option) => option.closest("#backend-select")),
+    ).toHaveLength(2);
+    fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
+      target: { value: "lab-chip" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
+    await waitFor(() =>
+      expect(mocks.mutate).toHaveBeenCalledWith({
+        data: {
+          chip_id: "lab-chip",
+          size: 64,
+          topology_id: "grid-64",
+          config: { backend: "lab_b" },
+        },
+      }),
+    );
+    await expectNoA11yViolations();
+  });
+
+  it("omits the controller backend when the deployment lists none", async () => {
+    mocks.configSources.controller_backends = [];
+    mocks.configSources.default_controller_backend = null;
+    renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
+    expect(screen.queryByLabelText("Backend")).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("e.g., 64Q, Chip001"), {
+      target: { value: "lab-chip" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create Chip" }));
+    await waitFor(() =>
+      expect(mocks.mutate).toHaveBeenCalledWith({
+        data: { chip_id: "lab-chip", size: 64, topology_id: "grid-64", config: {} },
       }),
     );
   });

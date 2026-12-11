@@ -14,8 +14,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from qdash.analysis.spectroscopy import ResonatorCandidate
 from qdash.plugin_sdk import canonical_qid, run_logger
+from qdash_qubex.analysis.spectroscopy import ResonatorCandidate
 from qdash_qubex.tasks._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,

@@ -58,13 +58,6 @@ pytest_plugins = ("pytest_asyncio",)
 os.environ["ENV"] = "test"
 os.environ.setdefault("CLIENT_URL", "http://localhost:3000")
 os.environ.setdefault("PREFECT_API_URL", "http://localhost:4200/api")
-# Never inherit real Slack credentials or enable outbound notifications in tests.
-os.environ["SLACK_BOT_TOKEN"] = "test-token"  # noqa: S105
-os.environ["SLACK_CHANNEL_ID"] = "test-channel"
-os.environ["SLACK_FORUM_NOTIFICATION"] = "false"
-os.environ["SLACK_FORUM_CHANNEL_ID"] = ""
-os.environ["SLACK_AGENT_NOTIFICATION"] = "false"
-os.environ["SLACK_AGENT_CHANNEL_ID"] = ""
 # The qdash-slack plugin's settings: a developer's real webhook or bot must not reach tests.
 for _slack_plugin_setting in (
     "QDASH_SLACK_WEBHOOK_URL",
@@ -78,7 +71,6 @@ os.environ.setdefault("POSTGRES_DATA_PATH", "/tmp/postgres")
 os.environ.setdefault("MONGO_DATA_PATH", "/tmp/mongo")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
 os.environ.setdefault("QPU_DATA_PATH", "/tmp/qpu")
-os.environ["SLACK_APP_TOKEN"] = "test-app-token"  # noqa: S105
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # Tests read the default Agent model files unless they select a profile.
 os.environ.pop("QDASH_AGENT_PROFILE", None)

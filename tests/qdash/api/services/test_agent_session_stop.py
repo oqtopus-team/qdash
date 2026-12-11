@@ -31,6 +31,7 @@ from qdash.dbmodel.agent_session import (
     AgentInterventionDocument,
     AgentSessionDocument,
 )
+from qdash.plugin_sdk import AgentSessionEvent, PluginEvent
 from tests.qdash.api.services import test_agent_session_barrier as barrier
 from tests.qdash.api.services.test_agent_session_barrier import (
     PROJECT,
@@ -43,8 +44,8 @@ from tests.qdash.api.services.test_agent_session_barrier import (
     _state,
 )
 
-# The barrier tests' fixtures: a project, a chip, Slack, and the catalog of one task.
-slack = barrier.slack
+# The barrier tests' fixtures: a project, a chip, recorded plugin events, and one task.
+emitted = barrier.emitted
 interventions = barrier.interventions
 sessions = barrier.sessions
 catalog = barrier.catalog
@@ -54,6 +55,14 @@ if TYPE_CHECKING:
     from qdash.api.services.agent_session import AgentSessionService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
+
+
+def _session_ends(emitted: list[PluginEvent]) -> list[tuple[str, str]]:
+    return [
+        (event.action, event.actor)
+        for event in emitted
+        if isinstance(event, AgentSessionEvent) and event.action != "started"
+    ]
 
 
 def _stop(
@@ -87,7 +96,7 @@ def _submit(sessions: AgentSessionService, session_id: str, key: str, kind: Agen
 
 
 def test_a_stop_ends_an_active_session_once_and_records_who_and_why(
-    sessions: AgentSessionService,
+    sessions: AgentSessionService, emitted: list[PluginEvent]
 ) -> None:
     session_id = _session(sessions)
     before = _state(session_id)
@@ -104,9 +113,7 @@ def test_a_stop_ends_an_active_session_once_and_records_who_and_why(
         "The user asked to stop",
         "active",
     )
-    assert stopped.session.end_notification is not None
-    assert stopped.session.end_notification.event.value == "cancelled"
-    assert stopped.session.end_notification.actor == "tester"
+    assert _session_ends(emitted) == [("cancelled", "tester")]
 
     # A repeat is a no-op; the same key with another reason is a different request.
     again = _stop(sessions, session_id)
@@ -208,7 +215,7 @@ def test_a_session_out_of_actions_can_still_be_completed_or_stopped(
 
 
 def test_an_expired_session_is_reported_as_ended_not_stopped(
-    sessions: AgentSessionService,
+    sessions: AgentSessionService, emitted: list[PluginEvent]
 ) -> None:
     session_id = _session(sessions)
     AgentSessionDocument.get_collection().update_one(
@@ -218,8 +225,7 @@ def test_an_expired_session_is_reported_as_ended_not_stopped(
     assert result.outcome == "already_ended"
     assert result.session.status.value == "expired"
     assert result.session.stop is None
-    assert result.session.end_notification is not None
-    assert result.session.end_notification.event.value == "expired"
+    assert _session_ends(emitted) == [("expired", "")]
 
 
 def test_a_stop_that_races_other_writes_retries_on_what_they_stored(
@@ -328,3 +334,19 @@ async def test_a_dispatch_that_passed_the_gate_first_is_reported_not_cancelled(
     assert refused.value.status_code == 409
     assert "cancelled" in str(refused.value.detail)
     assert _stop(sessions, session_id).in_flight == []
+
+
+def test_the_sweep_expires_an_overdue_session_and_announces_it_once(
+    sessions: AgentSessionService, emitted: list[PluginEvent]
+) -> None:
+    from qdash.api.services.agent_intervention.sweeper import expire_overdue_sessions
+
+    session_id = _session(sessions)
+    AgentSessionDocument.get_collection().update_one(
+        {"session_id": session_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
+    )
+
+    assert expire_overdue_sessions() == 1
+    assert expire_overdue_sessions() == 0
+    assert _state(session_id).status.value == "expired"
+    assert _session_ends(emitted) == [("expired", "")]

@@ -22,7 +22,10 @@ from fastapi.responses import FileResponse
 from git import Repo
 from git.exc import GitCommandError
 
-from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.backend_manifest import (
+    get_backend_manifest,
+    list_registered_backend_manifests,
+)
 from qdash.api.lib.confined_tree import ConfinedTree
 from qdash.api.lib.errors import (
     AppError,
@@ -68,25 +71,33 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Where compose.yaml mounts ``CONFIG_PATH``; served when the backend names no tree.
-_MOUNTED_CONFIG_TREE = CONFIG_DIR / "qubex-config"
-_REPO_LOCAL_CONFIG_TREE = Path("config/qubex-config")
+# Served for a database-only backend when CONFIG_PATH names no directory and no installed
+# backend resolves a tree. It normally does not exist, so the Config page reports the
+# workspace missing instead of exposing QDash's own config/.
+_UNCONFIGURED_CONFIG_TREE = CONFIG_DIR / "backend-config"
 
 
 def _default_config_tree() -> Path:
-    """The config workspace: the default backend's tree, else the ``CONFIG_PATH`` mount.
+    """The config workspace: the default backend's configuration tree.
 
-    A database-only backend has no tree, so the workspace keeps serving the directory
-    ``CONFIG_PATH`` is mounted at instead of exposing QDash's own ``config/``.
+    A database-only backend has no tree, so the workspace serves the directory
+    ``CONFIG_PATH`` names, else the tree another installed backend resolves (the
+    ``CONFIG_PATH`` mount of the workspace plugins), instead of exposing QDash's own
+    ``config/``.
     """
     base = get_backend_manifest(get_default_backend()).config_tree_base()
     if base is not None:
         return base
-    return resolve_runtime_base_path(
-        env_name="CONFIG_PATH",
-        container_path=_MOUNTED_CONFIG_TREE,
-        repo_local_path=_REPO_LOCAL_CONFIG_TREE,
+    configured = resolve_runtime_base_path(
+        env_name="CONFIG_PATH", container_path=_UNCONFIGURED_CONFIG_TREE
     )
+    if configured.exists():
+        return configured
+    for manifest in list_registered_backend_manifests().values():
+        tree = manifest.config_tree_base()
+        if tree is not None:
+            return tree
+    return _UNCONFIGURED_CONFIG_TREE
 
 
 # Codes of unexpected workspace file failures; the handler logs the cause under an error ID.

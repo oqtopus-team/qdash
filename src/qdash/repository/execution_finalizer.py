@@ -15,10 +15,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ExecutionCompletedEvent
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -40,6 +42,9 @@ def finalize_executions_by_flow_run_id(
     logger: logging.Logger | None = None,
 ) -> list[str]:
     """Find executions with the given flow_run_id in note and close them.
+
+    Each execution this call closes emits ``execution.completed`` to plugin hooks with
+    ``status``, as a run that closes its own Execution does.
 
     Args:
         project_id: Project ID the executions belong to
@@ -146,6 +151,15 @@ def finalize_executions_by_flow_run_id(
             )
 
         closed_execution_ids.append(execution_id)
+        emit_event(
+            ExecutionCompletedEvent(
+                project_id=project_id,
+                chip_id=execution.chip_id,
+                execution_id=execution_id,
+                username=execution.username,
+                status=status,
+            )
+        )
 
     lock_owner_ids = [
         execution.execution_id
@@ -284,7 +298,8 @@ def fail_open_executions(
     """Fail each listed execution still in ``open_statuses``, then fail its open tasks.
 
     Each execution is closed with its own conditional update, so one that finished in the
-    meantime is left untouched. Returns the IDs actually closed, sorted.
+    meantime is left untouched, and each one closed emits ``execution.completed`` with status
+    ``failed``. Returns the IDs actually closed, sorted.
     """
     end_time = now()
     closed: list[str] = []
@@ -310,4 +325,16 @@ def fail_open_executions(
                 "status": {"$in": list(OPEN_TASK_STATUSES)},
             }
         ).update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}}).run()
+        for execution in ExecutionHistoryDocument.find(
+            {"project_id": project_id, "execution_id": {"$in": closed}}
+        ).run():
+            emit_event(
+                ExecutionCompletedEvent(
+                    project_id=project_id,
+                    chip_id=execution.chip_id,
+                    execution_id=execution.execution_id,
+                    username=execution.username,
+                    status="failed",
+                )
+            )
     return sorted(closed)

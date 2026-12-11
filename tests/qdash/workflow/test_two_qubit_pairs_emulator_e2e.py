@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.api.services.flow.execution import DispatchResult
+from qdash_qubex.manifest import FLOW_TEMPLATES_DIR
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
     PROJECT_ID,
-    REPO_ROOT,
     USERNAME,
     _create_emulator_chip,
     emulator_deployment,
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from qdash.api.services.flow.execution import ExecutionCoordinator
 
 FLOW_NAME = "pairs_2q"
-TEMPLATES_DIR = REPO_ROOT / "plugins" / "qdash-qubex" / "src" / "qdash_qubex" / "templates"
+TEMPLATES_DIR = FLOW_TEMPLATES_DIR
 TEMPLATE_ID = "two_qubit_pairs"
 
 

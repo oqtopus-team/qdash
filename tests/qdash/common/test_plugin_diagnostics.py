@@ -601,7 +601,9 @@ def test_check_modules_reports_a_finder_error_and_checks_the_rest(
 
     assert code == 1
     assert _codes(report) == [("error", "module_check_error"), ("error", "module_not_found")]
-    assert "RuntimeError: finder blew up" in report["issues"][0]["message"]
+    # A finder error may quote anything, so only its type and raise site are reported.
+    assert "RuntimeError at test_plugin_diagnostics.py" in report["issues"][0]["message"]
+    assert "blew up" not in report["issues"][0]["message"]
 
 
 def test_check_modules_reads_each_zip_archive_once(

@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from qdash.datamodel.execution import (
+    TERMINAL_EXECUTION_STATUSES,
     ExecutionModel,
     ExecutionStatusModel,
 )
@@ -25,6 +26,13 @@ class MockExecutionRepository:
     def save(self, execution: ExecutionModel) -> None:
         self.saved_models.append(execution)
         self.stored_model = execution
+
+    def save_finished(self, execution: ExecutionModel) -> bool:
+        was_open = (
+            self.stored_model is None or self.stored_model.status not in TERMINAL_EXECUTION_STATUSES
+        )
+        self.save(execution)
+        return was_open
 
     def find_by_id(self, execution_id: str) -> ExecutionModel | None:
         return self.stored_model

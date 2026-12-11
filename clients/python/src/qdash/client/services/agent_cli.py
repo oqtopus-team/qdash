@@ -396,7 +396,6 @@ def _intervention_payload(outcome: AgentPlanOutcome) -> dict[str, Any] | None:
         "reason": intervention.reason,
         "session_status": intervention.session_status,
         "page_path": intervention.page_path,
-        "notification_status": intervention.notification.get("status"),
     }
 
 

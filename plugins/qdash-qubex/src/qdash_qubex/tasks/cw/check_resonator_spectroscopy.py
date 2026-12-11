@@ -7,7 +7,19 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import (
+from qdash.plugin_sdk import (
+    InputParameterSpec,
+    OutputParameterSpec,
+    PostProcessResult,
+    RunParameterSpec,
+    RunResult,
+    TaskDocumentation,
+    Unit,
+    outputs,
+    run_logger,
+    set_figure_role,
+)
+from qdash_qubex.analysis.spectroscopy import (
     NUM_RESONATORS,
     BareShiftBoundary,
     EstimateResonatorFrequencyConfig,
@@ -21,18 +33,6 @@ from qdash.analysis.spectroscopy import (
     guess_sorted_slots_for_partial_mux,
     peak_positions_from_assignment_order,
     remove_known_false_spikes_from_figure,
-)
-from qdash.plugin_sdk import (
-    InputParameterSpec,
-    OutputParameterSpec,
-    PostProcessResult,
-    RunParameterSpec,
-    RunResult,
-    TaskDocumentation,
-    Unit,
-    outputs,
-    run_logger,
-    set_figure_role,
 )
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround

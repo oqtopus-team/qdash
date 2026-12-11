@@ -7,14 +7,14 @@ import logging
 import math
 from typing import TYPE_CHECKING
 
-from qdash.analysis.spectroscopy import (
+from qdash.plugin_sdk import run_logger, set_figure_role
+from qdash_qubex.analysis.spectroscopy import (
     QubitFrequencyWindowResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
     create_mapping_grid_figure,
     withheld_mapped_qids,
 )
-from qdash.plugin_sdk import run_logger, set_figure_role
 from qdash_qubex.tasks.cw._mapping.candidates import (
     DUPLICATE_CANDIDATE_TOLERANCE,
     StoredReadout,

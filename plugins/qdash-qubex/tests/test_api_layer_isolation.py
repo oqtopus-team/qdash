@@ -43,6 +43,7 @@ import qdash_qubex
 import qdash_qubex.config.mux_mapping
 import qdash_qubex.config.params_updater
 import qdash_qubex.config.paths
+import qdash_qubex.reanalysis
 import qdash_qubex.units
 from qdash_qubex.manifest import MANIFEST
 from qdash_qubex.plugin import PLUGIN

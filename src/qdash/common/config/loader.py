@@ -23,6 +23,10 @@ PLUGINS_CONFIG_FILE = "app/plugins.yaml"
 LEGACY_BACKEND_CONFIG_FILE = "app/backend.yaml"
 
 
+class PluginsConfigError(ValueError):
+    """``config/app/plugins.yaml`` is invalid; the message names each setting but no value."""
+
+
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Deep merge two dictionaries, with override taking precedence."""
     result = base.copy()
@@ -125,6 +129,10 @@ class ConfigLoader:
         A legacy ``app/backend.yaml`` without ``app/plugins.yaml`` raises instead of
         being read or ignored, so a deployment that has not renamed it fails
         with a migration hint rather than silently running without plugins.
+
+        Raises:
+            PluginsConfigError: The YAML root is not a mapping, or only the legacy file
+                exists.
         """
         config_dir = cls.get_config_dir()
         path = config_dir / PLUGINS_CONFIG_FILE
@@ -134,7 +142,7 @@ class ConfigLoader:
                 f"'{PLUGINS_CONFIG_FILE}' in {config_dir}. Rename "
                 f"'config/{LEGACY_BACKEND_CONFIG_FILE}' to 'config/{PLUGINS_CONFIG_FILE}'."
             )
-            raise ValueError(msg)
+            raise PluginsConfigError(msg)
         if not path.exists():
             return {}
         with path.open(encoding="utf-8") as f:
@@ -148,7 +156,7 @@ class ConfigLoader:
             f"'config/{PLUGINS_CONFIG_FILE}' must hold a mapping of settings, "
             f"not a {type(data).__name__}"
         )
-        raise ValueError(msg)
+        raise PluginsConfigError(msg)
 
     @classmethod
     @lru_cache(maxsize=1)

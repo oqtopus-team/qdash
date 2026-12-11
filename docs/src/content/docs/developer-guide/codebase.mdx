@@ -60,7 +60,7 @@ Generated folders and files are in bold; never edit them by hand.
 | Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
 | Qubex plugin | `plugins/qdash-qubex/` | `qdash-qubex`, the default workspace plugin: the `qubex` backend manifest, configuration tree rules, params YAML persistence, MUX layout, and units (`qdash_qubex.manifest`, `config`, `units`, which the API imports and which never import Qubex, the API, or the workflow), plus `QubexBackend`, the Qubex tasks, and the Qubex flow templates (`backend`, `tasks`, `templates/`). `qdash.common` never imports it |
 | Qubex emulator plugin | `plugins/qdash-qubex-emulator/` | `qdash-qubex-emulator`, a workspace plugin: the `qubex_emulator` backend manifest and virtual device (`qdash_qubex_emulator.manifest`, `device`, which the API imports), plus `QubexEmulatorBackend` with its simulator and `QubexEmulatorBringUp` (`backend`, `tasks`), and the emulator flow template (`templates/`). `qdash.common` never imports it |
-| Slack plugin | `plugins/qdash-slack/` | `qdash-slack`, the optional workspace plugin of the root `slack` extra: event hooks that post task, parameter, and Forum events to Slack. It imports only the plugin SDK |
+| Slack plugin | `plugins/qdash-slack/` | `qdash-slack`, the optional workspace plugin of the root `slack` extra: event hooks that post execution, task, parameter, Forum, and agent session and intervention events to Slack, the only Slack integration QDash has. It imports only the plugin SDK |
 | Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
 | Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
 | TypeScript client | `clients/typescript/` | Independently published client for existing applications |
@@ -111,8 +111,8 @@ Important mounted paths:
 - `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the worker and
   `/app/source/qdash/workflow/calibtasks` in the API is the legacy mode that replaces the built-in
   tasks; Compose still accepts the earlier `CALIBTASKS_PATH`. The API serves built-in task metadata
-  from `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` and parses task sources only from
-  the directories these two settings name
+  from the task catalogs the backend plugins ship, such as `qdash_qubex/task_catalog.json`, and
+  parses task sources only from the directories these two settings name
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
 `config/domain`, and `config/agent`.

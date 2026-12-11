@@ -6,12 +6,10 @@ core-to-plugin check is a ratchet: a per-file baseline records today's imports, 
 fails when a file adds one and when a file drops below its entry, so the baseline is lowered
 or deleted in the same change.
 
-`qdash-qibocal-emulator` is the reference out-of-tree plugin: it imports nothing from QDash
-except `qdash.plugin_sdk`, which proves the SDK is enough to write a backend and its tasks.
-`qdash-slack` is the reference external integration and is held to the same rule, which proves
-the SDK is enough to write an event hook.
-`qdash-qubex` and `qdash-qubex-emulator` still import QDash internals; a second per-file ratchet
-keeps those imports from growing until both plugins reach the SDK alone.
+Every plugin under `plugins/` imports nothing from QDash except `qdash.plugin_sdk`, which
+proves the SDK is enough to write a backend, its tasks, its API-side manifest, and an event
+hook. The flow templates a plugin publishes are the one exception: they are user flows written
+against the flow API.
 
 Both checks parse sources with `ast`, so imports inside functions and `if TYPE_CHECKING:`
 blocks count like top-level ones. Imports by string (`importlib`, entry point values) are not
@@ -32,12 +30,6 @@ from qdash.api.services.flow.templates import TEMPLATES_INDEX_FILENAME
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_DIR = REPO_ROOT / "plugins"
 CORE_ROOT = REPO_ROOT / "src/qdash"
-SDK_REFERENCE_PLUGIN_SRC = PLUGINS_DIR / "qdash-qibocal-emulator/src"
-SLACK_PLUGIN_SRC = PLUGINS_DIR / "qdash-slack/src"
-RATCHETED_PLUGIN_SRCS = (
-    PLUGINS_DIR / "qdash-qubex/src",
-    PLUGINS_DIR / "qdash-qubex-emulator/src",
-)
 # Flow template sources a plugin publishes through `flow_templates_dir_resolver`. QDash copies
 # them into user flows that the worker runs, so they are written against the flow API
 # (`qdash.workflow`, `qdash.calibration`) like the core templates, not against the plugin SDK.
@@ -55,27 +47,6 @@ _KNOWN_PLUGIN_PACKAGES = frozenset(
 # Current plugin imports per core file, counted as one per `import` alias or `from` statement.
 # Lower an entry when you remove an import and delete it at zero; never raise one or add a file.
 _CORE_TO_PLUGIN_IMPORT_BASELINE: dict[str, int] = {}
-
-# Current non-SDK `qdash` imports per plugin file, counted like `_non_sdk_qdash_imports`.
-# Lower an entry when you replace an import with the SDK and delete it at zero; never raise one
-# or add a file.
-_PLUGIN_NON_SDK_IMPORT_BASELINE: dict[str, int] = {
-    "plugins/qdash-qubex/src/qdash_qubex/backend/adapter.py": 7,
-    "plugins/qdash-qubex/src/qdash_qubex/backend/labels.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/config/paths.py": 2,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/candidates.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/measurement.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/readout_retry.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/results.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_mapping/windows.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/_qubit_spectroscopy/analysis.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/check_qubit_frequency_window.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/check_qubit_spectroscopy.py": 1,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/check_resonator_qubit_mapping.py": 2,
-    "plugins/qdash-qubex/src/qdash_qubex/tasks/cw/check_resonator_spectroscopy.py": 1,
-    "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator/tasks/__init__.py": 2,
-}
 
 _SDK_PACKAGE = "qdash.plugin_sdk"
 
@@ -204,41 +175,86 @@ def test_core_imports_of_plugin_packages_do_not_grow() -> None:
     )
 
 
-def test_sdk_reference_plugin_imports_only_plugin_sdk() -> None:
-    """`qdash-qibocal-emulator` reaches QDash only through `qdash.plugin_sdk`."""
+def _plugin_source_roots() -> list[Path]:
+    return sorted(path for path in PLUGINS_DIR.glob("*/src") if path.is_dir())
+
+
+def test_plugin_source_roots_cover_known_plugins() -> None:
+    roots = {root.parent.name for root in _plugin_source_roots()}
+
+    assert {
+        "qdash-qubex",
+        "qdash-qubex-emulator",
+        "qdash-qibocal-emulator",
+        "qdash-slack",
+    } <= roots, "Update _plugin_source_roots; plugins/*/src no longer finds every plugin"
+
+
+def test_plugins_import_only_plugin_sdk() -> None:
+    """Every plugin reaches QDash only through `qdash.plugin_sdk`, with no baseline."""
     violations = [
         f"{_relative(path)}:{violation}"
-        for path in sorted(SDK_REFERENCE_PLUGIN_SRC.rglob("*.py"))
+        for src_root in _plugin_source_roots()
+        for path in sorted(src_root.rglob("*.py"))
+        if not any(path.is_relative_to(directory) for directory in FLOW_TEMPLATE_DIRS)
         for violation in _non_sdk_qdash_imports(
-            path.read_text(encoding="utf-8"), _package_of(path, SDK_REFERENCE_PLUGIN_SRC)
+            path.read_text(encoding="utf-8"), _package_of(path, src_root)
         )
     ]
 
     assert not violations, (
-        "qdash-qibocal-emulator is the out-of-tree plugin that shows the SDK is sufficient. "
-        "Import QDash APIs as `import qdash.plugin_sdk[.sub]` or "
-        "`from qdash.plugin_sdk[.sub] import ...` only, never `from qdash import ...`; if the "
-        "SDK lacks something, add it to "
-        "the SDK instead of importing QDash internals:\n" + "\n".join(violations)
+        "Plugins import QDash APIs as `import qdash.plugin_sdk[.sub]` or "
+        "`from qdash.plugin_sdk[.sub] import ...` only, never `from qdash import ...`. If the "
+        "SDK lacks something, add a contract to the SDK, or a service to "
+        "`qdash.plugin_sdk.QDashServices`, instead of importing QDash internals:\n"
+        + "\n".join(violations)
     )
 
 
-def test_slack_plugin_imports_only_plugin_sdk() -> None:
-    """`qdash-slack` reaches QDash only through `qdash.plugin_sdk`, with no baseline."""
-    sources = sorted(SLACK_PLUGIN_SRC.rglob("*.py"))
+# Third-party packages only a plugin may import. Core posts to these services through plugin
+# hooks, so the API and worker images never need the client library.
+_PLUGIN_ONLY_PACKAGES = ("slack_sdk",)
+
+
+def test_core_never_imports_plugin_only_packages() -> None:
+    """Core QDash never imports `slack_sdk`; Slack lives in the `qdash-slack` plugin."""
     violations = [
-        f"{_relative(path)}:{violation}"
-        for path in sources
-        for violation in _non_sdk_qdash_imports(
-            path.read_text(encoding="utf-8"), _package_of(path, SLACK_PLUGIN_SRC)
+        f"{_relative(path)}:{ref.line}: {ref.module}"
+        for path in sorted(CORE_ROOT.rglob("*.py"))
+        for ref in _iter_imports(
+            path.read_text(encoding="utf-8"), _package_of(path, REPO_ROOT / "src")
         )
+        if any(_is_within(ref.module, package) for package in _PLUGIN_ONLY_PACKAGES)
     ]
 
-    assert sources, f"Update SLACK_PLUGIN_SRC; no sources under {_relative(SLACK_PLUGIN_SRC)}"
     assert not violations, (
-        "qdash-slack is the reference event hook plugin and imports QDash only through "
-        "`qdash.plugin_sdk`. If the SDK lacks something the hook needs, add it to the SDK:\n"
-        + "\n".join(violations)
+        "Core QDash must not import a client library that belongs to a plugin. Emit a plugin "
+        "event (`qdash.common.plugins.emit_event`) and let the plugin's hook call the "
+        "service:\n" + "\n".join(violations)
+    )
+
+
+def test_core_does_not_depend_on_plugin_only_packages() -> None:
+    """No core package declares a plugin-only package as a direct dependency."""
+    offenders = []
+    for pyproject in (
+        REPO_ROOT / "pyproject.toml",
+        CORE_ROOT / "api/pyproject.toml",
+        CORE_ROOT / "workflow/pyproject.toml",
+    ):
+        dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"].get(
+            "dependencies", []
+        )
+        for dependency in dependencies:
+            name = dependency.split(";")[0].strip()
+            for separator in ("[", "=", "<", ">", "!", "~", " "):
+                name = name.split(separator)[0]
+            if name.replace("-", "_").lower() in _PLUGIN_ONLY_PACKAGES:
+                offenders.append(f"{_relative(pyproject)}: {dependency}")
+
+    assert not offenders, (
+        "Install a plugin's client library through the plugin's own dependencies or extras, "
+        "not core's:\n" + "\n".join(offenders)
     )
 
 
@@ -270,48 +286,6 @@ def test_flow_template_dirs_are_registered_template_indexes() -> None:
             assert (directory / template.filename).is_file(), (
                 f"{_relative(index_file)} names a missing file: {template.filename}"
             )
-
-
-def test_qubex_plugin_imports_of_qdash_internals_do_not_grow() -> None:
-    """The qubex plugins add no non-SDK `qdash` imports and lower the baseline on removal."""
-    counts: dict[str, int] = {}
-    details: dict[str, list[str]] = {}
-    for src_root in RATCHETED_PLUGIN_SRCS:
-        for path in sorted(src_root.rglob("*.py")):
-            if any(path.is_relative_to(directory) for directory in FLOW_TEMPLATE_DIRS):
-                continue
-            violations = _non_sdk_qdash_imports(
-                path.read_text(encoding="utf-8"), _package_of(path, src_root)
-            )
-            if violations:
-                rel = _relative(path)
-                counts[rel] = len(violations)
-                details[rel] = violations
-
-    grown = [
-        f"{rel}: {count} non-SDK qdash imports "
-        f"(baseline {_PLUGIN_NON_SDK_IMPORT_BASELINE.get(rel, 0)})\n"
-        + "\n".join(f"    {detail}" for detail in details[rel])
-        for rel, count in sorted(counts.items())
-        if count > _PLUGIN_NON_SDK_IMPORT_BASELINE.get(rel, 0)
-    ]
-    assert not grown, (
-        "qdash-qubex and qdash-qubex-emulator are moving to `qdash.plugin_sdk` only. Import "
-        "QDash APIs as `import qdash.plugin_sdk[.sub]` or `from qdash.plugin_sdk[.sub] import "
-        "...`; if the SDK lacks something, add it to the SDK instead of importing QDash "
-        "internals:\n" + "\n".join(grown)
-    )
-
-    stale = [
-        f"{rel}: {counts.get(rel, 0)} non-SDK qdash imports (baseline {allowed})"
-        for rel, allowed in sorted(_PLUGIN_NON_SDK_IMPORT_BASELINE.items())
-        if counts.get(rel, 0) < allowed
-    ]
-    assert not stale, (
-        "These files import fewer QDash internals than their baseline. Lower the entry in "
-        "`_PLUGIN_NON_SDK_IMPORT_BASELINE`, or delete it at zero, so the ratchet stays tight:\n"
-        + "\n".join(stale)
-    )
 
 
 _PLUGINS = frozenset({"qdash_qubex"})

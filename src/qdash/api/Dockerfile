@@ -36,10 +36,18 @@ COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/pyproject.toml
 COPY plugins/qdash-slack/README.md plugins/qdash-slack/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 # Extras of qdash-api to install. Build with --build-arg API_UV_EXTRAS="" for an API that
-# serves only database-only custom backends and ships without the Qubex plugins.
-ARG API_UV_EXTRAS="--extra qubex"
+# serves only database-only custom backends and ships without the Qubex and Slack plugins.
+ARG API_UV_EXTRAS="--extra qubex --extra slack"
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package qdash-api --no-dev ${API_UV_EXTRAS}
+# External plugins to add to the image, as space-separated pip requirement specs such as
+# "my-lab-plugin==1.2.0 git+https://github.com/example/qdash-lab.git@v1.0.0". They install as
+# regular wheels into the virtual environment, so they need no source copy below.
+ARG API_EXTRA_PLUGINS=""
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "${API_EXTRA_PLUGINS}" ]; then \
+    uv pip install --python /app/.venv/bin/python ${API_EXTRA_PLUGINS}; \
+    fi
 
 FROM python:3.11-slim-bookworm
 
@@ -58,8 +66,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # The image carries the source, the SDK's qdash/calibration and the plugin SDK's
 # qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), the
-# qdash-qubex and qdash-qubex-emulator plugins, and the default config, so it runs without the
-# repository. The development compose.yaml bind-mounts the same paths over these copies.
+# qdash-qubex, qdash-qubex-emulator, and qdash-slack plugins, and the default config, so it runs
+# without the repository. The development compose.yaml bind-mounts the same paths over these
+# copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
@@ -67,10 +76,11 @@ COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
 # so their entry points resolve without a PYTHONPATH entry.
 COPY plugins/qdash-qubex/src/qdash_qubex /app/plugins/qdash-qubex/src/qdash_qubex
 COPY plugins/qdash-qubex-emulator/src/qdash_qubex_emulator /app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
+COPY plugins/qdash-slack/src/qdash_slack /app/plugins/qdash-slack/src/qdash_slack
 COPY config /app/config
 # The Agent searches /app/source/qdash when it investigates a failure; the task catalog
 # reads custom tasks mounted under it only when CALIB_TASKS_PATH names them, and serves
-# the built-in tasks from qdash/api/lib/task_catalog/builtin_task_catalog.json. A real copy,
+# the bundled plugin tasks from each plugin's task_catalog.json. A real copy,
 # not a symlink: Docker resolves a mount target through a symlink, so compose.yaml's
 # read-only mount there would land on /app/qdash instead.
 COPY src/qdash /app/source/qdash

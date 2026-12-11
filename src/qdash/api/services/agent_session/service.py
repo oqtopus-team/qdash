@@ -20,7 +20,6 @@ from qdash.api.services.agent_session import (
     dispatch,
     lifecycle,
 )
-from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -75,11 +74,6 @@ class AgentSessionService:
 
         return AgentCandidateCommitService(self)
 
-    @property
-    def notifications(self) -> AgentSessionNotificationService:
-        """The session start and end messages, on the interventions' Slack channel."""
-        return AgentSessionNotificationService(self.interventions.notifier)
-
     def candidates_reader(
         self, project_id: str, session_id: str
     ) -> Callable[[str], list[AgentCandidateResponse]]:
@@ -98,7 +92,6 @@ class AgentSessionService:
             project_id=project_id,
             username=username,
             body=body,
-            notifications_enabled=self.notifications.enabled,
         )
 
     def get_session(self, *, project_id: str, session_id: str) -> AgentSessionResponse:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.plugin_sdk import MuxMappingError
+from qdash.plugin_sdk import MuxMappingError, canonical_qid
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import MuxMappingProtocol
@@ -61,3 +61,9 @@ def check_qubex_mux_mapping(mapping: MuxMappingProtocol) -> None:
             "every qubit must belong to a MUX. Edit muxes in the topology template, or run "
             "the chip on a non-Qubex backend."
         )
+
+
+def legacy_mux_qids(qid: str | int) -> list[str]:
+    """Members of ``qid``'s MUX in slot order under Qubex's own ``qid // 4`` layout."""
+    mux_id = int(canonical_qid(qid)) // QUBEX_MUX_SIZE
+    return [str(QUBEX_MUX_SIZE * mux_id + slot) for slot in range(QUBEX_MUX_SIZE)]

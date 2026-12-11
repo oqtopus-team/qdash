@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from qdash.api.schemas.agent_session import (
     AgentInterventionResponse,
-    AgentNotificationDeliveryResponse,
     AgentResumeOption,
 )
 from qdash.api.services.agent_intervention.plan import PlanHistory, plan_identity
@@ -106,12 +105,9 @@ def intervention_response(
             "qdash-agent --profile PROFILE resume-plan "
             f"--session-id {doc.session_id} --intervention-id {doc.intervention_id}"
         )
-    data = doc.model_dump()
-    notification = AgentNotificationDeliveryResponse.model_validate(doc.notification.model_dump())
     return AgentInterventionResponse.model_validate(
         {
-            **data,
-            "notification": notification,
+            **doc.model_dump(),
             "session_status": session.status,
             "session_state_version": session.state_version,
             "session_expires_at": session.expires_at,

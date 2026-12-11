@@ -11,14 +11,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import (
-    DEFAULT_MIN_WINDOW_GHZ,
-    DEFAULT_READOUT_POWER_RETRY_STEP_DB,
-    QubitFrequencyWindowResult,
-    ResonatorCandidate,
-    ResonatorQubitMappingResult,
-)
-from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -33,6 +25,14 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
 )
+from qdash_qubex.analysis.spectroscopy import (
+    DEFAULT_MIN_WINDOW_GHZ,
+    DEFAULT_READOUT_POWER_RETRY_STEP_DB,
+    QubitFrequencyWindowResult,
+    ResonatorCandidate,
+    ResonatorQubitMappingResult,
+)
+from qdash_qubex.config.mux_mapping import legacy_mux_qids
 from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.sweep import DEFAULT_MAX_READOUT_SPAN_GHZ
 from qdash_qubex.tasks.base import QubexTask
@@ -363,9 +363,9 @@ class CheckResonatorQubitMapping(QubexTask):
     def _mux_qids(self, backend: QubexBackend, qid: str) -> list[str]:
         """Members of ``qid``'s MUX in local slot order, from the pinned MUX mapping."""
         resolve = getattr(backend, "ensure_mux_mapping_compatible", None)
-        mapping = resolve() if callable(resolve) else None
-        if not isinstance(mapping, MuxMapping):
-            mapping = MuxMapping.legacy()
+        if not callable(resolve):
+            return legacy_mux_qids(qid)
+        mapping = resolve()
         return list(mapping.qids_of(mapping.mux_of(qid)))
 
     def _stored_calibration(self, backend: QubexBackend, qid: str) -> Mapping[str, Any]:

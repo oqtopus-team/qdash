@@ -21,11 +21,17 @@ from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    BackendManifest,
     BackendSpec,
     BaseTask,
     PluginSpec,
+    ServicesUnavailableError,
     TaskSpec,
+    clear_services,
+    get_services,
+    install_services,
 )
+from qdash.repository.plugin_services import ServerServices
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, loader
 from qdash.workflow.calibtasks.extensions import EXTENSION_PACKAGE_PREFIX
 
@@ -338,6 +344,68 @@ def test_task_modules_register_the_backend_tasks(plugin_env: types.SimpleNamespa
 
     assert _origin("lab", "LabProbe") == "module"
     assert "lab" in loader._loaded_backends
+
+
+@pytest.fixture
+def no_services() -> Iterator[None]:
+    """Start a test with no server services installed, as a fresh process does."""
+    try:
+        previous = get_services()
+    except ServicesUnavailableError:
+        previous = None
+    clear_services()
+    yield
+    if previous is None:
+        clear_services()
+    else:
+        install_services(previous)
+
+
+@pytest.mark.usefixtures("no_services")
+def test_task_modules_import_with_server_services_installed(
+    plugin_env: types.SimpleNamespace,
+) -> None:
+    plugin_env.write_module(
+        f"{_PLUGIN_PREFIX}.service_tasks",
+        "from qdash.plugin_sdk import get_services\n\nSERVICES = get_services()\n"
+        + _task_source("LabProbe", "LabProbe", "lab", "module"),
+    )
+    _add_tasks("lab-tasks", "lab", f"{_PLUGIN_PREFIX}.service_tasks")
+
+    ensure_backend_tasks_loaded("lab")
+
+    assert isinstance(sys.modules[f"{_PLUGIN_PREFIX}.service_tasks"].SERVICES, ServerServices)
+    assert _origin("lab", "LabProbe") == "module"
+
+
+def _inheriting_backend(name: str, lender: str) -> None:
+    register_plugin(
+        PluginSpec(
+            id=f"{name}-plugin",
+            name=name,
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name=name,
+                    adapter="qdash.plugin_sdk:BaseBackend",
+                    manifest=BackendManifest(name=name, inherits_tasks_from=lender),
+                ),
+            ),
+        )
+    )
+
+
+@pytest.mark.usefixtures("plugin_env")
+def test_cyclic_task_inheritance_names_the_cycle() -> None:
+    _inheriting_backend("alpha", "beta")
+    _inheriting_backend("beta", "alpha")
+
+    with pytest.raises(ValueError, match="Cyclic task inheritance: alpha -> beta -> alpha"):
+        ensure_backend_tasks_loaded("alpha")
+
+    assert loader._loading == []
+    assert not {"alpha", "beta"} & loader._loaded_backends
 
 
 def test_local_directories_override_task_specs_which_override_task_modules(

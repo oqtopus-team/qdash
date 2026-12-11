@@ -15,6 +15,8 @@ from qdash.api.services.forum import ForumService
 from qdash.common.plugins import (
     EventBus,
     EventDispatchReport,
+    PluginImportError,
+    PluginTargetError,
     clear_event_bus,
     clear_plugin_registry_cache,
     discover_plugins_with_errors,
@@ -24,9 +26,12 @@ from qdash.common.plugins import (
 )
 from qdash.common.plugins import events as events_module
 from qdash.common.plugins import registry as plugin_registry
+from qdash.datamodel.project import ProjectRole
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
     HookSpec,
     PluginEvent,
     PluginSpec,
@@ -262,14 +267,16 @@ def test_failing_hooks_are_recorded_and_the_rest_still_run(
     assert [(e.hook_name, type(e.error)) for e in report.errors] == [
         ("a-raises", RuntimeError),
         ("b-unimportable", ModuleNotFoundError),
-        ("c-not-a-hook", TypeError),
+        ("c-not-a-hook", PluginTargetError),
         ("in-process-raises", ValueError),
     ]
     assert report.errors[0].origin.startswith("qdash.plugins plugin 'lab'")
     assert report.errors[3].origin == "in-process hook"
     assert [("everything", event)] == _hooks_module().RECEIVED
     assert received == [event]
-    assert "hook exploded" in caplog.text
+    # The log names the failure and where it was raised, never its message.
+    assert "RuntimeError at broken.py:3 in explode" in caplog.text
+    assert "hook exploded" not in caplog.text
 
 
 def test_a_plugin_discovery_failure_still_runs_in_process_hooks(
@@ -348,6 +355,58 @@ def test_creating_a_forum_post_emits_forum_post_created(init_db: Database[Any]) 
     ]
 
 
+def test_replying_and_closing_a_thread_emit_their_forum_events(init_db: Database[Any]) -> None:
+    received: list[PluginEvent] = []
+    get_event_bus().register_hook(
+        "forum",
+        received.append,
+        events=("forum.post.created", "forum.reply.created", "forum.status.changed"),
+    )
+    service = ForumService()
+    root = service.create_post(
+        project_id="project-1",
+        username="alice",
+        category="qubit",
+        title="T1 drift",
+        content="Root content",
+        parent_id=None,
+    )
+
+    reply = service.create_post(
+        project_id="project-1",
+        username="bob",
+        category="qubit",
+        title=None,
+        content="Recalibrated",
+        parent_id=str(root.id),
+    )
+    service.close_post(
+        project_id="project-1", post_id=str(root.id), username="alice", role=ProjectRole.OWNER
+    )
+
+    assert [type(event) for event in received] == [
+        ForumPostCreatedEvent,
+        ForumReplyCreatedEvent,
+        ForumStatusChangedEvent,
+    ]
+    assert received[1] == ForumReplyCreatedEvent(
+        project_id="project-1",
+        post_id=str(reply.id),
+        thread_id=str(root.id),
+        title="T1 drift",
+        content="Recalibrated",
+        author="bob",
+        category="qubit",
+    )
+    assert received[2] == ForumStatusChangedEvent(
+        project_id="project-1",
+        post_id=str(root.id),
+        title="T1 drift",
+        status="resolved",
+        username="alice",
+    )
+
+
 def test_a_broken_plugin_does_not_block_the_hooks_of_healthy_plugins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -368,7 +427,7 @@ def test_a_broken_plugin_does_not_block_the_hooks_of_healthy_plugins(
 
     assert report.invoked == 3
     assert [(e.hook_name, type(e.error)) for e in report.errors] == [
-        ("<plugin broken-ep>", ImportError)
+        ("<plugin broken-ep>", PluginImportError)
     ]
     assert "missing_package.plugin:P" in report.errors[0].origin
     assert [("everything", event), ("everything", event)] == _hooks_module().RECEIVED
@@ -391,7 +450,7 @@ def test_discover_plugins_with_errors_keeps_the_plugins_that_load(
 
     assert [spec.id for spec in specs] == ["healthy-ep"]
     assert [(error.plugin_id, type(error.error)) for error in errors] == [
-        ("broken-ep", ImportError)
+        ("broken-ep", PluginImportError)
     ]
 
 

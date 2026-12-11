@@ -2,4 +2,4 @@
 
 import typing
 
-SeedImportSource = typing.Union[typing.Literal["qubex_params", "manual"], typing.Any]
+SeedImportSource = typing.Union[typing.Literal["backend_params", "manual"], typing.Any]

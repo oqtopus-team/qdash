@@ -87,8 +87,11 @@ system author `qdash`; replies do not change intervention or session state. The 
 exposes delivery status and the created post's ID and number. Older interventions have no
 delivery state and are not backfilled.
 
-The API's notification sweeper always runs, even without Slack. It materializes pending pauses
-and retries Forum creation with capped backoff. A unique partial index on
+The API's intervention sweeper materializes pending pauses, retries Forum creation with capped
+backoff, and expires overdue sessions. QDash announces sessions and interventions to plugin
+hooks as `agent.session` and `agent.intervention` events (`agent_plugin_events.py`); the write
+that inserts a pause's intervention record emits `opened`, so a pause a crash left pending is
+announced once when the sweeper writes it. Slack delivery belongs to the `qdash-slack` plugin. A unique partial index on
 `forum_post.agent_intervention_id` prevents duplicate threads after a crash or concurrent
 attempts. `agent_session_id` links the post to its session independently of editable labels.
 An archived thread still satisfies delivery; Forum failures never undo a pause. Service and
