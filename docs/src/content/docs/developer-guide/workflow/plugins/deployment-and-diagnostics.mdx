@@ -63,12 +63,17 @@ backends:
 ```
 
 A pool name is 1 to 63 lowercase letters, digits, hyphens, or underscores, starting with a letter
-or digit. Single-task and calibration pipeline runs of the backend go to that pool. A saved flow
-names no backend until it runs, so the API registers its deployment on the pool of the default
-backend (`get_backend_work_pool()` in `src/qdash/common/config/plugins.py`) when the flow is
-saved, and a changed `work_pool` applies to a saved flow only after it is saved again. The worker
-that polls a pool runs the flow source, so every package the flow imports must be installed in
-that worker's environment.
+or digit. Single-task and calibration pipeline runs of the backend go to that pool.
+
+A saved flow stores an optional target backend in `FlowDocument.backend`, which a client sends as
+`backend` in `SaveFlowRequest`. On every save, `FlowLibrary.save_flow()` in
+`src/qdash/api/services/flow/library.py` registers the flow's deployment on
+`get_backend_work_pool(backend)` from `src/qdash/common/config/plugins.py`: the pool of the stored
+backend, or of the default backend when the flow has none. A save that omits `backend` or sends
+`null` keeps the stored backend, and `""` or a whitespace-only string resets it to the default; a
+name that is not a lowercase identifier returns 400. A changed `work_pool` applies to a saved flow
+only after it is saved again. The worker that polls a pool runs the flow source, so every package
+the flow imports must be installed in that worker's environment.
 
 `src/qdash/workflow/register_system_flows.py` registers copies of `system-single-task` and
 `system-calibration-pipeline` on each other pool as `system-single-task--<pool>` and
@@ -159,6 +164,47 @@ services:
 
 The service also needs the MongoDB credentials that `user-flow-worker` receives through
 `x-workflow-environment` in `compose.yaml`.
+
+## List a project's backends
+
+`GET /api/backends` (`listBackends`) returns every backend a project can target, one entry per
+name. `BackendService` in `src/qdash/api/services/backend_service.py` merges three sources and
+records the origin of each entry in `source`:
+
+| `source` | Backend |
+| --- | --- |
+| `plugin` | Provided by an enabled `qdash.plugins` plugin, whether or not `plugins.yaml` also configures it |
+| `configured` | Configured under `backends` in `plugins.yaml`, with no plugin providing it |
+| `database` | Stored only as a `BackendDocument` record of the current project |
+
+The deployment backends come first, in the order of `get_available_backends()`, then the
+database-only records sorted by name. Each entry carries `display_name` from the backend manifest,
+`description` from `plugins.yaml`, `work_pool`, and `is_default`; the response carries
+`default_backend`. When a manifest cannot be loaded, `display_name` falls back to the backend
+name. When `plugins.yaml` is invalid, the API logs a warning and returns an empty
+`default_backend`. It still lists the enabled plugin backends, on `user-flows-pool`, when plugin
+discovery succeeds, followed by the project's records; when discovery also fails, it lists only the
+project's records. The workflow editor's **Backend** field offers these entries.
+
+## Use a backend's configuration tree
+
+The config file workspace and chip setup read the configuration tree that a backend's
+`ConfigTreeSpec` resolves, as described in
+[Describe the backend to the API](/developer-guide/workflow/plugins/manifest-and-resources/#describe-the-backend-to-the-api).
+Without a backend name they use the default backend's tree; when the default backend has none, the
+file workspace serves the `CONFIG_PATH` directory or another installed backend's tree instead
+(`_default_config_tree()`). A request selects another backend's tree as follows:
+
+| Request | Selects the backend with | Resolved by |
+| --- | --- | --- |
+| `/api/config/files/*` | `backend` query parameter | `FileService(backend=...)` in `src/qdash/api/services/file_service.py` |
+| `GET /api/chips/config-sources` | `backend` query parameter | `ChipConfigSetup.for_backend()` in `src/qdash/api/services/chip/config_setup.py` |
+| `POST /api/chips` | `config.deployment_backend` in the body | `ChipConfigSetup.for_backend()` |
+
+An empty or whitespace-only name keeps the default, and a name that is not a lowercase identifier
+returns 400. A named backend with no configuration tree never gets another backend's files: the
+file workspace serves a directory that does not exist, which the **Config** page reports as
+missing, and chip setup answers `available: false` and creates the chip without files.
 
 ## Check the installed plugins
 

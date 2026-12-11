@@ -3,10 +3,12 @@ title: "Plugins"
 description: "What a QDash plugin is, a five-minute walkthrough of the starter plugin, how QDash loads plugins, and the qdash-plugin-sdk contract they build against."
 ---
 
-A plugin is a separately installed Python package that adds a backend, calibration tasks,
-hooks, routes, agent tools, or task knowledge to QDash without changing the QDash source. It is
-written against `qdash-plugin-sdk`, declares everything it adds in one `PluginSpec` published
-through a `qdash.plugins` entry point, and is configured in `config/app/plugins.yaml`. To add a
+QDash follows a Bring Your Own Control (BYOC) model: a lab connects its own control stack as a
+plugin, and Qubex is one such plugin. A plugin is a separately installed Python package that adds a
+backend, calibration tasks, hooks, routes, agent tools, or task knowledge to QDash without
+changing the QDash source. It is written against `qdash-plugin-sdk`, declares everything it adds
+in one `PluginSpec` published through a `qdash.plugins` entry point, and works once installed;
+`config/app/plugins.yaml` adds optional deployment settings. To add a
 task to the built-in package instead, see
 [Add a calibration task](/developer-guide/workflow/engine-architecture/#add-a-calibration-task);
 to drop a single task file into a deployment, see

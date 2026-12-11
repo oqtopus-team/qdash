@@ -7,7 +7,9 @@
 [![Documentation](docs/public/images/qdash-docs-badge.svg)](https://oqtopus-team.github.io/qdash/)
 
 QDash is a web platform for running qubit calibration workflows, reviewing measurement results,
-and tracking calibration parameters and their history.
+and tracking calibration parameters and their history. It follows a Bring Your Own Control (BYOC)
+model: QDash ships with Qubex and runs on any lab control stack through standalone plugins built
+on `qdash-plugin-sdk`.
 
 <img src="docs/public/images/qdash-demo.gif" alt="QDash calibration demo" width="100%" />
 
@@ -18,6 +20,8 @@ and tracking calibration parameters and their history.
 - [Try QDash](https://oqtopus-team.github.io/qdash/user-guide/setup) with the Qubex emulator backend, then
   [run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration).
 - [Connect hardware](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend) with the Qubex backend.
+- [Bring your own control stack](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/)
+  (BYOC): add a backend or calibration tasks as a plugin built on `qdash-plugin-sdk`.
 - [Use QDash](https://oqtopus-team.github.io/qdash/user-guide/) to run workflows, review results, and share findings.
 - [Develop QDash](https://oqtopus-team.github.io/qdash/developer-guide/) to change and test the code.
 
