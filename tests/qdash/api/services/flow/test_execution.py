@@ -154,6 +154,29 @@ class TestExecutionCoordinatorEnsureAvailable:
         )
         lock.has_conflict.assert_called_once_with("proj-1", scope)
 
+    def test_reads_the_wiring_of_the_backend_the_run_names(self, monkeypatch, tmp_path):
+        lock = _lock()
+        monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+        monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+        parameters = {"qid": "0", "backend_name": "my_backend"}
+        with (
+            patch(
+                "qdash.api.services.flow.execution.resolve_chip_mux_mapping",
+                return_value=MuxMapping.legacy(),
+            ),
+            patch(
+                "qdash.api.services.flow.execution.resolve_execution_resource_scope",
+                return_value=ExecutionResourceScope("chip-1", (), exclusive=True),
+            ) as resolve_scope,
+        ):
+            _coordinator(lock=lock).ensure_available(
+                project_id="proj-1", chip_id="chip-1", parameters=parameters, workflow=False
+            )
+
+        # A database-only backend has no wiring file, unlike the qubex default.
+        assert get_backend_manifest("qubex").wiring_path("chip-1") is not None
+        assert resolve_scope.call_args.kwargs["wiring_path"] is None
+
     def test_a_workflow_checks_the_whole_chip(self):
         lock = _lock()
 

@@ -593,7 +593,9 @@ def test_select_tasks_by_name_prefers_the_most_complete_declaration() -> None:
 
 @pytest.fixture
 def catalog_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Shared"])
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Shared"]
+    )
     _write(
         tmp_path / "qubex" / "tasks.py",
         "class Shared:\n"
@@ -628,7 +630,9 @@ def test_build_task_catalog_is_deterministic_and_inherits_emulator_tasks(
 def test_build_task_catalog_rejects_missing_inherited_task(
     catalog_tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Missing"])
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Missing"]
+    )
 
     with pytest.raises(TaskCatalogError, match="'Missing' for the qubex_emulator backend"):
         build_task_catalog(catalog_tree)
@@ -637,7 +641,9 @@ def test_build_task_catalog_rejects_missing_inherited_task(
 @pytest.fixture
 def custom_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """``my_hw`` and ``my_sim`` sources, with ``Shared`` configured for every backend."""
-    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Shared"])
+    monkeypatch.setattr(
+        catalog_module, "resolve_inherited_tasks", lambda backend, _lender_tasks: ["Shared"]
+    )
     _write(
         tmp_path / "my_hw" / "tasks.py",
         "class Shared:\n    name = 'Shared'\n    task_type = 'qubit'\n",
@@ -680,7 +686,9 @@ def test_build_task_catalog_inheritance_does_not_chain(
 ) -> None:
     _write(custom_tree / "my_sim_lite" / "tasks.py", "class Lite:\n    name = 'Lite'\n")
     monkeypatch.setattr(
-        catalog_module, "get_tasks", lambda backend: {"my_sim_lite": ["Shared"]}.get(backend, [])
+        catalog_module,
+        "resolve_inherited_tasks",
+        lambda backend, _lender_tasks: {"my_sim_lite": ["Shared"]}.get(backend, []),
     )
 
     with pytest.raises(TaskCatalogError, match="'Shared' for the my_sim_lite backend"):

@@ -38,11 +38,17 @@ def _params_directory(config_base: Path, chip_id: str) -> Path:
 class CalibrationGitHubService:
     """Push only mapped files; a remote failure never undoes local calibration."""
 
-    def sync(self, result: TaskResultHistoryRecord) -> CalibrationGitHubSync:
+    def sync(
+        self, result: TaskResultHistoryRecord, backend: str | None = None
+    ) -> CalibrationGitHubSync:
+        """Publish the parameter files ``result`` changed in ``backend``'s configuration tree.
+
+        ``backend`` defaults to the deployment's default backend.
+        """
         sync = CalibrationGitHubSync()
         try:
             settings = config_github_settings()
-            manifest = get_backend_manifest(get_default_backend())
+            manifest = get_backend_manifest(backend or get_default_backend())
             if settings.get("enabled", True) is not True or manifest.parameter_yaml_sync is None:
                 return sync
             config_base = manifest.config_tree_base()

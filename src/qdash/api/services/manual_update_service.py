@@ -89,8 +89,13 @@ class ManualUpdateService:
         request: ManualParameterUpdateRequest,
         project_id: str,
         username: str,
+        backend: str | None = None,
     ) -> ManualParameterUpdateResponse:
-        """Update calibration parameters and record provenance."""
+        """Update calibration parameters and record provenance.
+
+        ``backend`` selects the manifest whose configuration tree the edit is written to
+        and published from; None means the deployment's default backend.
+        """
         is_coupling = "-" in request.qid
         source_doc = self._validate_source_task(request, project_id)
         execution_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
@@ -165,7 +170,7 @@ class ManualUpdateService:
 
             # Persist audit records before applying calibration values. Keep YAML locks held
             # through the database write so a failed commit can restore the original files.
-            with self._backend_update(request, project_id, output_parameters):
+            with self._backend_update(request, project_id, output_parameters, backend):
                 self._persist_calibration_values(request, project_id, username, output_parameters)
         except Exception as exc:
             try:
@@ -246,7 +251,7 @@ class ManualUpdateService:
             task_id=task_id,
             execution_id=execution_id,
             provenance_activity_id=activity.activity_id,
-            github_sync=CalibrationGitHubService().sync(task_result),
+            github_sync=CalibrationGitHubService().sync(task_result, backend),
         )
 
     def _record_provenance(
@@ -350,7 +355,9 @@ class ManualUpdateService:
             parameter_name=parameter_name,
         )
 
-    def retry_github_sync(self, task_id: str, project_id: str) -> CalibrationGitHubSync:
+    def retry_github_sync(
+        self, task_id: str, project_id: str, backend: str | None = None
+    ) -> CalibrationGitHubSync:
         """Retry publication of current YAML without applying another calibration edit."""
         result = self._task_result_records.find_by_name_and_status(
             project_id=project_id,
@@ -360,16 +367,17 @@ class ManualUpdateService:
         )
         if result is None:
             raise HTTPException(status_code=404, detail="Completed manual edit not found")
-        return CalibrationGitHubService().sync(result)
+        return CalibrationGitHubService().sync(result, backend)
 
     @staticmethod
     def _backend_update(
         request: ManualParameterUpdateRequest,
         project_id: str,
         parameters: dict[str, Any],
+        backend: str | None = None,
     ) -> AbstractContextManager[None]:
         """Use the backend's YAML mapping and the same shared files as the workflow worker."""
-        manifest = get_backend_manifest(get_default_backend())
+        manifest = get_backend_manifest(backend or get_default_backend())
         if manifest.parameter_yaml_sync is None:
             return nullcontext()
         config_base = manifest.config_tree_base()

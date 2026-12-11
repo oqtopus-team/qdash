@@ -61,11 +61,15 @@ from qdash.common.config.path_resolver import (
     resolve_extra_calibtasks_paths,
 )
 from qdash.common.config.plugins import (
+    get_available_backends,
     get_default_backend,
     get_task_category,
-    get_task_groups,
     get_tasks,
+    has_task_allowlist,
     load_plugins_config,
+    resolve_inherited_tasks,
+    resolve_task_groups,
+    resolve_tasks,
 )
 
 if TYPE_CHECKING:
@@ -125,10 +129,31 @@ def _validate_backend_name(backend: str) -> None:
         raise HTTPException(status_code=400, detail=f"Invalid backend name: {backend}")
 
 
+def _exposure_fingerprint(backend: str) -> str:
+    """The settings that decide which tasks of ``backend`` are enabled and how grouped.
+
+    Part of the task cache fingerprint, so a ``plugins.yaml`` change to ``tasks`` or
+    ``disabled_tasks`` takes effect on the next listing.
+    """
+    definition = load_plugins_config().backends.get(backend)
+    settings = {
+        "available": backend in get_available_backends(),
+        # A list of pairs, so the category order, which orders the tasks, is kept.
+        "tasks": (
+            [[category, list(names)] for category, names in definition.tasks.items()]
+            if definition is not None
+            else None
+        ),
+        "disabled_tasks": definition.disabled_tasks if definition is not None else None,
+    }
+    return json.dumps(settings, sort_keys=True)
+
+
 # A custom task directory and one of its backend directories.
 ExtraLayer = tuple[Path, Path]
-# The summed source mtimes and the plugin sources a cached task list was built from.
-_CacheFingerprint = tuple[float, tuple[PluginTaskSource, ...]]
+# The summed source mtimes, the plugin sources, and the backend's exposure settings
+# (``plugins.yaml`` entry and availability) a cached task list was built from.
+_CacheFingerprint = tuple[float, tuple[PluginTaskSource, ...], str]
 
 
 class TaskFileService:
@@ -245,10 +270,17 @@ class TaskFileService:
             return BackendConfigResponse(
                 default_backend=default_backend,
                 backends={
-                    name: {"description": b.description, "tasks": get_tasks(name)}
-                    for name, b in config.backends.items()
+                    name: {
+                        "description": (
+                            config.backends[name].description if name in config.backends else ""
+                        ),
+                        "tasks": self.enabled_task_names(name),
+                    }
+                    for name in get_available_backends()
                 },
-                categories=get_task_groups(default_backend),
+                categories=resolve_task_groups(
+                    default_backend, self._discovered_task_types(default_backend)
+                ),
             )
         except Exception as e:
             logger.warning("Failed to load backend config: %s", e)
@@ -304,7 +336,11 @@ class TaskFileService:
             self._get_directory_mtime_sum(source.directory, source.directory, source.include)
             for source in mtime_sources
         )
-        fingerprint: _CacheFingerprint = (current_mtime, tuple(mtime_sources))
+        fingerprint: _CacheFingerprint = (
+            current_mtime,
+            tuple(mtime_sources),
+            _exposure_fingerprint(backend),
+        )
 
         cache_key = (
             f"v{TASK_METADATA_CACHE_VERSION}:{backend}:{sort_order or 'default'}:{enabled_only}"
@@ -319,10 +355,11 @@ class TaskFileService:
         base_tasks = self._base_tasks(backend, backend_path, required=required)
         tasks = self._overlay_layered_tasks(backend, base_tasks, extra_layers, plugin_sources)
 
-        available_tasks = set(get_tasks(backend))
+        exposed = resolve_tasks(backend, (task.name for task in tasks))
+        available_tasks = set(exposed)
         enriched_tasks = []
         for task in tasks:
-            task.category = get_task_category(task.name, backend)
+            task.category = get_task_category(task.name, backend, task.task_type)
             task.enabled = task.name in available_tasks
             enriched_tasks.append(task)
 
@@ -334,7 +371,20 @@ class TaskFileService:
         elif sort_order == "file_path":
             enriched_tasks.sort(key=lambda t: (t.file_path, t.name))
         elif sort_order == "category":
-            task_order = {task_name: index for index, task_name in enumerate(get_tasks(backend))}
+            task_order = {
+                task_name: index
+                for index, task_name in enumerate(
+                    exposed
+                    if has_task_allowlist(backend)
+                    else [
+                        name
+                        for names in resolve_task_groups(
+                            backend, ((task.name, task.task_type) for task in tasks)
+                        ).values()
+                        for name in names
+                    ]
+                )
+            }
             enriched_tasks.sort(
                 key=lambda task: (task_order.get(task.name, len(task_order)), task.name)
             )
@@ -344,6 +394,32 @@ class TaskFileService:
         self._task_cache[cache_key] = (fingerprint, enriched_tasks)
 
         return ListTaskInfoResponse(tasks=enriched_tasks)
+
+    def enabled_task_names(self, backend: str) -> list[str]:
+        """Return the tasks ``backend`` exposes, as ``resolve_tasks`` resolves them.
+
+        A backend with an explicit ``tasks`` list in ``plugins.yaml`` needs no task
+        discovery. Otherwise every task its sources define is exposed, minus
+        ``disabled_tasks``; a backend whose tasks cannot be found exposes none.
+        """
+        if has_task_allowlist(backend):
+            return get_tasks(backend)
+        return resolve_tasks(backend, (name for name, _ in self._discovered_task_types(backend)))
+
+    def _discovered_task_types(self, backend: str) -> list[tuple[str, str | None]]:
+        """Return ``(task name, task type)`` of every task ``backend`` defines.
+
+        Empty for a backend with an explicit ``tasks`` list, which needs none, and for a
+        backend whose tasks cannot be found.
+        """
+        if not backend or has_task_allowlist(backend):
+            return []
+        try:
+            tasks = self.list_task_info(backend).tasks
+        except HTTPException as exc:
+            logger.debug("No tasks found for backend %s: %s", backend, exc.detail)
+            return []
+        return [(task.name, task.task_type) for task in tasks]
 
     def task_names(self, backend: str) -> list[str]:
         """Return the task names of ``backend`` in source file order.
@@ -433,8 +509,9 @@ class TaskFileService:
         """Overlay the plugin, then the ``CALIB_TASKS_EXTRA_PATHS``, tasks of ``backend``.
 
         A backend whose manifest sets ``inherits_tasks_from`` also follows the plugin and
-        custom tasks it borrows from that backend, as the workflow routes its configured
-        tasks to the lender's current classes.
+        custom tasks it borrows from that backend, as the workflow routes its borrowed
+        tasks to the lender's current classes. Without a ``plugins.yaml`` task list, it
+        borrows every lender task it does not define, minus its ``disabled_tasks``.
         """
         plugin_overlay = self._plugin_tasks(plugin_sources)
         extra_overlay = merge_overlay_layers(
@@ -449,7 +526,10 @@ class TaskFileService:
             return tasks
         lender_sources = plugin_task_sources(lender)
         lender_layers = self._extra_backend_layers(lender)
-        if not lender_sources and not lender_layers:
+        allowlist = has_task_allowlist(backend)
+        # A listed backend's catalog already holds the lender's base declarations of its
+        # listed tasks; without a list, every lender task is borrowed here.
+        if allowlist and not lender_sources and not lender_layers:
             return tasks
         lender_path = (
             None
@@ -459,16 +539,18 @@ class TaskFileService:
         lender_base = {
             task.name: task for task in self._base_tasks(lender, lender_path, required=False)
         }
+        lender_overlay = merge_overlay_layers(
+            [
+                self._plugin_tasks(lender_sources).values(),
+                *(self._extension_tasks(root, path) for root, path in lender_layers),
+            ]
+        )
+        lender_tasks = {**lender_base, **lender_overlay}
         return borrow_overlay_tasks(
             tasks,
-            configured=get_tasks(backend),
+            configured=resolve_inherited_tasks(backend, sorted(lender_tasks)),
             lender_base=lender_base,
-            lender_overlay=merge_overlay_layers(
-                [
-                    self._plugin_tasks(lender_sources).values(),
-                    *(self._extension_tasks(root, path) for root, path in lender_layers),
-                ]
-            ),
+            lender_overlay=lender_tasks if not allowlist else lender_overlay,
             own_overlay=plugin_overlay.keys() | extra_overlay.keys(),
         )
 

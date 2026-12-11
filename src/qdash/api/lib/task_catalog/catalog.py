@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Final
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
 from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalog
 from qdash.api.lib.task_catalog.plugins import task_inheritance
-from qdash.common.config.plugins import get_tasks
+from qdash.common.config.plugins import resolve_inherited_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -123,11 +123,13 @@ def _completeness(task: TaskInfo) -> tuple[bool, int]:
 def inherit_configured_tasks(
     discovered: dict[str, dict[str, TaskInfo]], inheritance: Mapping[str, str]
 ) -> None:
-    """Publish the lender's declaration of each configured task an inheriting backend lacks.
+    """Publish the lender's declaration of each borrowed task an inheriting backend lacks.
 
     ``inheritance`` maps a backend to the backend it inherits from. Only backends whose
     sources this catalog covers inherit, and only from the lender's own declarations:
-    inheritance does not chain.
+    inheritance does not chain. The borrowed tasks are those ``resolve_inherited_tasks``
+    names: the ``plugins.yaml`` list of the backend, or every lender task when the backend
+    has none, minus its ``disabled_tasks``.
 
     Raises
     ------
@@ -142,7 +144,8 @@ def inherit_configured_tasks(
         if inheriting_tasks is None:
             continue
         lender_tasks = discovered.get(lender, {})
-        for task_name in get_tasks(backend):
+        lender_own = sorted(own_tasks.get(lender, set()))
+        for task_name in resolve_inherited_tasks(backend, lender_own):
             if task_name in own_tasks[backend]:
                 continue
             inherited = lender_tasks.get(task_name)

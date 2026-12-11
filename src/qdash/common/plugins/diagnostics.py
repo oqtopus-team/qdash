@@ -300,19 +300,6 @@ def _check_consistency(
     definitions: Mapping[str, BackendDefinition],
     specs: tuple[PluginSpec, ...],
 ) -> None:
-    if (
-        config.load_error is None
-        and config.default_backend
-        and config.default_backend not in config.configured_backends
-    ):
-        message = (
-            f"Default backend {config.default_backend!r} is not configured under backends in "
-            "config/app/plugins.yaml"
-        )
-        issues.append(
-            DiagnosticIssue("warning", "default_backend_unconfigured", message, "plugins.yaml")
-        )
-
     backends: defaultdict[str, list[str]] = defaultdict(list)
     manifests: defaultdict[str, list[str]] = defaultdict(list)
     schedulers: defaultdict[str, list[str]] = defaultdict(list)
@@ -332,6 +319,19 @@ def _check_consistency(
             schedulers[scheduler.name].append(origin)
     for name in _BUILTIN_SCHEDULERS & schedulers.keys():
         schedulers[name].insert(0, "built-in scheduler")
+    if (
+        config.load_error is None
+        and config.default_backend
+        and config.default_backend not in config.configured_backends
+        and config.default_backend not in backends
+    ):
+        message = (
+            f"Default backend {config.default_backend!r} is not configured under backends in "
+            "config/app/plugins.yaml, and no qdash.plugins plugin provides it"
+        )
+        issues.append(
+            DiagnosticIssue("warning", "default_backend_unconfigured", message, "plugins.yaml")
+        )
     _report_duplicates(issues, "duplicate_backend", "Backend", backends)
     _report_duplicates(issues, "duplicate_manifest", "Backend manifest", manifests)
     _report_duplicates(issues, "duplicate_scheduler", "Scheduler plugin", schedulers)

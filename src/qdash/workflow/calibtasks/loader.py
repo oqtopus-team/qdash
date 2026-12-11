@@ -20,8 +20,10 @@ local directory always wins over a plugin, and a plugin over the backend's own t
 
 After every source has loaded, a backend whose manifest sets ``inherits_tasks_from`` borrows
 the lender's tasks with :func:`inherit_backend_tasks`: the lender is loaded completely, a no-op
-when it is already loaded, and each task ``plugins.yaml`` lists for the backend that the
-backend does not define itself is routed to the lender's class of that name. The borrower
+when it is already loaded, and each borrowed task the backend does not define itself is routed
+to the lender's class of that name. The borrowed tasks are the ones ``plugins.yaml`` lists for
+the backend, or every task the lender defines when the backend has no list, minus its
+``disabled_tasks``. The borrower
 therefore runs a replacement of a lender task, and the registry is the same whichever backend
 loads first; ``qubex_emulator`` borrows the ``qubex`` tasks this way.
 
@@ -47,7 +49,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from qdash.common.config.plugins import get_tasks, load_plugins_config
+from qdash.common.config.plugins import load_plugins_config, resolve_inherited_tasks
 from qdash.common.plugins import (
     iter_backend_specs,
     iter_task_specs,
@@ -243,10 +245,12 @@ def _lender_of(backend: str) -> str | None:
 
 
 def inherit_backend_tasks(backend: str) -> None:
-    """Route each configured task of ``backend`` without its own class to its lender's class.
+    """Route each borrowed task of ``backend`` without its own class to its lender's class.
 
     The lender is the backend its manifest names in ``inherits_tasks_from``; a backend
-    without one inherits nothing. The lender is loaded first, so a task that replaces a
+    without one inherits nothing. The borrowed tasks are those ``resolve_inherited_tasks``
+    names: the backend's ``plugins.yaml`` list, or every task the lender defines when the
+    backend has none, minus its ``disabled_tasks``. The lender is loaded first, so a task that replaces a
     lender task is routed too. Running it again re-routes borrowed entries to the lender's
     current classes and keeps the classes that declare ``backend`` themselves.
     """
@@ -256,7 +260,9 @@ def inherit_backend_tasks(backend: str) -> None:
     ensure_backend_tasks_loaded(lender)
     lender_registry = BaseTask.registry.get(lender, {})
     registry = BaseTask.registry.setdefault(backend, {})
-    for task_name in get_tasks(backend):
+    # Only the lender's own classes are borrowed: inheritance does not chain.
+    lender_own = [name for name, task in lender_registry.items() if task.backend == lender]
+    for task_name in resolve_inherited_tasks(backend, lender_own):
         current = registry.get(task_name)
         if current is not None and current.backend == backend:
             continue

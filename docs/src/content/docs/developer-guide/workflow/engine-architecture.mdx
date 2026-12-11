@@ -183,8 +183,12 @@ task of the same backend and name from an earlier one:
 
 After every source has loaded, a backend whose manifest sets `inherits_tasks_from` borrows the
 lender's tasks through `inherit_backend_tasks`: it loads the lender through the same function,
-which does nothing when the lender is already loaded, and routes each task `plugins.yaml` lists for
-the backend that the backend does not define itself to the lender's class. `qubex_emulator`
+which does nothing when the lender is already loaded, and routes each borrowed task that the
+backend does not define itself to the lender's class. The borrowed tasks are the ones
+`plugins.yaml` lists for the backend, or every task the lender defines when the backend has no
+list, minus the backend's `disabled_tasks`; `resolve_inherited_tasks` in
+`common/config/plugins.py` holds this rule for the loader, the task catalog, and catalog
+generation alike. `qubex_emulator`
 borrows the `qubex` tasks this way. The registry is therefore the same whichever backend loads
 first, and a local `qubex` task wins in both. The loader then calls `on_tasks_loaded(backend)` on
 each of the backend's own task modules that defines it, in declaration order. `TASK_LOAD_LOCK` is
