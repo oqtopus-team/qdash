@@ -10,7 +10,8 @@ specs from here: backends (``qdash.workflow.backends.registry``), manifests
 (``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
 ``qdash.api.lib.task_catalog.plugins``), schedulers
 (``qdash.workflow.engine.scheduler.registry``), hooks, before-hooks and exporters
-(``qdash.common.plugins.events``), and API routes (``qdash.api.app.plugin_routes``).
+(``qdash.common.plugins.events``), API routes (``qdash.api.app.plugin_routes``), and task
+knowledge (``qdash.datamodel.task_knowledge``).
 
 A plugin that ``plugins.yaml`` disables (``plugins: {<id>: {enabled: false}}``) is left out of
 every lookup unless the caller passes ``include_disabled=True``; without it, the entry point is
@@ -47,6 +48,7 @@ from qdash.plugin_sdk import (
     BeforeHookSpec,
     ExporterSpec,
     HookSpec,
+    KnowledgeSpec,
     PluginSpec,
     SchedulerSpec,
     TaskSpec,
@@ -66,6 +68,7 @@ __all__ = [
     "iter_before_hook_specs",
     "iter_exporter_specs",
     "iter_hook_specs",
+    "iter_knowledge_specs",
     "iter_route_specs",
     "iter_scheduler_specs",
     "iter_task_specs",
@@ -450,3 +453,11 @@ def iter_exporter_specs(
     """Return each exporter spec with its plugin, in plugin id order."""
     specs = _loadable_plugins(include_disabled=include_disabled)
     return tuple((spec, exporter) for spec in specs for exporter in spec.exporters)
+
+
+def iter_knowledge_specs(
+    *, include_disabled: bool = False
+) -> tuple[tuple[PluginSpec, KnowledgeSpec], ...]:
+    """Return each task knowledge spec with its plugin, in plugin id order."""
+    specs = _loadable_plugins(include_disabled=include_disabled)
+    return tuple((spec, knowledge) for spec in specs for knowledge in spec.knowledge)

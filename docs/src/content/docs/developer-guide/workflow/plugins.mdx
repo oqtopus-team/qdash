@@ -461,6 +461,7 @@ schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`
 | `ExporterSpec` | `exporters` | An event sink for an external system; QDash delivers events to it after the hooks, with the same rules |
 | `ApiRouteSpec` | `routes` | A FastAPI `APIRouter`, or a callable returning one, mounted under `/api/plugins/<id><prefix>`; see [Add API routes](#add-api-routes) |
 | `AgentToolSpec` | `agent_tools` | A tool offered to the QDash agent: its `name`, `target`, `description`, `read_only` flag, and optional `input_schema`; see [Offer tools to the QDash agent](#offer-tools-to-the-qdash-agent) |
+| `KnowledgeSpec` | `knowledge` | Task knowledge the plugin ships as data: its `name`, the `root` holding it, an optional `backend`, and a `priority`; see [Ship task knowledge](#ship-task-knowledge) |
 
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
 model, a dataclass, or a callable that the plugin's `plugins.yaml` `config` is validated into; see
@@ -844,6 +845,53 @@ without approval sends `require_read_only: true`, so a tool that reports a write
 to run is refused instead of running. The QDash
 web Agent does not offer the plugin tools yet. See [pi-qdash](/reference/pi-qdash/#plugin-agent-tools).
 
+### Ship task knowledge
+
+A `KnowledgeSpec` adds task backgrounds, labeled examples, and their figures to the knowledge the
+API and the agent read. A knowledge plugin can be data only, with no hardware dependency. `root`
+names either a package directory by its dotted path, or a `<module>:<attribute>` that is a
+`Path` or `str`, or a callable returning one. QDash resolves it on the first knowledge lookup,
+never when it loads the spec. The path is one of:
+
+- a `task-knowledge.json` file, or a directory holding one, in the `schema_version: 1` format
+  that `task knowledge-pull` deploys; figures resolve under `<category>/<TaskName>/` (or
+  `<TaskName>/`) next to the JSON file
+- a directory of Markdown task directories, `<category>/<TaskName>/task.md` or
+  `<TaskName>/task.md`, with `examples/*.md` and their images, laid out as in the
+  [task-knowledge repository](https://github.com/qiqb-osaka/qdash-task-knowledge); QDash parses
+  it with a built-in reader of that layout, so no generator is needed
+
+```python title="my_lab_knowledge/plugin.py"
+from qdash.plugin_sdk import KnowledgeSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab-knowledge",
+    name="My Lab knowledge",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    knowledge=(
+        KnowledgeSpec(name="qubex", root="my_lab_knowledge.qubex", backend="qubex"),
+        KnowledgeSpec(name="site", root="my_lab_knowledge.site", priority=100),
+    ),
+)
+```
+
+Ship the data directories as package data. Knowledge is layered, and for each task the highest
+layer that describes it wins:
+
+| Layer | Order |
+| --- | --- |
+| Plugin knowledge sets | By `priority`, then a `backend`-scoped set above an agnostic one, then plugin `id` and spec `name` |
+| `config/task-knowledge/task-knowledge.json` | Always above every plugin, so a deployment's checkout overrides them |
+| A knowledge draft | Only for the evaluation run or preview that names it |
+
+`backend` scopes a set to one backend, so two backends may each describe a task of one name,
+such as `CheckRabi`. A lookup for a backend sees that backend's sets and the agnostic ones; a
+lookup that names no backend prefers the default backend's sets and falls back to any backend's.
+QDash re-reads a set when its files change. A set whose `root` cannot be imported, does not
+exist, or holds a malformed JSON document is logged once and skipped; the other layers keep
+working.
+
 ### Install the plugin in the images
 
 The API and worker images install the workspace plugins and nothing else. Add an external plugin
@@ -881,7 +929,7 @@ uv run python -m qdash.common.plugins list
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
 problem is an error. Disabled plugins are left out of the checks. Add `--check-modules` to also
 check that every adapter, task module, scheduler, hook, before-hook, route, agent tool, exporter,
-and config schema module that an enabled plugin or `plugins.yaml` names is well formed and can be
+knowledge root, and config schema module that an enabled plugin or `plugins.yaml` names is well formed and can be
 found, without importing it. A module under a package that a custom, non-file-system importer serves
 is assumed to exist:
 
@@ -903,6 +951,7 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
 | `plugin_config_unknown` | warning | `plugins.yaml` has a `plugins` entry for an id no installed plugin has |
 | `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
+| `knowledge_backend_missing` | warning | A `KnowledgeSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
 
 Both commands accept `--json` for scripts and CI.
 
