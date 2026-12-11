@@ -12,10 +12,14 @@ the same bytes.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
-from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalog
+from qdash.api.lib.task_catalog.manifest import (
+    RUNTIME_TASK_FIELDS,
+    TASK_CATALOG_VERSION,
+    TaskCatalog,
+)
 from qdash.api.lib.task_catalog.plugins import task_inheritance
 from qdash.common.config.plugins import resolve_inherited_tasks
 
@@ -24,9 +28,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.api.schemas.task_file import TaskInfo
-
-# Fields set from runtime configuration when tasks are listed, never published.
-RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled"})
 
 
 class TaskCatalogError(RuntimeError):

@@ -117,12 +117,20 @@ class BackendSpec:
         manifest: The backend's API-side behavior. ``None`` makes the backend database-only.
         task_modules: Dotted module paths whose import registers the backend's calibration
             tasks, loaded as the backend's own tasks.
+        task_catalog: ``"<module>:<attribute>"`` of the catalog that describes the tasks of
+            ``task_modules`` to the QDash task catalog in place of parsing their sources, for
+            tasks built from functions or generated at run time. The attribute is the path of
+            a ``task_catalog.json`` file (relative to the module's directory), a catalog
+            document, a sequence of ``TaskCatalogEntry`` records or task classes, or a
+            callable without arguments returning one of those. The API imports it only when
+            it lists the backend's tasks, and lists them even without a ``manifest``.
     """
 
     name: str
     adapter: str
     manifest: BackendManifest | None = None
     task_modules: tuple[str, ...] = ()
+    task_catalog: str | None = None
 
     def __post_init__(self) -> None:
         """Reject a malformed name, adapter, manifest, or task module.
@@ -158,6 +166,8 @@ class BackendSpec:
                     "dotted Python module path, such as 'my_lab.tasks'"
                 )
                 raise ValueError(msg)
+        if self.task_catalog is not None:
+            _check_reference(f"Backend {self.name!r} task catalog", self.task_catalog)
 
 
 @dataclass(frozen=True)
@@ -198,10 +208,14 @@ class TaskSpec:
         backend: Name of the backend the tasks run on, such as ``"qubex"``.
         modules: Dotted module paths whose import registers the tasks, such as
             ``("my_lab_tasks.qubex",)``.
+        catalog: ``"<module>:<attribute>"`` of the catalog that describes the tasks of
+            ``modules`` to the QDash task catalog in place of parsing their sources; it
+            takes the forms ``BackendSpec.task_catalog`` takes.
     """
 
     backend: str
     modules: tuple[str, ...]
+    catalog: str | None = None
 
     def __post_init__(self) -> None:
         """Reject a malformed backend name or module list.
@@ -228,6 +242,8 @@ class TaskSpec:
         if len(set(self.modules)) != len(self.modules):
             msg = f"Tasks for backend {self.backend!r} name a module more than once"
             raise ValueError(msg)
+        if self.catalog is not None:
+            _check_reference(f"Tasks for backend {self.backend!r} catalog", self.catalog)
 
 
 @dataclass(frozen=True)

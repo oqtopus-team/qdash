@@ -12,6 +12,11 @@ its sources, parsed statically and never imported:
   sources are located with ``qdash.api.lib.task_catalog.plugins`` without importing them, so
   the API needs none of a plugin's dependencies. A plugin source that cannot be found is
   logged and skipped.
+- A plugin that declares a catalog, ``BackendSpec.task_catalog`` or ``TaskSpec.catalog``,
+  has that catalog overlaid in place of its modules' sources, so tasks built from functions
+  or generated at run time are listed, and a backend without a manifest or task sources is
+  listed through its catalog alone. A declared catalog is imported from the plugin when the
+  tasks are first listed; one that fails is logged and skipped.
 - Each ``CALIB_TASKS_EXTRA_PATHS`` directory (or explicit ``extra_paths``) is overlaid on the
   base tasks in order, as the workflow registers them: a task replaces the base task of the
   same name, and a backend directory the base lacks adds a backend. These directories are
@@ -31,10 +36,13 @@ from fastapi import HTTPException
 
 from qdash.api.lib.task_catalog import (
     TASK_CATALOG_FILENAME,
+    PluginTaskCatalog,
+    PluginTaskLayer,
     PluginTaskSource,
     TaskCatalog,
     TaskCatalogFormatError,
     borrow_overlay_tasks,
+    declared_catalog_tasks,
     discover_tasks,
     is_extension_task_entry,
     iter_python_files,
@@ -43,7 +51,7 @@ from qdash.api.lib.task_catalog import (
     overlay_tasks,
     parse_task_catalog,
     plugin_backends,
-    plugin_task_sources,
+    plugin_task_layers,
     task_inheritance,
 )
 from qdash.api.schemas.task_file import (
@@ -151,9 +159,9 @@ def _exposure_fingerprint(backend: str) -> str:
 
 # A custom task directory and one of its backend directories.
 ExtraLayer = tuple[Path, Path]
-# The summed source mtimes, the plugin sources, and the backend's exposure settings
+# The summed source mtimes, the plugin layers, and the backend's exposure settings
 # (``plugins.yaml`` entry and availability) a cached task list was built from.
-_CacheFingerprint = tuple[float, tuple[PluginTaskSource, ...], str]
+_CacheFingerprint = tuple[float, tuple[PluginTaskLayer, ...], str]
 
 
 class TaskFileService:
@@ -311,8 +319,8 @@ class TaskFileService:
         """
         _validate_backend_name(backend)
         extra_layers = self._extra_backend_layers(backend)
-        plugin_sources = plugin_task_sources(backend)
-        required = not extra_layers and not plugin_sources
+        plugin_layers = plugin_task_layers(backend)
+        required = not extra_layers and not plugin_layers and not self._inherits_tasks(backend)
         backend_path: Path | None = None
         # The plugins' bundled catalogs do not change while the process runs.
         current_mtime = 0.0
@@ -323,22 +331,30 @@ class TaskFileService:
             if backend_path is not None:
                 current_mtime = self._get_directory_mtime_sum(self._base_path, backend_path)
         mtime_layers = list(extra_layers)
-        mtime_sources = list(plugin_sources)
+        fingerprint_layers = list(plugin_layers)
         lender = task_inheritance().get(backend)
         if lender is not None:
             mtime_layers += self._extra_backend_layers(lender)
-            mtime_sources += plugin_task_sources(lender)
+            fingerprint_layers += plugin_task_layers(lender)
+            if self._base_path is not None:
+                lender_path = self._find_source_backend_path(
+                    self._base_path, lender, required=False
+                )
+                if lender_path is not None:
+                    current_mtime += self._get_directory_mtime_sum(self._base_path, lender_path)
         current_mtime += sum(
             self._get_directory_mtime_sum(root, path, is_extension_task_entry)
             for root, path in mtime_layers
         )
+        # Declared catalogs are resolved once per process, so only their identity counts.
         current_mtime += sum(
             self._get_directory_mtime_sum(source.directory, source.directory, source.include)
-            for source in mtime_sources
+            for source in fingerprint_layers
+            if isinstance(source, PluginTaskSource)
         )
         fingerprint: _CacheFingerprint = (
             current_mtime,
-            tuple(mtime_sources),
+            tuple(fingerprint_layers),
             _exposure_fingerprint(backend),
         )
 
@@ -353,7 +369,7 @@ class TaskFileService:
                 return ListTaskInfoResponse(tasks=cached_tasks)
 
         base_tasks = self._base_tasks(backend, backend_path, required=required)
-        tasks = self._overlay_layered_tasks(backend, base_tasks, extra_layers, plugin_sources)
+        tasks = self._overlay_layered_tasks(backend, base_tasks, extra_layers, plugin_layers)
 
         exposed = resolve_tasks(backend, (task.name for task in tasks))
         available_tasks = set(exposed)
@@ -431,8 +447,8 @@ class TaskFileService:
         """
         _validate_backend_name(backend)
         extra_layers = self._extra_backend_layers(backend)
-        plugin_sources = plugin_task_sources(backend)
-        layered = bool(extra_layers or plugin_sources)
+        plugin_layers = plugin_task_layers(backend)
+        layered = bool(extra_layers or plugin_layers) or self._inherits_tasks(backend)
         tasks: list[TaskInfo] = []
         if self._base_path is None:
             try:
@@ -448,7 +464,7 @@ class TaskFileService:
             elif not layered:
                 logger.warning("Backend directory not found: %s", backend_path)
                 return []
-        overlaid = self._overlay_layered_tasks(backend, tasks, extra_layers, plugin_sources)
+        overlaid = self._overlay_layered_tasks(backend, tasks, extra_layers, plugin_layers)
         return [task.name for task in overlaid]
 
     # --- Private helpers ---
@@ -481,6 +497,28 @@ class TaskFileService:
                 layers.append((root, path))
         return layers
 
+    def _inherits_tasks(self, backend: str) -> bool:
+        """Whether ``backend`` borrows from a backend that defines tasks of its own.
+
+        Such a backend lists the borrowed tasks even when it has no task source itself.
+        Only the lender's own sources count, so a cycle of inheriting backends ends here. A
+        configured ``CALIB_TASKS_PATH`` keeps its rule that a backend needs its own
+        directory there, so a lender's directory alone does not count.
+        """
+        lender = task_inheritance().get(backend)
+        if lender is None or lender == backend:
+            return False
+        if self._extra_backend_layers(lender):
+            return True
+        if any(
+            isinstance(layer, PluginTaskSource) or declared_catalog_tasks(layer)
+            for layer in plugin_task_layers(lender)
+        ):
+            return True
+        if self._base_path is not None:
+            return False
+        return bool(load_bundled_task_catalog()["backends"].get(lender))
+
     def _base_tasks(
         self, backend: str, backend_path: Path | None, *, required: bool
     ) -> list[TaskInfo]:
@@ -504,16 +542,19 @@ class TaskFileService:
         backend: str,
         tasks: list[TaskInfo],
         extra_layers: list[ExtraLayer],
-        plugin_sources: list[PluginTaskSource],
+        plugin_layers: list[PluginTaskLayer],
     ) -> list[TaskInfo]:
         """Overlay the plugin, then the ``CALIB_TASKS_EXTRA_PATHS``, tasks of ``backend``.
 
         A backend whose manifest sets ``inherits_tasks_from`` also follows the plugin and
         custom tasks it borrows from that backend, as the workflow routes its borrowed
         tasks to the lender's current classes. Without a ``plugins.yaml`` task list, it
-        borrows every lender task it does not define, minus its ``disabled_tasks``.
+        borrows every lender task it does not define, minus its ``disabled_tasks``. A
+        backend without base tasks of its own holds no catalog copies of the lender's base
+        declarations, so it borrows those as well, listed or not.
         """
-        plugin_overlay = self._plugin_tasks(plugin_sources)
+        has_base = bool(tasks)
+        plugin_overlay = self._plugin_tasks(plugin_layers)
         extra_overlay = merge_overlay_layers(
             self._extension_tasks(root, path) for root, path in extra_layers
         )
@@ -524,12 +565,12 @@ class TaskFileService:
         lender = task_inheritance().get(backend)
         if lender is None:
             return tasks
-        lender_sources = plugin_task_sources(lender)
+        lender_sources = plugin_task_layers(lender)
         lender_layers = self._extra_backend_layers(lender)
         allowlist = has_task_allowlist(backend)
         # A listed backend's catalog already holds the lender's base declarations of its
         # listed tasks; without a list, every lender task is borrowed here.
-        if allowlist and not lender_sources and not lender_layers:
+        if allowlist and has_base and not lender_sources and not lender_layers:
             return tasks
         lender_path = (
             None
@@ -550,7 +591,7 @@ class TaskFileService:
             tasks,
             configured=resolve_inherited_tasks(backend, sorted(lender_tasks)),
             lender_base=lender_base,
-            lender_overlay=lender_tasks if not allowlist else lender_overlay,
+            lender_overlay=lender_tasks if not allowlist or not has_base else lender_overlay,
             own_overlay=plugin_overlay.keys() | extra_overlay.keys(),
         )
 
@@ -594,20 +635,23 @@ class TaskFileService:
                 status_code=404, detail=f"Backend directory not found: {backend}"
             ) from exc
 
-    def _plugin_tasks(self, sources: Sequence[PluginTaskSource]) -> dict[str, TaskInfo]:
-        """Parse plugin task sources in load order; the last declaration of a name wins.
+    def _plugin_tasks(self, layers: Sequence[PluginTaskLayer]) -> dict[str, TaskInfo]:
+        """Read plugin task layers in load order; the last declaration of a name wins.
 
         A package is parsed whole, each ``__init__.py`` after its submodules, since the
-        workflow registers a module's classes again after the submodules it imports.
+        workflow registers a module's classes again after the submodules it imports. A
+        declared catalog that cannot be loaded adds no tasks.
         """
-        return merge_overlay_layers(
-            self._discover_source_tasks(
-                source.directory,
-                source.directory,
-                source.include,
-                include_package_init=source.is_package,
-            )
-            for source in sources
+        return merge_overlay_layers(self._plugin_layer_tasks(layer) for layer in layers)
+
+    def _plugin_layer_tasks(self, layer: PluginTaskLayer) -> list[TaskInfo]:
+        if isinstance(layer, PluginTaskCatalog):
+            return declared_catalog_tasks(layer) or []
+        return self._discover_source_tasks(
+            layer.directory,
+            layer.directory,
+            layer.include,
+            include_package_init=layer.is_package,
         )
 
     def _extension_tasks(self, root: Path, backend_path: Path) -> list[TaskInfo]:

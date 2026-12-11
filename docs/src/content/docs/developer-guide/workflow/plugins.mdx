@@ -436,6 +436,53 @@ Decorate `batch_run` with `batch_run_stub` until the task supports batch executi
 `BaseTask.supports_batch_run()` then reports false. The `documentation` fields are described in
 [Document a calibration task](/developer-guide/workflow/engine-architecture/#document-a-calibration-task).
 
+### Build tasks from functions
+
+`calibration_task` turns a function into a registered `BaseTask` subclass, and `make_task` builds
+one at run time, such as one task per protocol of a third-party calibration library. The
+function runs as the task's `run` phase. It takes `(backend, qid)` and receives `inputs`
+(resolved input values by name), `run_params` (run parameter values, sweeps expanded), or `task`
+(the task instance) only when it declares them; a signature that requires anything else raises
+`TypeError` when the task is built.
+
+```python title="my_lab/tasks/functional.py"
+from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec, Unit, calibration_task, make_task
+
+from my_lab.experiments import PROTOCOLS, measure_rabi
+from my_lab.tasks.base import MyLabTask  # the plugin's task base class with its preprocess
+
+
+@calibration_task(
+    name="CheckLabRabi",
+    backend="my_backend",
+    base=MyLabTask,
+    run_spec={"shots": RunParameterSpec(value_type="int", default=1024)},
+    output_spec={"rabi_amplitude": OutputParameterSpec(unit=Unit.none)},
+)
+def check_lab_rabi(backend, qid, *, run_params):
+    """Measure Rabi oscillations and fit the amplitude."""
+    amplitude, error = measure_rabi(backend.get_instance(), qid, shots=run_params["shots"])
+    return {"rabi_amplitude": {"value": amplitude, "error": error}}
+
+
+for protocol in PROTOCOLS:
+    make_task(protocol.run, name=f"Lab{protocol.name}", backend="my_backend", module=__name__)
+```
+
+The function returns the outputs: a `PostProcessResult`, `None` for no outputs, or a mapping from
+output name to a bare value, a mapping of model fields such as `{"value": 1.2, "error": 0.1}`, or
+an `OutputParameterModel`. A value starts from its `output_spec` declaration, so it keeps the
+declared unit. To return a
+`RunResult` with `r2`, pass a `postprocess(backend, execution_id, run_result, qid)` hook that
+returns the outputs. Without a `preprocess` hook, the task uses `base`'s preprocess, which is how
+a task reads its calibration inputs; with `BaseTask` it records the declared defaults only.
+Function-built tasks do not support batch execution.
+
+Pass `module=__name__` to `make_task` when the function comes from another package: the worker
+registers a module's function-built tasks again in declaration order, and removes them when the
+module fails to import, through that module. The source parser cannot see these tasks, so
+publish them in a [declared task catalog](#list-tasks-the-source-parser-cannot-see).
+
 ## Register the plugin
 
 A plugin declares everything it adds to QDash in one `PluginSpec` in a module that imports nothing
@@ -478,8 +525,8 @@ schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`
 
 | Spec | Field | Meaning |
 | --- | --- | --- |
-| `BackendSpec` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks. The adapter is called with the session config, plus `mux_mapping=` and `plugin_config=` when it declares those keyword parameters |
-| `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendSpec.task_modules` instead |
+| `BackendSpec` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, `task_modules` that load as the backend's own tasks, and an optional `task_catalog` that describes them; see [List tasks the source parser cannot see](#list-tasks-the-source-parser-cannot-see). The adapter is called with the session config, plus `mux_mapping=` and `plugin_config=` when it declares those keyword parameters |
+| `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`, and an optional `catalog` that describes them; a plugin lists its own backend's modules in `BackendSpec.task_modules` instead |
 | `SchedulerSpec` | `schedulers` | A scheduler plugin: its `name` and the `target` class, factory, or instance. A class or factory with a `config` parameter receives the plugin's config |
 | `HookSpec` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
 | `BeforeHookSpec` | `before_hooks` | A hook that may stop an execution or task before it starts; see [Stop an execution or task before it starts](#stop-an-execution-or-task-before-it-starts) |
@@ -660,6 +707,60 @@ capability without the `ConfigTreeSpec` it needs fail when the manifest is const
 QDash core builds in no manifest. Two plugins cannot publish the manifest of one backend, so a
 plugin cannot claim `qubex` beside `qdash-qubex`; the API reports the conflict with both plugins.
 Install the plugin in the API's environment so the API finds its spec.
+
+### List tasks the source parser cannot see
+
+The API lists a plugin's tasks by parsing the sources of its task modules, which finds only
+`BaseTask` subclasses with literal declarations. For tasks built from functions or generated at
+run time, name a catalog in `BackendSpec.task_catalog` or `TaskSpec.catalog` as
+`"<module>:<attribute>"`. The API then reads that catalog in place of parsing the spec's modules,
+and lists the backend's tasks even when the `BackendSpec` has no `manifest`. The attribute is
+one of:
+
+- the path of a `task_catalog.json` file, relative to the module's directory;
+- a catalog document, `{"version": 1, "backends": {"my_backend": [...]}}`, from which only the
+  spec's backend is read;
+- a sequence of `TaskCatalogEntry` records or task classes;
+- a callable without arguments that returns one of those.
+
+The API imports the catalog's module when it first lists the backend's tasks and keeps the
+result for the life of the process. Point the spec at a generated file so the API does not
+import the task modules and their dependencies; build the file in the plugin's release step:
+
+```python title="my_lab/scripts/write_catalog.py"
+import json
+from pathlib import Path
+
+from qdash.plugin_sdk import BaseTask, build_plugin_task_catalog
+
+import my_lab.tasks  # registers every task, including the function-built ones
+
+tasks = list(BaseTask.registry["my_backend"].values())
+catalog = build_plugin_task_catalog("my_backend", tasks)
+Path("my_lab/task_catalog.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
+```
+
+```python title="my_lab/catalog.py"
+TASK_CATALOG = "task_catalog.json"
+```
+
+```python title="my_lab/plugin.py"
+BackendSpec(
+    name="my_backend",
+    adapter="my_lab.backend:MyBackend",
+    task_modules=("my_lab.tasks",),
+    task_catalog="my_lab.catalog:TASK_CATALOG",
+)
+```
+
+`task_catalog_entry_from_task(task_class)` describes one task class as a `TaskCatalogEntry`,
+with the same fields the source parser publishes. A declared catalog takes the position of its
+spec in the load order, so `CALIB_TASKS_EXTRA_PATHS` tasks still replace it. Its tasks count as
+tasks the backend's sources define, so a backend without a `plugins.yaml` `tasks` list exposes
+them all, minus `disabled_tasks`. A catalog that
+fails to import, raises, or is malformed is logged and skipped without hiding other plugins'
+tasks, and `python -m qdash.common.plugins doctor --check-modules` reports a catalog module that
+cannot be found.
 
 ### Set up new chips
 
