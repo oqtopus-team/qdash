@@ -29,6 +29,10 @@ vi.mock("@/client/auth/auth", () => ({
   useRegisterUser: () => ({ mutateAsync: vi.fn(), isPending: false, error: null }),
 }));
 
+vi.mock("@/client/plugins/plugins", () => ({
+  useListPlugins: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
+
 vi.mock("@/client/admin/admin", () => {
   const idleMutation = () => ({ mutateAsync: vi.fn(), isPending: false, error: null });
   return {

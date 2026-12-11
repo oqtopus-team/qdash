@@ -25,6 +25,7 @@ import {
   useBulkImportUsers,
 } from "@/client/admin/admin";
 import { useRegisterUser } from "@/client/auth/auth";
+import { useListPlugins } from "@/client/plugins/plugins";
 import {
   BulkDeleteUsersDialog,
   DeleteProjectDialog,
@@ -37,6 +38,7 @@ import { BulkImportUsersModal } from "@/features/admin/BulkImportUsersModal";
 import { CreateUserModal } from "@/features/admin/CreateUserModal";
 import { EditUserModal } from "@/features/admin/EditUserModal";
 import { ExecutionLocksCard } from "@/features/admin/ExecutionLocksCard";
+import { PluginsDiagnosticsCard } from "@/features/admin/PluginsDiagnosticsCard";
 import { MembersModal } from "@/features/admin/ProjectMembersModal";
 import { SettingsCard } from "@/features/admin/SettingsCard";
 import { PageContainer } from "@/components/ui/PageContainer";
@@ -48,7 +50,7 @@ import { useAuth } from "@/contexts/AuthContext";
 export function AdminPageContent() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"users" | "projects" | "system">("users");
+  const [activeTab, setActiveTab] = useState<"users" | "projects" | "system" | "plugins">("users");
   const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectListItem | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -75,6 +77,8 @@ export function AdminPageContent() {
     isLoading: projectsLoading,
     error: projectsError,
   } = useListAllProjects();
+  const { data: pluginsData } = useListPlugins();
+  const pluginErrors = pluginsData?.data.ok === false;
   const updateUserMutation = useUpdateUserSettings();
   const deleteUserMutation = useDeleteUser();
   const registerUserMutation = useRegisterUser();
@@ -382,7 +386,7 @@ export function AdminPageContent() {
 
   return (
     <PageContainer>
-      <PageHeader title="Admin" description="Users, projects and deployment settings" />
+      <PageHeader title="Admin" description="Users, projects, deployment settings and plugins" />
 
       {bulkFeedback && (
         <div
@@ -436,6 +440,21 @@ export function AdminPageContent() {
         >
           System
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "plugins"}
+          className={`tab gap-2 ${activeTab === "plugins" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("plugins")}
+        >
+          Plugins ({pluginsData?.data.plugins.length ?? 0})
+          {pluginErrors ? (
+            <>
+              <span className="status status-error" aria-hidden="true" />
+              <span className="sr-only">has errors</span>
+            </>
+          ) : null}
+        </button>
       </div>
 
       {/* Users Tab */}
@@ -488,6 +507,8 @@ export function AdminPageContent() {
           <SettingsCard />
         </div>
       )}
+
+      {activeTab === "plugins" && <PluginsDiagnosticsCard />}
 
       {/* Edit Modal */}
       {isEditModalOpen && selectedUser && (
