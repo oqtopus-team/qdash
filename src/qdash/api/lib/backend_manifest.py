@@ -3,10 +3,11 @@
 The API never imports a workflow backend, so it cannot ask one what it supports. This
 module records, per backend name, the behavior that differs between backends on the API
 side as a :class:`~qdash.plugin_sdk.BackendManifest` value: whether chips have a
-configuration directory tree (the ``qubex-config`` layout), whether a manual edit is
-written back to that tree's parameter YAML and published to the config repository,
-whether the session takes the task's ``readout_duration``, which MUX layouts the backend
-can drive, and which installed packages the Agent may read.
+configuration directory tree, how a new chip's directory is set up and its seed parameters
+imported, whether a manual edit is written back to that tree's parameter YAML and
+published to the config repository, whether the session takes the task's
+``readout_duration``, which MUX layouts the backend can drive, which installed packages the
+Agent may read, and the task catalog a plugin ships with its bundled tasks.
 
 QDash core builds in no manifest. Manifests come from these sources in increasing
 precedence:

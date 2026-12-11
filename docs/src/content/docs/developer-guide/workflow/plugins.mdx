@@ -19,36 +19,43 @@ hardware runtime in `backend/` and the task classes in `tasks/`, grouped by cate
 `tasks/one_qubit_coarse/`. `tasks/registry.py` imports every category, so importing the `tasks`
 package registers all of them. The examples on this page follow its layout.
 
-`plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that every
-QDash install includes. It provides the `qubex` backend, its manifest, and the Qubex tasks through
-a `qdash.plugins` entry point like any other plugin, with the same `backend/` and `tasks/` layout. Its
-base install holds only the modules the API imports, and its `backend` extra adds the `qubex`
-library; see [The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
+`plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that QDash
+installs through its optional `qubex` extra; core QDash runs without it and never imports it. It
+provides the `qubex` backend, its manifest, and the Qubex tasks through a `qdash.plugins` entry
+point like any other plugin, with the same `backend/` and `tasks/` layout. Its base install holds
+only the modules the API imports, and its `backend` extra adds the `qubex` library; see
+[The Qubex plugin](/developer-guide/workflow/engine-architecture/#the-qubex-plugin).
 `plugins/qdash-qubex-emulator/` provides the `qubex_emulator` backend the same way and reuses the
 Qubex tasks; see
 [The Qubex emulator plugin](/developer-guide/workflow/engine-architecture/#the-qubex-emulator-plugin).
 
 ## How QDash loads a plugin
 
-Two QDash processes read a plugin, and only the workflow worker imports it.
+Two QDash processes read a plugin. Only the workflow worker imports the backend adapter and the
+tasks; the API imports the plugin's `qdash.plugins` entry point for its spec and backend manifest.
 
 ```mermaid
 flowchart LR
-    P["Plugin package: my_lab.backend, my_lab.tasks"]
+    P["Plugin package: my_lab.plugin, my_lab.backend, my_lab.tasks"]
     Y["config/app/plugins.yaml: adapter, task_modules, options, tasks"]
     W["Workflow worker"]
-    A["API task catalog"]
+    A["API"]
     P -->|"adapter imported by create_backend"| W
     P -->|"task modules of its qdash.plugins spec imported by the task loader"| W
-    P -->|"source parsed, not imported"| A
+    P -->|"entry point imported for the spec and manifest"| A
+    P -->|"task catalog JSON read, or task source parsed"| A
     Y --> W
     Y --> A
 ```
 
 - The worker creates the backend from its `adapter` and imports the task modules the first time
   a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
-- The API lists the plugin's tasks by parsing their source with the static task catalog, so the
-  API process needs the plugin package on its import path but none of its dependencies.
+- The API imports the entry point to read the plugin's `PluginSpec` and `BackendManifest`, so the
+  modules they import must not need the backend's hardware libraries.
+- The API lists a workspace plugin's tasks from the JSON catalog its manifest names through
+  `bundled_task_catalog_resolver`, and an external plugin's tasks by parsing their source with
+  the static task catalog. Neither path imports the tasks, so the API process needs the plugin
+  package on its import path but not the task dependencies.
 - `plugins.yaml` decides which backends exist and which of their tasks the API catalog enables.
 
 The loader order, the override rules, and the catalog's failure handling are in
@@ -483,9 +490,16 @@ layout rule. To change that, set the `manifest` of the backend's `BackendSpec` t
 ```python title="my_lab/manifest.py"
 from pathlib import Path
 
-from qdash.plugin_sdk import BackendManifest, ChipScaffoldSpec, ConfigTreeSpec
+from qdash.plugin_sdk import BackendManifest, ChipSetupRequest, ChipSetupSpec, ConfigTreeSpec
 
 CONFIG_ROOT = Path("/srv/my_lab/config")
+
+
+def write_chip(staging: Path, request: ChipSetupRequest) -> str:
+    (staging / "config").mkdir()
+    (staging / "config/wiring.yaml").write_text(f"{request.chip_id}: []\n")
+    return request.controller_backend or "rack_a"
+
 
 MANIFEST = BackendManifest(
     name="my_backend",
@@ -495,7 +509,11 @@ MANIFEST = BackendManifest(
             root_resolver=lambda: CONFIG_ROOT,
             wiring_path_resolver=lambda chip_id: CONFIG_ROOT / chip_id / "config/wiring.yaml",
         ),
-        ChipScaffoldSpec(),
+        ChipSetupSpec(
+            writer=write_chip,
+            controller_backends=("rack_a", "rack_b"),
+            default_controller_backend="rack_a",
+        ),
     ),
     sdk_api_version="1.0.0",
 )
@@ -509,8 +527,8 @@ a capability or `None`, and `has_capability` tests for one.
 | Capability | Meaning |
 | --- | --- |
 | `ConfigTreeSpec` | Chips have a `<chip_id>/` directory in a configuration tree. `root_resolver` returns the tree's root directory; `wiring_path_resolver` returns the chip's `wiring.yaml` that execution locks read, matching `BaseBackend.resource_wiring_path` |
-| `ChipScaffoldSpec` | QDash scaffolds a new chip's directory in the tree; needs `ConfigTreeSpec`. `presets` lists `ConfigPreset` values offered when a user creates a chip, each writing a virtual device: one QuEL-1 A box per MUX, their wiring and skew, and the values its `param_value_generators` return for each qubit's `params/` files. Each preset's `deployment_backend` must equal the manifest's `name` |
-| `SeedImportSpec` | Seed parameters can be imported from the chip's `params/` YAML; needs `ConfigTreeSpec` |
+| `ChipSetupSpec` | The backend writes a new chip's directory in the tree; needs `ConfigTreeSpec`. See [Set up new chips](#set-up-new-chips) |
+| `SeedImportSpec` | Seed parameters can be imported from the chip's parameter files in the tree; needs `ConfigTreeSpec`. `params_dir_resolver` returns the chip's parameter directory from the tree root and chip ID, `parameter_lister` the parameter names it holds, `parameter_reader` one parameter's unit and values as a `SeedParameterFile` (or `None` when the file is missing), and `qid_parser` the QDash qubit ID of a label, or `None` for a coupling |
 | `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs `ConfigTreeSpec`. `file_names_resolver` returns the `params/` file names that a set of output parameters maps to; `applier` returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
 | `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
 | `SessionReadoutSpec` | The session opens with one `readout_duration` for every task in the run |
@@ -522,17 +540,43 @@ The other manifest fields apply to every backend:
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
-| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its task module again. Leave it unset in an external plugin, whose task sources the API reads |
+| `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
+| `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |
 | `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The backend's own `on_tasks_loaded` hook still routes the tasks in the worker. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
-The manifest also exposes `config_tree`, `parameter_yaml_sync`, `mux_layout`,
-`session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read from its
-capabilities. A value that is not a `BackendCapability`, a capability type listed twice, and a
+The manifest also exposes `config_tree`, `chip_setup`, `seed_import`, `parameter_yaml_sync`,
+`mux_layout`, `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read
+from its capabilities. A value that is not a `BackendCapability`, a capability type listed twice, and a
 capability without the `ConfigTreeSpec` it needs fail when the manifest is constructed.
 
 QDash core builds in no manifest. Two plugins cannot publish the manifest of one backend, so a
 plugin cannot claim `qubex` beside `qdash-qubex`; the API reports the conflict with both plugins.
 Install the plugin in the API's environment so the API finds its spec.
+
+### Set up new chips
+
+A `ChipSetupSpec` lets the API write a new chip's `<chip_id>/` directory when a user creates a
+chip. The API validates the chip ID, creates an empty staging directory inside the tree, and
+passes it with a `ChipSetupRequest` to `writer`. Only when the writer returns does the API rename
+the staging directory to `<tree>/<chip_id>/`, so a failed writer leaves no partial chip, and the
+API never modifies a chip directory that already exists. The writer returns the controller
+backend the files are for, or `None`, and raises `ChipSetupError` with a message for the user
+when the request cannot be met, such as a source system without wiring.
+
+| Field | Meaning |
+| --- | --- |
+| `writer` | Required. Fills the staging directory from the request: `chip_id`, `n_qubits`, `backend_label` for messages, the chosen `controller_backend`, and `source_dir` |
+| `source_describer` | Returns a `ChipSetupSource` (system ID, controller backend, MUX count, files to copy) for a tree directory a new chip can copy hardware files from, or `None`. Without it, a new chip cannot copy another system's files |
+| `controller_backends` | Controller hardware families a new chip may run, such as `("quel1", "quel3")` for Qubex. The API rejects a request for any other value |
+| `default_controller_backend` | Controller backend used when the user chooses none; must be one of `controller_backends` and is required when that list is not empty |
+| `presets` | `ConfigPreset` values a deployment offers when a chip is created, each writing a virtual device whose `params/` values come from its `param_value_generators`. Each preset's `deployment_backend` must equal the manifest's `name` |
+| `preset_writer` | Fills the staging directory with a preset's virtual device; required with `presets` |
+
+`GET /chips/config-sources` returns the sources, `controller_backends`,
+`default_controller_backend`, and presets of the deployment backend, and the **Create Chip**
+dialog builds its choices from that response. A spec with inconsistent fields fails when it is
+constructed. `qdash_qubex.config.chip_setup` is the reference implementation: it ships its
+QuEL templates under `qdash_qubex/chip_templates/`.
 
 ### Subscribe to lifecycle events
 

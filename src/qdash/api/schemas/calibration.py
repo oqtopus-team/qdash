@@ -18,14 +18,18 @@ class CalibrationNoteResponse(BaseModel):
 
 
 class SeedImportSource(StrEnum):
-    """Source of seed parameters."""
+    """Source of seed parameters.
 
-    QUBEX_PARAMS = "qubex_params"
+    ``backend_params`` reads the chip's parameter files in the deployment backend's
+    configuration tree; ``manual`` takes the values in the request.
+    """
+
+    BACKEND_PARAMS = "backend_params"
     MANUAL = "manual"
 
 
 class SeedImportRequest(BaseModel):
-    """Request to import seed parameters from qubex or manual input.
+    """Request to import seed parameters from the backend's parameter files or manual input.
 
     Attributes
     ----------
@@ -45,7 +49,7 @@ class SeedImportRequest(BaseModel):
 
     chip_id: str = Field(..., description="Target chip ID")
     source: SeedImportSource = Field(
-        SeedImportSource.QUBEX_PARAMS, description="Source of parameters"
+        SeedImportSource.BACKEND_PARAMS, description="Source of parameters"
     )
     parameters: list[str] | None = Field(
         None,

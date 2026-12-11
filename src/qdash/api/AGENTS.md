@@ -28,14 +28,17 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   contract. Pass Pydantic models, dataclasses, or `TypedDict` values between layers instead of
   untyped dicts.
 - `lib/task_catalog/` parses calibration task source with `ast` and never imports it. Keep its
-  parsing rules and the declarations under `src/qdash/workflow/calibtasks/` in step. The API
-  serves built-in tasks from the generated `lib/task_catalog/builtin_task_catalog.json` and
-  never reads `calibtasks/` at runtime; it parses sources only from a custom
+  parsing rules and the task declarations in step. The API serves the tasks of a plugin's
+  bundled task package from the generated catalog the plugin ships (its manifest's
+  `bundled_task_catalog_resolver`, such as `qdash_qubex/task_catalog.json`) and never reads
+  those sources at runtime; it parses sources only from a custom
   `CALIB_TASKS_PATH` (full replacement), from the plugin modules a backend's `task_modules`
   and `qdash.plugins` task specs name (located by `lib/task_catalog/plugins.py` without
   importing them), and from `CALIB_TASKS_EXTRA_PATHS` directories. `lib/task_catalog/overlay.py`
   layers plugins and then extra directories over the base tasks with the workflow loader's rules.
-  Regenerate the manifest with `task generate-task-catalog`.
+  Regenerate the plugin catalogs with `task generate-task-catalog`. Core ships no task catalog
+  and no backend-specific chip templates: chip directories and seed parameter files go through
+  the backend manifest's `ChipSetupSpec` and `SeedImportSpec`.
 - Store and return physical quantities in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx); convert only at boundaries.
 

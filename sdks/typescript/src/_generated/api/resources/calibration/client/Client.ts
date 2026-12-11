@@ -182,11 +182,12 @@ export class CalibrationClient {
     }
 
     /**
-     * Import initial calibration parameters from qubex params or manual input.
+     * Import initial calibration parameters from the backend's parameter files or manual input.
      *
-     * This endpoint allows importing seed parameters that are typically loaded
-     * from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
-     * into QDash's calibration database for tracking and provenance.
+     * This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+     * the chip's parameter files in the deployment backend's configuration tree, or from the
+     * request, into QDash's calibration database for tracking and provenance. The
+     * ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
      *
      * Parameters
      * ----------
@@ -204,11 +205,11 @@ export class CalibrationClient {
      *
      * Examples
      * --------
-     * Import from qubex params:
+     * Import from the backend's parameter files:
      * ```json
      * {
      *     "chip_id": "64Qv3",
-     *     "source": "qubex_params",
+     *     "source": "backend_params",
      *     "parameters": ["qubit_frequency", "readout_amplitude"]
      * }
      * ```
@@ -293,7 +294,7 @@ export class CalibrationClient {
     }
 
     /**
-     * Get list of available parameter files in qubex params directory.
+     * List the parameters the chip's parameter files in the backend's tree hold.
      *
      * Parameters
      * ----------

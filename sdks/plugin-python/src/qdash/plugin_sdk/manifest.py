@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 from qdash.plugin_sdk.compatibility import parse_semver
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from qdash.plugin_sdk.protocols import MuxMappingProtocol
@@ -29,9 +29,9 @@ if TYPE_CHECKING:
 class ConfigPreset:
     """A complete chip configuration that a new chip can start from instead of hardware files.
 
-    QDash writes the preset's chip into the configuration tree as virtual hardware: one
-    QuEL-1 A box per MUX on documentation-only addresses, their wiring and skew, and the
-    parameter values below for every qubit.
+    The ``preset_writer`` of the backend's :class:`ChipSetupSpec` writes the preset's chip
+    into the configuration tree as virtual hardware, with the parameter values below for
+    every qubit.
 
     Attributes:
         preset_id: Identifier clients send to choose the preset.
@@ -82,26 +82,143 @@ class ConfigTreeSpec(BackendCapability):
     wiring_path_resolver: Callable[[str], Path | None] | None = None
 
 
-@dataclass(frozen=True)
-class ChipScaffoldSpec(BackendCapability):
-    """QDash scaffolds a new chip's directory in the configuration tree.
+class ChipSetupError(ValueError):
+    """A chip directory cannot be set up as asked; the message is for the user.
 
-    Requires :class:`ConfigTreeSpec`.
-
-    Attributes:
-        presets: Configuration presets a deployment of the backend offers when a chip is
-            created; each preset's ``deployment_backend`` must equal the manifest's ``name``.
+    Chip setup and seed import callbacks raise it for a request the user can correct, such
+    as a source system without wiring or a controller backend the templates do not cover.
     """
 
+
+@dataclass(frozen=True)
+class ChipSetupSource:
+    """An existing system in the configuration tree whose hardware files a new chip can copy.
+
+    Attributes:
+        system_id: Name of the system's directory, which is also its chip ID.
+        controller_backend: Controller backend the system runs, one of the spec's
+            ``controller_backends`` when the backend lists any.
+        mux_count: Number of MUXes the system's wiring describes.
+        files: Names of the hardware files a new chip copies from the system.
+    """
+
+    system_id: str
+    controller_backend: str
+    mux_count: int
+    files: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ChipSetupRequest:
+    """What QDash asks a :class:`ChipSetupSpec` writer to put in a new chip directory.
+
+    Attributes:
+        chip_id: ID of the new chip, which is also the name of its directory.
+        n_qubits: Number of qubits of the chip's topology.
+        backend_label: Name messages use for the deployment backend.
+        controller_backend: Controller backend the user chose, already checked against
+            the spec's ``controller_backends``; ``None`` leaves the choice to the writer,
+            which takes the source system's or the spec's default.
+        source_dir: Directory of the existing system whose hardware files the chip copies,
+            or ``None`` to start from the backend's templates. QDash has checked that the
+            directory exists and that its name is a valid, unreserved chip ID.
+    """
+
+    chip_id: str
+    n_qubits: int
+    backend_label: str
+    controller_backend: str | None = None
+    source_dir: Path | None = None
+
+
+@dataclass(frozen=True)
+class ChipSetupSpec(BackendCapability):
+    """The backend writes a new chip's directory in the configuration tree.
+
+    QDash validates the request, creates an empty staging directory inside the tree, calls
+    a writer to fill it, and moves it to ``<tree>/<chip_id>/`` only when the writer returns.
+    QDash never modifies an existing chip directory. Requires :class:`ConfigTreeSpec`.
+
+    Attributes:
+        writer: Fills a staging directory with the files of a new chip and returns the
+            controller backend the files are for, or ``None`` when the backend has no such
+            notion. Raises :class:`ChipSetupError` for a request the user can correct.
+        source_describer: Returns how a directory of the tree can serve as the source of
+            a new chip's hardware files, or ``None`` when it cannot. Without it, a new chip
+            cannot copy another system's files.
+        preset_writer: Fills a staging directory with the virtual device of a preset and
+            returns its controller backend, as ``writer`` does. Required with ``presets``.
+        controller_backends: Controller backends a new chip may run, such as the control
+            hardware families the backend drives; empty when the backend has none.
+        default_controller_backend: The controller backend a new chip runs when the user
+            chooses none. Must be one of ``controller_backends``, and is required when it
+            lists any.
+        presets: Configuration presets a deployment of the backend offers when a chip is
+            created; each preset's ``deployment_backend`` must equal the manifest's ``name``.
+
+    Raises:
+        ValueError: ``presets`` is given without ``preset_writer``, or the default
+            controller backend is missing from or not one of ``controller_backends``.
+    """
+
+    writer: Callable[[Path, ChipSetupRequest], str | None]
+    source_describer: Callable[[Path], ChipSetupSource | None] | None = None
+    preset_writer: Callable[[Path, ChipSetupRequest, ConfigPreset], str | None] | None = None
+    controller_backends: tuple[str, ...] = ()
+    default_controller_backend: str | None = None
     presets: tuple[ConfigPreset, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Reject presets without a writer and an inconsistent default controller backend."""
+        if self.presets and self.preset_writer is None:
+            msg = "ChipSetupSpec presets need a preset_writer"
+            raise ValueError(msg)
+        if self.controller_backends:
+            if self.default_controller_backend not in self.controller_backends:
+                msg = (
+                    "ChipSetupSpec default_controller_backend must be one of "
+                    f"{list(self.controller_backends)}, not {self.default_controller_backend!r}"
+                )
+                raise ValueError(msg)
+        elif self.default_controller_backend is not None:
+            msg = "ChipSetupSpec default_controller_backend needs controller_backends"
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class SeedParameterFile:
+    """The seed values one of the backend's parameter files holds.
+
+    Attributes:
+        unit: Unit of every value in the file; empty when the file names none.
+        values: Value of each label the file lists, keyed by the backend's label, such as
+            ``"Q00"``. ``None`` marks a label the file lists without a value.
+    """
+
+    unit: str
+    values: Mapping[str, object]
 
 
 @dataclass(frozen=True)
 class SeedImportSpec(BackendCapability):
-    """Seed parameters can be imported from the chip's ``params/`` YAML in the tree.
+    """Seed parameters can be imported from the chip's parameter files in the tree.
 
     Requires :class:`ConfigTreeSpec`.
+
+    Attributes:
+        params_dir_resolver: Returns the chip's parameter directory from the tree's root
+            and the chip ID.
+        parameter_lister: Returns the names of the parameters a parameter directory holds.
+        parameter_reader: Returns the seed values of one parameter in a parameter
+            directory, or ``None`` when the directory has no file for it.
+        qid_parser: Returns the QDash qubit ID, such as ``"0"``, that a label of a parameter
+            file names, or ``None`` when the label names no single qubit, such as a coupling.
     """
+
+    params_dir_resolver: Callable[[Path, str], Path]
+    parameter_lister: Callable[[Path], list[str]]
+    parameter_reader: Callable[[Path, str], SeedParameterFile | None]
+    qid_parser: Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -149,7 +266,7 @@ class SessionReadoutSpec(BackendCapability):
 
 _CapabilityT = TypeVar("_CapabilityT", bound=BackendCapability)
 
-_REQUIRES_CONFIG_TREE: Final = (ChipScaffoldSpec, SeedImportSpec, ParameterYamlSyncSpec)
+_REQUIRES_CONFIG_TREE: Final = (ChipSetupSpec, SeedImportSpec, ParameterYamlSyncSpec)
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -163,11 +280,15 @@ class BackendManifest:
         source_dependencies: Installed packages the Agent may read source from when it
             investigates a failure, unless ``QDASH_SOURCE_DEPENDENCIES`` overrides them.
         bundled_task_module: Dotted path of the backend's task package, such as
-            ``"qdash_qubex.tasks"``, when the package ships with the QDash workspace and
-            ``builtin_task_catalog.json`` already indexes its tasks. The task catalog
-            generator parses it into the built-in catalog, and the API does not parse its
-            task module again. Leave it ``None`` for an external plugin, whose tasks the API
-            reads from their sources.
+            ``"qdash_qubex.tasks"``, when the plugin ships a generated task catalog of it.
+            QDash's task catalog generator parses the package into the file
+            ``bundled_task_catalog_resolver`` returns, and the API serves the tasks from that
+            file without parsing the package again. Leave it ``None`` for a plugin whose
+            tasks the API reads from their sources. Requires
+            ``bundled_task_catalog_resolver``.
+        bundled_task_catalog_resolver: Returns the plugin's generated task catalog: a
+            version 1 catalog JSON file that lists only this backend's tasks. Set exactly
+            when ``bundled_task_module`` is.
         inherits_tasks_from: Name of the backend whose tasks this backend runs when
             ``plugins.yaml`` lists a task for it that it does not define itself, such as
             ``"qubex"`` for a simulator of Qubex hardware. The task catalog then lists the
@@ -191,6 +312,7 @@ class BackendManifest:
     label: str = ""
     source_dependencies: tuple[str, ...] = ()
     bundled_task_module: str | None = None
+    bundled_task_catalog_resolver: Callable[[], Path | None] | None = None
     inherits_tasks_from: str | None = None
     flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     capabilities: tuple[BackendCapability, ...] = ()
@@ -205,11 +327,18 @@ class BackendManifest:
             TypeError: ``capabilities`` is not a tuple of ``BackendCapability``.
             ValueError: Two capabilities share a type, a capability lacks the
                 ``ConfigTreeSpec`` it requires, a preset names a ``deployment_backend`` other
-                than ``name``, or ``inherits_tasks_from`` is empty, not a backend name, or
-                names this backend.
+                than ``name``, ``inherits_tasks_from`` is empty, not a backend name, or
+                names this backend, or only one of ``bundled_task_module`` and
+                ``bundled_task_catalog_resolver`` is set.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
         """
         self._check_capabilities()
+        if (self.bundled_task_module is None) != (self.bundled_task_catalog_resolver is None):
+            msg = (
+                f"Backend manifest {self.name!r} must set bundled_task_module and "
+                "bundled_task_catalog_resolver together"
+            )
+            raise ValueError(msg)
         if self.sdk_api_version is not None:
             parse_semver(self.sdk_api_version)
         if self.inherits_tasks_from is not None and (
@@ -277,9 +406,9 @@ class BackendManifest:
         return self.get_capability(ConfigTreeSpec)
 
     @property
-    def chip_scaffold(self) -> ChipScaffoldSpec | None:
-        """How QDash scaffolds a new chip in the tree, or ``None`` when it does not."""
-        return self.get_capability(ChipScaffoldSpec)
+    def chip_setup(self) -> ChipSetupSpec | None:
+        """How the backend sets up a new chip in the tree, or ``None`` when it does not."""
+        return self.get_capability(ChipSetupSpec)
 
     @property
     def seed_import(self) -> SeedImportSpec | None:
@@ -305,8 +434,8 @@ class BackendManifest:
     @property
     def config_presets(self) -> tuple[ConfigPreset, ...]:
         """Configuration presets a deployment of this backend offers when a chip is created."""
-        scaffold = self.chip_scaffold
-        return () if scaffold is None else scaffold.presets
+        setup = self.chip_setup
+        return () if setup is None else setup.presets
 
     @property
     def mux_layout_requirement(self) -> str:
@@ -343,6 +472,12 @@ class BackendManifest:
         if tree is None or tree.wiring_path_resolver is None:
             return None
         return tree.wiring_path_resolver(chip_id)
+
+    def resolve_bundled_task_catalog(self) -> Path | None:
+        """The plugin's generated task catalog file, or ``None`` when it ships none."""
+        if self.bundled_task_catalog_resolver is None:
+            return None
+        return self.bundled_task_catalog_resolver()
 
     def resolve_flow_templates_dir(self) -> Path | None:
         """The directory of flow templates this backend contributes, or ``None``."""

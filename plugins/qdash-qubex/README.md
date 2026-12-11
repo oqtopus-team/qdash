@@ -47,11 +47,13 @@ line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit ent
 | Module | Contents | Imports |
 | --- | --- | --- |
 | `qdash_qubex.manifest` | `MANIFEST`, the backend manifest | `qdash_qubex.config` and `qdash.plugin_sdk` only |
-| `qdash_qubex.config` | Paths of the `qubex-config` tree, MUX mapping rules, and the parameter YAML updater | No Qubex, Prefect, `qdash.api`, or `qdash.workflow` |
+| `qdash_qubex.config` | Paths of the `qubex-config` tree, MUX mapping rules, the parameter YAML updater, new-chip setup (`chip_setup.py`), and seed import (`seed_import.py`) | No Qubex, Prefect, `qdash.api`, or `qdash.workflow` |
 | `qdash_qubex.units` | Unit conversion between QDash and Qubex | Same as `qdash_qubex.config` |
 | `qdash_qubex.backend` | `QubexBackend` (`adapter.py`) and its session helpers | The `qubex` library, imported when a session starts |
 | `qdash_qubex.tasks` | The tasks, in one package per category, and `registry.py`, which lists them | The `qubex` library and the QDash workflow |
 | `templates/` | The flow templates and their `templates.json` index; a directory of source files the API reads, not a package it imports | `qdash.calibration` and `qdash.workflow`, when a flow runs |
+| `chip_templates/` | The QuEL-1 and QuEL-3 `config/` files and the `params/` YAML a new chip starts from, read by `chip_setup.py` | None; data files only |
+| `task_catalog.json` | The generated task catalog the API lists the Qubex tasks from | None; data file only |
 
 The API imports the first three modules. `tests/test_api_layer_isolation.py` imports them in a
 fresh interpreter that refuses `qubex`, `qxcore`, `prefect`, `qdash.api`, and `qdash.workflow`,
@@ -64,11 +66,11 @@ even without the `qubex` extra.
 
 ## Task catalog
 
-The API lists the built-in tasks from the catalog in
-`src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, which
-`scripts/generate_task_catalog.py` builds by parsing the sources of `qdash_qubex/tasks/`
-together with the core task directories. The API never imports the tasks. After you add,
-rename, or change a task, regenerate the catalog from the repository root:
+The API lists the Qubex tasks from `src/qdash_qubex/task_catalog.json`, which the manifest
+names through `bundled_task_catalog_resolver`. `scripts/generate_task_catalog.py` builds it by
+parsing the sources of `qdash_qubex/tasks/`, and writes the emulator's catalog into
+`qdash-qubex-emulator` at the same time. The API never imports the tasks. After you add,
+rename, or change a task, regenerate the catalogs from the repository root:
 
 ```bash
 nix develop -c task generate-task-catalog

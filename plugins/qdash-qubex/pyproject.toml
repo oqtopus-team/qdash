@@ -6,13 +6,15 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.13"
 # The base install holds only what the API imports: the backend manifest, the configuration
-# tree layer (qdash_qubex.config) and the unit rules (qdash_qubex.units). The plugin runs inside
+# tree layer (qdash_qubex.config, with the chip templates in qdash_qubex/chip_templates/ and the
+# generated task catalog qdash_qubex/task_catalog.json) and the unit rules (qdash_qubex.units). The plugin runs inside
 # a QDash process, which provides the qdash package these modules import. The worker installs
 # the backend extra, which adds the qubex library that the backend adapter and the
 # calibration tasks drive.
 dependencies = [
     "filelock>=3.17.0",
     "pint>=0.24",
+    "pyyaml>=6.0",
     "qdash-plugin-sdk",
     "ruamel.yaml>=0.18.0",
     "typing-extensions>=4.12.0",

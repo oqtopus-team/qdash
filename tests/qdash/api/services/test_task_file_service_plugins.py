@@ -19,7 +19,7 @@ from qdash.api.lib.backend_manifest import (
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
-from qdash.api.lib.task_catalog import load_builtin_task_catalog
+from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
@@ -52,7 +52,7 @@ def task_source(class_name: str, description: str, *, prelude: str = "") -> str:
 
 
 def builtin_names(backend: str) -> list[str]:
-    return [str(task["name"]) for task in load_builtin_task_catalog()["backends"][backend]]
+    return [str(task["name"]) for task in load_bundled_task_catalog()["backends"][backend]]
 
 
 class PluginEnv:

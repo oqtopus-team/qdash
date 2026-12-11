@@ -154,7 +154,6 @@ export * from "./CellCheckValue.js";
 export * from "./CellReference.js";
 export * from "./ChatModelSelection.js";
 export * from "./ChipConfigOptions.js";
-export * from "./ChipConfigOptionsBackend.js";
 export * from "./ChipConfigResult.js";
 export * from "./ChipConfigResultStatus.js";
 export * from "./ChipDatesResponse.js";

@@ -11,7 +11,7 @@ import type { SeedImportRequestQids } from './seedImportRequestQids';
 import type { SeedImportSource } from './seedImportSource';
 
 /**
- * Request to import seed parameters from qubex or manual input.
+ * Request to import seed parameters from the backend's parameter files or manual input.
  *
  * Attributes
  * ----------

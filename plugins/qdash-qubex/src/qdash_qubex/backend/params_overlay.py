@@ -9,8 +9,8 @@ frequencies cannot run.
 
 :func:`prepare_qubex_params_overlay` hands Qubex a temporary params directory
 in which those files also list each unresolved wired target qubit, set to
-``meta.default`` or to the in-band default the chip scaffold seeds
-(``qdash.api.services.chip.config_scaffold``). Every other entry links back to
+``meta.default`` or to the in-band default a new chip's setup seeds
+(``qdash_qubex.config.chip_setup``). Every other entry links back to
 the real directory, and no file on disk is modified, so calibrated values are
 still written to and read from the real params directory.
 """
@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from qdash_qubex.config.chip_setup import BAND_FREQUENCY_DEFAULTS, LOW_BAND_BOX_TYPES
+
 if TYPE_CHECKING:
     from types import TracebackType
 
@@ -34,13 +36,6 @@ FREQUENCY_FILES: tuple[str, ...] = ("control_frequency.yaml", "readout_frequency
 LEGACY_PROPS_FILE = "props.yaml"
 QUBITS_PER_MUX = 4
 
-# Mirrors config_scaffold: box types whose readout band is 5.75-6.75 GHz use the
-# low band, every other type the high band. Values are in GHz.
-LOW_BAND_BOX_TYPES = frozenset({"quel3", "quel1se-riken8"})
-BAND_FREQUENCY_DEFAULTS: dict[str, dict[str, float]] = {
-    "high": {"control_frequency.yaml": 8.0, "readout_frequency.yaml": 10.25},
-    "low": {"control_frequency.yaml": 4.0, "readout_frequency.yaml": 6.25},
-}
 
 _UNITS_PER_GHZ: dict[str, float] = {"hz": 1e9, "khz": 1e6, "mhz": 1e3, "ghz": 1.0}
 

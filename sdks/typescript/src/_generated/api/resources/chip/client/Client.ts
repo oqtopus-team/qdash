@@ -89,11 +89,12 @@ export class ChipClient {
     /**
      * Create a new chip in the current project.
      *
-     * Besides the database records, this creates ``<chip_id>/`` in the Qubex
-     * configuration tree (``system_id == chip_id``) unless ``config.create`` is
-     * false or the directory already exists. Wiring and hardware files are copied
-     * from ``config.source_system_id`` when given; parameter files always start
-     * from QDash's templates. ``config.preset`` writes a complete virtual
+     * Besides the database records, this has the deployment backend create
+     * ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+     * ``config.create`` is false, the backend keeps chips in the database only, or the
+     * directory already exists. Hardware files are copied from
+     * ``config.source_system_id`` when given; parameter files always start from the
+     * backend's templates. ``config.preset`` writes a complete virtual
      * configuration instead; a preset is accepted only when the deployment backend
      * publishes it and the chip uses the preset's topology.
      *
@@ -103,8 +104,8 @@ export class ChipClient {
      *     Chip creation request containing chip_id, size and configuration options
      * ctx : ProjectContext
      *     Project context with editor permission
-     * scaffolder : ChipConfigScaffolder
-     *     Writer of the chip's configuration directory
+     * config_setup : ChipConfigSetup
+     *     Creator of the chip's configuration directory
      *
      * Returns
      * -------
@@ -194,10 +195,11 @@ export class ChipClient {
     }
 
     /**
-     * List the systems in the Qubex configuration tree that have a wiring file.
+     * List the systems in the backend's configuration tree a new chip can copy.
      *
      * QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-     * chip directory of the tree.
+     * chip directory of the tree. The response also lists the controller backends a new
+     * chip may run and the presets of the deployment backend.
      *
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *

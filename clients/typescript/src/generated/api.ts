@@ -1678,11 +1678,12 @@ const getCalibrationNote = (
     }
 
 /**
- * Import initial calibration parameters from qubex params or manual input.
+ * Import initial calibration parameters from the backend's parameter files or manual input.
  *
- * This endpoint allows importing seed parameters that are typically loaded
- * from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
- * into QDash's calibration database for tracking and provenance.
+ * This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+ * the chip's parameter files in the deployment backend's configuration tree, or from the
+ * request, into QDash's calibration database for tracking and provenance. The
+ * ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
  *
  * Parameters
  * ----------
@@ -1700,11 +1701,11 @@ const getCalibrationNote = (
  *
  * Examples
  * --------
- * Import from qubex params:
+ * Import from the backend's parameter files:
  * ```json
  * {
  *     "chip_id": "64Qv3",
- *     "source": "qubex_params",
+ *     "source": "backend_params",
  *     "parameters": ["qubit_frequency", "readout_amplitude"]
  * }
  * ```
@@ -1719,7 +1720,7 @@ const getCalibrationNote = (
  *     }
  * }
  * ```
- * @summary Import seed parameters from qubex or manual input
+ * @summary Import seed parameters from the backend's parameter files or manual input
  */
 const importSeedParameters = (
     seedImportRequest: SeedImportRequest,
@@ -1733,7 +1734,7 @@ const importSeedParameters = (
     }
 
 /**
- * Get list of available parameter files in qubex params directory.
+ * List the parameters the chip's parameter files in the backend's tree hold.
  *
  * Parameters
  * ----------
@@ -2465,11 +2466,12 @@ const listChips = (
 /**
  * Create a new chip in the current project.
  *
- * Besides the database records, this creates ``<chip_id>/`` in the Qubex
- * configuration tree (``system_id == chip_id``) unless ``config.create`` is
- * false or the directory already exists. Wiring and hardware files are copied
- * from ``config.source_system_id`` when given; parameter files always start
- * from QDash's templates. ``config.preset`` writes a complete virtual
+ * Besides the database records, this has the deployment backend create
+ * ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+ * ``config.create`` is false, the backend keeps chips in the database only, or the
+ * directory already exists. Hardware files are copied from
+ * ``config.source_system_id`` when given; parameter files always start from the
+ * backend's templates. ``config.preset`` writes a complete virtual
  * configuration instead; a preset is accepted only when the deployment backend
  * publishes it and the chip uses the preset's topology.
  *
@@ -2479,8 +2481,8 @@ const listChips = (
  *     Chip creation request containing chip_id, size and configuration options
  * ctx : ProjectContext
  *     Project context with editor permission
- * scaffolder : ChipConfigScaffolder
- *     Writer of the chip's configuration directory
+ * config_setup : ChipConfigSetup
+ *     Creator of the chip's configuration directory
  *
  * Returns
  * -------
@@ -2508,10 +2510,11 @@ const createChip = (
     }
 
 /**
- * List the systems in the Qubex configuration tree that have a wiring file.
+ * List the systems in the backend's configuration tree a new chip can copy.
  *
  * QDash runs every chip with ``system_id == chip_id``, so each entry is also a
- * chip directory of the tree.
+ * chip directory of the tree. The response also lists the controller backends a new
+ * chip may run and the presets of the deployment backend.
  * @summary List systems a new chip can copy wiring from
  */
 const listChipConfigSources = (

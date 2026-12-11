@@ -111,8 +111,8 @@ Important mounted paths:
 - `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the worker and
   `/app/source/qdash/workflow/calibtasks` in the API is the legacy mode that replaces the built-in
   tasks; Compose still accepts the earlier `CALIBTASKS_PATH`. The API serves built-in task metadata
-  from `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` and parses task sources only from
-  the directories these two settings name
+  from the task catalogs the backend plugins ship, such as `qdash_qubex/task_catalog.json`, and
+  parses task sources only from the directories these two settings name
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
 `config/domain`, and `config/agent`.

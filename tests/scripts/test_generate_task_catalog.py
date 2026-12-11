@@ -15,7 +15,7 @@ from qdash.api.lib.task_catalog import (
     build_task_catalog,
     bundled_task_directories,
     bundled_task_modules,
-    load_builtin_task_catalog,
+    load_bundled_task_catalog,
 )
 from qdash.plugin_sdk import BaseTask, TaskDocumentation
 
@@ -52,12 +52,16 @@ def test_generator_refuses_to_run_without_the_bundled_packages(
     spec.loader.exec_module(script)
     monkeypatch.setattr(script, "bundled_task_modules", lambda: modules)
     monkeypatch.setattr(script, "bundled_task_directories", lambda: directories)
-    monkeypatch.setattr(sys, "argv", ["generate", "--output", str(tmp_path / "catalog.json")])
+    monkeypatch.setattr(sys, "argv", ["generate"])
+
+    written: list[Path] = []
+    monkeypatch.setattr(script, "bundled_task_catalog_paths", lambda: {"lab": tmp_path / "c.json"})
+    monkeypatch.setattr(Path, "write_text", lambda path, *_args, **_kwargs: written.append(path))
 
     with pytest.raises(SystemExit, match="Cannot locate the bundled task packages"):
         script.main()
 
-    assert not (tmp_path / "catalog.json").exists()
+    assert written == []
 
 
 def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
@@ -135,7 +139,7 @@ def _template_dirs() -> list[Path]:
 
 def _packaged_catalog() -> dict[str, dict[str, Any]]:
     """Packaged catalog entries keyed by task name; fake entries fill qubex gaps."""
-    backends = load_builtin_task_catalog()["backends"]
+    backends = load_bundled_task_catalog()["backends"]
     entries: dict[str, dict[str, Any]] = {}
     for backend in ("qubex_emulator", "qubex"):
         entries.update({str(task["name"]): task for task in backends[backend]})

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.lib.task_catalog import load_builtin_task_catalog
+from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.api.services.task_file_service import TaskFileService
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ def write_task(path: Path, name: str, description: str = "Custom task.") -> None
 
 
 def builtin_names(backend: str) -> list[str]:
-    return [str(task["name"]) for task in load_builtin_task_catalog()["backends"][backend]]
+    return [str(task["name"]) for task in load_bundled_task_catalog()["backends"][backend]]
 
 
 @pytest.fixture(autouse=True)
@@ -101,7 +101,7 @@ def test_extra_backend_is_listed_and_served(tmp_path: Path) -> None:
     service = TaskFileService(extra_paths=[tmp_path])
 
     backends = [backend.name for backend in service.list_backends().backends]
-    assert backends == sorted({*load_builtin_task_catalog()["backends"], "labsim"})
+    assert backends == sorted({*load_bundled_task_catalog()["backends"], "labsim"})
     assert [task.name for task in service.list_task_info("labsim").tasks] == ["LabSimProbe"]
     assert service.task_names("labsim") == ["LabSimProbe"]
 

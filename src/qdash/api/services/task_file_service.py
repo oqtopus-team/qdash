@@ -1,7 +1,7 @@
 """Service for task file operations.
 
-Built-in tasks are served from the catalog manifest packaged with the API, so the API
-needs no access to ``src/qdash/workflow/calibtasks/``. The service reads task directories only
+Built-in tasks are served from the task catalogs installed plugins ship with their bundled
+task packages, so the API needs no access to task sources. The service reads task directories only
 when an operator configures them, each through its ``task_catalog.json`` if present, otherwise
 its sources, parsed statically and never imported:
 
@@ -38,7 +38,7 @@ from qdash.api.lib.task_catalog import (
     discover_tasks,
     is_extension_task_entry,
     iter_python_files,
-    load_builtin_task_catalog,
+    load_bundled_task_catalog,
     merge_overlay_layers,
     overlay_tasks,
     parse_task_catalog,
@@ -144,7 +144,7 @@ class TaskFileService:
         Parameters
         ----------
         calibtasks_base_path : Path | None
-            Task directory to read instead of the built-in catalog manifest. Defaults
+            Task directory to read instead of the bundled task catalogs. Defaults
             to the directory ``CALIB_TASKS_PATH`` names, or None for the built-in tasks.
         extra_paths : Sequence[Path] | None
             Custom task directories overlaid on the base tasks, in order. Defaults to
@@ -193,7 +193,7 @@ class TaskFileService:
         Returns
         -------
         ListTaskFileBackendsResponse
-            The backends of the built-in catalog manifest, or the backend directories
+            The backends of the plugins' bundled task catalogs, or the backend directories
             of the configured task directory, plus the backends with a plugin task
             source and the backend directories of each ``CALIB_TASKS_EXTRA_PATHS``
             directory.
@@ -205,7 +205,7 @@ class TaskFileService:
 
         """
         if self._base_path is None:
-            names = set(load_builtin_task_catalog()["backends"])
+            names = set(load_bundled_task_catalog()["backends"])
         elif not self._base_path.exists():
             raise HTTPException(
                 status_code=404, detail=f"Caltasks directory not found: {self._base_path}"
@@ -282,7 +282,7 @@ class TaskFileService:
         plugin_sources = plugin_task_sources(backend)
         required = not extra_layers and not plugin_sources
         backend_path: Path | None = None
-        # The packaged manifest does not change while the process runs.
+        # The plugins' bundled catalogs do not change while the process runs.
         current_mtime = 0.0
         if self._base_path is not None:
             backend_path = self._find_source_backend_path(
@@ -348,7 +348,7 @@ class TaskFileService:
     def task_names(self, backend: str) -> list[str]:
         """Return the task names of ``backend`` in source file order.
 
-        Built-in tasks come from the catalog manifest. For a configured task directory,
+        Built-in tasks come from the bundled task catalogs. For a configured task directory,
         the backend directory's sources are parsed; a missing backend has no tasks. Plugin
         tasks, then tasks of ``CALIB_TASKS_EXTRA_PATHS``, replace base tasks in place or
         follow them.
@@ -496,17 +496,17 @@ class TaskFileService:
 
     @staticmethod
     def _builtin_tasks(backend: str) -> list[TaskInfo]:
-        """Return fresh ``TaskInfo`` records of ``backend`` from the built-in manifest.
+        """Return fresh ``TaskInfo`` records of ``backend`` from its plugin's task catalog.
 
         Raises
         ------
         HTTPException
-            400 for an invalid name, 404 when the manifest does not list ``backend``.
+            400 for an invalid name, 404 when no bundled catalog lists ``backend``.
 
         """
         _validate_backend_name(backend)
         try:
-            return _catalog_backend_tasks(load_builtin_task_catalog(), backend)
+            return _catalog_backend_tasks(load_bundled_task_catalog(), backend)
         except CatalogUnavailableError as exc:
             raise HTTPException(
                 status_code=404, detail=f"Backend directory not found: {backend}"

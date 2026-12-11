@@ -41,7 +41,7 @@ class ChipResponse(BaseModel):
 
 
 class ChipConfigOptions(BaseModel):
-    """How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id)."""
+    """How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id)."""
 
     create: bool = Field(
         default=True, description="Create the directory when it does not exist yet"
@@ -50,9 +50,13 @@ class ChipConfigOptions(BaseModel):
         default=None,
         description="Existing system whose wiring and hardware files are copied; empty wiring when omitted",
     )
-    backend: Literal["quel1", "quel3"] | None = Field(
+    backend: str | None = Field(
         default=None,
-        description="Backend of the new system; taken from the source system when one is given",
+        min_length=1,
+        description=(
+            "Controller backend of the new system, one of the controller_backends "
+            "listChipConfigSources returns; taken from the source system when one is given"
+        ),
     )
     preset: str | None = Field(
         default=None,
@@ -94,7 +98,7 @@ class CreateChipRequest(BaseModel):
     topology_id: str | None = None
     config: ChipConfigOptions | None = Field(
         default=None,
-        description="Qubex configuration directory to create; defaults to creating one",
+        description="Configuration directory to create; defaults to creating one",
     )
 
     @field_validator("chip_id")
@@ -125,7 +129,7 @@ class ConfigSourceResponse(BaseModel):
     """An existing system whose wiring a new chip can copy."""
 
     system_id: str
-    backend: str
+    backend: str = Field(description="Controller backend the system runs")
     mux_count: int
     files: list[str]
 
@@ -147,7 +151,12 @@ class ConfigPresetResponse(BaseModel):
 class ListConfigSourcesResponse(BaseModel):
     """Systems available as wiring sources for a new chip."""
 
-    available: bool = Field(description="Whether a Qubex configuration tree is mounted")
+    available: bool = Field(
+        description=(
+            "Whether the deployment backend sets up chips in a configuration tree and the "
+            "tree is mounted"
+        )
+    )
     sources: list[ConfigSourceResponse]
     deployment_backend: str | None = Field(
         default=None,
@@ -156,12 +165,20 @@ class ListConfigSourcesResponse(BaseModel):
             "qubex_emulator"
         ),
     )
-    presets: list[ConfigPresetResponse] = Field(
+    controller_backends: list[str] = Field(
         default_factory=list,
         description=(
-            "Presets of the deployment backend, listed even when no tree is mounted; "
-            "the qubex_emulator preset only on the qubex_emulator backend"
+            "Controller backends a new chip may run, for ChipConfigOptions.backend; empty "
+            "when the deployment backend has none"
         ),
+    )
+    default_controller_backend: str | None = Field(
+        default=None,
+        description="Controller backend a new chip runs when the request names none",
+    )
+    presets: list[ConfigPresetResponse] = Field(
+        default_factory=list,
+        description=("Presets of the deployment backend, listed even when no tree is mounted"),
     )
 
 

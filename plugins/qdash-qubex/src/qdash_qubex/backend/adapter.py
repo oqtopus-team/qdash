@@ -47,6 +47,11 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, WiringIR
     from qdash.repository.protocols import CalibrationNoteRepository
 
+QUBEX_WIRING_SOURCE_FORMAT = "qubex-wiring-yaml"
+"""``source_format`` of the ``WiringIR`` read from a Qubex ``wiring.yaml``."""
+QUBEX_CONTROLLER_FAMILY = "quel1"
+"""Controller family whose box and port layout a Qubex ``wiring.yaml`` describes."""
+
 MISSING_QUBEX_MESSAGE = (
     "QubexBackend is not available. Did you install qubex? "
     "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
@@ -95,7 +100,9 @@ class QubexBackend(BaseBackend):
             FileNotFoundError: The chip has no ``wiring.yaml``.
         """
         return wiring_rows_to_ir(
-            load_wiring_entries(cls.default_wiring_config_path(chip_id), chip_id)
+            load_wiring_entries(cls.default_wiring_config_path(chip_id), chip_id),
+            source_format=QUBEX_WIRING_SOURCE_FORMAT,
+            controller_family=QUBEX_CONTROLLER_FAMILY,
         )
 
     @override

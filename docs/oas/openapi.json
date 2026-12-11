@@ -4788,8 +4788,8 @@
         "tags": [
           "calibration"
         ],
-        "summary": "Import seed parameters from qubex or manual input",
-        "description": "Import initial calibration parameters from qubex params or manual input.\n\nThis endpoint allows importing seed parameters that are typically loaded\nfrom qubex's params directory (e.g., qubit_frequency, readout_amplitude)\ninto QDash's calibration database for tracking and provenance.\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : SeedImportService\n    Service for seed import operations\nrequest : SeedImportRequest\n    Import request specifying source, chip_id, and parameters\n\nReturns\n-------\nSeedImportResponse\n    Results of the import operation including counts and individual results\n\nExamples\n--------\nImport from qubex params:\n```json\n{\n    \"chip_id\": \"64Qv3\",\n    \"source\": \"qubex_params\",\n    \"parameters\": [\"qubit_frequency\", \"readout_amplitude\"]\n}\n```\n\nManual import:\n```json\n{\n    \"chip_id\": \"64Qv3\",\n    \"source\": \"manual\",\n    \"manual_data\": {\n        \"qubit_frequency\": {\"Q00\": 7.9, \"Q01\": 8.6}\n    }\n}\n```",
+        "summary": "Import seed parameters from the backend's parameter files or manual input",
+        "description": "Import initial calibration parameters from the backend's parameter files or manual input.\n\nThis endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from\nthe chip's parameter files in the deployment backend's configuration tree, or from the\nrequest, into QDash's calibration database for tracking and provenance. The\n``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : SeedImportService\n    Service for seed import operations\nrequest : SeedImportRequest\n    Import request specifying source, chip_id, and parameters\n\nReturns\n-------\nSeedImportResponse\n    Results of the import operation including counts and individual results\n\nExamples\n--------\nImport from the backend's parameter files:\n```json\n{\n    \"chip_id\": \"64Qv3\",\n    \"source\": \"backend_params\",\n    \"parameters\": [\"qubit_frequency\", \"readout_amplitude\"]\n}\n```\n\nManual import:\n```json\n{\n    \"chip_id\": \"64Qv3\",\n    \"source\": \"manual\",\n    \"manual_data\": {\n        \"qubit_frequency\": {\"Q00\": 7.9, \"Q01\": 8.6}\n    }\n}\n```",
         "operationId": "importSeedParameters",
         "security": [
           {
@@ -4854,7 +4854,7 @@
           "calibration"
         ],
         "summary": "Get available seed parameters for a chip",
-        "description": "Get list of available parameter files in qubex params directory.\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : SeedImportService\n    Service for seed import operations\nchip_id : str\n    Chip ID to check parameters for\n\nReturns\n-------\nlist[str]\n    List of available parameter names (e.g., [\"qubit_frequency\", \"readout_amplitude\"])",
+        "description": "List the parameters the chip's parameter files in the backend's tree hold.\n\nParameters\n----------\nctx : ProjectContext\n    Project context with user and project information\nservice : SeedImportService\n    Service for seed import operations\nchip_id : str\n    Chip ID to check parameters for\n\nReturns\n-------\nlist[str]\n    List of available parameter names (e.g., [\"qubit_frequency\", \"readout_amplitude\"])",
         "operationId": "getAvailableSeedParameters",
         "security": [
           {
@@ -7476,7 +7476,7 @@
           "chip"
         ],
         "summary": "Create a new chip",
-        "description": "Create a new chip in the current project.\n\nBesides the database records, this creates ``<chip_id>/`` in the Qubex\nconfiguration tree (``system_id == chip_id``) unless ``config.create`` is\nfalse or the directory already exists. Wiring and hardware files are copied\nfrom ``config.source_system_id`` when given; parameter files always start\nfrom QDash's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; a preset is accepted only when the deployment backend\npublishes it and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nscaffolder : ChipConfigScaffolder\n    Writer of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
+        "description": "Create a new chip in the current project.\n\nBesides the database records, this has the deployment backend create\n``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless\n``config.create`` is false, the backend keeps chips in the database only, or the\ndirectory already exists. Hardware files are copied from\n``config.source_system_id`` when given; parameter files always start from the\nbackend's templates. ``config.preset`` writes a complete virtual\nconfiguration instead; a preset is accepted only when the deployment backend\npublishes it and the chip uses the preset's topology.\n\nParameters\n----------\nrequest : CreateChipRequest\n    Chip creation request containing chip_id, size and configuration options\nctx : ProjectContext\n    Project context with editor permission\nconfig_setup : ChipConfigSetup\n    Creator of the chip's configuration directory\n\nReturns\n-------\nCreateChipResponse\n    Created chip information and the configuration outcome\n\nRaises\n------\nHTTPException\n    If chip_id already exists, size is invalid, or the configuration\n    source cannot be used\nHTTP 500 with code ``chip_create_failed``\n    If the chip cannot be created for an unexpected reason",
         "operationId": "createChip",
         "security": [
           {
@@ -7551,7 +7551,7 @@
           "chip"
         ],
         "summary": "List systems a new chip can copy wiring from",
-        "description": "List the systems in the Qubex configuration tree that have a wiring file.\n\nQDash runs every chip with ``system_id == chip_id``, so each entry is also a\nchip directory of the tree.",
+        "description": "List the systems in the backend's configuration tree a new chip can copy.\n\nQDash runs every chip with ``system_id == chip_id``, so each entry is also a\nchip directory of the tree. The response also lists the controller backends a new\nchip may run and the presets of the deployment backend.",
         "operationId": "listChipConfigSources",
         "security": [
           {
@@ -30593,17 +30593,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": [
-                  "quel1",
-                  "quel3"
-                ]
+                "minLength": 1
               },
               {
                 "type": "null"
               }
             ],
             "title": "Backend",
-            "description": "Backend of the new system; taken from the source system when one is given"
+            "description": "Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given"
           },
           "preset": {
             "anyOf": [
@@ -30621,7 +30618,7 @@
         },
         "type": "object",
         "title": "ChipConfigOptions",
-        "description": "How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id)."
+        "description": "How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id)."
       },
       "ChipConfigResult": {
         "properties": {
@@ -31226,7 +31223,8 @@
           },
           "backend": {
             "type": "string",
-            "title": "Backend"
+            "title": "Backend",
+            "description": "Controller backend the system runs"
           },
           "mux_count": {
             "type": "integer",
@@ -31919,7 +31917,7 @@
                 "type": "null"
               }
             ],
-            "description": "Qubex configuration directory to create; defaults to creating one"
+            "description": "Configuration directory to create; defaults to creating one"
           }
         },
         "type": "object",
@@ -39883,7 +39881,7 @@
           "available": {
             "type": "boolean",
             "title": "Available",
-            "description": "Whether a Qubex configuration tree is mounted"
+            "description": "Whether the deployment backend sets up chips in a configuration tree and the tree is mounted"
           },
           "sources": {
             "items": {
@@ -39904,13 +39902,33 @@
             "title": "Deployment Backend",
             "description": "Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator"
           },
+          "controller_backends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Controller Backends",
+            "description": "Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none"
+          },
+          "default_controller_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Controller Backend",
+            "description": "Controller backend a new chip runs when the request names none"
+          },
           "presets": {
             "items": {
               "$ref": "#/components/schemas/ConfigPresetResponse"
             },
             "type": "array",
             "title": "Presets",
-            "description": "Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend"
+            "description": "Presets of the deployment backend, listed even when no tree is mounted"
           }
         },
         "type": "object",
@@ -47965,7 +47983,7 @@
           "source": {
             "$ref": "#/components/schemas/SeedImportSource",
             "description": "Source of parameters",
-            "default": "qubex_params"
+            "default": "backend_params"
           },
           "parameters": {
             "anyOf": [
@@ -48033,7 +48051,7 @@
           "chip_id"
         ],
         "title": "SeedImportRequest",
-        "description": "Request to import seed parameters from qubex or manual input.\n\nAttributes\n----------\nchip_id : str\n    Target chip ID (e.g., \"64Qv3\")\nsource : SeedImportSource\n    Source of the parameters\nparameters : list[str] | None\n    List of parameter names to import. If None, imports all available.\nqids : list[str] | None\n    List of qubit IDs to import. If None, imports all available.\nmanual_data : dict[str, dict[str, Any]] | None\n    Manual data when source is MANUAL.\n    Format: {\"parameter_name\": {\"Q0\": value, \"Q1\": value, ...}}"
+        "description": "Request to import seed parameters from the backend's parameter files or manual input.\n\nAttributes\n----------\nchip_id : str\n    Target chip ID (e.g., \"64Qv3\")\nsource : SeedImportSource\n    Source of the parameters\nparameters : list[str] | None\n    List of parameter names to import. If None, imports all available.\nqids : list[str] | None\n    List of qubit IDs to import. If None, imports all available.\nmanual_data : dict[str, dict[str, Any]] | None\n    Manual data when source is MANUAL.\n    Format: {\"parameter_name\": {\"Q0\": value, \"Q1\": value, ...}}"
       },
       "SeedImportResponse": {
         "properties": {
@@ -48148,11 +48166,11 @@
       "SeedImportSource": {
         "type": "string",
         "enum": [
-          "qubex_params",
+          "backend_params",
           "manual"
         ],
         "title": "SeedImportSource",
-        "description": "Source of seed parameters."
+        "description": "Source of seed parameters.\n\n``backend_params`` reads the chip's parameter files in the deployment backend's\nconfiguration tree; ``manual`` takes the values in the request."
       },
       "SeedParameterComparison": {
         "properties": {

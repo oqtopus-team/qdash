@@ -8,6 +8,6 @@
 import type { ChipConfigOptions } from './chipConfigOptions';
 
 /**
- * Qubex configuration directory to create; defaults to creating one
+ * Configuration directory to create; defaults to creating one
  */
 export type CreateChipRequestConfig = ChipConfigOptions | null;

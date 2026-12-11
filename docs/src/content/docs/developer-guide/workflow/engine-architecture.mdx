@@ -228,10 +228,12 @@ Prerequisites explain expected state but do not enforce it: `input_spec` does.
 Set the optional `evaluation_guidance` to tell an AI triage how to judge the task's results and
 figures, such as which figure indices to pass to `qcal_evaluate`. The post-run triage and the
 execution diagnosis list the guidance of each flagged task that declares it.
-Run `task generate-task-catalog` after editing declarations. It writes the built-in catalog
-manifest, `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, from the task packages
-of the workspace plugins whose backend manifests set `bundled_task_module`, `qdash-qubex` and
-`qdash-qubex-emulator`, so run it with both plugins installed. The API serves the manifest without reading these sources. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
+Run `task generate-task-catalog` after editing declarations. For each workspace plugin whose
+backend manifest sets `bundled_task_module`, `qdash-qubex` and `qdash-qubex-emulator`, it parses
+the task package and writes the catalog to the path the manifest's
+`bundled_task_catalog_resolver` returns, such as `qdash_qubex/task_catalog.json`, so run it with
+both plugins installed. The API merges these catalogs and serves them without reading the task
+sources. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
 `tests/qdash/api/lib/test_task_catalog.py`; manifest drift is tested in
 `tests/qdash/api/lib/test_task_catalog_manifest.py`, and catalog coverage in
 `tests/scripts/test_generate_task_catalog.py`.

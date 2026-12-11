@@ -77,7 +77,8 @@ const createChipSchema = z.object({
   topologyId: z.string(),
   createConfig: z.boolean(),
   wiringSource: z.string(),
-  backend: z.enum(["quel1", "quel3"]),
+  // Empty until the user picks one; the deployment's default controller backend applies.
+  controllerBackend: z.string(),
 });
 
 type CreateChipFormData = z.infer<typeof createChipSchema>;
@@ -108,13 +109,14 @@ export function CreateChipModal({
       topologyId: "",
       createConfig: true,
       wiringSource: EMPTY_WIRING,
-      backend: "quel1",
+      controllerBackend: "",
     },
   });
   const selectedTopologyId = watch("topologyId");
   const chipIdValue = watch("chipId");
   const createConfig = watch("createConfig");
   const wiringSource = watch("wiringSource");
+  const chosenControllerBackend = watch("controllerBackend");
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -124,6 +126,11 @@ export function CreateChipModal({
   });
   const configAvailable = configSourcesData?.data?.available ?? false;
   const configSources = configSourcesData?.data?.sources ?? [];
+  // Controller backends a new chip may run come from the deployment backend, such as the
+  // control hardware families its templates cover; none are listed when it has no such choice.
+  const controllerBackends = configSourcesData?.data?.controller_backends ?? [];
+  const defaultControllerBackend = configSourcesData?.data?.default_controller_backend ?? "";
+  const selectedControllerBackend = chosenControllerBackend || defaultControllerBackend;
   // A preset deployment, such as the Qubex emulator, creates only its preset's device; until the
   // deployment is known, no setup controls are shown so it never offers hardware settings.
   const setupMode = resolveChipSetupMode(configSourcesData?.data, {
@@ -324,6 +331,7 @@ export function CreateChipModal({
     }
 
     const withConfig = configAvailable && data.createConfig;
+    const controllerBackend = data.controllerBackend || defaultControllerBackend;
     create({
       data: {
         chip_id: data.chipId,
@@ -332,7 +340,9 @@ export function CreateChipModal({
         config: withConfig
           ? data.wiringSource
             ? { source_system_id: data.wiringSource }
-            : { backend: data.backend }
+            : controllerBackend
+              ? { backend: controllerBackend }
+              : {}
           : { create: false },
       },
     });
@@ -545,7 +555,7 @@ export function CreateChipModal({
                                 ))}
                               </select>
                             </div>
-                            {wiringSource === EMPTY_WIRING && (
+                            {wiringSource === EMPTY_WIRING && controllerBackends.length > 0 && (
                               <div className="form-control">
                                 <label className="label" htmlFor="backend-select">
                                   <span className="label-text">Backend</span>
@@ -554,10 +564,16 @@ export function CreateChipModal({
                                   id="backend-select"
                                   className="select select-bordered select-sm w-full"
                                   disabled={createChipMutation.isPending}
-                                  {...register("backend")}
+                                  value={selectedControllerBackend}
+                                  onChange={(event) =>
+                                    setValue("controllerBackend", event.target.value)
+                                  }
                                 >
-                                  <option value="quel1">quel1</option>
-                                  <option value="quel3">quel3</option>
+                                  {controllerBackends.map((backend) => (
+                                    <option key={backend} value={backend}>
+                                      {backend}
+                                    </option>
+                                  ))}
                                 </select>
                               </div>
                             )}

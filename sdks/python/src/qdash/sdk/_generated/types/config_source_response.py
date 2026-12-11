@@ -12,7 +12,11 @@ class ConfigSourceResponse(UniversalBaseModel):
     """
 
     system_id: str
-    backend: str
+    backend: str = pydantic.Field()
+    """
+    Controller backend the system runs
+    """
+
     mux_count: int
     files: typing.List[str]
 

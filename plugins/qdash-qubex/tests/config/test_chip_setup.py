@@ -1,6 +1,11 @@
-"""Tests for ChipConfigScaffolder."""
+"""Qubex chip setup: the files a new chip's directory gets in the Qubex configuration tree.
+
+The tests drive QDash's ``ChipConfigSetup`` with the Qubex manifests, so the plugin's writer
+runs in the staging directory QDash gives it.
+"""
 
 import errno
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -13,15 +18,9 @@ from qdash.api.lib.backend_manifest import (
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
-from qdash.api.services.chip.config_scaffold import (
-    ChipConfigError,
-    ChipConfigScaffolder,
-    ConfigPreset,
-)
-from qdash.plugin_sdk import ChipScaffoldSpec, ConfigTreeSpec
-
-TEMPLATES = Path(__file__).resolve().parents[5] / "config" / "domain" / "qubex-params"
-CONFIG_TEMPLATES = TEMPLATES.parent / "qubex-config"
+from qdash.api.services.chip import ChipConfigSetup
+from qdash.plugin_sdk import ChipSetupError, ConfigPreset, ConfigTreeSpec
+from qdash_qubex.config.chip_setup import CHIP_TEMPLATES_DIR, QubexChipSetup, qubex_chip_setup_spec
 
 
 def _load(path: Path):
@@ -31,6 +30,35 @@ def _load(path: Path):
 def _write(path: Path, payload) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+
+@pytest.fixture
+def params_only_templates(tmp_path: Path) -> Path:
+    """Chip templates with the shipped parameter templates and no config templates."""
+    templates = tmp_path / "templates"
+    (templates / "config").mkdir(parents=True)
+    shutil.copytree(CHIP_TEMPLATES_DIR / "params", templates / "params")
+    return templates
+
+
+def _custom_templates_setup(tree: Path, templates: Path) -> ChipConfigSetup:
+    clear_backend_manifest_cache()
+    register_backend_manifest(
+        BackendManifest(
+            name="qubex_custom",
+            capabilities=(
+                ConfigTreeSpec(root_resolver=lambda: tree),
+                QubexChipSetup(templates).spec(),
+            ),
+        )
+    )
+    return ChipConfigSetup(deployment_backend=lambda: "qubex_custom")
+
+
+@pytest.fixture(autouse=True)
+def _clear_manifests() -> Iterator[None]:
+    yield
+    clear_backend_manifest_cache()
 
 
 @pytest.fixture
@@ -65,25 +93,23 @@ def tree(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def scaffolder(tree: Path) -> ChipConfigScaffolder:
-    return ChipConfigScaffolder(
-        config_base=tree, templates_dir=TEMPLATES, config_templates_dir=CONFIG_TEMPLATES
-    )
+def chip_setup(tree: Path) -> ChipConfigSetup:
+    return ChipConfigSetup(config_base=tree, deployment_backend=lambda: "qubex")
 
 
-def test_list_sources_reports_backend_and_mux_count(scaffolder):
-    sources = {source.system_id: source for source in scaffolder.list_sources()}
+def test_list_sources_reports_backend_and_mux_count(chip_setup):
+    sources = {source.system_id: source for source in chip_setup.list_sources()}
 
     assert set(sources) == {"144Q-quel3", "64Qv3"}
-    assert sources["64Qv3"].backend == "quel1"
+    assert sources["64Qv3"].controller_backend == "quel1"
     assert sources["64Qv3"].mux_count == 1
-    assert sources["144Q-quel3"].backend == "quel3"
+    assert sources["144Q-quel3"].controller_backend == "quel3"
     assert sources["144Q-quel3"].mux_count == 2
     assert "cable_delay.yaml" in sources["144Q-quel3"].files
 
 
-def test_scaffold_without_source_uses_chip_id_as_system_id(scaffolder, tree):
-    result = scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
+def test_setup_without_source_uses_chip_id_as_system_id(chip_setup, tree):
+    result = chip_setup.create(chip_id="64Qv4", n_qubits=64)
 
     assert result.status == "created"
     config = tree / "64Qv4" / "config"
@@ -97,8 +123,8 @@ def test_scaffold_without_source_uses_chip_id_as_system_id(scaffolder, tree):
     assert not list(tree.glob(".64Qv4.*"))
 
 
-def test_scaffold_copies_wiring_and_hardware_from_legacy_source(scaffolder, tree):
-    result = scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+def test_setup_copies_wiring_and_hardware_from_legacy_source(chip_setup, tree):
+    result = chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
 
     config = tree / "64Qv4" / "config"
     assert result.source_system_id == "64Qv3"
@@ -113,8 +139,8 @@ def test_scaffold_copies_wiring_and_hardware_from_legacy_source(scaffolder, tree
     assert "old" not in (config / "chip.yaml").read_text()
 
 
-def test_scaffold_from_quel3_source_uses_quel3_params(scaffolder, tree):
-    result = scaffolder.scaffold(chip_id="144Qv4", n_qubits=144, source_system_id="144Q-quel3")
+def test_setup_from_quel3_source_uses_quel3_params(chip_setup, tree):
+    result = chip_setup.create(chip_id="144Qv4", n_qubits=144, source_system_id="144Q-quel3")
 
     assert result.backend == "quel3"
     system = _load(tree / "144Qv4/config/system.yaml")["144Qv4"]
@@ -124,70 +150,74 @@ def test_scaffold_from_quel3_source_uses_quel3_params(scaffolder, tree):
     assert not (tree / "144Qv4/params/capture_delay_word.yaml").exists()
 
 
-def test_scaffold_keeps_existing_directory(scaffolder, tree):
+def test_setup_keeps_existing_directory(chip_setup, tree):
     before = (tree / "64Qv3/config/wiring.yaml").read_text()
 
-    result = scaffolder.scaffold(chip_id="64Qv3", n_qubits=64, source_system_id="144Q-quel3")
+    result = chip_setup.create(chip_id="64Qv3", n_qubits=64, source_system_id="144Q-quel3")
 
     assert result.status == "existing"
     assert (tree / "64Qv3/config/wiring.yaml").read_text() == before
 
 
 @pytest.mark.parametrize("chip_id", ["64Qv4", "chip-01.v2_test"])
-def test_scaffold_skips_without_tree(tmp_path, chip_id):
-    scaffolder = ChipConfigScaffolder(config_base=tmp_path / "missing", templates_dir=TEMPLATES)
+def test_setup_skips_without_tree(tmp_path, chip_id):
+    chip_setup = ChipConfigSetup(
+        config_base=tmp_path / "missing", deployment_backend=lambda: "qubex"
+    )
 
-    assert scaffolder.scaffold(chip_id=chip_id, n_qubits=64).status == "skipped"
-    assert scaffolder.list_sources() == []
+    assert chip_setup.create(chip_id=chip_id, n_qubits=64).status == "skipped"
+    assert chip_setup.list_sources() == []
     assert not (tmp_path / "missing").exists()
 
 
 @pytest.mark.parametrize("chip_id", ["my chip", "../escape", "template", "64Qv4\n"])
-def test_scaffold_rejects_invalid_id_without_tree(tmp_path, chip_id):
-    scaffolder = ChipConfigScaffolder(config_base=tmp_path / "missing", templates_dir=TEMPLATES)
-    with pytest.raises(ChipConfigError):
-        scaffolder.scaffold(chip_id=chip_id, n_qubits=64)
+def test_setup_rejects_invalid_id_without_tree(tmp_path, chip_id):
+    chip_setup = ChipConfigSetup(
+        config_base=tmp_path / "missing", deployment_backend=lambda: "qubex"
+    )
+    with pytest.raises(ChipSetupError):
+        chip_setup.create(chip_id=chip_id, n_qubits=64)
     assert not (tmp_path / "missing").exists()
 
 
-def test_scaffold_rejects_trailing_newline_in_chip_id(scaffolder, tree):
-    with pytest.raises(ChipConfigError):
-        scaffolder.scaffold(chip_id="64Qv4\n", n_qubits=64)
+def test_setup_rejects_trailing_newline_in_chip_id(chip_setup, tree):
+    with pytest.raises(ChipSetupError):
+        chip_setup.create(chip_id="64Qv4\n", n_qubits=64)
     assert not (tree / "64Qv4\n").exists()
 
 
-def test_scaffold_rejects_trailing_newline_in_existing_source(scaffolder, tree):
+def test_setup_rejects_trailing_newline_in_existing_source(chip_setup, tree):
     source_id = "source\n"
     _write(tree / source_id / "config/wiring.yaml", {source_id: []})
-    assert source_id not in [source.system_id for source in scaffolder.list_sources()]
-    with pytest.raises(ChipConfigError):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id=source_id)
+    assert source_id not in [source.system_id for source in chip_setup.list_sources()]
+    with pytest.raises(ChipSetupError):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id=source_id)
     assert not (tree / "64Qv4").exists()
 
 
 @pytest.mark.parametrize("chip_id", ["template", "archive", "schemas", "scripts"])
-def test_scaffold_rejects_reserved_chip_id(scaffolder, chip_id):
-    with pytest.raises(ChipConfigError, match="reserved"):
-        scaffolder.scaffold(chip_id=chip_id, n_qubits=64)
+def test_setup_rejects_reserved_chip_id(chip_setup, chip_id):
+    with pytest.raises(ChipSetupError, match="reserved"):
+        chip_setup.create(chip_id=chip_id, n_qubits=64)
 
 
 @pytest.mark.parametrize("filename", ["wiring.yaml", "system.yaml", "chip.yaml"])
-def test_scaffold_rejects_unrelated_single_entry(scaffolder, tree, filename):
+def test_setup_rejects_unrelated_single_entry(chip_setup, tree, filename):
     _write(tree / "64Qv3/config" / filename, {"unrelated": {"backend": "quel3"}})
-    with pytest.raises(ChipConfigError, match="Cannot find system"):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+    with pytest.raises(ChipSetupError, match="Cannot find system"):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
     assert not (tree / "64Qv4").exists()
-    assert "64Qv3" not in [source.system_id for source in scaffolder.list_sources()]
+    assert "64Qv3" not in [source.system_id for source in chip_setup.list_sources()]
 
 
-def test_source_without_system_or_chip_uses_default_backend(scaffolder, tree):
+def test_source_without_system_or_chip_uses_default_backend(chip_setup, tree):
     _write(tree / "minimal/config/wiring.yaml", {"minimal": []})
-    result = scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="minimal")
+    result = chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="minimal")
     assert result.backend == "quel1"
-    assert "minimal" in [source.system_id for source in scaffolder.list_sources()]
+    assert "minimal" in [source.system_id for source in chip_setup.list_sources()]
 
 
-def test_scaffold_keeps_concurrently_created_directory(scaffolder, tree, monkeypatch):
+def test_setup_keeps_concurrently_created_directory(chip_setup, tree, monkeypatch):
     rename = Path.rename
 
     def concurrent_rename(staging, target):
@@ -196,43 +226,43 @@ def test_scaffold_keeps_concurrently_created_directory(scaffolder, tree, monkeyp
         return rename(staging, target)
 
     monkeypatch.setattr(Path, "rename", concurrent_rename)
-    result = scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
+    result = chip_setup.create(chip_id="64Qv4", n_qubits=64)
     assert result.status == "existing"
     assert (tree / "64Qv4/sentinel").read_text() == "keep"
     assert not list(tree.glob(".64Qv4.*"))
 
 
-def test_scaffold_does_not_hide_other_rename_errors(scaffolder, tree, monkeypatch):
+def test_setup_does_not_hide_other_rename_errors(chip_setup, tree, monkeypatch):
     def fail_rename(staging, target):
         target.mkdir()
         raise PermissionError(errno.EACCES, "permission denied")
 
     monkeypatch.setattr(Path, "rename", fail_rename)
     with pytest.raises(PermissionError):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
+        chip_setup.create(chip_id="64Qv4", n_qubits=64)
     assert not list(tree.glob(".64Qv4.*"))
 
 
 @pytest.mark.parametrize("source", ["missing", "template", "../64Qv3", "64Qv3/config"])
-def test_scaffold_rejects_unusable_source(scaffolder, tree, source):
-    with pytest.raises(ChipConfigError):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id=source)
+def test_setup_rejects_unusable_source(chip_setup, tree, source):
+    with pytest.raises(ChipSetupError):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id=source)
     assert not (tree / "64Qv4").exists()
 
 
-def test_scaffold_rejects_backend_mismatch(scaffolder):
-    with pytest.raises(ChipConfigError, match="quel1"):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3", backend="quel3")
+def test_setup_rejects_backend_mismatch(chip_setup):
+    with pytest.raises(ChipSetupError, match="quel1"):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3", backend="quel3")
 
 
-def test_scaffold_rejects_path_like_chip_id(scaffolder):
-    with pytest.raises(ChipConfigError):
-        scaffolder.scaffold(chip_id="../escape", n_qubits=64)
+def test_setup_rejects_path_like_chip_id(chip_setup):
+    with pytest.raises(ChipSetupError):
+        chip_setup.create(chip_id="../escape", n_qubits=64)
 
 
-def test_remove_rolls_back(scaffolder, tree):
-    scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
-    scaffolder.remove("64Qv4")
+def test_remove_rolls_back(chip_setup, tree):
+    chip_setup.create(chip_id="64Qv4", n_qubits=64)
+    chip_setup.remove("64Qv4")
 
     assert not (tree / "64Qv4").exists()
 
@@ -242,8 +272,8 @@ def _seeded(path: Path) -> tuple[float, dict[str, None]]:
     return cast("float", payload["meta"]["default"]), cast("dict[str, None]", payload["data"])
 
 
-def test_scaffold_lists_qubits_as_null_with_high_band_defaults(scaffolder, tree):
-    scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
+def test_setup_lists_qubits_as_null_with_high_band_defaults(chip_setup, tree):
+    chip_setup.create(chip_id="64Qv4", n_qubits=64)
 
     params = tree / "64Qv4" / "params"
     for name, default in (("readout_frequency.yaml", 10.25), ("control_frequency.yaml", 8.0)):
@@ -257,9 +287,9 @@ def test_scaffold_lists_qubits_as_null_with_high_band_defaults(scaffolder, tree)
         assert _load(params / name)["data"] == {}
 
 
-def test_scaffold_uses_low_band_defaults_for_low_band_readout_boxes(scaffolder, tree):
-    scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
-    scaffolder.scaffold(chip_id="144Qv4", n_qubits=144, source_system_id="144Q-quel3")
+def test_setup_uses_low_band_defaults_for_low_band_readout_boxes(chip_setup, tree):
+    chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+    chip_setup.create(chip_id="144Qv4", n_qubits=144, source_system_id="144Q-quel3")
 
     assert _seeded(tree / "64Qv4/params/readout_frequency.yaml")[0] == 6.25
     assert _seeded(tree / "64Qv4/params/control_frequency.yaml")[0] == 4.0
@@ -269,26 +299,26 @@ def test_scaffold_uses_low_band_defaults_for_low_band_readout_boxes(scaffolder, 
 
 
 @pytest.mark.parametrize("read_out", ["S1R:1", "S1R:", "S1R-1"])
-def test_scaffold_reads_box_id_from_readout_port(scaffolder, tree, read_out):
+def test_setup_reads_box_id_from_readout_port(chip_setup, tree, read_out):
     _write(
         tree / "64Qv3/config/wiring.yaml",
         {"64Qv3": [{"mux": 0, "read_out": read_out}]},
     )
 
-    scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+    chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
 
     assert _seeded(tree / "64Qv4/params/readout_frequency.yaml")[0] == 6.25
 
 
-def test_scaffold_uses_only_configured_box_when_wiring_has_no_readout(scaffolder, tree):
+def test_setup_uses_only_configured_box_when_wiring_has_no_readout(chip_setup, tree):
     _write(tree / "64Qv3/config/wiring.yaml", {"64Qv3": []})
 
-    scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+    chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
 
     assert _seeded(tree / "64Qv4/params/readout_frequency.yaml")[0] == 6.25
 
 
-def test_scaffold_rejects_readout_boxes_in_both_bands(scaffolder, tree):
+def test_setup_rejects_readout_boxes_in_both_bands(chip_setup, tree):
     rows = [
         {"mux": 0, "read_out": "S1R-1", "read_in": "S1R-0"},
         {"mux": 1, "read_out": "Q2A-1", "read_in": "Q2A-0"},
@@ -299,15 +329,15 @@ def test_scaffold_rejects_readout_boxes_in_both_bands(scaffolder, tree):
         {"S1R": {"type": "quel1se-riken8"}, "Q2A": {"type": "quel1-a"}},
     )
 
-    with pytest.raises(ChipConfigError, match="mix"):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+    with pytest.raises(ChipSetupError, match="mix"):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
     assert not (tree / "64Qv4").exists()
 
 
 @pytest.mark.parametrize("backend", ["quel1", "quel3"])
 @pytest.mark.parametrize("chip_id", ["64Qv4", "123", "true"])
-def test_config_templates_preserve_examples_and_string_ids(scaffolder, tree, backend, chip_id):
-    result = scaffolder.scaffold(chip_id=chip_id, n_qubits=64, backend=backend)
+def test_config_templates_preserve_examples_and_string_ids(chip_setup, tree, backend, chip_id):
+    result = chip_setup.create(chip_id=chip_id, n_qubits=64, backend=backend)
     config = tree / chip_id / "config"
     assert result.backend == backend
     assert _load(config / "system.yaml") == {chip_id: {"chip_id": chip_id, "backend": backend}}
@@ -324,21 +354,17 @@ def test_config_templates_preserve_examples_and_string_ids(scaffolder, tree, bac
     assert (tree / chip_id / "params/qubit_frequency.yaml").is_file()
 
 
-def test_missing_config_template_rolls_back(tree, tmp_path):
-    scaffolder = ChipConfigScaffolder(
-        config_base=tree, templates_dir=TEMPLATES, config_templates_dir=tmp_path / "missing"
-    )
-    with pytest.raises(ChipConfigError, match="Missing configuration template"):
-        scaffolder.scaffold(chip_id="64Qv4", n_qubits=64)
+def test_missing_config_template_rolls_back(tree, params_only_templates):
+    chip_setup = _custom_templates_setup(tree, params_only_templates)
+    with pytest.raises(ChipSetupError, match="Missing configuration template"):
+        chip_setup.create(chip_id="64Qv4", n_qubits=64)
     assert not (tree / "64Qv4").exists()
     assert not list(tree.glob(".64Qv4.*"))
 
 
-def test_copy_does_not_require_config_templates(tree, tmp_path):
-    scaffolder = ChipConfigScaffolder(
-        config_base=tree, templates_dir=TEMPLATES, config_templates_dir=tmp_path / "missing"
-    )
-    result = scaffolder.scaffold(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
+def test_copy_does_not_require_config_templates(tree, params_only_templates):
+    chip_setup = _custom_templates_setup(tree, params_only_templates)
+    result = chip_setup.create(chip_id="64Qv4", n_qubits=64, source_system_id="64Qv3")
     assert result.status == "created"
     assert (tree / "64Qv4/config/box.yaml").read_bytes() == (
         tree / "64Qv3/config/box.yaml"
@@ -346,8 +372,8 @@ def test_copy_does_not_require_config_templates(tree, tmp_path):
 
 
 @pytest.mark.parametrize("backend", ["quel1", "quel3"])
-def test_skew_template_is_only_created_for_quel1(scaffolder, tree, backend):
-    result = scaffolder.scaffold(chip_id="new-chip", n_qubits=64, backend=backend)
+def test_skew_template_is_only_created_for_quel1(chip_setup, tree, backend):
+    result = chip_setup.create(chip_id="new-chip", n_qubits=64, backend=backend)
     skew = tree / "new-chip/config/skew.yaml"
     if backend == "quel3":
         assert not skew.exists()
@@ -382,22 +408,17 @@ def test_skew_template_is_only_created_for_quel1(scaffolder, tree, backend):
 # ------------------------------------------------------------------ emulator preset
 
 
-def _emulator_scaffolder(tree: Path, backend: str = "qubex_emulator") -> ChipConfigScaffolder:
-    return ChipConfigScaffolder(
-        config_base=tree,
-        templates_dir=TEMPLATES,
-        config_templates_dir=CONFIG_TEMPLATES,
-        deployment_backend=lambda: backend,
-    )
+def _emulator_setup(tree: Path, backend: str = "qubex_emulator") -> ChipConfigSetup:
+    return ChipConfigSetup(config_base=tree, deployment_backend=lambda: backend)
 
 
 def test_emulator_preset_is_offered_only_on_an_emulator_deployment(tree, tmp_path):
-    assert [preset.preset_id for preset in _emulator_scaffolder(tree).list_presets()] == [
+    assert [preset.preset_id for preset in _emulator_setup(tree).list_presets()] == [
         "qubex_emulator"
     ]
-    assert _emulator_scaffolder(tree, backend="qubex").list_presets() == []
+    assert _emulator_setup(tree, backend="qubex").list_presets() == []
     # Listed without a mounted tree too, so the client can tell the deployment runs the emulator.
-    unmounted = _emulator_scaffolder(tmp_path / "missing")
+    unmounted = _emulator_setup(tmp_path / "missing")
     assert not unmounted.available
     assert [preset.preset_id for preset in unmounted.list_presets()] == ["qubex_emulator"]
     assert unmounted.deployment_backend == "qubex_emulator"
@@ -407,7 +428,7 @@ def test_emulator_preset_describes_the_16_qubit_4_mux_device(tree):
     from qdash_qubex_emulator import device as emulator_device
     from qdash_qubex_emulator.manifest import EMULATOR_PRESET
 
-    assert _emulator_scaffolder(tree).resolve_preset("qubex_emulator") is EMULATOR_PRESET
+    assert _emulator_setup(tree).resolve_preset("qubex_emulator") is EMULATOR_PRESET
     assert EMULATOR_PRESET.topology_id == "square-lattice-mux-16"
     assert EMULATOR_PRESET.n_qubits == emulator_device.EMULATOR_DEVICE_QUBITS == 16
     assert EMULATOR_PRESET.mux_count == emulator_device.EMULATOR_DEVICE_MUXES == 4
@@ -416,9 +437,7 @@ def test_emulator_preset_describes_the_16_qubit_4_mux_device(tree):
 def test_emulator_preset_writes_a_complete_virtual_configuration(tree):
     from qdash_qubex_emulator import device as emulator_device
 
-    result = _emulator_scaffolder(tree).scaffold(
-        chip_id="emu-16q", n_qubits=16, preset="qubex_emulator"
-    )
+    result = _emulator_setup(tree).create(chip_id="emu-16q", n_qubits=16, preset="qubex_emulator")
 
     assert result.status == "created"
     assert result.preset == "qubex_emulator"
@@ -478,8 +497,8 @@ def test_emulator_preset_writes_a_complete_virtual_configuration(tree):
 
 
 def test_emulator_preset_is_rejected_outside_an_emulator_deployment(tree):
-    with pytest.raises(ChipConfigError, match="deployment backend is 'qubex_emulator'"):
-        _emulator_scaffolder(tree, backend="qubex").scaffold(
+    with pytest.raises(ChipSetupError, match="deployment backend is 'qubex_emulator'"):
+        _emulator_setup(tree, backend="qubex").create(
             chip_id="emu-16q", n_qubits=16, preset="qubex_emulator"
         )
     assert not (tree / "emu-16q").exists()
@@ -487,16 +506,14 @@ def test_emulator_preset_is_rejected_outside_an_emulator_deployment(tree):
 
 @pytest.mark.parametrize("n_qubits", [4, 64, 144])
 def test_emulator_preset_needs_its_qubit_count(tree, n_qubits):
-    with pytest.raises(ChipConfigError, match="16-qubit"):
-        _emulator_scaffolder(tree).scaffold(
-            chip_id="emu-chip", n_qubits=n_qubits, preset="qubex_emulator"
-        )
+    with pytest.raises(ChipSetupError, match="16-qubit"):
+        _emulator_setup(tree).create(chip_id="emu-chip", n_qubits=n_qubits, preset="qubex_emulator")
     assert not (tree / "emu-chip").exists()
 
 
 def test_emulator_preset_without_a_mounted_tree_is_an_error(tmp_path):
-    with pytest.raises(ChipConfigError, match="No Qubex configuration tree is mounted"):
-        _emulator_scaffolder(tmp_path / "missing").scaffold(
+    with pytest.raises(ChipSetupError, match="No Qubex emulator configuration tree is mounted"):
+        _emulator_setup(tmp_path / "missing").create(
             chip_id="emu-16q", n_qubits=16, preset="qubex_emulator"
         )
 
@@ -504,9 +521,7 @@ def test_emulator_preset_without_a_mounted_tree_is_an_error(tmp_path):
 def test_emulator_preset_keeps_an_existing_directory(tree):
     before = {path: path.read_bytes() for path in (tree / "64Qv3").rglob("*") if path.is_file()}
 
-    result = _emulator_scaffolder(tree).scaffold(
-        chip_id="64Qv3", n_qubits=16, preset="qubex_emulator"
-    )
+    result = _emulator_setup(tree).create(chip_id="64Qv3", n_qubits=16, preset="qubex_emulator")
 
     assert result.status == "existing"
     assert "preset was not applied" in result.message
@@ -515,78 +530,8 @@ def test_emulator_preset_keeps_an_existing_directory(tree):
 
 
 def test_unknown_preset_is_rejected(tree):
-    with pytest.raises(ChipConfigError, match="Unknown configuration preset"):
-        _emulator_scaffolder(tree).scaffold(chip_id="x-chip", n_qubits=64, preset="nope")
-
-
-@pytest.fixture
-def plugin_tree(tree: Path) -> Iterator[Path]:
-    """Register a plugin backend whose manifest resolves the tree fixture."""
-    clear_backend_manifest_cache()
-    register_backend_manifest(
-        BackendManifest(
-            name="my_lab",
-            capabilities=(ConfigTreeSpec(root_resolver=lambda: tree), ChipScaffoldSpec()),
-        )
-    )
-    yield tree
-    clear_backend_manifest_cache()
-
-
-def test_scaffolder_reads_the_tree_a_plugin_backend_resolves(plugin_tree: Path) -> None:
-    scaffolder = ChipConfigScaffolder(
-        templates_dir=TEMPLATES,
-        config_templates_dir=CONFIG_TEMPLATES,
-        deployment_backend=lambda: "my_lab",
-    )
-
-    assert scaffolder.available
-    assert scaffolder.chip_dir("64Qv3") == plugin_tree / "64Qv3"
-    assert {source.system_id for source in scaffolder.list_sources()} == {"144Q-quel3", "64Qv3"}
-
-
-def test_explicit_config_base_wins_over_the_plugin_tree(plugin_tree: Path, tmp_path: Path) -> None:
-    other = tmp_path / "other"
-    scaffolder = ChipConfigScaffolder(
-        config_base=other, templates_dir=TEMPLATES, deployment_backend=lambda: "my_lab"
-    )
-
-    assert scaffolder.chip_dir("64Qv3") == other / "64Qv3"
-    assert not scaffolder.available
-
-
-@pytest.fixture(
-    params=[
-        BackendManifest(name="my_lab", capabilities=(ConfigTreeSpec(), ChipScaffoldSpec())),
-        BackendManifest(
-            name="my_lab",
-            capabilities=(ConfigTreeSpec(root_resolver=lambda: None), ChipScaffoldSpec()),
-        ),
-    ],
-    ids=["no-resolver", "resolver-returns-none"],
-)
-def unresolved_scaffolder(request: pytest.FixtureRequest) -> Iterator[ChipConfigScaffolder]:
-    """A scaffolder for a plugin backend whose configuration tree resolves to nothing."""
-    clear_backend_manifest_cache()
-    register_backend_manifest(request.param)
-    yield ChipConfigScaffolder(
-        templates_dir=TEMPLATES,
-        config_templates_dir=CONFIG_TEMPLATES,
-        deployment_backend=lambda: "my_lab",
-    )
-    clear_backend_manifest_cache()
-
-
-def test_unresolved_plugin_tree_is_unavailable_not_the_qubex_tree(
-    unresolved_scaffolder: ChipConfigScaffolder,
-) -> None:
-    assert unresolved_scaffolder.uses_config_tree
-    assert not unresolved_scaffolder.available
-    assert unresolved_scaffolder.list_sources() == []
-    assert unresolved_scaffolder.scaffold(chip_id="lab_chip", n_qubits=16).status == "skipped"
-    unresolved_scaffolder.remove("lab_chip")
-    with pytest.raises(ChipConfigError, match="'my_lab' backend resolves no configuration tree"):
-        unresolved_scaffolder.chip_dir("lab_chip")
+    with pytest.raises(ChipSetupError, match="Unknown configuration preset"):
+        _emulator_setup(tree).create(chip_id="x-chip", n_qubits=64, preset="nope")
 
 
 _LAB_PRESET = ConfigPreset(
@@ -603,33 +548,29 @@ _LAB_PRESET = ConfigPreset(
 
 
 @pytest.fixture
-def lab_preset_scaffolder(tree: Path) -> Iterator[ChipConfigScaffolder]:
-    """A scaffolder for a plugin backend whose manifest publishes its own preset."""
+def lab_preset_setup(tree: Path) -> Iterator[ChipConfigSetup]:
+    """Chip setup of a plugin backend that writes its own preset with the Qubex writer."""
     clear_backend_manifest_cache()
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
             capabilities=(
                 ConfigTreeSpec(root_resolver=lambda: tree),
-                ChipScaffoldSpec(presets=(_LAB_PRESET,)),
+                qubex_chip_setup_spec(presets=(_LAB_PRESET,)),
             ),
         )
     )
-    yield ChipConfigScaffolder(
-        templates_dir=TEMPLATES,
-        config_templates_dir=CONFIG_TEMPLATES,
-        deployment_backend=lambda: "my_lab",
-    )
+    yield ChipConfigSetup(deployment_backend=lambda: "my_lab")
     clear_backend_manifest_cache()
 
 
 def test_plugin_preset_is_listed_resolved_and_written(
-    lab_preset_scaffolder: ChipConfigScaffolder, tree: Path
+    lab_preset_setup: ChipConfigSetup, tree: Path
 ) -> None:
-    assert lab_preset_scaffolder.list_presets() == [_LAB_PRESET]
-    assert lab_preset_scaffolder.resolve_preset("lab_virtual") is _LAB_PRESET
+    assert lab_preset_setup.list_presets() == [_LAB_PRESET]
+    assert lab_preset_setup.resolve_preset("lab_virtual") is _LAB_PRESET
 
-    result = lab_preset_scaffolder.scaffold(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
+    result = lab_preset_setup.create(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
 
     assert result.status == "created"
     assert result.preset == "lab_virtual"
@@ -655,11 +596,28 @@ def test_plugin_preset_is_listed_resolved_and_written(
 
 
 def test_plugin_preset_is_rejected_on_another_deployment(
-    lab_preset_scaffolder: ChipConfigScaffolder, tree: Path
+    lab_preset_setup: ChipConfigSetup, tree: Path
 ) -> None:
-    other = _emulator_scaffolder(tree)
+    other = _emulator_setup(tree)
 
     assert [preset.preset_id for preset in other.list_presets()] == ["qubex_emulator"]
-    with pytest.raises(ChipConfigError, match="deployment backend is 'my_lab'"):
-        other.scaffold(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
+    with pytest.raises(ChipSetupError, match="deployment backend is 'my_lab'"):
+        other.create(chip_id="lab-8q", n_qubits=8, preset="lab_virtual")
     assert not (tree / "lab-8q").exists()
+
+
+def test_the_spec_lists_the_controller_backends_with_templates() -> None:
+    spec = qubex_chip_setup_spec()
+
+    assert spec.controller_backends == ("quel1", "quel3")
+    assert spec.default_controller_backend == "quel1"
+    for backend in spec.controller_backends:
+        assert (CHIP_TEMPLATES_DIR / "config" / backend / "system.yaml").is_file()
+        assert (CHIP_TEMPLATES_DIR / "params" / backend).is_dir()
+    assert (CHIP_TEMPLATES_DIR / "params" / "common").is_dir()
+
+
+def test_a_directory_without_wiring_is_no_source(tree: Path) -> None:
+    (tree / "empty/config").mkdir(parents=True)
+
+    assert QubexChipSetup().describe_source(tree / "empty") is None

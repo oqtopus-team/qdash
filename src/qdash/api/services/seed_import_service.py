@@ -1,8 +1,9 @@
 """Seed import service for importing initial calibration parameters.
 
-This module provides functionality to import seed parameters from qubex
-params directory or manual input into QDash's calibration database,
-with full provenance tracking.
+This module imports seed parameters from the chip's parameter files in the deployment
+backend's configuration tree, or from manual input, into QDash's calibration database with
+full provenance tracking. The backend's ``SeedImportSpec`` locates, lists, and reads the
+parameter files and maps their labels to QDash qubit IDs.
 """
 
 from __future__ import annotations
@@ -12,9 +13,7 @@ import math
 import pathlib
 import re
 import uuid
-from typing import Any, Literal
-
-import yaml
+from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.calibration import (
@@ -36,6 +35,9 @@ from qdash.repository.provenance import (
 )
 from qdash.repository.qubit import MongoQubitCalibrationRepository
 from qdash.repository.user import MongoUserRepository
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import SeedImportSpec
 
 logger = logging.getLogger(__name__)
 
@@ -87,8 +89,8 @@ def _is_finite_number(value: object) -> bool:
 class SeedImportService:
     """Service for importing seed calibration parameters.
 
-    This service handles importing initial calibration parameters from
-    qubex's params directory or from manual input into QDash's MongoDB,
+    This service handles importing initial calibration parameters from the
+    backend's parameter files or from manual input into QDash's MongoDB,
     with full provenance tracking for data lineage.
     """
 
@@ -122,41 +124,49 @@ class SeedImportService:
         if disallowed:
             raise ValueError("Parameters are not allowed for seed import: " + ", ".join(disallowed))
 
-    def _params_dir(self, chip_id: str) -> pathlib.Path:
-        """Get the params directory for a chip.
-
-        Parameters
-        ----------
-        chip_id : str
-            Chip identifier (must contain only alphanumeric, underscore, or hyphen)
-
-        Returns
-        -------
-        pathlib.Path
-            Path to the params directory
+    def _seed_import_spec(self) -> SeedImportSpec:
+        """The deployment backend's ``SeedImportSpec``.
 
         Raises
         ------
         ValueError
-            If chip_id contains invalid characters (path traversal prevention), or the
-            backend resolves no configuration tree
+            If the backend has no parameter files to import.
 
         """
-        # Validate chip_id to prevent path traversal attacks
+        manifest = get_backend_manifest()
+        spec = manifest.seed_import
+        if spec is None:
+            raise ValueError(
+                f"The '{manifest.name}' backend has no parameter files to import; "
+                "use the manual source instead"
+            )
+        return spec
+
+    def _params_dir(self, chip_id: str) -> pathlib.Path:
+        """Get the chip's parameter directory in the backend's configuration tree.
+
+        Raises
+        ------
+        ValueError
+            If chip_id contains invalid characters (path traversal prevention), the
+            backend has no parameter files, or it resolves no configuration tree
+
+        """
         _validate_chip_id(chip_id)
+        spec = self._seed_import_spec()
         base = self._config_tree_base()
         if base is None:
             raise ValueError(
                 f"The '{get_backend_manifest().name}' backend resolves no configuration "
                 "tree, so it has no parameter files"
             )
-        return base / chip_id / "params"
+        return spec.params_dir_resolver(base, chip_id)
 
     def _config_tree_base(self) -> pathlib.Path | None:
         """The explicit ``config_base``, else the deployment backend's configuration tree.
 
-        ``None`` when the backend has no tree or its tree resolves to no directory; the
-        Qubex tree is never read in its place.
+        ``None`` when the backend has no tree or its tree resolves to no directory; another
+        backend's tree is never read in its place.
         """
         if self._config_base is not None:
             return pathlib.Path(self._config_base)
@@ -189,25 +199,19 @@ class SeedImportService:
             Results of the import operation
 
         """
-        if request.source == SeedImportSource.QUBEX_PARAMS:
-            manifest = get_backend_manifest()
-            if manifest.seed_import is None:
-                raise ValueError(
-                    f"The '{manifest.name}' backend has no parameter files to import; "
-                    "use the manual source instead"
-                )
-            return self._import_from_qubex(request, project_id, username)
+        if request.source == SeedImportSource.BACKEND_PARAMS:
+            return self._import_from_backend_params(request, project_id, username)
         if request.source == SeedImportSource.MANUAL:
             return self._import_from_manual(request, project_id, username)
         raise ValueError(f"Unknown source: {request.source}")
 
-    def _import_from_qubex(
+    def _import_from_backend_params(
         self,
         request: SeedImportRequest,
         project_id: str,
         username: str,
     ) -> SeedImportResponse:
-        """Import parameters from qubex params directory.
+        """Import parameters from the chip's parameter files in the backend's tree.
 
         Parameters
         ----------
@@ -224,6 +228,7 @@ class SeedImportService:
             Results of the import operation
 
         """
+        spec = self._seed_import_spec()
         params_dir = self._params_dir(request.chip_id)
         if request.parameters is not None and len(request.parameters) > 0:
             parameters = request.parameters
@@ -242,7 +247,7 @@ class SeedImportService:
 
         # Create execution and task IDs for provenance
         execution_id = f"seed-import-{uuid.uuid4().hex[:8]}"
-        task_id = f"seed-import-qubex-{uuid.uuid4().hex[:8]}"
+        task_id = f"seed-import-backend-{uuid.uuid4().hex[:8]}"
         start_time = now()
 
         # Create activity for provenance tracking
@@ -258,41 +263,40 @@ class SeedImportService:
             status="running",
         )
 
+        requested_qids = (
+            {self._normalize_qid(request_qid) for request_qid in request.qids}
+            if request.qids is not None and len(request.qids) > 0
+            else None
+        )
         for param_name in parameters:
-            yaml_path = params_dir / f"{param_name}.yaml"
-
-            if not yaml_path.exists():
-                logger.warning("Parameter file not found: %s", yaml_path)
-                skipped_count += 1
-                continue
-
             try:
-                param_data = self._load_param_yaml(yaml_path)
-                meta = param_data.get("meta", {})
-                data = param_data.get("data", {})
-                unit = meta.get("unit", "")
+                param_file = spec.parameter_reader(params_dir, param_name)
+                if param_file is None:
+                    logger.warning("Parameter file not found: %s in %s", param_name, params_dir)
+                    skipped_count += 1
+                    continue
+                unit = param_file.unit
 
-                for qid, value in data.items():
-                    yaml_qid = str(qid)
-                    normalized_qid = self._normalize_qid(qid)
-                    # Skip coupling-format qids (e.g. "Q024-Q025")
-                    # Seed import only handles qubit parameters
-                    if "-" in yaml_qid:
+                for yaml_qid, value in param_file.values.items():
+                    parsed_qid = spec.qid_parser(yaml_qid)
+                    # Seed import only handles qubit parameters, not couplings
+                    if parsed_qid is None:
                         skipped_count += 1
                         continue
+                    normalized_qid = parsed_qid
 
-                    # Filter by qids if specified
-                    if (
-                        request.qids is not None
-                        and len(request.qids) > 0
-                        and normalized_qid
-                        not in {self._normalize_qid(request_qid) for request_qid in request.qids}
-                    ):
+                    if requested_qids is not None and normalized_qid not in requested_qids:
                         continue
 
                     # Skip null values
                     if value is None:
                         skipped_count += 1
+                        continue
+                    if not isinstance(value, (int, float, str)):
+                        logger.warning(
+                            "Skipping %s for %s: %r is not a scalar", param_name, yaml_qid, value
+                        )
+                        error_count += 1
                         continue
 
                     try:
@@ -345,7 +349,7 @@ class SeedImportService:
                         error_count += 1
 
             except Exception:
-                logger.exception("Failed to load %s", yaml_path)
+                logger.exception("Failed to load parameter %s from %s", param_name, params_dir)
                 error_count += 1
 
         # Update activity status
@@ -543,24 +547,6 @@ class SeedImportService:
             provenance_activity_id=activity.activity_id,
         )
 
-    def _load_param_yaml(self, path: pathlib.Path) -> dict[str, Any]:
-        """Load a parameter YAML file.
-
-        Parameters
-        ----------
-        path : Path
-            Path to the YAML file
-
-        Returns
-        -------
-        dict
-            Parsed YAML content with 'meta' and 'data' keys
-
-        """
-        with path.open() as f:
-            result: dict[str, Any] = yaml.safe_load(f)
-            return result
-
     def _upsert_qubit_parameter(
         self,
         project_id: str,
@@ -697,7 +683,7 @@ class SeedImportService:
         )
 
     def get_available_parameters(self, chip_id: str) -> list[str]:
-        """Get list of available parameter files for a chip.
+        """Get the parameters the chip's parameter files hold.
 
         Parameters
         ----------
@@ -707,23 +693,23 @@ class SeedImportService:
         Returns
         -------
         list[str]
-            List of available parameter names
+            Names of the importable parameters; empty when the backend has no parameter
+            files, its tree is not resolved, or the chip has no parameter directory
 
         """
         _validate_chip_id(chip_id)
-        if get_backend_manifest().seed_import is None or self._config_tree_base() is None:
+        spec = get_backend_manifest().seed_import
+        if spec is None or self._config_tree_base() is None:
             return []
         params_dir = self._params_dir(chip_id)
-        if not params_dir.exists():
+        if not params_dir.is_dir():
             return []
 
         importable_parameters = getattr(self, "_importable_parameters", None)
         return [
-            p.stem
-            for p in params_dir.glob("*.yaml")
-            if not p.name.endswith(".lock")
-            and p.stem not in ("params", "props")
-            and (importable_parameters is None or p.stem in importable_parameters)
+            name
+            for name in spec.parameter_lister(params_dir)
+            if importable_parameters is None or name in importable_parameters
         ]
 
     def compare_seed_values(
@@ -770,6 +756,7 @@ class SeedImportService:
         available_params = self.get_available_parameters(chip_id)
         if not available_params:
             return SeedCompareResponse(chip_id=chip_id)
+        spec = self._seed_import_spec()
         params_dir = self._params_dir(chip_id)
 
         # Filter parameters if specified
@@ -795,24 +782,21 @@ class SeedImportService:
         result = SeedCompareResponse(chip_id=chip_id)
 
         for param_name in param_list:
-            yaml_path = params_dir / f"{param_name}.yaml"
-            if not yaml_path.exists():
-                continue
-
             try:
-                param_data = self._load_param_yaml(yaml_path)
-                meta = param_data.get("meta", {})
-                data = param_data.get("data", {})
-                unit = meta.get("unit", "")
+                param_file = spec.parameter_reader(params_dir, param_name)
+                if param_file is None:
+                    continue
 
-                param_comparison = SeedParameterComparison(unit=unit)
+                param_comparison = SeedParameterComparison(unit=param_file.unit)
 
-                for qid, yaml_value in data.items():
+                for qid, yaml_value in param_file.values.items():
                     if yaml_value is None:
                         continue
 
-                    # Normalize qid to match DB format (e.g. "Q024" -> "24")
-                    normalized_qid = self._normalize_qid(qid)
+                    # The backend maps its label to the DB qid (e.g. "Q024" -> "24")
+                    normalized_qid = spec.qid_parser(qid)
+                    if normalized_qid is None:
+                        continue
                     qdash_value = qdash_values.get(normalized_qid, {}).get(param_name)
 
                     # Determine status
@@ -834,7 +818,7 @@ class SeedImportService:
                 result.parameters[param_name] = param_comparison
 
             except Exception:
-                logger.exception("Failed to load %s", yaml_path)
+                logger.exception("Failed to load parameter %s from %s", param_name, params_dir)
                 continue
 
         return result
@@ -867,7 +851,7 @@ class SeedImportService:
 
     @staticmethod
     def _normalize_qid(qid: str | int) -> str:
-        """Convert a Qubex numeric key or concrete label to QDash's numeric qid."""
+        """Convert a requested or manually entered qubit label to QDash's numeric qid."""
         text = str(qid)
         stripped = text.removeprefix("Q")
         return str(int(stripped)) if stripped.isdigit() else stripped

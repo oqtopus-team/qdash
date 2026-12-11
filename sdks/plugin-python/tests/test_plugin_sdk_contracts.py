@@ -15,7 +15,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BaseBackend,
     BaseTask,
-    ChipScaffoldSpec,
+    ChipSetupSpec,
     ConfigPreset,
     ConfigTreeSpec,
     InputParameterSpec,
@@ -41,6 +41,8 @@ from qdash.plugin_sdk import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
+
+    from qdash.plugin_sdk import ChipSetupRequest
 
 QUBIT_FREQUENCY = ParameterDef(name="qubit_frequency", unit=Unit.GHz, description="Frequency")
 T1 = ParameterDef(name="t1", unit=Unit.us, description="T1 time")
@@ -310,6 +312,7 @@ def test_manifest_contributes_no_tasks_or_flow_templates_by_default() -> None:
     manifest = BackendManifest(name="plain")
 
     assert manifest.bundled_task_module is None
+    assert manifest.bundled_task_catalog_resolver is None
     assert manifest.flow_templates_dir_resolver is None
     assert manifest.resolve_flow_templates_dir() is None
 
@@ -318,11 +321,21 @@ def test_manifest_resolves_its_flow_templates_directory(tmp_path: Path) -> None:
     manifest = BackendManifest(
         name="lab",
         bundled_task_module="lab.tasks",
+        bundled_task_catalog_resolver=lambda: tmp_path / "task_catalog.json",
         flow_templates_dir_resolver=lambda: tmp_path,
     )
 
     assert manifest.bundled_task_module == "lab.tasks"
+    assert manifest.resolve_bundled_task_catalog() == tmp_path / "task_catalog.json"
     assert manifest.resolve_flow_templates_dir() == tmp_path
+
+
+def _write_chip(staging: Path, request: ChipSetupRequest) -> None:
+    return None
+
+
+def _write_preset(staging: Path, request: ChipSetupRequest, preset: ConfigPreset) -> None:
+    return None
 
 
 def test_config_preset_carries_its_value_generators() -> None:
@@ -338,7 +351,11 @@ def test_config_preset_carries_its_value_generators() -> None:
         param_value_generators=(("readout_amplitude.yaml", lambda qubit: 0.1 * qubit),),
     )
     manifest = BackendManifest(
-        name="lab", capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(preset,)))
+        name="lab",
+        capabilities=(
+            ConfigTreeSpec(),
+            ChipSetupSpec(writer=_write_chip, preset_writer=_write_preset, presets=(preset,)),
+        ),
     )
 
     assert manifest.config_presets == (preset,)
@@ -359,7 +376,12 @@ def test_config_preset_carries_its_value_generators() -> None:
     with pytest.raises(ValueError, match="may publish only its own presets"):
         BackendManifest(
             name="other_lab",
-            capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(without_values,))),
+            capabilities=(
+                ConfigTreeSpec(),
+                ChipSetupSpec(
+                    writer=_write_chip, preset_writer=_write_preset, presets=(without_values,)
+                ),
+            ),
         )
 
 

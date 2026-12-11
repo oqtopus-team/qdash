@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from qdash.api.lib.task_catalog import load_builtin_task_catalog
+from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services.calibration_pipeline_preflight import (
     PreflightTask,
@@ -451,7 +451,7 @@ def test_no_target_qubits_means_no_prerequisite_problems() -> None:
 
 def catalog_tasks(*names: str) -> dict[str, PreflightTask]:
     """Task metadata as the API serves it, from the built-in qubex catalog."""
-    infos = {task["name"]: task for task in load_builtin_task_catalog()["backends"]["qubex"]}
+    infos = {task["name"]: task for task in load_bundled_task_catalog()["backends"]["qubex"]}
     return {
         name: PreflightTask.from_task_info(TaskInfo.model_validate(infos[name])) for name in names
     }

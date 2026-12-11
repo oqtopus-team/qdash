@@ -18,8 +18,9 @@ from qdash.api.services.seed_import_service import (
     SeedImportService,
     _load_importable_parameter_names,
 )
-from qdash.plugin_sdk import ConfigTreeSpec, SeedImportSpec
+from qdash.plugin_sdk import ConfigTreeSpec, SeedImportSpec, SeedParameterFile
 from qdash.repository.qubit import MongoQubitCalibrationRepository
+from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 
 
 class TestSeedImportServiceConfiguration:
@@ -403,8 +404,8 @@ class TestSeedImportServiceImportFromManual:
         assert result.imported_count == 1
 
 
-class TestSeedImportServiceImportFromQubex:
-    """Tests for _import_from_qubex method."""
+class TestSeedImportServiceImportFromBackendParams:
+    """Tests for _import_from_backend_params method."""
 
     @pytest.fixture
     def mock_deps(self):
@@ -442,8 +443,8 @@ class TestSeedImportServiceImportFromQubex:
         """Create SeedImportService with mocked dependencies."""
         return SeedImportService()
 
-    def test_import_from_qubex_skips_missing_files(self, service, mock_deps, tmp_path):
-        """Test _import_from_qubex skips missing parameter files."""
+    def test_import_from_backend_params_skips_missing_files(self, service, mock_deps, tmp_path):
+        """Test _import_from_backend_params skips missing parameter files."""
         # Set up a temporary params directory with no files
         service._config_base = str(tmp_path)
         params_dir = tmp_path / "chip001" / "params"
@@ -451,33 +452,33 @@ class TestSeedImportServiceImportFromQubex:
 
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=["control_frequency"],  # This file doesn't exist
         )
 
-        result = service._import_from_qubex(request, "project-001", "user001")
+        result = service._import_from_backend_params(request, "project-001", "user001")
 
         assert result.imported_count == 0
         assert result.skipped_count == 1
 
-    def test_import_from_qubex_rejects_parameter_outside_allowlist(
+    def test_import_from_backend_params_rejects_parameter_outside_allowlist(
         self, service, mock_deps, tmp_path
     ):
-        """Qubex-file requests cannot import a file outside the allowlist."""
+        """Parameter-file requests cannot import a file outside the allowlist."""
         service._config_base = str(tmp_path)
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=["resonator_frequency"],
         )
 
         with pytest.raises(ValueError, match=r"not allowed.*resonator_frequency"):
-            service._import_from_qubex(request, "project-001", "user001")
+            service._import_from_backend_params(request, "project-001", "user001")
 
         mock_deps["activity"].return_value.create_activity.assert_not_called()
 
     @pytest.mark.parametrize("parameters", [None, []])
-    def test_import_from_qubex_filters_defaults_by_allowlist(
+    def test_import_from_backend_params_filters_defaults_by_allowlist(
         self, service, mock_deps, tmp_path, parameters
     ):
         """Omitted parameters import only defaults permitted by the allowlist."""
@@ -487,17 +488,17 @@ class TestSeedImportServiceImportFromQubex:
         params_dir.mkdir(parents=True)
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=parameters,
         )
 
-        result = service._import_from_qubex(request, "project-001", "user001")
+        result = service._import_from_backend_params(request, "project-001", "user001")
 
         assert result.imported_count == 0
         assert result.skipped_count == 1
 
-    def test_import_from_qubex_loads_yaml_correctly(self, service, mock_deps, tmp_path):
-        """Test _import_from_qubex correctly loads and imports YAML files."""
+    def test_import_from_backend_params_loads_yaml_correctly(self, service, mock_deps, tmp_path):
+        """Test _import_from_backend_params correctly loads and imports YAML files."""
         # Set up a temporary params directory with a YAML file
         service._config_base = str(tmp_path)
         params_dir = tmp_path / "chip001" / "params"
@@ -514,17 +515,17 @@ data:
 
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=["control_frequency"],
         )
 
-        result = service._import_from_qubex(request, "project-001", "user001")
+        result = service._import_from_backend_params(request, "project-001", "user001")
 
         assert result.imported_count == 2
         assert result.chip_id == "chip001"
 
-    def test_import_from_qubex_skips_coupling_qids(self, service, mock_deps, tmp_path):
-        """Test _import_from_qubex skips coupling-format qids (containing '-')."""
+    def test_import_from_backend_params_skips_coupling_qids(self, service, mock_deps, tmp_path):
+        """Test _import_from_backend_params skips coupling-format qids (containing '-')."""
         service._config_base = str(tmp_path)
         params_dir = tmp_path / "chip001" / "params"
         params_dir.mkdir(parents=True)
@@ -542,11 +543,11 @@ data:
 
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=["control_amplitude"],
         )
 
-        result = service._import_from_qubex(request, "project-001", "user001")
+        result = service._import_from_backend_params(request, "project-001", "user001")
 
         assert result.imported_count == 2  # Only Q0 and Q2
         assert result.skipped_count == 2  # Q0-Q1 and Q1-Q2
@@ -554,8 +555,10 @@ data:
         assert "Q0" in imported_qids
         assert "Q2" in imported_qids
 
-    def test_import_from_qubex_skips_null_values_in_yaml(self, service, mock_deps, tmp_path):
-        """Test _import_from_qubex skips null values in YAML."""
+    def test_import_from_backend_params_skips_null_values_in_yaml(
+        self, service, mock_deps, tmp_path
+    ):
+        """Test _import_from_backend_params skips null values in YAML."""
         service._config_base = str(tmp_path)
         params_dir = tmp_path / "chip001" / "params"
         params_dir.mkdir(parents=True)
@@ -571,11 +574,11 @@ data:
 
         request = SeedImportRequest(
             chip_id="chip001",
-            source=SeedImportSource.QUBEX_PARAMS,
+            source=SeedImportSource.BACKEND_PARAMS,
             parameters=["control_frequency"],
         )
 
-        result = service._import_from_qubex(request, "project-001", "user001")
+        result = service._import_from_backend_params(request, "project-001", "user001")
 
         assert result.imported_count == 1
         assert result.skipped_count == 1
@@ -613,53 +616,6 @@ class TestSeedImportServiceAvailableParameters:
         (params_dir / "qubit_frequency.yaml").touch()
 
         assert service.get_available_parameters("chip001") == []
-
-
-class TestSeedImportServiceLoadParamYaml:
-    """Tests for _load_param_yaml method."""
-
-    @pytest.fixture
-    def service(self):
-        """Create SeedImportService instance."""
-        return SeedImportService()
-
-    def test_load_param_yaml_parses_correctly(self, service, tmp_path):
-        """Test _load_param_yaml correctly parses YAML content."""
-        yaml_content = """
-meta:
-  unit: GHz
-  description: Qubit frequency
-data:
-  Q0: 5.0
-  Q1: 5.1
-"""
-        yaml_file = tmp_path / "test.yaml"
-        yaml_file.write_text(yaml_content)
-
-        result = service._load_param_yaml(yaml_file)
-
-        assert "meta" in result
-        assert "data" in result
-        assert result["meta"]["unit"] == "GHz"
-        assert result["data"]["Q0"] == 5.0
-        assert result["data"]["Q1"] == 5.1
-
-    def test_load_param_yaml_handles_empty_file(self, service, tmp_path):
-        """Test _load_param_yaml handles empty file."""
-        yaml_file = tmp_path / "empty.yaml"
-        yaml_file.write_text("")
-
-        result = service._load_param_yaml(yaml_file)
-
-        assert result is None
-
-    def test_load_param_yaml_raises_for_invalid_yaml(self, service, tmp_path):
-        """Test _load_param_yaml raises error for invalid YAML."""
-        yaml_file = tmp_path / "invalid.yaml"
-        yaml_file.write_text("invalid: yaml: content: [")
-
-        with pytest.raises(yaml.YAMLError):
-            service._load_param_yaml(yaml_file)
 
 
 class TestSeedImportServiceValueComparison:
@@ -777,7 +733,7 @@ def plugin_params(tmp_path, monkeypatch):
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
-            capabilities=(ConfigTreeSpec(root_resolver=lambda: root), SeedImportSpec()),
+            capabilities=(ConfigTreeSpec(root_resolver=lambda: root), QUBEX_SEED_IMPORT),
         )
     )
     yield root
@@ -802,10 +758,10 @@ def test_explicit_config_base_wins_over_the_plugin_tree(plugin_params, tmp_path)
 
 @pytest.fixture(
     params=[
-        BackendManifest(name="my_lab", capabilities=(ConfigTreeSpec(), SeedImportSpec())),
+        BackendManifest(name="my_lab", capabilities=(ConfigTreeSpec(), QUBEX_SEED_IMPORT)),
         BackendManifest(
             name="my_lab",
-            capabilities=(ConfigTreeSpec(root_resolver=lambda: None), SeedImportSpec()),
+            capabilities=(ConfigTreeSpec(root_resolver=lambda: None), QUBEX_SEED_IMPORT),
         ),
     ],
     ids=["no-resolver", "resolver-returns-none"],
@@ -831,7 +787,7 @@ def test_unresolved_plugin_tree_has_no_parameter_files(unresolved_service):
         unresolved_service._params_dir("chip001")
     with pytest.raises(ValueError, match="'my_lab' backend resolves no configuration tree"):
         unresolved_service.import_seeds(
-            SeedImportRequest(chip_id="chip001", source=SeedImportSource.QUBEX_PARAMS),
+            SeedImportRequest(chip_id="chip001", source=SeedImportSource.BACKEND_PARAMS),
             project_id="p",
             username="alice",
         )
@@ -840,3 +796,54 @@ def test_unresolved_plugin_tree_has_no_parameter_files(unresolved_service):
 def test_unresolved_plugin_tree_still_rejects_invalid_chip_ids(unresolved_service):
     with pytest.raises(ValueError, match="Invalid chip_id"):
         unresolved_service.get_available_parameters("../escape")
+
+
+def _lab_seed_import(root) -> BackendManifest:
+    """A lab backend whose ``lab:<n>`` labels live in one ``seeds.txt`` per chip."""
+
+    def read(params_dir, name):
+        rows = [line.split() for line in (params_dir / "seeds.txt").read_text().splitlines()]
+        values = {label: float(value) for parameter, label, value in rows if parameter == name}
+        return SeedParameterFile(unit="GHz", values=values) if values else None
+
+    return BackendManifest(
+        name="my_lab",
+        capabilities=(
+            ConfigTreeSpec(root_resolver=lambda: root),
+            SeedImportSpec(
+                params_dir_resolver=lambda tree, chip_id: tree / "chips" / chip_id,
+                parameter_lister=lambda params_dir: ["qubit_frequency"],
+                parameter_reader=read,
+                qid_parser=lambda label: label.removeprefix("lab:") if "&" not in label else None,
+            ),
+        ),
+    )
+
+
+def test_a_backend_spec_locates_reads_and_labels_its_parameter_files(tmp_path, monkeypatch):
+    chip_dir = tmp_path / "chips" / "chip001"
+    chip_dir.mkdir(parents=True)
+    (chip_dir / "seeds.txt").write_text(
+        "qubit_frequency lab:3 5.5\nqubit_frequency lab:3&lab:4 0.1\n"
+    )
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    clear_backend_manifest_cache()
+    register_backend_manifest(_lab_seed_import(tmp_path))
+    try:
+        qubit_repo = MagicMock()
+        qubit_repo.get_calibration_data_by_chip.return_value = {
+            "3": {"qubit_frequency": {"value": 5.5}}
+        }
+        service = SeedImportService(qubit_repo=qubit_repo)
+        service._importable_parameters = None
+
+        assert service._params_dir("chip001") == chip_dir
+        assert service.get_available_parameters("chip001") == ["qubit_frequency"]
+        compared = service.compare_seed_values("chip001", "project-001", "alice")
+    finally:
+        clear_backend_manifest_cache()
+
+    rows = compared.model_dump()["parameters"]["qubit_frequency"]["qubits"]
+    assert rows == {
+        "3": {"yaml_qid": "lab:3", "yaml_value": 5.5, "qdash_value": 5.5, "status": "same"}
+    }

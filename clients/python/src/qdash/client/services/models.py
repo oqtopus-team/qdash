@@ -1666,13 +1666,11 @@ class ChatModelSelection(BaseModel):
     name: Annotated[str, Field(min_length=1, title="Name")]
 
 
-class Backend(StrEnum):
+class Backend(RootModel[str]):
+    root: Annotated[str, Field(min_length=1, title="Backend")]
     """
-    Backend of the new system; taken from the source system when one is given
+    Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
     """
-
-    quel1 = "quel1"
-    quel3 = "quel3"
 
 
 class Preset(RootModel[str]):
@@ -1684,7 +1682,7 @@ class Preset(RootModel[str]):
 
 class ChipConfigOptions(BaseModel):
     """
-    How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id).
+    How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id).
     """
 
     create: Annotated[bool, Field(title="Create")] = True
@@ -1697,7 +1695,7 @@ class ChipConfigOptions(BaseModel):
     """
     backend: Annotated[Backend | None, Field(title="Backend")] = None
     """
-    Backend of the new system; taken from the source system when one is given
+    Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
     """
     preset: Annotated[Preset | None, Field(title="Preset")] = None
     """
@@ -1897,6 +1895,9 @@ class ConfigSourceResponse(BaseModel):
 
     system_id: Annotated[str, Field(title="System Id")]
     backend: Annotated[str, Field(title="Backend")]
+    """
+    Controller backend the system runs
+    """
     mux_count: Annotated[int, Field(title="Mux Count")]
     files: Annotated[list[str], Field(title="Files")]
 
@@ -2051,7 +2052,7 @@ class CreateChipRequest(BaseModel):
     topology_id: Annotated[str | None, Field(title="Topology Id")] = None
     config: ChipConfigOptions | None = None
     """
-    Qubex configuration directory to create; defaults to creating one
+    Configuration directory to create; defaults to creating one
     """
 
 
@@ -4082,16 +4083,26 @@ class ListConfigSourcesResponse(BaseModel):
 
     available: Annotated[bool, Field(title="Available")]
     """
-    Whether a Qubex configuration tree is mounted
+    Whether the deployment backend sets up chips in a configuration tree and the tree is mounted
     """
     sources: Annotated[list[ConfigSourceResponse], Field(title="Sources")]
     deployment_backend: Annotated[str | None, Field(title="Deployment Backend")] = None
     """
     Backend this deployment calibrates with (DEFAULT_BACKEND), e.g. qubex or qubex_emulator
     """
+    controller_backends: Annotated[list[str] | None, Field(title="Controller Backends")] = None
+    """
+    Controller backends a new chip may run, for ChipConfigOptions.backend; empty when the deployment backend has none
+    """
+    default_controller_backend: Annotated[str | None, Field(title="Default Controller Backend")] = (
+        None
+    )
+    """
+    Controller backend a new chip runs when the request names none
+    """
     presets: Annotated[list[ConfigPresetResponse] | None, Field(title="Presets")] = None
     """
-    Presets of the deployment backend, listed even when no tree is mounted; the qubex_emulator preset only on the qubex_emulator backend
+    Presets of the deployment backend, listed even when no tree is mounted
     """
 
 
@@ -6342,9 +6353,12 @@ class SeedImportResultItem(BaseModel):
 class SeedImportSource(StrEnum):
     """
     Source of seed parameters.
+
+    ``backend_params`` reads the chip's parameter files in the deployment backend's
+    configuration tree; ``manual`` takes the values in the request.
     """
 
-    qubex_params = "qubex_params"
+    backend_params = "backend_params"
     manual = "manual"
 
 
@@ -11168,7 +11182,7 @@ class SearchSourceResponse(BaseModel):
 
 class SeedImportRequest(BaseModel):
     """
-    Request to import seed parameters from qubex or manual input.
+    Request to import seed parameters from the backend's parameter files or manual input.
 
     Attributes
     ----------
@@ -11189,7 +11203,7 @@ class SeedImportRequest(BaseModel):
     """
     Target chip ID
     """
-    source: SeedImportSource = SeedImportSource.qubex_params
+    source: SeedImportSource = SeedImportSource.backend_params
     """
     Source of parameters
     """

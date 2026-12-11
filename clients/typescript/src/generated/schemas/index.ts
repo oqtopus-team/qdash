@@ -1016,6 +1016,7 @@ export * from './listChipNoteEventsParams';
 export * from './listChipQubitsParams';
 export * from './listChipsResponse';
 export * from './listConfigSourcesResponse';
+export * from './listConfigSourcesResponseDefaultControllerBackend';
 export * from './listConfigSourcesResponseDeploymentBackend';
 export * from './listCooldownsParams';
 export * from './listCooldownsResponse';
