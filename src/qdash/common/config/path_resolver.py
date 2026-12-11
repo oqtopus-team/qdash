@@ -8,8 +8,11 @@ from pathlib import Path
 
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
+    CALIB_DATA_PATH_ENV,
     SERVICE_DIR,
     TEMPLATES_DIR,
+    env_dir,
+    resolve_calib_data_base,
 )
 from qdash.plugin_sdk import resolve_runtime_base_path
 
@@ -104,9 +107,17 @@ def resolve_calib_data_path(path: str | Path) -> Path:
     except ValueError:
         return candidate
 
-    local_base = Path(os.getenv("CALIB_DATA_PATH", "calib_data")).expanduser()
-    mapped = local_base / relative_path
+    mapped = _host_calib_data_base() / relative_path
     return mapped if mapped.exists() else candidate
+
+
+def _host_calib_data_base() -> Path:
+    """``CALIB_DATA_PATH``, normalized as the writers read it, else ``./calib_data``.
+
+    The same normalization as ``resolve_calib_data_base`` keeps the files a process writes
+    inside the tree it serves.
+    """
+    return env_dir(CALIB_DATA_PATH_ENV) or Path("calib_data").resolve()
 
 
 class PathOutsideCalibData(ValueError):
@@ -115,8 +126,9 @@ class PathOutsideCalibData(ValueError):
 
 def calib_data_roots() -> tuple[Path, ...]:
     """Directories whose files the API may serve back to clients."""
-    local_base = Path(os.getenv("CALIB_DATA_PATH", "calib_data")).expanduser()
-    return tuple(dict.fromkeys(root.resolve() for root in (CALIB_DATA_BASE, local_base)))
+    return tuple(
+        dict.fromkeys(root.resolve() for root in (CALIB_DATA_BASE, _host_calib_data_base()))
+    )
 
 
 def resolve_served_calib_data_path(path: str | Path) -> Path:
@@ -150,7 +162,7 @@ def execution_calib_data_dir(username: str, execution_id: str) -> Path:
 
     Returns:
         Path to the execution's calibration data directory
-        (``CALIB_DATA_BASE / username / date_str / index``).
+        (``<CALIB_DATA_PATH or /app/calib_data> / username / date_str / index``).
 
     Raises:
         ValueError: If execution_id does not contain a "-" separator.
@@ -161,4 +173,4 @@ def execution_calib_data_dir(username: str, execution_id: str) -> Path:
         raise ValueError(
             f"execution_id must be in the format 'YYYYMMDD-NNN', got: {execution_id!r}"
         )
-    return CALIB_DATA_BASE / username / date_str / index
+    return resolve_calib_data_base() / username / date_str / index

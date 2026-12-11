@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
-from qdash.common.config.paths import CALIB_DATA_BASE
+from qdash.common.config.paths import resolve_calib_data_base
 from qdash.common.utils.datetime import now
 from qdash.datamodel.task_knowledge import get_task_knowledge, parse_task_dir
 
@@ -202,7 +202,7 @@ class KnowledgeDraftStore:
     """Create and read a project's task-knowledge drafts."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
-        self._base_dir = base_dir or CALIB_DATA_BASE
+        self._base_dir = base_dir or resolve_calib_data_base()
 
     def _drafts_dir(self, project_id: str) -> Path:
         if not _PROJECT_ID_RE.fullmatch(project_id):

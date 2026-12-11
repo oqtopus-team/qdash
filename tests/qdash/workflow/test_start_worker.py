@@ -12,6 +12,17 @@ from qdash.workflow import start_worker
 _PREFECT_LOG_FILE = "PREFECT_LOGGING_HANDLERS_FILE_FILENAME"
 
 
+@pytest.fixture(autouse=True)
+def _restore_exported_dirs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """main() rewrites these variables in place; record them so each test restores them."""
+    for name in ("QDASH_CONFIG_DIR", "CALIB_DATA_PATH"):
+        if name in os.environ:
+            monkeypatch.setenv(name, os.environ[name])
+        else:
+            monkeypatch.setenv(name, "")
+            monkeypatch.delenv(name)
+
+
 def test_the_entrypoint_replaces_itself_with_the_prefect_worker(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
@@ -243,3 +254,96 @@ def test_an_activated_environment_keeps_its_path(monkeypatch: pytest.MonkeyPatch
     start_worker._prefer_own_environment()
 
     assert start_worker.os.environ["PATH"] == os.pathsep.join(["/venv/bin", "/usr/bin"])
+
+
+def _unset_prefect_logging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unset the variables the worker sets, recording them so the test restores them."""
+    for name in ("PREFECT_LOGGING_SETTINGS_PATH", _PREFECT_LOG_FILE):
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+
+
+def test_prefect_logging_prefers_the_qdash_config_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """A host worker reads prefect.yaml from QDASH_CONFIG_DIR before /app/config."""
+    configured = tmp_path / "lab" / "app" / "logging" / "prefect.yaml"
+    configured.parent.mkdir(parents=True)
+    configured.write_text("version: 1\n")
+    container = tmp_path / "container.yaml"
+    container.write_text("version: 1\n")
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    _unset_prefect_logging(monkeypatch)
+    monkeypatch.setattr(start_worker, "_prefect_logging_yaml_path", lambda: container)
+
+    start_worker._configure_prefect_logging(tmp_path / "logs")
+
+    assert start_worker.os.environ["PREFECT_LOGGING_SETTINGS_PATH"] == str(configured.resolve())
+
+
+def test_prefect_logging_skips_a_qdash_config_dir_without_prefect_yaml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    container = tmp_path / "container.yaml"
+    container.write_text("version: 1\n")
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    _unset_prefect_logging(monkeypatch)
+    monkeypatch.setattr(start_worker, "_prefect_logging_yaml_path", lambda: container)
+
+    start_worker._configure_prefect_logging(tmp_path / "logs")
+
+    assert start_worker.os.environ["PREFECT_LOGGING_SETTINGS_PATH"] == str(container)
+
+
+def test_an_explicit_prefect_logging_path_wins_over_qdash_config_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    configured = tmp_path / "lab" / "app" / "logging" / "prefect.yaml"
+    configured.parent.mkdir(parents=True)
+    configured.write_text("version: 1\n")
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    _unset_prefect_logging(monkeypatch)
+    monkeypatch.setenv("PREFECT_LOGGING_SETTINGS_PATH", "/explicit/prefect.yaml")
+
+    start_worker._configure_prefect_logging(tmp_path / "logs")
+
+    assert start_worker.os.environ["PREFECT_LOGGING_SETTINGS_PATH"] == "/explicit/prefect.yaml"
+
+
+@pytest.mark.usefixtures("worker_env")
+def test_relative_config_and_calib_data_dirs_reach_the_setup_scripts_as_absolute_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """The setup scripts run from the workflow directory, so they get absolute paths."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("QDASH_CONFIG_DIR", "./config")
+    monkeypatch.setenv("CALIB_DATA_PATH", " ./calib_data ")
+    seen: list[tuple[str, str]] = []
+    recorder = _Recorder(monkeypatch)
+    record_run = recorder._run
+
+    def run(argv: list[str], **kwargs: Any) -> None:
+        seen.append((kwargs["env"]["QDASH_CONFIG_DIR"], kwargs["env"]["CALIB_DATA_PATH"]))
+        record_run(argv, **kwargs)
+
+    monkeypatch.setattr(start_worker.subprocess, "run", run)
+
+    start_worker.main(["--backend-only", "--pool", "lab-pool"])
+
+    expected = (str((tmp_path / "config").resolve()), str((tmp_path / "calib_data").resolve()))
+    assert seen == [expected]
+    assert (os.environ["QDASH_CONFIG_DIR"], os.environ["CALIB_DATA_PATH"]) == expected
+
+
+@pytest.mark.usefixtures("worker_env")
+def test_unset_or_blank_config_and_calib_data_dirs_stay_as_they_are(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("QDASH_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("CALIB_DATA_PATH", "  ")
+    _Recorder(monkeypatch)
+
+    start_worker.main(["--backend-only", "--pool", "lab-pool"])
+
+    assert "QDASH_CONFIG_DIR" not in os.environ
+    assert os.environ["CALIB_DATA_PATH"] == "  "

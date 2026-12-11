@@ -8,9 +8,10 @@ from uuid import uuid4
 
 from starlette.exceptions import HTTPException
 
-from qdash.common.config.paths import CALIB_DATA_BASE
+from qdash.common.config.paths import resolve_calib_data_base
 
-FORUM_IMAGE_DIR = CALIB_DATA_BASE / "forum"
+# Resolved once at import: CALIB_DATA_PATH does not change while the API runs.
+FORUM_IMAGE_DIR = resolve_calib_data_base() / "forum"
 
 ALLOWED_CONTENT_TYPES = {
     "image/png",
