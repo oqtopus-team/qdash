@@ -7,10 +7,10 @@ package alone and QDash's classes satisfy them without importing it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 __all__ = ["ExecutionConfigProtocol", "MuxMappingProtocol", "TaskDescriptorProtocol"]
 
@@ -40,6 +40,22 @@ class MuxMappingProtocol(Protocol):
 
     def qids_of(self, mux_id: int) -> tuple[str, ...]:
         """Member qubits of MUX ``mux_id`` in local slot order."""
+        ...
+
+    def find_mux(self, qid: str | int) -> int | None:
+        """The MUX of qubit ``qid``, or ``None`` when it is standalone or unknown."""
+        ...
+
+    def mux_of(self, qid: str | int) -> int:
+        """The MUX of qubit ``qid``; raises ``MuxMappingError`` for a qubit in no MUX."""
+        ...
+
+    def slot_of(self, qid: str | int) -> int:
+        """The local slot of qubit ``qid`` in its MUX; raises ``MuxMappingError`` for none."""
+        ...
+
+    def check_mux_ids(self, mux_ids: Iterable[Any]) -> list[int]:
+        """Selected MUX IDs as integers; raises ``MuxMappingError`` for an unknown one."""
         ...
 
     def label(self) -> str:

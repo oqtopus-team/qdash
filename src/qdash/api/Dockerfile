@@ -40,6 +40,14 @@ COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 ARG API_UV_EXTRAS="--extra qubex --extra slack"
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package qdash-api --no-dev ${API_UV_EXTRAS}
+# External plugins to add to the image, as space-separated pip requirement specs such as
+# "my-lab-plugin==1.2.0 git+https://github.com/example/qdash-lab.git@v1.0.0". They install as
+# regular wheels into the virtual environment, so they need no source copy below.
+ARG API_EXTRA_PLUGINS=""
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "${API_EXTRA_PLUGINS}" ]; then \
+    uv pip install --python /app/.venv/bin/python ${API_EXTRA_PLUGINS}; \
+    fi
 
 FROM python:3.11-slim-bookworm
 

@@ -7,7 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -24,6 +24,9 @@ from qdash.plugin_sdk import (
     set_figure_role,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 FALLBACK = logging.getLogger("tests.plugin_sdk.fallback")
 
 
@@ -38,6 +41,18 @@ class _EmptyMuxMapping:
 
     def qids_of(self, mux_id: int) -> tuple[str, ...]:
         return ()
+
+    def mux_of(self, qid: str | int) -> int:
+        return int(qid) // 4
+
+    def find_mux(self, qid: str | int) -> int | None:
+        return None
+
+    def slot_of(self, qid: str | int) -> int:
+        return 0
+
+    def check_mux_ids(self, mux_ids: Iterable[Any]) -> list[int]:
+        return [int(mux_id) for mux_id in mux_ids]
 
     def label(self) -> str:
         return "the MUX mapping"

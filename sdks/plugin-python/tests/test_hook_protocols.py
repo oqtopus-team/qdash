@@ -25,7 +25,7 @@ from qdash.plugin_sdk import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,18 @@ class _Mapping:
 
     def qids_of(self, mux_id: int) -> tuple[str, ...]:
         return self.groups.get(mux_id, ())
+
+    def mux_of(self, qid: str | int) -> int:
+        return next(mux_id for mux_id, qids in self.groups.items() if str(qid) in qids)
+
+    def find_mux(self, qid: str | int) -> int | None:
+        return None
+
+    def slot_of(self, qid: str | int) -> int:
+        return 0
+
+    def check_mux_ids(self, mux_ids: Iterable[Any]) -> list[int]:
+        return [int(mux_id) for mux_id in mux_ids]
 
     def label(self) -> str:
         return "the test mapping"

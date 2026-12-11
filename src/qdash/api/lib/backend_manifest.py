@@ -32,6 +32,7 @@ from typing import Final
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.plugins import iter_backend_specs, plugin_origin
 from qdash.plugin_sdk import BackendManifest, check_sdk_api_compatibility
+from qdash.repository.plugin_services import ensure_server_services
 
 __all__ = [
     "BackendManifest",
@@ -68,11 +69,15 @@ def _plugin_manifests(only: str | None = None) -> dict[str, BackendManifest]:
     incompatible manifest of one backend does not break the lookup of another. The plugin
     registry caches the loaded specs, so this does not import plugins again.
 
+    QDash's server services are installed first, since a manifest's callbacks run plugin
+    code that reaches them through ``qdash.plugin_sdk.get_services``.
+
     Raises:
         ValueError: Two plugins publish the manifest of the same backend.
         PluginCompatibilityError: A manifest's ``sdk_api_version`` is incompatible with
             this QDash's ``PLUGIN_SDK_API_VERSION``.
     """
+    ensure_server_services()
     found: dict[str, BackendManifest] = {}
     origins: dict[str, str] = {}
     for spec, backend in iter_backend_specs():
@@ -142,6 +147,7 @@ def get_backend_manifest(backend: str | None = None) -> BackendManifest:
     configuration tree, no YAML write-back, no session-wide ``readout_duration``, and no MUX
     layout rule.
     """
+    ensure_server_services()
     name = get_default_backend() if backend is None or backend == "" else backend
     with _registry_lock:
         registered = _registered.get(name)

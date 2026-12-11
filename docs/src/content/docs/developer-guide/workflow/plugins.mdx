@@ -80,8 +80,33 @@ my-lab = "my_lab.plugin:PLUGIN"
 
 Import everything from `qdash.plugin_sdk`. Do not import `qdash.common`, `qdash.workflow`, or
 any other server module; they are not part of the contract and pull in the server's
-dependencies. NumPy is needed only when the plugin evaluates a sweep run parameter with
-`RunParameterModel.get_value()`.
+dependencies. Every plugin in the QDash workspace, including `qdash-qubex`, follows this rule,
+and `tests/infra/test_plugin_boundary_guardrails.py` enforces it. NumPy is needed only when the
+plugin evaluates a sweep run parameter with `RunParameterModel.get_value()`.
+
+### Use QDash's server services
+
+A plugin that needs QDash's database or deployment settings calls
+`qdash.plugin_sdk.get_services()`, which returns the `QDashServices` the QDash process installed.
+The API installs them at startup, and a worker installs them before it imports a plugin's
+backend adapter or task modules, so the call also works while those modules are imported:
+
+| Member | Returns |
+| --- | --- |
+| `calibration_notes` | A `CalibrationNoteStore` of the per-execution master calibration notes: `latest_master_note`, `create_master_note`, and `merge_master_note` |
+| `chip_size(project_id=..., chip_id=...)` | The chip's number of qubits, or `None` for an unknown chip |
+| `resolve_mux_mapping(project_id=..., chip_id=..., topology_id=...)` | The `MuxMappingProtocol` QDash schedules the chip with: the topology's, then the chip's, then the legacy `qid // 4` layout |
+| `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
+
+Outside QDash, such as in a unit test that calls plugin code directly, `get_services()` raises
+`ServicesUnavailableError` until the test installs its own services with `install_services()`.
+`CONTAINER_CONFIG_DIR` and `resolve_runtime_base_path()` locate a configuration tree in the
+container or, on the host, through an environment variable, as `qdash_qubex.config.paths` does.
+
+A backend whose wiring file uses QDash's MUX row format reads it with `wiring_rows()` and converts
+it with `wiring_rows_to_ir()`, so its resource claims match the ones QDash's schedulers and
+execution locks derive from the same file. `mux_module_resources()`, `mux_box_types()`, and
+`channel_box_type()` expose the per-row rules.
 
 Install the plugin and the SDK into the workflow worker's environment, and the plugin into the
 API's import path. From a QDash checkout:
@@ -208,7 +233,7 @@ protocols; narrowing them to a server class such as `CalibConfig` breaks the ove
 
 | Hook | Argument or result type | Members a plugin may use |
 | --- | --- | --- |
-| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `label()` |
+| `validate_mux_mapping(mapping)`, `MuxLayoutSpec.validator` | `MuxMappingProtocol` | `unbounded`, `source`, `mux_ids`, `standalone_qids`, `qids_of(mux_id)`, `find_mux(qid)`, `mux_of(qid)`, `slot_of(qid)`, `check_mux_ids(mux_ids)`, `label()` |
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` | `username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` | `backend` |
 | `create_params_updater(chip_id)` | `ParamsUpdater \| None` | The writer protocol and its undo records `ParamsApplyRecord`, `ParamsFileUndo`, `ParamsFieldUndo`, and `ParamsRollbackResult` |
@@ -532,6 +557,7 @@ a capability or `None`, and `has_capability` tests for one.
 | `ParameterYamlSyncSpec` | Manual parameter edits also update the chip's `params/` YAML and are published to the config repository; needs `ConfigTreeSpec`. `file_names_resolver` returns the `params/` file names that a set of output parameters maps to; `applier` returns a context manager that writes the parameters into `<tree>/<chip_id>/params/`, holds the file locks while the API commits the database, and restores the files if the commit fails |
 | `MuxLayoutSpec` | `validator` rejects MUX layouts the backend cannot drive, and `requirement` explains the rule |
 | `SessionReadoutSpec` | The session opens with one `readout_duration` for every task in the run |
+| `ReanalysisSpec` | The chip page can re-run a task's analysis on its stored raw figure. Each `TaskReanalyzer` names a task and an `analyze` callable that takes a `ReanalysisRequest` (the qubit, a fresh Plotly figure, the stored run parameters, and the caller's overrides) and returns a `ReanalysisResult` with the marked figure and `ReanalysisOutput` values. It raises `ReanalysisInputError` (HTTP 422 with its message), `ReanalysisQubitError` (HTTP 400), or `ReanalysisParameterError` (HTTP 422 with a generic message). The API asks the default backend first, then the other backends; `qdash-qubex` registers the resonator and qubit spectroscopy analyzers |
 
 The other manifest fields apply to every backend:
 
@@ -542,7 +568,7 @@ The other manifest fields apply to every backend:
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
 | `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |
-| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The backend's own `on_tasks_loaded` hook still routes the tasks in the worker. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
+| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
 The manifest also exposes `config_tree`, `chip_setup`, `seed_import`, `parameter_yaml_sync`,
 `mux_layout`, `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read
@@ -677,6 +703,28 @@ An `ApiRouteSpec` mounts a FastAPI `APIRouter`, or a callable returning one, und
 are left out of the OpenAPI document, so the generated clients do not change with the installed
 plugins. A router that cannot be imported or built is logged and skipped. `GET /api/plugins`
 returns the same report as `list --json`.
+
+### Install the plugin in the images
+
+The API and worker images install the workspace plugins and nothing else. Add an external plugin
+at build time with the `API_EXTRA_PLUGINS` and `WORKFLOW_EXTRA_PLUGINS` build arguments. Each
+takes space-separated pip requirement specs, such as a PyPI name with a version or a Git URL,
+and installs them into the image's virtual environment after the locked dependencies:
+
+```bash
+docker build -f src/qdash/api/Dockerfile -t qdash-api:my-lab \
+  --build-arg API_EXTRA_PLUGINS="my-lab-plugin==1.2.0" .
+docker build -f src/qdash/workflow/Dockerfile -t qdash-workflow:my-lab \
+  --build-arg WORKFLOW_EXTRA_PLUGINS="my-lab-plugin[backend]==1.2.0 git+https://github.com/example/qdash-lab-tasks.git@v1.0.0" .
+```
+
+Install a plugin in both images when it has parts on both sides: the API reads its `PluginSpec`,
+backend manifest, task catalog, and routes, and the worker imports its backend adapter, tasks,
+and hooks. A plugin that only adds worker-side tasks or hooks still needs the API image to list
+it. With Docker Compose, set the same arguments under `build.args` of the `api` and
+`user-flow-worker` services in a `compose.override.yaml`. An empty argument, the default, adds
+nothing. The plugin's `qdash-plugin-sdk` requirement must accept the SDK version the image
+already installs, or the install replaces it.
 
 ### Check the installed plugins
 

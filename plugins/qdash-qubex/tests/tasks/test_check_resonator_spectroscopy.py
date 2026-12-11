@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 import plotly.graph_objs as go
 import pytest
 
-from qdash.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
 from qdash.plugin_sdk import RunResult
+from qdash_qubex.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
 from qdash_qubex.tasks.cw.check_resonator_spectroscopy import (
     CheckResonatorSpectroscopy,
     _guess_sorted_slots_for_partial_mux,

@@ -33,13 +33,18 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from typing_extensions import TypeIs, override
 
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
-from qdash.common.wiring_resources import mux_module_resources
+from qdash.plugin_sdk import (
+    channel_module_id,
+    mux_box_types,
+    mux_module_resources,
+    wiring_rows,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -49,10 +54,7 @@ QubitRounds = tuple[tuple[str, ...], ...]
 PairRounds = tuple[tuple[tuple[str, str], ...], ...]
 
 _QID = re.compile(r"^(?:0|[1-9]\d*)$")
-_CHANNEL = re.compile(r"^([A-Za-z0-9]+)(?:-\d+)?$")
 
-BOX_A = "A"
-BOX_B = "B"
 BOX_MIXED = "MIXED"
 
 MANUAL_TARGET_OVERRIDE_REASON = (
@@ -329,48 +331,7 @@ def load_wiring_entries(path: Path, chip_id: str) -> list[dict[str, Any]]:
     """
     if not path.exists():
         raise FileNotFoundError(f"Wiring config not found: {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Wiring config {path} is not a mapping")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
-    groups = [data[chip_id]] if chip_id in data else list(data.values())
-    entries: list[dict[str, Any]] = []
-    for group in groups:
-        if not isinstance(group, list):
-            raise ValueError(f"Wiring config {path} has a group that is not a list")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
-        for entry in group:
-            if not isinstance(entry, dict) or type(entry.get("mux")) is not int:
-                raise ValueError(f"Wiring config {path} has an entry without an integer mux")
-            entries.append(entry)
-    return entries
-
-
-def channel_module_id(channel: str) -> str | None:
-    """``R21B-5`` -> ``R21B``; ``None`` when the ID is not in that form."""
-    match = _CHANNEL.match(channel)
-    return cast("str", match.group(1)) if match else None
-
-
-def channel_box_type(channel: str) -> str | None:
-    """``A`` or ``B`` from the last character of the module ID, else ``None``."""
-    module_id = channel_module_id(channel)
-    if module_id is None:
-        return None
-    if module_id.endswith("A"):
-        return BOX_A
-    if module_id.endswith("B"):
-        return BOX_B
-    return None
-
-
-def mux_box_types(entry: Mapping[str, Any]) -> set[str]:
-    """Box types of every recognized ``ctrl``, ``read_out``, ``read_in`` and ``pump`` channel."""
-    channels: list[Any] = list(entry.get("ctrl") or [])
-    channels.extend(entry.get(key) for key in ("read_out", "read_in", "pump"))
-    return {
-        box
-        for channel in channels
-        if isinstance(channel, str) and (box := channel_box_type(channel)) is not None
-    }
+    return wiring_rows(yaml.safe_load(path.read_text(encoding="utf-8")), chip_id, source=str(path))
 
 
 def mux_box_class(entry: Mapping[str, Any]) -> str:

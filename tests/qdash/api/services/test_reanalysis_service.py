@@ -1,4 +1,8 @@
-"""Tests for ReanalysisService: figure selection, seed outputs, and PNG previews."""
+"""Tests for ReanalysisService: figure selection, seed outputs, and PNG previews.
+
+The service dispatches to the analyzers the installed ``qubex`` plugin registers, so the
+analysis tests patch the plugin's reanalysis modules.
+"""
 
 from __future__ import annotations
 
@@ -16,11 +20,6 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import (
-    compute_coarse_control_amplitude,
-    guess_sorted_slots_for_partial_mux,
-)
-from qdash.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
 from qdash.api.lib.errors import OperationFailedError
 from qdash.api.schemas import reanalysis as reanalysis_schema
 from qdash.api.schemas.reanalysis import (
@@ -31,10 +30,23 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResonatorSpectroscopyRequest,
     ReanalyzeResponse,
 )
-from qdash.api.services.reanalysis import inline_figure, resonator_assignment
-from qdash.api.services.reanalysis import service as module
 from qdash.api.services.reanalysis.service import ReanalysisService
-from qdash.plugin_sdk import set_figure_role
+from qdash.plugin_sdk import (
+    ReanalysisInputError,
+    ReanalysisOutput,
+    ReanalysisParameterError,
+    ReanalysisQubitError,
+    ReanalysisRequest,
+    ReanalysisResult,
+    set_figure_role,
+)
+from qdash_qubex.analysis.spectroscopy import (
+    compute_coarse_control_amplitude,
+    guess_sorted_slots_for_partial_mux,
+)
+from qdash_qubex.analysis.spectroscopy.estimate_resonator_frequency import Peak, Resonance
+from qdash_qubex.reanalysis import grid, resonator_assignment, stored_params
+from qdash_qubex.reanalysis import spectroscopy as module
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -514,13 +526,13 @@ def test_resonator_reanalysis_of_inline_figure_uses_analysis_defaults(
     service = _resonator_service(monkeypatch, tmp_path)
     monkeypatch.setattr(service, "_load_source_doc", _no_stored_lookup)
     configs: list[Any] = []
-    original = module.ReanalysisService._build_resonator_config
+    original = stored_params.build_resonator_config
 
-    def record_config(params: Any, stored: dict[str, Any]) -> Any:
-        configs.append(stored)
-        return original(params, stored)
+    def record_config(request: Any) -> Any:
+        configs.append(dict(request.run_parameters))
+        return original(request)
 
-    monkeypatch.setattr(ReanalysisService, "_build_resonator_config", staticmethod(record_config))
+    monkeypatch.setattr(stored_params, "build_resonator_config", record_config)
 
     response = service.reanalyze_resonator_spectroscopy(
         project_id="p",
@@ -1038,7 +1050,7 @@ def test_qubit_frequency_window_on_an_inline_figure(descending: bool) -> None:
 def test_frequency_window_keeps_edges_despite_float_rounding() -> None:
     fig = go.Figure(go.Heatmap(x=[7.0, 7.1, 7.2, 7.3], y=[-20.0, -10.0], z=[[0.0] * 4] * 2))
 
-    windowed = inline_figure.apply_frequency_window(fig, 0.1 + 7.0, 7.2)
+    windowed = grid.apply_frequency_window(fig, 0.1 + 7.0, 7.2)
 
     assert list(windowed.data[0].x) == [7.1, 7.2]
 
@@ -1047,7 +1059,7 @@ def test_frequency_window_resets_a_fixed_x_range() -> None:
     fig = go.Figure(go.Heatmap(x=[7.0, 7.1, 7.2, 7.3], y=[-20.0, -10.0], z=[[0.0] * 4] * 2))
     fig.update_xaxes(range=[7.0, 7.3])
 
-    windowed = inline_figure.apply_frequency_window(fig, 7.1, None)
+    windowed = grid.apply_frequency_window(fig, 7.1, None)
 
     assert list(windowed.layout.xaxis.range) == [7.1, 7.3]
     # The source figure is left as it was.
@@ -1404,3 +1416,81 @@ def test_frequency_window_that_trims_nothing_keeps_the_partial_mux_guess(
         assert _outputs(windowed) == _outputs(whole), qid
         assert _labels(windowed) == _labels(whole), qid
     assert set(modes) == {"right-edge-missing-cluster-left"}
+
+
+# ── Analyzer dispatch ───────────────────────────────────────────────────────
+
+
+def test_installed_qubex_plugin_analyzes_both_spectroscopy_tasks() -> None:
+    from qdash.api.services.reanalysis.service import find_analyzer
+
+    assert find_analyzer("CheckResonatorSpectroscopy") is not None
+    assert find_analyzer("CheckQubitSpectroscopy") is not None
+    assert find_analyzer("CheckRabi") is None
+
+
+def _service_with_analyzer(monkeypatch: pytest.MonkeyPatch, analyzer: Any) -> ReanalysisService:
+    service = ReanalysisService()
+    monkeypatch.setattr(service, "_load_source_doc", _no_stored_lookup)
+    monkeypatch.setattr(ReanalysisService, "_find_analyzer", staticmethod(lambda _name: analyzer))
+    return service
+
+
+def _reanalyze_inline_qubit(service: ReanalysisService, qid: str = "1") -> ReanalyzeResponse:
+    return service.reanalyze_qubit_spectroscopy(
+        project_id="p",
+        chip_id="chip",
+        qid=qid,
+        params=ReanalyzeQubitSpectroscopyParams(top_power=-10.0),
+        figure=_figure_json(_raw_figure()),
+    )
+
+
+def test_reanalysis_without_an_analyzer_is_a_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    service = _service_with_analyzer(monkeypatch, None)
+
+    with pytest.raises(HTTPException) as excinfo:
+        _reanalyze_inline_qubit(service)
+
+    assert excinfo.value.status_code == 404
+    assert "CheckQubitSpectroscopy" in str(excinfo.value.detail)
+
+
+def test_reanalysis_passes_the_request_to_the_analyzer(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[ReanalysisRequest] = []
+
+    def analyzer(request: ReanalysisRequest) -> ReanalysisResult:
+        seen.append(request)
+        return ReanalysisResult(
+            figure=request.figure, outputs=(ReanalysisOutput("qubit_frequency", 7.0, "GHz"),)
+        )
+
+    response = _reanalyze_inline_qubit(_service_with_analyzer(monkeypatch, analyzer), qid="5")
+
+    assert seen[0].qid == "5"
+    assert seen[0].source_task_id is None
+    assert seen[0].run_parameters == {}
+    assert seen[0].overrides["top_power"] == -10.0
+    assert _outputs(response) == {"qubit_frequency": (7.0, "GHz")}
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "detail"),
+    [
+        (ReanalysisQubitError("qid 'x' is not a valid integer qubit id."), 400, "qid 'x'"),
+        (ReanalysisInputError("Frequency window leaves too few points."), 422, "Frequency window"),
+        (ReanalysisParameterError("/srv/secret"), 422, "Invalid analysis configuration"),
+    ],
+)
+def test_analyzer_errors_map_to_http_errors(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, status: int, detail: str
+) -> None:
+    def analyzer(_request: ReanalysisRequest) -> ReanalysisResult:
+        raise error
+
+    with pytest.raises(HTTPException) as excinfo:
+        _reanalyze_inline_qubit(_service_with_analyzer(monkeypatch, analyzer))
+
+    assert excinfo.value.status_code == status
+    assert detail in str(excinfo.value.detail)
+    assert "/srv/secret" not in str(excinfo.value.detail)

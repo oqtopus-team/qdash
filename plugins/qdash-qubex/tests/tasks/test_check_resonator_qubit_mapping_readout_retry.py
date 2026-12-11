@@ -14,7 +14,7 @@ from test_check_resonator_qubit_mapping import (
 )
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import MultiPowerMappingResult, QubitMappingOutcome
+from qdash_qubex.analysis.spectroscopy import MultiPowerMappingResult, QubitMappingOutcome
 from qdash_qubex.tasks.cw._mapping import readout_retry as mapping_readout_retry
 from qdash_qubex.tasks.cw._mapping import results as mapping_results
 

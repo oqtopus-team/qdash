@@ -40,8 +40,8 @@ the engine.
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`
   `BackendSpec`; `qubex` and `qubex_emulator` come from their workspace plugins. A backend that borrows
-  another backend's tasks does it in an `on_tasks_loaded(backend)` hook of its own task module,
-  never in `calibtasks/loader.py`.
+  another backend's tasks sets `inherits_tasks_from` on its manifest, and the loader routes them
+  without naming either backend; never name a backend in `calibtasks/loader.py`.
 
 ## Tests
 

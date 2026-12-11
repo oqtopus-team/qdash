@@ -25,7 +25,12 @@ from qdash.plugin_sdk import (
     BaseBackend,
     ExecutionConfigProtocol,
     PluginSpec,
+    ServicesUnavailableError,
+    clear_services,
+    get_services,
+    install_services,
 )
+from qdash.repository.plugin_services import ServerServices
 from qdash.workflow import backends as backend_pkg
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.factory import create_backend, create_backend_for_execution
@@ -703,6 +708,45 @@ def test_plugin_adapter_module_is_imported_only_when_selected(
 
         assert registry.backend_class("lazy").__name__ == "LazyBackend"
         assert module in sys.modules
+    finally:
+        sys.modules.pop(module, None)
+
+
+@pytest.fixture
+def no_services() -> Iterator[None]:
+    """Start a test with no server services installed, as a fresh process does."""
+    try:
+        previous = get_services()
+    except ServicesUnavailableError:
+        previous = None
+    clear_services()
+    yield
+    if previous is None:
+        clear_services()
+    else:
+        install_services(previous)
+
+
+@pytest.mark.usefixtures("no_services")
+def test_backend_class_installs_server_services_before_importing_the_adapter(
+    install_plugins: InstallPlugins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = f"qdash_services_plugin_backend_{uuid.uuid4().hex}"
+    plugin_dir = tmp_path / "plugins"
+    plugin_dir.mkdir()
+    (plugin_dir / f"{module}.py").write_text(
+        "from qdash.plugin_sdk import get_services\n"
+        "from qdash_qubex_emulator.backend import QubexEmulatorBackend\n\n"
+        "SERVICES = get_services()\n\n\n"
+        "class ServicesBackend(QubexEmulatorBackend):\n    pass\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(plugin_dir))
+    install_plugins(("my-lab", {"needs_services": f"{module}:ServicesBackend"}))
+
+    try:
+        assert registry.backend_class("needs_services").__name__ == "ServicesBackend"
+        assert isinstance(sys.modules[module].SERVICES, ServerServices)
     finally:
         sys.modules.pop(module, None)
 

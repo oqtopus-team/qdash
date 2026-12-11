@@ -11,6 +11,7 @@ from qdash.common.config.paths import (
     SERVICE_DIR,
     TEMPLATES_DIR,
 )
+from qdash.plugin_sdk import resolve_runtime_base_path
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
 
@@ -28,30 +29,6 @@ def _first_existing_env_path(*names: str) -> Path | None:
         if env_value is not None and env_value.exists():
             return env_value
     return None
-
-
-def resolve_runtime_base_path(
-    *,
-    env_name: str | tuple[str, ...] | None,
-    container_path: Path,
-    repo_local_path: Path | None = None,
-) -> Path:
-    """Resolve a base path with explicit env, container, then repo-local fallback.
-
-    The first environment variable that names an existing path wins, then
-    ``container_path`` when it exists, then ``repo_local_path`` resolved against the
-    current directory. Without either fallback, ``container_path`` is returned.
-    """
-    if env_name is not None and len(env_name) > 0:
-        env_names = (env_name,) if isinstance(env_name, str) else env_name
-        env_value = _first_existing_env_path(*env_names)
-        if env_value is not None:
-            return env_value
-    if container_path.exists():
-        return container_path
-    if repo_local_path is not None:
-        return repo_local_path.resolve()
-    return container_path
 
 
 def resolve_custom_calibtasks_path() -> Path | None:

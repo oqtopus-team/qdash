@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-from qdash.analysis.spectroscopy import (
+from qdash.plugin_sdk import run_logger
+from qdash_qubex.analysis.spectroscopy import (
     MultiPowerMappingResult,
     ResonatorCandidate,
     ResonatorQubitMappingResult,
     solve_resonator_qubit_mapping_multi_power,
 )
-from qdash.plugin_sdk import run_logger
 from qdash_qubex.tasks._multiplexed.sweep import multiplexed_qubit_spectroscopy
 from qdash_qubex.tasks._runtime.quel3_workarounds import quel3_sweep_port_workaround
 from qdash_qubex.tasks.cw._mapping.candidates import (

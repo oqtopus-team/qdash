@@ -12,7 +12,7 @@ import logging
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.manual_rounds import channel_box_type, channel_module_id
+from qdash.plugin_sdk import channel_box_type, channel_module_id
 from qdash.workflow.engine.scheduler.one_qubit_types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ def channel_physical_module(channel: str) -> str | None:
 
     ``R21B-5`` -> ``R21B``. Other forms fall back to the token before the first
     ``:`` (``<box ID>:<port>``), else before the first ``-``, as
-    :func:`qdash.common.wiring_resources.mux_module_resources` does; a channel
+    :func:`qdash.plugin_sdk.mux_module_resources` does; a channel
     without either separator is its own module. Whitespace around the module
     token is dropped, so ``"box :2"`` and ``"box:1"`` name the same module.
     """

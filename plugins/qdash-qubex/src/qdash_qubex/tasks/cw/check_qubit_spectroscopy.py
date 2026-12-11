@@ -7,11 +7,6 @@ import numpy as np
 from qubex.experiment.experiment_constants import DEFAULT_SHOTS
 from typing_extensions import override
 
-from qdash.analysis.spectroscopy import (
-    EstimateQubitFrequencyConfig,
-    compute_coarse_control_amplitude,
-    mark_coarse_control_amplitude,
-)
 from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
@@ -26,6 +21,11 @@ from qdash.plugin_sdk import (
     outputs,
     run_logger,
     set_figure_role,
+)
+from qdash_qubex.analysis.spectroscopy import (
+    EstimateQubitFrequencyConfig,
+    compute_coarse_control_amplitude,
+    mark_coarse_control_amplitude,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks import params

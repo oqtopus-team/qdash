@@ -23,6 +23,7 @@ from qdash_qubex.config.mux_mapping import qubex_mux_mapping_errors
 from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_yaml_file_names
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
+from qdash_qubex.reanalysis import REANALYSIS
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -82,6 +83,7 @@ MANIFEST: Final = BackendManifest(
             ),
         ),
         SessionReadoutSpec(),
+        REANALYSIS,
     ),
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )

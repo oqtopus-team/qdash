@@ -29,15 +29,15 @@ the plugin SDK and the manifest, and its `PluginSpec` contributes one backend:
 | --- | --- | --- |
 | `manifest` | `qdash_qubex_emulator.manifest.MANIFEST` | The backend manifest the API reads: the Qubex configuration tree, without parameter YAML sync |
 | `adapter` | `qdash_qubex_emulator.backend:QubexEmulatorBackend` | The `qubex_emulator` backend of the worker |
-| `task_modules` | `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp`, and the routing of the configured `qubex` tasks |
+| `task_modules` | `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp` |
 
 ## Tasks
 
 The backend implements one task itself, `QubexEmulatorBringUp`, which writes the simulator's qubit
 and readout parameters to calibration storage in place of a hardware bring-up. Every other task it
 offers is a `qubex` task: the `qubex_emulator` section of `config/app/plugins.yaml` lists them, and
-`qdash_qubex_emulator.tasks.on_tasks_loaded`, which the QDash task loader calls after it has loaded
-the backend's task sources, loads the `qubex` tasks and routes each listed name to its `qubex`
+the manifest sets `inherits_tasks_from="qubex"`. After the QDash task loader has loaded the
+backend's task sources, it loads the `qubex` tasks and routes each listed name to its `qubex`
 class. A custom task of the `qubex_emulator` backend with the same name keeps its own class.
 
 ## Migrate from the `fake` backend
@@ -63,7 +63,7 @@ Results recorded under the `fake` backend keep that backend name.
 | `qdash_qubex_emulator.manifest` | `MANIFEST`, the backend manifest | `qdash_qubex.config` and `qdash.plugin_sdk` only |
 | `qdash_qubex_emulator.device` | The 16-qubit, 4-MUX virtual device shared by the simulator and the API's chip setup preset | Nothing outside the standard library |
 | `qdash_qubex_emulator.backend` | `QubexEmulatorBackend` (`adapter.py`), validation faults (`faults.py`), and the simulator (`simulator/`) | `qdash_qubex`, and `qubex` when a session connects |
-| `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp`, `registry.py`, and the `on_tasks_loaded` hook | The QDash workflow |
+| `qdash_qubex_emulator.tasks` | `QubexEmulatorBringUp` and `registry.py` | `qdash_qubex` and `qdash.plugin_sdk` |
 | `qdash_qubex_emulator/templates/` | The `qubex_emulator_calibration` flow template and its `templates.json` index, which the manifest's `flow_templates_dir_resolver` lists in the API and the user's saved flows copy | The QDash workflow, when a saved flow runs |
 
 The API imports the first two modules. `tests/test_emulator_api_layer_isolation.py` imports them in a fresh

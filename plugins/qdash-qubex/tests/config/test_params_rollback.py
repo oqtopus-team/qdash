@@ -18,7 +18,7 @@ ORIGINAL = "# preserve me\ndata:\n  Q04: 4.0 # measured\n  Q05: null\n"
 @pytest.fixture(autouse=True)
 def _mapping(monkeypatch):
     monkeypatch.setattr(
-        "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+        "qdash_qubex.config.params_updater._workflow_settings",
         lambda: {
             "params_updater": {
                 "parameter_file_map": {

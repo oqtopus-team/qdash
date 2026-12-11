@@ -118,9 +118,9 @@ of a backend, it calls `ensure_backend_tasks_loaded(backend)` in `calibtasks/loa
 process. For `qubex`, that imports `qdash_qubex.tasks`, the Qubex tasks of the
 [`qdash-qubex` plugin](#the-qubex-plugin), and then calls `load_custom_tasks` in
 `calibtasks/extensions.py` for the `qubex` directories. For `qubex_emulator`, it imports
-`qdash_qubex_emulator.tasks`, loads the `qubex_emulator` directories, and then calls that
-package's `on_tasks_loaded` hook, which loads `qubex` the same way and routes the emulator's
-borrowed tasks to the current `qubex` classes. Any other backend loads only its own sources, so a
+`qdash_qubex_emulator.tasks`, loads the `qubex_emulator` directories, and then, because the
+emulator's manifest sets `inherits_tasks_from="qubex"`, loads `qubex` the same way and routes the
+emulator's borrowed tasks to the current `qubex` classes. Any other backend loads only its own sources, so a
 process that runs a custom backend never imports `qubex`. The loader follows these rules:
 
 - Directories load in the listed order, and the modules of a backend directory in relative path
@@ -181,12 +181,14 @@ task of the same backend and name from an earlier one:
    Task specs for other backends are not loaded.
 4. The backend's `CALIB_TASKS_EXTRA_PATHS` directories, so a site's local task always wins.
 
-After every source has loaded, the loader calls `on_tasks_loaded(backend)` on each of the
-backend's own task modules that defines it, in declaration order. A backend that borrows another
-backend's tasks does it there: the `qubex_emulator` hook loads `qubex` through the same function,
-which does nothing when `qubex` is already loaded, and routes the configured `qubex` tasks to
-`qubex_emulator`. The registry is therefore the same whichever backend loads first, and a local
-`qubex` task wins in both. `TASK_LOAD_LOCK` is re-entrant, so a hook may load another backend. After
+After every source has loaded, a backend whose manifest sets `inherits_tasks_from` borrows the
+lender's tasks through `inherit_backend_tasks`: it loads the lender through the same function,
+which does nothing when the lender is already loaded, and routes each task `plugins.yaml` lists for
+the backend that the backend does not define itself to the lender's class. `qubex_emulator`
+borrows the `qubex` tasks this way. The registry is therefore the same whichever backend loads
+first, and a local `qubex` task wins in both. The loader then calls `on_tasks_loaded(backend)` on
+each of the backend's own task modules that defines it, in declaration order. `TASK_LOAD_LOCK` is
+re-entrant, so a hook may load another backend. After
 importing each module, the loader registers again the task
 classes defined in that module and its loaded submodules, so the declared order holds even when an
 earlier module imports a later one. Within a package, the package's own classes register after
@@ -345,8 +347,9 @@ It registers the backend manifest, the backend, and the tasks through the `Plugi
 `qdash.plugins` entry point names, `qdash_qubex.plugin:PLUGIN`, like any other plugin, so QDash
 core holds no hardcoded `qubex` entry. `qdash_qubex.plugin` imports only the plugin SDK and the
 manifest. `qdash-api` installs the base package, which holds `qdash_qubex.manifest`,
-the `qubex-config` tree rules in `qdash_qubex.config`, and `qdash_qubex.units`; these never import
-`qubex`, Prefect, `qdash.api`, or `qdash.workflow`. The `qubex` extra of `qdash-workflow` installs
+the `qubex-config` tree rules in `qdash_qubex.config`, `qdash_qubex.units`, and the spectroscopy
+reanalysis in `qdash_qubex.reanalysis`; these never import `qubex`, Prefect, `qdash.api`, or
+`qdash.workflow`. Like every plugin, `qdash-qubex` imports QDash only through `qdash.plugin_sdk`. The `qubex` extra of `qdash-workflow` installs
 `qdash-qubex[backend]`, which adds the `qubex` library behind `qdash_qubex.backend` and
 `qdash_qubex.tasks`. Without the `qubex` library, constructing `QubexBackend` raises an
 `ImportError` that asks whether `qubex` is installed and names the `backend` extra.

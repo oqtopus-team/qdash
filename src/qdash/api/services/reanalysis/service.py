@@ -1,61 +1,53 @@
-"""Service that re-runs spectroscopy analysis on previously stored task results.
+"""Service that re-runs a task's analysis on a previously stored or uploaded raw figure.
 
-This is the preview-only first slice: load the original (raw) Plotly figure
-that the workflow saved, re-run the resonator/qubit frequency estimator with new
-parameters, and return the marked figure plus the same seed outputs the workflow
-task would publish. Optionally the marked figure is also rendered to PNG for
+This is the preview-only first slice: load the original (raw) Plotly figure that the
+workflow saved, or validate one the caller sends, and hand it to the analyzer the backend
+plugin registers for the task through a ``ReanalysisSpec`` capability. The analyzer re-runs
+the task's analysis with new parameters and returns the marked figure plus the seed outputs
+the workflow task would publish. Optionally the marked figure is also rendered to PNG for
 image-based evaluation. The DB is not mutated.
 
-The figure loading, inline-figure validation, and stored-parameter helpers live in this
-package's modules. ``ReanalysisService`` reaches the loaders and config builders through
-static hooks, so a test can replace one on the class.
+QDash itself ships no analysis: the ``qubex`` plugin, for example, registers the resonator
+and qubit spectroscopy analyzers. ``ReanalysisService`` reaches the loaders and the analyzer
+lookup through static hooks, so a test can replace one on the class.
 """
 
 from __future__ import annotations
 
 import base64
 import logging
-import math
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from qdash.analysis.spectroscopy import (
-    compute_coarse_control_amplitude,
-    create_bare_shift_boundary_estimator,
-    create_marked_figure,
-    estimate_and_mark_qubit_figure,
-    estimate_resonator_frequency_from_figure,
-    mark_coarse_control_amplitude,
-    remove_known_false_spikes_from_figure,
-)
+from qdash.api.lib.backend_manifest import get_backend_manifest, list_registered_backend_manifests
 from qdash.api.schemas.reanalysis import (
     ReanalyzeOutputParameter,
     ReanalyzeQubitSpectroscopyParams,
     ReanalyzeResonatorSpectroscopyParams,
     ReanalyzeResponse,
 )
-from qdash.api.services.reanalysis import (
-    inline_figure,
-    resonator_assignment,
-    source_loader,
-    stored_params,
-)
+from qdash.api.services.reanalysis import inline_figure, source_loader
 from qdash.api.services.reanalysis.source_loader import ReanalysisSource
-from qdash.common.units import convert_unit
-from qdash.plugin_sdk import Unit
+from qdash.plugin_sdk import (
+    ReanalysisInputError,
+    ReanalysisParameterError,
+    ReanalysisQubitError,
+    ReanalysisRequest,
+    ReanalysisResult,
+    ReanalysisSpec,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
     import plotly.graph_objs as go
+    from pydantic import BaseModel
 
-    from qdash.analysis.spectroscopy import (
-        EstimateQubitFrequencyConfig,
-        EstimateResonatorFrequencyConfig,
-    )
     from qdash.repository.task_result_history import TaskResultHistoryRecord
+
+    Analyzer = Callable[[ReanalysisRequest], ReanalysisResult]
 
 logger = logging.getLogger(__name__)
 
@@ -77,16 +69,23 @@ def _invalid_parameters(task_name: str, cause: Exception) -> HTTPException:
 
 @contextmanager
 def _analysis_errors(source: ReanalysisSource) -> Generator[None, None, None]:
-    """Report an analysis that cannot run on an inline figure as HTTP 422.
+    """Map an analyzer's errors to HTTP errors.
 
-    The estimators raise ``ValueError`` and similar on degenerate grids. For a
-    caller's figure that is a bad request; the cause is logged, not returned.
-    Errors on stored results keep propagating as before.
+    The analyzer's input errors carry a message for the caller. Estimators raise
+    ``ValueError`` and similar on degenerate grids: for a caller's figure that is a bad
+    request whose cause is logged, not returned, and errors on stored results keep
+    propagating as before.
     """
     try:
         yield
     except HTTPException:
         raise
+    except ReanalysisParameterError as exc:
+        raise _invalid_parameters(source.task_name, exc) from exc
+    except ReanalysisQubitError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ReanalysisInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (ValueError, IndexError, ZeroDivisionError) as exc:
         if source.task_id is not None:
             raise
@@ -98,6 +97,25 @@ def _analysis_errors(source: ReanalysisSource) -> Generator[None, None, None]:
                 "for example because it has too few points or no usable signal."
             ),
         ) from exc
+
+
+def find_analyzer(task_name: str) -> Analyzer | None:
+    """The analyzer a backend plugin registers for ``task_name``'s results.
+
+    The deployment's default backend is asked first, then every other known backend in
+    name order. ``None`` means no installed backend re-analyzes the task.
+    """
+    default = get_backend_manifest()
+    manifests = [
+        default,
+        *(m for name, m in list_registered_backend_manifests().items() if name != default.name),
+    ]
+    for manifest in manifests:
+        spec = manifest.get_capability(ReanalysisSpec)
+        analyzer = spec.analyzer_for(task_name) if spec is not None else None
+        if analyzer is not None:
+            return analyzer
+    return None
 
 
 class ReanalysisService:
@@ -128,104 +146,7 @@ class ReanalysisService:
             source_task_id=source_task_id,
             figure=figure,
         )
-        with _analysis_errors(source):
-            return self._analyze_resonator(source, qid, params, include_image=include_image)
-
-    def _analyze_resonator(
-        self,
-        source: ReanalysisSource,
-        qid: str,
-        params: ReanalyzeResonatorSpectroscopyParams,
-        *,
-        include_image: bool,
-    ) -> ReanalyzeResponse:
-        run_parameters = source.run_parameters
-        try:
-            config = self._build_resonator_config(params, run_parameters)
-        except ValueError as exc:
-            raise _invalid_parameters(source.task_name, exc) from exc
-
-        denoised_fig = remove_known_false_spikes_from_figure(source.raw_figure)
-        # Partial-MUX slot guessing compares the resonances with the measured sweep's
-        # bounds, so it keeps the whole sweep's frequencies when a window is cut.
-        scan_xs = list(denoised_fig.data[0].x)
-        # The spike ranges depend on the whole sweep's band, so the window is cut afterwards.
-        analysis_fig = inline_figure.apply_frequency_window(
-            denoised_fig, params.frequency_min, params.frequency_max
-        )
-        window_trims_sweep = len(analysis_fig.data[0].x) < len(scan_xs)
-
-        # Older results stored analysis settings as run parameters. Newer results use
-        # the task's internal analysis default when no explicit reanalysis override exists.
-        estimator_type = params.bare_shift_estimator_type or stored_params.stored_value(
-            run_parameters, "bare_shift_estimator_type", default="high_frequency_strength"
-        )
-        if estimator_type and estimator_type != "config":
-            strength_limit = params.bare_shift_strength_limit
-            if strength_limit is None:
-                stored_limit = stored_params.stored_value(
-                    run_parameters, "bare_shift_strength_limit", default=4.0
-                )
-                strength_limit = float(stored_limit) if stored_limit is not None else 4.0
-            estimator = create_bare_shift_boundary_estimator(
-                type=estimator_type, args={"strength_limit": strength_limit}
-            )
-            trace = analysis_fig.data[0]
-            boundary = estimator.estimate_bare_shift_boundary(
-                list(trace.x), list(trace.y), list(trace.z)
-            )
-            config = config.with_boundary(boundary)
-
-        resonances, rejected, frequencies = estimate_resonator_frequency_from_figure(
-            analysis_fig, config
-        )
-
-        trace = analysis_fig.data[0]
-        local_boundaries, optimal_powers = resonator_assignment.estimate_resonator_powers(
-            qid, list(trace.y), list(trace.z), config, resonances, rejected
-        )
-        # Boundaries cover the selected resonances followed by the rejected ones;
-        # optimal powers cover the selected ones, which come first.
-        marked_fig = create_marked_figure(
-            analysis_fig,
-            resonances,
-            rejected_resonances=rejected,
-            local_boundaries=local_boundaries,
-            optimal_powers=optimal_powers,
-        )
-
-        assignment_order = self._pick_resonator_assignment_order(params, run_parameters)
-        resonance_index = resonator_assignment.resonance_index_for_qid(
-            qid,
-            scan_xs,
-            frequencies,
-            assignment_order=assignment_order,
-            marked_fig=marked_fig,
-            guess_partial_mux=not window_trims_sweep,
-        )
-        readout_frequency = (
-            float(frequencies[resonance_index]) if resonance_index is not None else 0.0
-        )
-        outputs = [
-            ReanalyzeOutputParameter(name="readout_frequency", value=readout_frequency, unit="GHz")
-        ]
-        if (
-            resonance_index is not None
-            and optimal_powers is not None
-            and resonance_index < len(optimal_powers)
-        ):
-            optimal_power = float(optimal_powers[resonance_index])
-            outputs.append(
-                ReanalyzeOutputParameter(name="optimal_power", value=optimal_power, unit="dB")
-            )
-            outputs.append(
-                ReanalyzeOutputParameter(
-                    name="readout_amplitude",
-                    value=float(10 ** (optimal_power / 20)),
-                    unit="a.u.",
-                )
-            )
-        return self._build_response(source, qid, marked_fig, outputs, include_image=include_image)
+        return self._analyze(source, qid, params, include_image=include_image)
 
     def reanalyze_qubit_spectroscopy(
         self,
@@ -254,65 +175,38 @@ class ReanalysisService:
             source_task_id=source_task_id,
             figure=figure,
         )
-        with _analysis_errors(source):
-            return self._analyze_qubit(source, qid, params, include_image=include_image)
+        return self._analyze(source, qid, params, include_image=include_image)
 
-    def _analyze_qubit(
+    def _analyze(
         self,
         source: ReanalysisSource,
         qid: str,
-        params: ReanalyzeQubitSpectroscopyParams,
+        params: BaseModel,
         *,
         include_image: bool,
     ) -> ReanalyzeResponse:
-        try:
-            config = self._build_qubit_config(params, source.run_parameters)
-        except ValueError as exc:
-            raise _invalid_parameters(source.task_name, exc) from exc
-
-        analysis_fig = inline_figure.apply_frequency_window(
-            source.raw_figure, params.frequency_min, params.frequency_max
-        )
-        analysis_fig = inline_figure.drop_rows_from_top_power(analysis_fig, config.top_power)
-        marked_fig, freq_result = estimate_and_mark_qubit_figure(
-            analysis_fig, config, retry_with_trim=bool(params.retry_with_trim)
-        )
-
-        outputs: list[ReanalyzeOutputParameter] = []
-        if freq_result.f01 is not None:
-            f01_frequency = float(freq_result.f01.frequency)
-            repr_db = float(freq_result.f01.repr_db)
-            coarse_control_amplitude, marker_db = compute_coarse_control_amplitude(repr_db)
-            mark_coarse_control_amplitude(marked_fig, coarse_control_amplitude, marker_db)
-            outputs.extend(
-                [
-                    ReanalyzeOutputParameter(
-                        name="qubit_frequency", value=f01_frequency, unit="GHz"
-                    ),
-                    ReanalyzeOutputParameter(
-                        name="coarse_qubit_frequency", value=f01_frequency, unit="GHz"
-                    ),
-                    ReanalyzeOutputParameter(
-                        name="coarse_control_amplitude",
-                        value=float(coarse_control_amplitude),
-                        unit="a.u.",
-                    ),
-                    ReanalyzeOutputParameter(name="f01_repr_db", value=repr_db, unit="dB"),
-                    ReanalyzeOutputParameter(
-                        name="f01_quality_level",
-                        value=float(freq_result.f01.quality_level),
-                        unit="a.u.",
-                    ),
-                ]
+        analyzer = self._find_analyzer(source.task_name)
+        if analyzer is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No installed backend plugin re-analyzes {source.task_name} results.",
             )
-        alpha_ghz = freq_result.anharmonicity
-        if alpha_ghz is not None and math.isfinite(alpha_ghz):
-            alpha_mhz = convert_unit(float(alpha_ghz), Unit.GHz, Unit.MHz)
-            outputs.append(
-                ReanalyzeOutputParameter(name="qubit_anharmonicity", value=alpha_mhz, unit="MHz")
-            )
-
-        return self._build_response(source, qid, marked_fig, outputs, include_image=include_image)
+        request = ReanalysisRequest(
+            qid=qid,
+            figure=source.raw_figure,
+            run_parameters=source.run_parameters,
+            overrides=params.model_dump(),
+            source_task_id=source.task_id,
+        )
+        with _analysis_errors(source):
+            result = analyzer(request)
+        outputs = [
+            ReanalyzeOutputParameter(name=output.name, value=output.value, unit=output.unit)
+            for output in result.outputs
+        ]
+        return self._build_response(
+            source, qid, result.figure, outputs, include_image=include_image
+        )
 
     def _resolve_source(
         self,
@@ -425,19 +319,5 @@ class ReanalysisService:
         return source_loader.render_png(fig)
 
     @staticmethod
-    def _build_resonator_config(
-        params: ReanalyzeResonatorSpectroscopyParams, stored_run_parameters: Mapping[str, Any]
-    ) -> EstimateResonatorFrequencyConfig:
-        return stored_params.build_resonator_config(params, stored_run_parameters)
-
-    @staticmethod
-    def _build_qubit_config(
-        params: ReanalyzeQubitSpectroscopyParams, stored_run_parameters: Mapping[str, Any]
-    ) -> EstimateQubitFrequencyConfig:
-        return stored_params.build_qubit_config(params, stored_run_parameters)
-
-    @staticmethod
-    def _pick_resonator_assignment_order(
-        params: ReanalyzeResonatorSpectroscopyParams, stored_run_parameters: Mapping[str, Any]
-    ) -> list[int]:
-        return resonator_assignment.pick_resonator_assignment_order(params, stored_run_parameters)
+    def _find_analyzer(task_name: str) -> Analyzer | None:
+        return find_analyzer(task_name)

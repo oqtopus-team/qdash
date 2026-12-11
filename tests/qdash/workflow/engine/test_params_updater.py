@@ -263,7 +263,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+            "qdash_qubex.config.params_updater._workflow_settings",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -320,7 +320,7 @@ data:
     def test_resolve_param_yaml_file_names_includes_mapped_and_extra_files(self):
         """Push candidates should be resolved even before checking file diffs."""
         with patch(
-            "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+            "qdash_qubex.config.params_updater._workflow_settings",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -363,7 +363,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+            "qdash_qubex.config.params_updater._workflow_settings",
             return_value={
                 "params_updater": {
                     "parameter_file_map": {
@@ -400,7 +400,7 @@ data:
         backend.get_instance.side_effect = AssertionError("should not connect")
 
         with patch(
-            "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+            "qdash_qubex.config.params_updater._workflow_settings",
             return_value={},
         ):
             updater = QubexParamsUpdater(backend, chip_id="144Qv1")
@@ -415,7 +415,7 @@ data:
         """Configured mapping should reject paths outside params/*.yaml filenames."""
         with (
             patch(
-                "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+                "qdash_qubex.config.params_updater._workflow_settings",
                 return_value={
                     "params_updater": {
                         "parameter_file_map": {
@@ -432,7 +432,7 @@ data:
         """Extra file mapping values must be YAML filename lists."""
         with (
             patch(
-                "qdash_qubex.config.params_updater.ConfigLoader.load_workflow",
+                "qdash_qubex.config.params_updater._workflow_settings",
                 return_value={
                     "params_updater": {
                         "extra_file_map": {

@@ -13,17 +13,17 @@ from filelock import FileLock
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
-from qdash.common.config.loader import ConfigLoader
 from qdash.plugin_sdk import (
     ParamsApplyRecord,
     ParamsFieldUndo,
     ParamsFileUndo,
     ParamsRollbackResult,
+    get_services,
 )
 from qdash_qubex.units import convert_param_value_for_yaml
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +35,13 @@ def represent_none(representer: Any, _: Any) -> Any:
     return representer.represent_scalar("tag:yaml.org,2002:null", "null")
 
 
+def _workflow_settings() -> Mapping[str, Any]:
+    """The deployment's ``workflow.yaml`` settings, read through QDash's services."""
+    return get_services().workflow_settings()
+
+
 def _load_params_updater_settings() -> dict[str, Any]:
-    workflow_settings = ConfigLoader.load_workflow()
-    settings = workflow_settings.get("params_updater", {})
+    settings = _workflow_settings().get("params_updater", {})
     if not isinstance(settings, dict):
         return {}
     return settings

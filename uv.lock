@@ -3561,11 +3561,15 @@ version = "0.1.0"
 source = { editable = "plugins/qdash-qubex" }
 dependencies = [
     { name = "filelock" },
+    { name = "numpy" },
     { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "pint", version = "0.26.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "plotly" },
     { name = "pyyaml" },
     { name = "qdash-plugin-sdk" },
     { name = "ruamel-yaml" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "typing-extensions" },
 ]
 
@@ -3577,11 +3581,14 @@ backend = [
 [package.metadata]
 requires-dist = [
     { name = "filelock", specifier = ">=3.17.0" },
+    { name = "numpy", specifier = ">=1.26.0" },
     { name = "pint", specifier = ">=0.24" },
+    { name = "plotly", specifier = ">=5.18.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
     { name = "qubex", extras = ["backend"], marker = "extra == 'backend'", git = "https://github.com/amachino/qubex.git?branch=develop" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
+    { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
 provides-extras = ["backend"]

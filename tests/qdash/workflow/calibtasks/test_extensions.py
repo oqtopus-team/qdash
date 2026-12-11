@@ -15,13 +15,12 @@ import pytest
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions
+from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, inherit_backend_tasks
 from qdash.workflow.calibtasks.extensions import (
     EXTENSION_PACKAGE_PREFIX,
     extension_package_name,
     load_custom_tasks,
 )
-from qdash_qubex_emulator.tasks import route_qubex_tasks_to_emulator_backend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -166,7 +165,7 @@ def test_custom_task_replaces_built_in_task_and_emulator_backend_follows(tmp_pat
     write(tmp_path / "qubex" / "override.py", task_source("Override", borrowed))
 
     load = load_custom_tasks([tmp_path])
-    route_qubex_tasks_to_emulator_backend()
+    inherit_backend_tasks("qubex_emulator")
 
     custom = BaseTask.registry["qubex"][borrowed]
     assert custom is not built_in

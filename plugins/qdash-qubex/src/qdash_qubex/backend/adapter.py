@@ -5,24 +5,21 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import yaml
 from typing_extensions import override
 
-from qdash.common.manual_rounds import load_wiring_entries
-from qdash.common.mux_mapping import (
-    MuxMapping,
-    resolve_topology_mux_mapping,
-)
-from qdash.common.wiring_ir import wiring_rows_to_ir
-from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BaseBackend,
+    CalibrationNoteStore,
     ConfigRepositoryLayout,
     ExecutionConfigProtocol,
     MuxMappingProtocol,
     TaskTypes,
+    get_services,
+    wiring_rows,
+    wiring_rows_to_ir,
 )
-from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash_qubex.backend.configuration_mode import (
     TASK_CONFIGURATION_MODES,
     env_configuration_mode,
@@ -45,7 +42,6 @@ if TYPE_CHECKING:
     from qubex import Experiment
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, WiringIR
-    from qdash.repository.protocols import CalibrationNoteRepository
 
 QUBEX_WIRING_SOURCE_FORMAT = "qubex-wiring-yaml"
 """``source_format`` of the ``WiringIR`` read from a Qubex ``wiring.yaml``."""
@@ -99,8 +95,14 @@ class QubexBackend(BaseBackend):
         Raises:
             FileNotFoundError: The chip has no ``wiring.yaml``.
         """
+        path = cls.default_wiring_config_path(chip_id)
+        if not path.exists():
+            raise FileNotFoundError(f"Wiring config not found: {path}")
+        rows = wiring_rows(
+            yaml.safe_load(path.read_text(encoding="utf-8")), chip_id, source=str(path)
+        )
         return wiring_rows_to_ir(
-            load_wiring_entries(cls.default_wiring_config_path(chip_id), chip_id),
+            rows,
             source_format=QUBEX_WIRING_SOURCE_FORMAT,
             controller_family=QUBEX_CONTROLLER_FAMILY,
         )
@@ -146,8 +148,8 @@ class QubexBackend(BaseBackend):
         self,
         config: Mapping[str, Any],
         *,
-        calibration_note_repo: CalibrationNoteRepository | None = None,
-        mux_mapping: MuxMapping | None = None,
+        calibration_note_store: CalibrationNoteStore | None = None,
+        mux_mapping: MuxMappingProtocol | None = None,
     ) -> None:
         """Initialize the Qubex backend with a configuration dictionary.
 
@@ -155,10 +157,10 @@ class QubexBackend(BaseBackend):
         ----------
         config : Mapping[str, Any]
             Configuration mapping for the backend.
-        calibration_note_repo : CalibrationNoteRepository, optional
-            Repository for calibration notes. If None, uses the default
-            MongoDB implementation.
-        mux_mapping : MuxMapping, optional
+        calibration_note_store : CalibrationNoteStore, optional
+            Store of the master calibration notes. If None, uses the store of
+            the QDash services installed in the process.
+        mux_mapping : MuxMappingProtocol, optional
             The chip's MUX membership as QDash schedules it. If None, it is
             resolved from ``config`` before the first hardware access; see
             :meth:`ensure_mux_mapping_compatible`.
@@ -179,19 +181,17 @@ class QubexBackend(BaseBackend):
         self._exp: Experiment | None = None
         self._params_overlay: QubexParamsOverlay | None = None
         self._params_dir: Path | None = None
-        self._calibration_note_repo = calibration_note_repo
+        self._calibration_note_store = calibration_note_store
         self._mux_mapping = mux_mapping
         if mux_mapping is not None:
             check_qubex_mux_mapping(mux_mapping)
 
     @property
-    def calibration_note_repo(self) -> CalibrationNoteRepository:
-        """Get the calibration note repository, creating default if needed."""
-        if self._calibration_note_repo is None:
-            from qdash.repository import MongoCalibrationNoteRepository
-
-            self._calibration_note_repo = MongoCalibrationNoteRepository()
-        return self._calibration_note_repo
+    def calibration_note_store(self) -> CalibrationNoteStore:
+        """The store of master calibration notes, QDash's own unless one was given."""
+        if self._calibration_note_store is None:
+            self._calibration_note_store = get_services().calibration_notes
+        return self._calibration_note_store
 
     @property
     def params_dir(self) -> Path | None:
@@ -236,7 +236,7 @@ class QubexBackend(BaseBackend):
         """Write calibrated values to the real params directory, not the session overlay."""
         return QubexParamsUpdater(self, chip_id)
 
-    def ensure_mux_mapping_compatible(self) -> MuxMapping:
+    def ensure_mux_mapping_compatible(self) -> MuxMappingProtocol:
         """Return the chip's MUX mapping after checking that Qubex can drive it.
 
         Qubex derives MUX membership and control slots from qubit indices
@@ -260,22 +260,12 @@ class QubexBackend(BaseBackend):
         check_qubex_mux_mapping(self._mux_mapping)
         return self._mux_mapping
 
-    def _resolve_mux_mapping(self) -> MuxMapping:
-        # Only a non-empty topology ID overrides the chip; ``None`` or ``""``
-        # means "not given", never "use the legacy layout".
-        topology_id = self._config.get("topology_id")
-        if topology_id:
-            return resolve_topology_mux_mapping(topology_id)
-        project_id = self._config.get("project_id")
-        chip_id = self._config.get("chip_id")
-        if project_id and chip_id:
-            return resolve_chip_mux_mapping(project_id, chip_id)
-        logger.warning(
-            "QubexBackend has no project_id or topology_id for chip %r; assuming the "
-            "legacy MUX layout (qid // 4, slot qid %% 4)",
-            chip_id,
+    def _resolve_mux_mapping(self) -> MuxMappingProtocol:
+        return get_services().resolve_mux_mapping(
+            project_id=self._config.get("project_id"),
+            chip_id=self._config.get("chip_id"),
+            topology_id=self._config.get("topology_id"),
         )
-        return MuxMapping.legacy()
 
     @override
     def connect(self) -> None:
@@ -396,22 +386,17 @@ class QubexBackend(BaseBackend):
         note_path = Path(f"{calib_dir}/calib_note/{task_manager_id}.json")
         note_path.parent.mkdir(parents=True, exist_ok=True)
 
-        repo = self.calibration_note_repo
-        existing_master = repo.find_latest_master(chip_id=chip_id, project_id=project_id)
-        initial_note = existing_master.note if existing_master is not None else {}
-
-        master_note = repo.upsert_on_insert(
-            CalibrationNoteModel(
-                project_id=project_id,
-                username=username,
-                chip_id=chip_id,
-                execution_id=execution_id,
-                task_id="master",
-                note=initial_note,
-            )
+        store = self.calibration_note_store
+        existing_master = store.latest_master_note(project_id=project_id, chip_id=chip_id)
+        master_note = store.create_master_note(
+            project_id=project_id,
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            note=existing_master if existing_master is not None else {},
         )
 
-        note_path.write_text(json.dumps(master_note.note, indent=2))
+        note_path.write_text(json.dumps(master_note, indent=2))
         self._sync_qubit_params_from_db(chip_id=chip_id)
 
     def _sync_qubit_params_from_db(self, *, chip_id: str) -> None:
@@ -489,17 +474,10 @@ class QubexBackend(BaseBackend):
                     filtered[param_type] = matching
             calib_note = filtered
 
-        repo = self.calibration_note_repo
-
-        query_filter = {
-            "task_id": "master",
-            "chip_id": chip_id,
-            "project_id": project_id,
-            "username": username,
-            "execution_id": execution_id,
-        }
-
-        repo.merge_note_fields(
-            query_filter=query_filter,
-            calib_note=calib_note,
+        self.calibration_note_store.merge_master_note(
+            project_id=project_id,
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            note=calib_note,
         )

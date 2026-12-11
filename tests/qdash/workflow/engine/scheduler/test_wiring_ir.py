@@ -9,7 +9,6 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.manual_rounds import mux_conflicts
-from qdash.common.wiring_ir import wiring_rows_to_ir
 from qdash.plugin_sdk import (
     BaseBackend,
     OneQubitScheduleInput,
@@ -17,6 +16,7 @@ from qdash.plugin_sdk import (
     ResourceConflictTwoQubitScheduler,
     TwoQubitScheduleInput,
     WiringIR,
+    wiring_rows_to_ir,
 )
 from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
 from qdash_qubex.backend import QubexBackend
