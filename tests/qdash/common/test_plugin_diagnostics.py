@@ -169,6 +169,8 @@ def test_list_json_reports_the_plugins_and_their_task_specs(
     assert report["config"] == {
         "default_backend": "lab_one",
         "configured_backends": ["lab_one"],
+        "backend_work_pools": {"lab_one": "user-flows-pool"},
+        "default_work_pool": "user-flows-pool",
         "load_error": None,
     }
     plugins = {plugin["id"]: plugin for plugin in report["plugins"]}

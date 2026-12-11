@@ -438,6 +438,7 @@ export * from "./PluginAgentToolInfo.js";
 export * from "./PluginInfo.js";
 export * from "./PluginIssue.js";
 export * from "./PluginIssueSeverity.js";
+export * from "./PluginsConfigInfo.js";
 export * from "./Position.js";
 export * from "./ProjectListItem.js";
 export * from "./ProjectResponse.js";

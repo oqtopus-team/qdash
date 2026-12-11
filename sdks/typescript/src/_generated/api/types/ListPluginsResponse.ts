@@ -10,6 +10,7 @@ export interface ListPluginsResponse {
     sdk_api_version: string;
     /** Whether no issue is an error */
     ok: boolean;
+    config: QDashApi.PluginsConfigInfo;
     plugins: QDashApi.PluginInfo[];
     issues: QDashApi.PluginIssue[];
 }

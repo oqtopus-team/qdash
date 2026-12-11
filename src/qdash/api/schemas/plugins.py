@@ -31,6 +31,29 @@ class PluginInfo(BaseModel):
     routes: list[str]
     agent_tools: list[str]
     exporters: list[str]
+    knowledge: list[str] = Field(
+        default_factory=list, description="Task-knowledge sources it contributes"
+    )
+    topologies: list[str] = Field(
+        default_factory=list,
+        description="Chip topology IDs its backend manifests ship; empty when disabled",
+    )
+
+
+class PluginsConfigInfo(BaseModel):
+    """What config/app/plugins.yaml configures, or why it could not be read."""
+
+    default_backend: str = Field(description="Backend used when a request names none")
+    configured_backends: list[str] = Field(description="Backends configured under backends")
+    backend_work_pools: dict[str, str] = Field(
+        description="Prefect work pool that runs each configured backend"
+    )
+    default_work_pool: str = Field(
+        description="Work pool of every backend that does not set work_pool"
+    )
+    load_error: str | None = Field(
+        default=None, description="Why plugins.yaml could not be loaded; null when it loaded"
+    )
 
 
 class ListPluginsResponse(BaseModel):
@@ -38,6 +61,7 @@ class ListPluginsResponse(BaseModel):
 
     sdk_api_version: str = Field(description="Plugin SDK contract version this QDash provides")
     ok: bool = Field(description="Whether no issue is an error")
+    config: PluginsConfigInfo
     plugins: list[PluginInfo]
     issues: list[PluginIssue]
 

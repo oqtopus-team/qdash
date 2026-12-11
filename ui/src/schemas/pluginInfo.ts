@@ -28,4 +28,8 @@ export interface PluginInfo {
   routes: string[];
   agent_tools: string[];
   exporters: string[];
+  /** Task-knowledge sources it contributes */
+  knowledge?: string[];
+  /** Chip topology IDs its backend manifests ship; empty when disabled */
+  topologies?: string[];
 }

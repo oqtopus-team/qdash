@@ -4,9 +4,12 @@
 hook code:
 
 - the plugin contract version this QDash provides;
-- ``config/app/plugins.yaml``: the default backend and the configured backends;
+- ``config/app/plugins.yaml``: the default backend, the configured backends, and the Prefect
+  work pool each of them runs on;
 - every ``qdash.plugins`` plugin, disabled ones included and marked, loading each spec on its
-  own so one broken plugin does not hide the others.
+  own so one broken plugin does not hide the others, and the topology templates each enabled
+  plugin's backend manifests ship. Only a manifest's topologies directory resolver runs, and
+  the files in that directory are listed, not parsed.
 
 It then reports the problems the subsystem registries would raise at run time for the enabled
 plugins, such as two plugins claiming one backend, and, with ``check_modules=True``, every
@@ -39,9 +42,11 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from qdash.common.config.plugins import (
     BackendDefinition,
     PluginsConfig,
+    get_backend_work_pool,
     get_default_backend,
     load_plugins_config,
 )
+from qdash.common.config.topology import TOPOLOGY_SUFFIXES
 from qdash.common.plugins.errors import describe_error
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
@@ -52,6 +57,7 @@ from qdash.common.plugins.registry import (
     discover_plugins_with_errors,
     plugin_source,
 )
+from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     PluginCompatibilityError,
@@ -140,6 +146,8 @@ class PluginSummary:
     agent_tools: tuple[str, ...] = ()
     exporters: tuple[str, ...] = ()
     knowledge: tuple[str, ...] = ()
+    topologies: tuple[str, ...] = ()
+    """Topology IDs the backend manifests of an enabled plugin ship; empty when disabled."""
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as JSON-serializable data."""
@@ -148,10 +156,16 @@ class PluginSummary:
 
 @dataclass(frozen=True)
 class PluginsConfigSummary:
-    """What ``config/app/plugins.yaml`` configures, or why it could not be read."""
+    """What ``config/app/plugins.yaml`` configures, or why it could not be read.
+
+    ``backend_work_pools`` maps each configured backend to the Prefect work pool that runs it;
+    a backend without ``work_pool`` runs on ``default_work_pool``.
+    """
 
     default_backend: str = ""
     configured_backends: tuple[str, ...] = ()
+    backend_work_pools: dict[str, str] = dataclasses.field(default_factory=dict)
+    default_work_pool: str = DEFAULT_WORK_POOL
     load_error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -194,18 +208,23 @@ def _summarize_config(
     try:
         config = load_plugins_config()
         default_backend = get_default_backend()
+        work_pools = {name: get_backend_work_pool(name) for name in config.backends}
     except Exception as error:
         problem = describe_error(error)
         message = f"config/app/plugins.yaml cannot be loaded: {problem}"
         issues.append(DiagnosticIssue("error", "plugins_config_error", message, "plugins.yaml"))
         return PluginsConfigSummary(load_error=problem), None
     summary = PluginsConfigSummary(
-        default_backend=default_backend, configured_backends=tuple(config.backends)
+        default_backend=default_backend,
+        configured_backends=tuple(config.backends),
+        backend_work_pools=work_pools,
     )
     return summary, config
 
 
-def _summarize_plugin(spec: PluginSpec, *, enabled: bool) -> PluginSummary:
+def _summarize_plugin(
+    spec: PluginSpec, *, enabled: bool, topologies: tuple[str, ...] = ()
+) -> PluginSummary:
     return PluginSummary(
         id=spec.id,
         name=spec.name,
@@ -222,7 +241,66 @@ def _summarize_plugin(spec: PluginSpec, *, enabled: bool) -> PluginSummary:
         agent_tools=tuple(tool.name for tool in spec.agent_tools),
         exporters=tuple(exporter.name for exporter in spec.exporters),
         knowledge=tuple(knowledge.name for knowledge in spec.knowledge),
+        topologies=topologies,
     )
+
+
+def _topology_ids(directory: Path) -> tuple[set[str], int]:
+    """Return the topology IDs in ``directory`` and how many files resolve outside it.
+
+    A file counts when it resolves, links followed, to a regular file inside the directory,
+    as the topology loader requires; a dangling link or link loop is left out.
+
+    Raises:
+        OSError: The directory cannot be resolved or listed.
+        RuntimeError: Resolving the directory hit a symlink loop.
+    """
+    root = directory.resolve(strict=True)
+    ids: set[str] = set()
+    outside = 0
+    for path in directory.iterdir():
+        if path.suffix not in TOPOLOGY_SUFFIXES:
+            continue
+        try:
+            resolved = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if not resolved.is_relative_to(root):
+            outside += 1
+        elif resolved.is_file():
+            ids.add(path.stem)
+    return ids, outside
+
+
+def _plugin_topologies(spec: PluginSpec, issues: list[DiagnosticIssue]) -> tuple[str, ...]:
+    """Return the sorted topology IDs ``spec``'s backend manifests ship.
+
+    A resolver that fails, a directory that cannot be read, and a file that escapes its
+    directory are reported as warnings, which the topology loader would log and skip.
+    """
+    ids: set[str] = set()
+    for backend in spec.backends:
+        manifest = backend.manifest
+        if manifest is None:
+            continue
+        source = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r} backend {backend.name!r}"
+        try:
+            directory = manifest.resolve_topologies_dir()
+            if directory is None:
+                continue
+            found, outside = _topology_ids(directory)
+        except Exception as error:
+            message = f"{source} topologies directory cannot be read: {describe_error(error)}"
+            issues.append(DiagnosticIssue("warning", "topologies_dir_error", message, source))
+            continue
+        ids |= found
+        if outside:
+            message = (
+                f"{source} topologies directory has {outside} file(s) that resolve outside it; "
+                "they are skipped"
+            )
+            issues.append(DiagnosticIssue("warning", "topology_outside_dir", message, source))
+    return tuple(sorted(ids))
 
 
 def _summarize_disabled_claim(claim: DisabledPluginClaim) -> PluginSummary:
@@ -655,6 +733,7 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         _check_plugin_entries(issues, plugins_config, known_ids)
     _check_consistency(issues, config, definitions, specs)
     _check_manifest_versions(issues, specs)
+    topologies = {spec.id: _plugin_topologies(spec, issues) for spec in specs}
     if check_modules:
         _check_modules(issues, _module_refs(specs, definitions))
     return PluginDiagnosticsReport(
@@ -663,7 +742,10 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         plugins=tuple(
             sorted(
                 (
-                    *(_summarize_plugin(spec, enabled=True) for spec in specs),
+                    *(
+                        _summarize_plugin(spec, enabled=True, topologies=topologies[spec.id])
+                        for spec in specs
+                    ),
                     *(_summarize_plugin(spec, enabled=False) for spec in disabled_specs),
                     *(_summarize_disabled_claim(claim) for claim in disabled_claims),
                 ),
@@ -687,6 +769,8 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
     else:
         lines.append(f"  default backend: {config.default_backend or '-'}")
         lines.append(f"  backends: {_names(config.configured_backends)}")
+        pools = tuple(f"{name}={pool}" for name, pool in config.backend_work_pools.items())
+        lines.append(f"  work pools: {_names(pools)}")
     lines += ["", f"{PLUGIN_ENTRY_POINT_GROUP} plugins:"]
     failures = [issue for issue in report.issues if issue.code == "plugin_load_error"]
     if not report.plugins and not failures:
@@ -707,6 +791,7 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
         lines.append(f"    agent tools: {_names(plugin.agent_tools)}")
         lines.append(f"    exporters: {_names(plugin.exporters)}")
         lines.append(f"    knowledge: {_names(plugin.knowledge)}")
+        lines.append(f"    topologies: {_names(plugin.topologies)}")
     for failure in failures:
         lines.append(f"  cannot be loaded: {failure.message}")
         lines.append(f"    origin: {failure.source}")
