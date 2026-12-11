@@ -59,7 +59,14 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python /app/.venv/bin/python ${WORKFLOW_EXTRA_PLUGINS}; \
     fi
 
-FROM python:3.11-slim-bookworm
+# worker-base: QDash core, the SDKs, and the default config without the workspace plugins.
+# Build it as the base of a custom backend's worker, without Qubex or the Slack plugin:
+#   docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
+#     -f src/qdash/workflow/Dockerfile -t qdash-worker-base .
+# It runs the worker as is. A plugin image starts FROM it and installs the plugin into its
+# virtual environment with `uv pip install` (VIRTUAL_ENV selects it). Built with the default
+# extras, it installs the workspace plugins without their source; use the final stage then.
+FROM python:3.11-slim-bookworm AS worker-base
 
 WORKDIR /app
 
@@ -79,23 +86,19 @@ ENV TZ=Asia/Tokyo
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 COPY --from=builder /app/.venv /app/.venv
+# uv installs a plugin image's plugins into the virtual environment, which has no pip.
+COPY --from=builder /bin/uv /bin/uv
 
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
 # The image carries the source, the SDK's qdash/calibration and the plugin SDK's
-# qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), the
-# qdash-qubex, qdash-qubex-emulator, and qdash-slack plugins, and the default config, so it runs
-# without the repository. The development compose.yaml bind-mounts the same paths over these
-# copies.
+# qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), and the default
+# config, so it runs without the repository. The development compose.yaml bind-mounts the
+# same paths over these copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
-# The workspace plugins sit where their editable installs in the virtual environment point,
-# so their entry points resolve without a PYTHONPATH entry.
-COPY plugins/qdash-qubex/src/qdash_qubex /app/plugins/qdash-qubex/src/qdash_qubex
-COPY plugins/qdash-qubex-emulator/src/qdash_qubex_emulator /app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
-COPY plugins/qdash-slack/src/qdash_slack /app/plugins/qdash-slack/src/qdash_slack
 COPY config /app/config
 RUN mkdir -p /app/logs
 
@@ -104,3 +107,13 @@ WORKDIR /app/qdash/workflow
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
 
 CMD ["python", "start_worker.py"]
+
+# The default image: worker-base with the qdash-qubex, qdash-qubex-emulator, and qdash-slack
+# plugins that the default WORKFLOW_UV_EXTRAS installs.
+FROM worker-base AS runtime
+
+# The workspace plugins sit where their editable installs in the virtual environment point,
+# so their entry points resolve without a PYTHONPATH entry.
+COPY plugins/qdash-qubex/src/qdash_qubex /app/plugins/qdash-qubex/src/qdash_qubex
+COPY plugins/qdash-qubex-emulator/src/qdash_qubex_emulator /app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
+COPY plugins/qdash-slack/src/qdash_slack /app/plugins/qdash-slack/src/qdash_slack

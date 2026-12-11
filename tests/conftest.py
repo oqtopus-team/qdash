@@ -71,6 +71,8 @@ for _slack_plugin_setting in (
 os.environ.setdefault("POSTGRES_DATA_PATH", "/tmp/postgres")
 os.environ.setdefault("MONGO_DATA_PATH", "/tmp/mongo")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
+# Tests read config/ through ConfigLoader._CONFIG_DIR, never a developer's own config tree.
+os.environ.pop("QDASH_CONFIG_DIR", None)
 os.environ.setdefault("QPU_DATA_PATH", "/tmp/qpu")
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # Tests read the default Agent model files unless they select a profile.

@@ -10,7 +10,9 @@ default. Its role, ``--role`` or ``QDASH_WORKER_ROLE``, decides what it sets up 
   It creates its pool and registers only the system flows that run a backend on it.
 
 Outside the container, logs go to ``QDASH_LOG_DIR`` when it is set, and otherwise fall back to
-a per-user state directory when ``/app/logs`` cannot be created.
+a per-user state directory when ``/app/logs`` cannot be created. ``QDASH_CONFIG_DIR`` and
+``CALIB_DATA_PATH`` name the configuration and calibration data directories, so a worker on
+a lab host needs no ``/app`` symbolic links.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from qdash.common.config.paths import CALIB_DATA_PATH_ENV, CONFIG_DIR_ENV, env_dir
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.workflow.logging_config import setup_logging
 from qdash.workflow.setup_work_pool import WORK_POOL_ENV, resolve_work_pool
@@ -40,6 +43,12 @@ _PREFECT_LOG_FILE_ENV = "PREFECT_LOGGING_HANDLERS_FILE_FILENAME"
 # The setup scripts sit next to this file; running them from here makes the worker start
 # from any working directory, not only the container's /app/qdash/workflow.
 _SCRIPT_DIR = Path(__file__).resolve().parent
+
+
+def _configured_prefect_logging_yaml_path() -> Path | None:
+    """``$QDASH_CONFIG_DIR/app/logging/prefect.yaml``, or None when the variable is unset."""
+    config_dir = env_dir(CONFIG_DIR_ENV)
+    return None if config_dir is None else config_dir / "app" / "logging" / "prefect.yaml"
 
 
 def _prefect_logging_yaml_path() -> Path:
@@ -84,10 +93,17 @@ def _configure_prefect_logging(log_dir: Path) -> None:
 
     Flow and task run logs then also go to ``<log dir>/prefect.log``. Without a
     ``prefect.yaml`` (a worker installed from a package), Prefect keeps its own defaults.
+    The file is looked up under ``QDASH_CONFIG_DIR``, then ``/app/config``, then the
+    repository's ``config/``.
     """
     if "PREFECT_LOGGING_SETTINGS_PATH" not in os.environ:
-        for candidate in (_prefect_logging_yaml_path(), _local_prefect_logging_yaml_path()):
-            if candidate.is_file():
+        candidates = (
+            _configured_prefect_logging_yaml_path(),
+            _prefect_logging_yaml_path(),
+            _local_prefect_logging_yaml_path(),
+        )
+        for candidate in candidates:
+            if candidate is not None and candidate.is_file():
                 os.environ["PREFECT_LOGGING_SETTINGS_PATH"] = str(candidate)
                 break
 
@@ -127,6 +143,19 @@ def _prefer_own_environment() -> None:
     entries = os.environ.get("PATH", "").split(os.pathsep)
     if entries[0] != bin_dir:
         os.environ["PATH"] = os.pathsep.join([bin_dir, *(entry for entry in entries if entry)])
+
+
+def _export_absolute_dirs() -> None:
+    """Replace a relative ``QDASH_CONFIG_DIR`` or ``CALIB_DATA_PATH`` with its absolute path.
+
+    The setup scripts run from the workflow directory, so they would resolve a relative
+    value against it instead of the directory the worker was started from. An unset or
+    blank variable is left as it is.
+    """
+    for name in (CONFIG_DIR_ENV, CALIB_DATA_PATH_ENV):
+        directory = env_dir(name)
+        if directory is not None:
+            os.environ[name] = str(directory)
 
 
 def _run_setup(role: str, work_pool: str) -> None:
@@ -169,8 +198,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(msg)
 
     log_dir = _prepare_log_dir()
-    # The setup scripts and the worker inherit the resolved, absolute directory.
+    # The setup scripts and the worker inherit the resolved, absolute directories.
     os.environ[LOG_DIR_ENV] = str(log_dir)
+    _export_absolute_dirs()
     _prefer_own_environment()
     setup_logging(service_name="worker")
     _configure_prefect_logging(log_dir)

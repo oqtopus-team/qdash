@@ -5,8 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from functools import lru_cache
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -15,7 +14,10 @@ from qdash.common.config.agent_profile import (
     resolve_agent_config_path,
     resolve_agent_model_files,
 )
-from qdash.common.config.paths import CONFIG_DIR
+from qdash.common.config.paths import CONFIG_DIR, CONFIG_DIR_ENV, LOCAL_CONFIG_DIR, env_dir
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +55,22 @@ class ConfigLoader:
     """Unified configuration loader."""
 
     _CONFIG_DIR: Path = CONFIG_DIR
-    LOCAL_CONFIG_DIR: Path = Path(__file__).resolve().parents[4] / "config"
+    LOCAL_CONFIG_DIR: Path = LOCAL_CONFIG_DIR
 
     @classmethod
     def get_config_dir(cls) -> Path:
-        """Get the configuration directory."""
+        """Get the configuration directory.
+
+        ``QDASH_CONFIG_DIR`` wins when set, then ``_CONFIG_DIR`` (the container's
+        ``/app/config``) when it exists, then the repository's ``config/``. A
+        ``_CONFIG_DIR`` replaced by a test or an embedding process takes precedence over
+        ``QDASH_CONFIG_DIR``. The cached loaders keep what they read until
+        ``clear_cache``.
+        """
+        if cls._CONFIG_DIR == CONFIG_DIR:
+            configured = env_dir(CONFIG_DIR_ENV)
+            if configured is not None:
+                return configured
         if cls._CONFIG_DIR.exists():
             return cls._CONFIG_DIR
         return cls.LOCAL_CONFIG_DIR

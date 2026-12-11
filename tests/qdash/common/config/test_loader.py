@@ -1,6 +1,9 @@
 from pathlib import Path
 
+import pytest
+
 from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.paths import CONFIG_DIR
 
 
 def _write_yaml(path: Path, content: str) -> None:
@@ -95,3 +98,40 @@ def test_load_agent_merges_chat_and_evaluation_yaml(monkeypatch, tmp_path):
     }
 
     ConfigLoader.clear_cache()
+
+
+def test_config_dir_follows_qdash_config_dir(monkeypatch, tmp_path):
+    """A host worker reads its config tree from QDASH_CONFIG_DIR, without /app/config."""
+    _write_yaml(tmp_path / "lab" / "app" / "settings.yaml", "ui:\n  theme: lab\n")
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    ConfigLoader.clear_cache()
+
+    assert ConfigLoader.get_config_dir() == (tmp_path / "lab").resolve()
+    assert ConfigLoader.load_settings() == {"ui": {"theme": "lab"}}
+
+    ConfigLoader.clear_cache()
+
+
+def test_a_replaced_config_dir_wins_over_qdash_config_dir(monkeypatch, tmp_path):
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path)
+
+    assert ConfigLoader.get_config_dir() == tmp_path
+
+
+def test_a_replaced_missing_config_dir_still_falls_back_to_the_repository(monkeypatch, tmp_path):
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "missing")
+
+    assert ConfigLoader.get_config_dir() == ConfigLoader.LOCAL_CONFIG_DIR
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_config_dir_without_qdash_config_dir_keeps_the_fallback(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("QDASH_CONFIG_DIR", raising=False)
+    else:
+        monkeypatch.setenv("QDASH_CONFIG_DIR", value)
+    expected = CONFIG_DIR if CONFIG_DIR.exists() else ConfigLoader.LOCAL_CONFIG_DIR
+
+    assert ConfigLoader.get_config_dir() == expected

@@ -746,6 +746,34 @@ def test_env_examples_pin_new_installations_to_mongodb_9(
     assert compose["services"]["mongo"]["image"] == "mongo:9.0.8"
 
 
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [
+        (".env.example", "compose.yaml"),
+        ("deploy/.env.example", "deploy/compose.yaml"),
+        ("cli/src/qdash_cli/templates/env.example", "cli/src/qdash_cli/templates/compose.yaml"),
+    ],
+    ids=["repository", "deploy", "cli-template"],
+)
+def test_containers_pin_their_data_and_config_paths(
+    tmp_path: Path, example: str, compose_file: str
+) -> None:
+    """The API and worker see the mount points, never the host paths .env names.
+
+    Both read .env, where CALIB_DATA_PATH is the host directory mounted at
+    /app/calib_data, and both follow CALIB_DATA_PATH and QDASH_CONFIG_DIR when set.
+    """
+    env = (REPO_ROOT / example).read_text()
+    env += "CALIB_DATA_PATH=/srv/qdash/calib_data\nQDASH_CONFIG_DIR=/srv/qdash/config\n"
+    services = render(tmp_path, env, files=(REPO_ROOT / compose_file,))["services"]
+
+    for name in ("api", "user-flow-worker"):
+        assert environment(services[name])["CALIB_DATA_PATH"] == "/app/calib_data", name
+        assert environment(services[name])["QDASH_CONFIG_DIR"] == "/app/config", name
+        volumes = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        assert volumes["/app/calib_data"] == "/srv/qdash/calib_data", name
+
+
 def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:
     """A .env copied from .env.example names the stack dev and runs the Qubex emulator."""
     compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text())
