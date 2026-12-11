@@ -6,7 +6,6 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .agent_model_identity import AgentModelIdentity
-from .agent_session_notification_response import AgentSessionNotificationResponse
 from .agent_session_policy import AgentSessionPolicy
 from .agent_session_status import AgentSessionStatus
 from .agent_session_stop_record import AgentSessionStopRecord
@@ -45,16 +44,6 @@ class AgentSessionResponse(UniversalBaseModel):
     active_intervention_id: typing.Optional[str] = pydantic.Field(default=None)
     """
     The intervention the session waits on, if any
-    """
-
-    start_notification: typing.Optional[AgentSessionNotificationResponse] = pydantic.Field(default=None)
-    """
-    Slack delivery of the session's start message; null for a session created before lifecycle messages existed
-    """
-
-    end_notification: typing.Optional[AgentSessionNotificationResponse] = pydantic.Field(default=None)
-    """
-    Slack delivery of the session's end message, stored by the update that ended it; null while the session is open
     """
 
     stop: typing.Optional[AgentSessionStopRecord] = pydantic.Field(default=None)

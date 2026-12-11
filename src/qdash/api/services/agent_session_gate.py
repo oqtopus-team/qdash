@@ -24,9 +24,9 @@ the session document, which MongoDB applies one at a time:
   operation can pass the gate between that read and the resume update.
 
 A session's end (``completed``, ``cancelled``, ``expired``) is one update guarded by the
-session's current status, and that update also stores the pending Slack end message
-(``end_notification_update``). Only one end update can match, so a session has one logical
-end event, and a crash after the transition leaves a pending delivery, never a lost one.
+session's current status. Only one end update can match, so a session has one logical end
+event, which the caller that made it emits to plugin hooks (``agent_plugin_events``). The
+write that inserts a pause's intervention record announces it the same way.
 
 A session created in a calibration session is written with ``calibration_admission``
 ``pending``, and every gate update and operational check refuses it until the reservation it
@@ -50,12 +50,15 @@ from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 from fastapi import HTTPException, status
 
+from qdash.api.services.agent_plugin_events import (
+    OPENED_ACTION,
+    emit_intervention_event,
+    emit_session_event,
+)
 from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.datamodel.agent_session import (
     AgentAutonomy,
-    AgentNotificationStatus,
     AgentSessionLifecycleEvent,
-    AgentSessionNotification,
     AgentSessionStatus,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission
@@ -124,28 +127,6 @@ def raw_document(doc: Any) -> dict[str, Any]:
 # ---------------------------------------------------------------------- session loading
 
 
-def end_notification_update(
-    doc: AgentSessionRecord, event: AgentSessionLifecycleEvent, *, actor: str = ""
-) -> dict[str, Any]:
-    """The ``$set`` fields that store a session's end message with the update that ends it.
-
-    A session created before lifecycle messages existed gets none. The end message is pending
-    when the start message was meant to be sent, and disabled when it was not, so a session
-    never announces only its end.
-    """
-    start = doc.start_notification
-    if start is None:
-        return {}
-    enabled = start.status != AgentNotificationStatus.DISABLED
-    notification = AgentSessionNotification(
-        event=event,
-        actor=actor,
-        status=AgentNotificationStatus.PENDING if enabled else AgentNotificationStatus.DISABLED,
-        next_attempt_at=now() if enabled else None,
-    )
-    return {"end_notification": to_bson(notification.model_dump())}
-
-
 def expire_session_if_due(doc: AgentSessionRecord, *, at: datetime | None = None) -> bool:
     """Expire an active or paused session whose expiry has passed.
 
@@ -158,11 +139,10 @@ def expire_session_if_due(doc: AgentSessionRecord, *, at: datetime | None = None
         and expires_at is not None
         and expires_at <= timestamp
     ):
-        ending = end_notification_update(doc, AgentSessionLifecycleEvent.EXPIRED)
         expired = session_repo.set_fields(
             doc.project_id,
             doc.session_id,
-            {"status": AgentSessionStatus.EXPIRED.value, "updated_at": timestamp, **ending},
+            {"status": AgentSessionStatus.EXPIRED.value, "updated_at": timestamp},
             expect={"status": doc.status.value},
         )
         if not expired:
@@ -171,14 +151,10 @@ def expire_session_if_due(doc: AgentSessionRecord, *, at: datetime | None = None
             if fresh is not None:
                 doc.status = fresh.status
                 doc.updated_at = fresh.updated_at
-                doc.end_notification = fresh.end_notification
             return False
         doc.status = AgentSessionStatus.EXPIRED
         doc.updated_at = timestamp
-        if ending:
-            doc.end_notification = AgentSessionNotification.model_validate(
-                ending["end_notification"]
-            )
+        emit_session_event(doc, AgentSessionLifecycleEvent.EXPIRED)
         return True
     return False
 
@@ -214,7 +190,7 @@ def _write_pending_records(
         logger.error("Agent session %s has a pending pause without a record", session_id)
         return None
     try:
-        interventions.insert_raw_if_absent(intervention)
+        inserted = interventions.insert_raw_if_absent(intervention)
         action = pending.get("action")
         if action:
             action_repo.insert_raw_if_absent(action)
@@ -226,6 +202,12 @@ def _write_pending_records(
             intervention_id,
         )
         return None
+    if inserted:
+        # Only the write that inserted the record announces it, so a pause that a crash left
+        # for a later load is announced once too.
+        record = interventions.find(intervention_id)
+        if record is not None:
+            emit_intervention_event(record, action=OPENED_ACTION, actor=record.created_by)
     return cast("str", intervention_id)
 
 
@@ -290,12 +272,12 @@ def admit_calibration_child(doc: AgentSessionRecord) -> None:
 def reject_calibration_child(doc: AgentSessionRecord, *, actor: str = "") -> None:
     """Reject a session whose reservation was cleared without being finalized.
 
-    Only from ``pending``. An open session is cancelled by the same update, with its end
-    message; one that already ended keeps its status. Either way it never operates.
+    Only from ``pending``. An open session is cancelled by the same update, which emits its
+    end event; one that already ended keeps its status. Either way it never operates.
     """
     timestamp = now()
     pending = {"calibration_admission": CalibrationAdmission.PENDING.value}
-    session_repo.set_fields(
+    cancelled = session_repo.set_fields(
         doc.project_id,
         doc.session_id,
         {
@@ -303,7 +285,6 @@ def reject_calibration_child(doc: AgentSessionRecord, *, actor: str = "") -> Non
             "status": AgentSessionStatus.CANCELLED.value,
             "active_intervention_id": None,
             "updated_at": timestamp,
-            **end_notification_update(doc, AgentSessionLifecycleEvent.CANCELLED, actor=actor),
         },
         expect={**pending, "status": {"$in": list(OPEN_STATUS_VALUES)}},
     )
@@ -314,6 +295,8 @@ def reject_calibration_child(doc: AgentSessionRecord, *, actor: str = "") -> Non
         expect=pending,
     )
     _reread_admission(doc, timestamp)
+    if cancelled:
+        emit_session_event(doc, AgentSessionLifecycleEvent.CANCELLED, actor=actor)
 
 
 def _reread_admission(doc: AgentSessionRecord, timestamp: datetime) -> None:
@@ -323,7 +306,6 @@ def _reread_admission(doc: AgentSessionRecord, timestamp: datetime) -> None:
     doc.calibration_admission = fresh.calibration_admission
     doc.status = fresh.status
     doc.active_intervention_id = fresh.active_intervention_id
-    doc.end_notification = fresh.end_notification
     doc.updated_at = fresh.updated_at or timestamp
 
 

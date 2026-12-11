@@ -46,8 +46,8 @@ COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/pyproject.toml
 COPY plugins/qdash-slack/README.md plugins/qdash-slack/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 # Extras of qdash-workflow to install. Build with --build-arg WORKFLOW_UV_EXTRAS="" for a
-# worker that runs only custom backends and must not install Qubex.
-ARG WORKFLOW_UV_EXTRAS="--extra qubex"
+# worker that runs only custom backends and must not install Qubex or the Slack plugin.
+ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --package qdash-workflow --no-dev ${WORKFLOW_UV_EXTRAS}
 
@@ -77,8 +77,9 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # The image carries the source, the SDK's qdash/calibration and the plugin SDK's
 # qdash/plugin_sdk (picked up by the qdash namespace package from /app/sdk), the
-# qdash-qubex and qdash-qubex-emulator plugins, and the default config, so it runs without the
-# repository. The development compose.yaml bind-mounts the same paths over these copies.
+# qdash-qubex, qdash-qubex-emulator, and qdash-slack plugins, and the default config, so it runs
+# without the repository. The development compose.yaml bind-mounts the same paths over these
+# copies.
 COPY src/qdash /app/qdash
 COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
 COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
@@ -86,6 +87,7 @@ COPY sdks/plugin-python/src/qdash/plugin_sdk /app/sdk/qdash/plugin_sdk
 # so their entry points resolve without a PYTHONPATH entry.
 COPY plugins/qdash-qubex/src/qdash_qubex /app/plugins/qdash-qubex/src/qdash_qubex
 COPY plugins/qdash-qubex-emulator/src/qdash_qubex_emulator /app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
+COPY plugins/qdash-slack/src/qdash_slack /app/plugins/qdash-slack/src/qdash_slack
 COPY config /app/config
 RUN mkdir -p /app/logs
 

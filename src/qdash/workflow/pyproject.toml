@@ -30,6 +30,9 @@ dependencies = [
 # backend can sync without this extra; the default image and development environments
 # include it.
 qubex = ["qdash-qubex[backend]", "qdash-qubex-emulator"]
+# The qdash-slack plugin, which posts execution, task, and parameter events to Slack through
+# plugin hooks; the bot extra posts with a bot token. Idle until configured.
+slack = ["qdash-slack[bot]"]
 
 [tool.uv]
 package = false

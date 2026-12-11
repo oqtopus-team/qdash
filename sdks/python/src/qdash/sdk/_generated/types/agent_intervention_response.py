@@ -12,7 +12,6 @@ from .agent_intervention_reason import AgentInterventionReason
 from .agent_intervention_response_record import AgentInterventionResponseRecord
 from .agent_intervention_status import AgentInterventionStatus
 from .agent_model_identity import AgentModelIdentity
-from .agent_notification_delivery_response import AgentNotificationDeliveryResponse
 from .agent_plan_checkpoint import AgentPlanCheckpoint
 from .agent_resume_option import AgentResumeOption
 from .agent_resume_outcome_record import AgentResumeOutcomeRecord
@@ -48,7 +47,6 @@ class AgentInterventionResponse(UniversalBaseModel):
     resumed_by: typing.Optional[str] = None
     resumed_at: typing.Optional[dt.datetime] = None
     resume_outcome: typing.Optional[AgentResumeOutcomeRecord] = None
-    notification: AgentNotificationDeliveryResponse
     forum_thread: typing.Optional[AgentInterventionForumThreadResponse] = pydantic.Field(default=None)
     """
     The intervention's Forum thread; None for interventions recorded before Forum threads existed

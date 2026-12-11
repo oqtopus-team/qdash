@@ -212,7 +212,6 @@ export interface AgentLoopIntervention {
   attempts: AgentInterventionResponse["attempts"];
   created_at: string;
   page_path: string;
-  notification_status: string;
   has_plan_checkpoint: boolean;
   expert: AgentLoopExpertAnswer | null;
   /** Actions recorded after the expert answered, oldest first. */
@@ -455,7 +454,6 @@ function interventionOf(
     attempts: intervention.attempts ?? [],
     created_at: isoOf(intervention.created_at),
     page_path: intervention.page_path,
-    notification_status: intervention.notification?.status ?? "disabled",
     has_plan_checkpoint: intervention.checkpoint != null,
     expert: response
       ? {

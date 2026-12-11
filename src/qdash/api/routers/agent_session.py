@@ -57,13 +57,8 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionService,
 )
 from qdash.api.services.agent_session import AgentSessionAuditService
-from qdash.api.services.agent_session_notifications import AgentSessionNotificationService
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
-from qdash.datamodel.agent_session import (
-    AgentActionDecision,
-    AgentActionType,
-    AgentSessionStatus,
-)
+from qdash.datamodel.agent_session import AgentSessionStatus
 
 router = APIRouter(prefix="/agent-sessions")
 
@@ -83,24 +78,18 @@ ForumThreadService = Annotated[
 )
 def create_agent_session(
     body: CreateAgentSessionRequest,
-    background_tasks: BackgroundTasks,
     ctx: EditorProjectContextDep,
     service: AgentSessionServiceDep,
 ) -> AgentSessionResponse:
     """Create a bounded authorization scope for a user-operated local agent.
 
-    The new session's Slack start message, when agent notifications are on, is sent after
-    the response; the notification sweeper retries it.
+    The new session is announced to plugin hooks as an ``agent.session`` ``started`` event.
     """
-    session = service.create_session(
+    return service.create_session(
         project_id=ctx.project_id,
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(
-        service.notifications.deliver, session.session_id, "start_notification"
-    )
-    return session
 
 
 @router.get(
@@ -183,7 +172,7 @@ def submit_agent_action(
     """Authorize and audit an action proposal without executing it.
 
     An authorized ``request_human`` also records an intervention, pauses the session on it,
-    and queues its Slack message and its Forum thread.
+    announces it to plugin hooks, and queues its Forum thread.
     """
     action = service.submit_action(
         project_id=ctx.project_id,
@@ -192,15 +181,7 @@ def submit_agent_action(
         username=ctx.user.username,
     )
     if action.intervention_id is not None and action.intervention_id != "":
-        background_tasks.add_task(
-            service.interventions.deliver_notification, action.intervention_id
-        )
         background_tasks.add_task(forum_threads.ensure_thread, action.intervention_id)
-    if (
-        action.action_type == AgentActionType.COMPLETE_SESSION
-        and action.decision == AgentActionDecision.AUTHORIZED
-    ):
-        background_tasks.add_task(service.notifications.deliver, session_id, "end_notification")
     return action
 
 
@@ -213,7 +194,6 @@ def submit_agent_action(
 def stop_agent_session(
     session_id: str,
     body: StopAgentSessionRequest,
-    background_tasks: BackgroundTasks,
     ctx: EditorProjectContextDep,
     service: AgentSessionServiceDep,
 ) -> StopAgentSessionResponse:
@@ -225,19 +205,12 @@ def stop_agent_session(
     before the stop is not cancelled; ``in_flight`` lists those still unsettled. A session
     that already ended is returned unchanged (``already_ended``).
     """
-    result = service.stop_session(
+    return service.stop_session(
         project_id=ctx.project_id,
         session_id=session_id,
         username=ctx.user.username,
         body=body,
     )
-    if result.outcome != "already_ended":
-        # The stop stored its end message; send it now (a no-op once sent).
-        background_tasks.add_task(service.notifications.deliver, session_id, "end_notification")
-    text = f"{result.session.stop.stopped_by} stopped the session." if result.session.stop else ""
-    for intervention_id in result.closed_intervention_ids:
-        background_tasks.add_task(service.interventions.post_update, intervention_id, text)
-    return result
 
 
 @router.get(
@@ -452,8 +425,8 @@ def create_agent_intervention(
 ) -> AgentInterventionResponse:
     """Record that the agent needs a person and pause the session if it is active.
 
-    The record is saved before any Slack message or Forum thread is attempted, and it is
-    saved even when the session has no actions left or has expired.
+    The record is saved before it is announced to plugin hooks or its Forum thread is
+    attempted, and it is saved even when the session has no actions left or has expired.
     """
     intervention = service.create_intervention(
         project_id=ctx.project_id,
@@ -461,7 +434,6 @@ def create_agent_intervention(
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(service.deliver_notification, intervention.intervention_id)
     background_tasks.add_task(forum_threads.ensure_thread, intervention.intervention_id)
     return intervention
 
@@ -509,7 +481,6 @@ def respond_agent_intervention(
     session_id: str,
     intervention_id: str,
     body: RespondAgentInterventionRequest,
-    background_tasks: BackgroundTasks,
     ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
@@ -517,31 +488,13 @@ def respond_agent_intervention(
 
     A plan with a checkpoint stays paused until its runner claims the resume.
     """
-    result = service.respond(
+    return service.respond(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
     )
-    text = {
-        "stopped": f"{ctx.user.username} stopped the session.",
-        "resumed": f"{ctx.user.username} reactivated the session for the agent.",
-        "resume_authorized": (
-            f"{ctx.user.username} authorized a resume; the plan continues when its runner "
-            "claims it."
-        ),
-    }.get(result.status.value)
-    if text is not None:
-        background_tasks.add_task(service.post_update, intervention_id, text)
-    if result.status.value == "stopped":
-        # A stop that ended the session stored its end message; send it now.
-        background_tasks.add_task(
-            AgentSessionNotificationService(service.notifier).deliver,
-            session_id,
-            "end_notification",
-        )
-    return result
 
 
 @router.post(
@@ -554,22 +507,17 @@ def claim_agent_intervention_resume(
     session_id: str,
     intervention_id: str,
     body: ClaimAgentResumeRequest,
-    background_tasks: BackgroundTasks,
     ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Reactivate the paused session for the one runner that holds the claim key."""
-    result = service.claim_resume(
+    return service.claim_resume(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
     )
-    background_tasks.add_task(
-        service.post_update, intervention_id, f"The runner of {ctx.user.username} resumed the plan."
-    )
-    return result
 
 
 @router.post(
@@ -582,42 +530,16 @@ def record_agent_resume_outcome(
     session_id: str,
     intervention_id: str,
     body: RecordAgentResumeOutcomeRequest,
-    background_tasks: BackgroundTasks,
     ctx: EditorProjectContextDep,
     service: InterventionService,
 ) -> AgentInterventionResponse:
     """Record how the resumed run ended."""
-    result = service.record_resume_outcome(
+    return service.record_resume_outcome(
         project_id=ctx.project_id,
         session_id=session_id,
         intervention_id=intervention_id,
         username=ctx.user.username,
         body=body,
-    )
-    background_tasks.add_task(
-        service.post_update, intervention_id, f"The resumed plan ended: {body.transition}."
-    )
-    return result
-
-
-@router.post(
-    "/{session_id}/interventions/{intervention_id}/notification/retry",
-    response_model=AgentInterventionResponse,
-    summary="Retry an agent intervention Slack message",
-    operation_id="retryAgentInterventionNotification",
-)
-def retry_agent_intervention_notification(
-    session_id: str,
-    intervention_id: str,
-    ctx: EditorProjectContextDep,
-    service: InterventionService,
-) -> AgentInterventionResponse:
-    """Try once more to send an unsent Slack message; a sent message is never posted again."""
-    return service.retry_notification(
-        project_id=ctx.project_id,
-        session_id=session_id,
-        intervention_id=intervention_id,
-        username=ctx.user.username,
     )
 
 

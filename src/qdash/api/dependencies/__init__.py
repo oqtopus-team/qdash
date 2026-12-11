@@ -56,7 +56,6 @@ from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
 from qdash.api.services.seed_import_service import SeedImportService
-from qdash.api.services.slack_notification_service import SlackNotificationService
 from qdash.api.services.source_access_service import SourceAccessService
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.api.services.task_result_service import TaskResultService
@@ -419,16 +418,7 @@ def get_provenance_service() -> ProvenanceService:
 @cached_dependency_provider
 def get_forum_service() -> ForumService:
     """Get the forum service instance."""
-    return ForumService(
-        notification_service=get_notification_service(),
-        slack_notification_service=get_slack_notification_service(),
-    )
-
-
-@cached_dependency_provider
-def get_slack_notification_service() -> SlackNotificationService:
-    """Get the Slack notification service instance."""
-    return SlackNotificationService()
+    return ForumService(notification_service=get_notification_service())
 
 
 @cached_dependency_provider

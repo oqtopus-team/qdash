@@ -10,8 +10,8 @@ Exactly one thread per intervention:
 
 - The intervention record carries ``forum_thread`` from the moment it is accepted, in the
   same write that records it (or pauses the session), so a crash before the thread exists
-  leaves a pending attempt. The API's sweeper retries due attempts whether or not Slack is
-  configured, with a capped backoff and no limit on attempts.
+  leaves a pending attempt. The API's sweeper retries due attempts with a capped backoff and
+  no limit on attempts.
 - An attempt takes a lease on the record, so two API workers do not build the same thread.
   The lease claims an attempt number, and an attempt records its outcome only while that
   number is still the record's claim: an attempt whose lease expired cannot overwrite the
@@ -39,16 +39,12 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from qdash.api.services.agent_intervention.notifications import (
-    DELIVERY_LEASE,
-    delivery_backoff,
-    short_error,
-)
+from qdash.api.services.agent_intervention.labels import reason_label
 from qdash.api.services.agent_intervention.records import interventions
-from qdash.api.services.agent_intervention.slack import REASON_LABELS
 from qdash.api.services.forum import (
     ensure_default_categories,
     ensure_default_labels,
@@ -95,6 +91,23 @@ MAX_CONTENT_CHARS = 8000
 # Every character that can start Markdown or GFM syntax: emphasis, code, links, images,
 # HTML, headings, lists, tables, entities, and autolinks (``:``, ``.``, and ``@``).
 _MARKDOWN_SYNTAX = re.compile(r"([\\`*_{}\[\]()<>#+\-.!|~:@&$=])")
+
+# How long one attempt may hold the thread before another attempt may start.
+THREAD_LEASE = timedelta(seconds=120)
+
+
+def thread_backoff(attempts: int) -> timedelta:
+    """The wait before the next attempt, doubling from 30 s up to 30 min."""
+    return timedelta(seconds=min(30 * 2 ** max(attempts - 1, 0), 1800))
+
+
+def error_summary(exc: BaseException) -> str:
+    """A failed attempt's error as its type only.
+
+    The exception text is never kept: it may quote database details, and this summary is
+    stored, returned by the API, and shown in the UI.
+    """
+    return type(exc).__name__
 
 
 @dataclass(frozen=True)
@@ -216,7 +229,7 @@ class AgentInterventionForumService:
         timestamp = now()
         # The claim fences this attempt's outcome: see ``_finish``.
         attempts = self._interventions.lease_forum_thread(
-            intervention_id, at=timestamp, lease_until=timestamp + DELIVERY_LEASE
+            intervention_id, at=timestamp, lease_until=timestamp + THREAD_LEASE
         )
         if attempts is None:
             return
@@ -238,15 +251,15 @@ class AgentInterventionForumService:
                 attempts,
                 {
                     "status": AgentForumThreadStatus.PENDING.value,
-                    "last_error": short_error(exc),
-                    "next_attempt_at": now() + delivery_backoff(attempts),
+                    "last_error": error_summary(exc),
+                    "next_attempt_at": now() + thread_backoff(attempts),
                 },
             )
             logger.warning(
                 "Agent intervention %s: Forum thread attempt %d failed: %s",
                 intervention_id,
                 attempts,
-                short_error(exc),
+                error_summary(exc),
             )
             return
         self._finish(
@@ -420,7 +433,7 @@ class AgentInterventionForumService:
         intervention_page = f"[intervention page]({intervention_link})"
         session_link = _path("agent-sessions", doc.session_id) + project
         graph_link = _path("execution", doc.chip_id, "sessions", doc.session_id) + project
-        reason = REASON_LABELS.get(doc.reason.value, doc.reason.value)
+        reason = reason_label(doc.reason.value)
         origin = (
             "a `request_human` action"
             if doc.action_id is not None and doc.action_id != ""

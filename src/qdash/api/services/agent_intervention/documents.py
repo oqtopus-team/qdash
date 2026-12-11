@@ -12,8 +12,6 @@ from qdash.datamodel.agent_session import (
     AgentInterventionEvent,
     AgentInterventionForumThread,
     AgentInterventionReason,
-    AgentNotificationDelivery,
-    AgentNotificationStatus,
     AgentSessionStatus,
 )
 from qdash.repository.agent_intervention import AgentInterventionRecord
@@ -54,17 +52,8 @@ def pause_update(
 
 
 def initial_forum_thread() -> AgentInterventionForumThread:
-    """The Forum thread state stored with a new intervention: due now, Slack or not."""
+    """The Forum thread state stored with a new intervention: due now."""
     return AgentInterventionForumThread(next_attempt_at=now())
-
-
-def initial_delivery(*, notify: bool) -> AgentNotificationDelivery:
-    """The Slack delivery state stored with a new intervention: due now when Slack is on."""
-    if notify:
-        return AgentNotificationDelivery(
-            status=AgentNotificationStatus.PENDING, next_attempt_at=now()
-        )
-    return AgentNotificationDelivery(status=AgentNotificationStatus.DISABLED)
 
 
 def new_intervention_document(
@@ -74,7 +63,6 @@ def new_intervention_document(
     body: CreateAgentInterventionRequest,
     request_hash: str,
     pauses: bool,
-    notify: bool,
 ) -> AgentInterventionRecord:
     """A requested intervention, not yet persisted; ``pauses`` when its session is active."""
     timestamp = now()
@@ -100,7 +88,6 @@ def new_intervention_document(
         model=body.model,
         session_status_at_open=session.status,
         session_state_version_at_open=session.state_version,
-        notification=initial_delivery(notify=notify),
         forum_thread=initial_forum_thread(),
         events=[
             AgentInterventionEvent(
@@ -126,7 +113,6 @@ def request_human_document(
     username: str,
     diagnosis: str,
     model: AgentModelIdentity | None,
-    notify: bool,
 ) -> AgentInterventionRecord:
     """The intervention of an authorized ``request_human`` action, not yet persisted.
 
@@ -151,7 +137,6 @@ def request_human_document(
         model=model,
         session_status_at_open=session.status,
         session_state_version_at_open=session.state_version,
-        notification=initial_delivery(notify=notify),
         forum_thread=initial_forum_thread(),
         events=[
             AgentInterventionEvent(

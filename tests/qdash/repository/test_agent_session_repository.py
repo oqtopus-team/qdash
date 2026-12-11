@@ -1,4 +1,4 @@
-"""Tests for the agent session repository's session reads, fenced updates, and Slack leases."""
+"""Tests for the agent session repository's session reads and fenced updates."""
 
 from __future__ import annotations
 
@@ -12,9 +12,6 @@ from qdash.datamodel.agent_session import (
     AgentDecisionNextAction,
     AgentInterventionReason,
     AgentInterventionStatus,
-    AgentNotificationStatus,
-    AgentSessionLifecycleEvent,
-    AgentSessionNotification,
     AgentSessionPolicy,
     AgentSessionStatus,
 )
@@ -124,10 +121,9 @@ def test_list_newest_filters_and_bounds(init_db: Any) -> None:
 
 
 def test_list_covering_and_overdue(init_db: Any) -> None:
-    started = AgentSessionNotification(event=AgentSessionLifecycleEvent.STARTED)
-    _session("s-1", status=AgentSessionStatus.WAITING_FOR_HUMAN, start_notification=started)
-    _session("s-2", status=AgentSessionStatus.WAITING_FOR_HUMAN, created_by="other")
-    _session("s-3", expires_at=BASE + timedelta(days=1), start_notification=started)
+    _session("s-1", status=AgentSessionStatus.WAITING_FOR_HUMAN)
+    _session("s-2", status=AgentSessionStatus.COMPLETED, created_by="other")
+    _session("s-3", expires_at=BASE + timedelta(days=1))
     repo = MongoAgentSessionRepository()
 
     covering = repo.list_covering(PROJECT, "chip-1", "owner", ["0"], status="waiting_for_human")
@@ -162,46 +158,6 @@ def test_list_decisions_is_oldest_first(init_db: Any) -> None:
     assert [d.decision_id for d in decisions] == ["d-1", "d-2"]
 
 
-def test_a_notification_is_leased_once_and_finished(init_db: Any) -> None:
-    pending = AgentSessionNotification(
-        event=AgentSessionLifecycleEvent.STARTED, status=AgentNotificationStatus.PENDING
-    )
-    _session(start_notification=pending)
-    repo = MongoAgentSessionRepository()
-    at = BASE + timedelta(minutes=1)
-
-    assert [d.session_id for d in repo.list_due_notifications("start_notification", at=at, limit=9)]
-    assert repo.lease_notification(
-        SESSION, "start_notification", at=at, lease_until=at + timedelta(minutes=1)
-    )
-    assert not repo.lease_notification(
-        SESSION, "start_notification", at=at, lease_until=at + timedelta(minutes=1)
-    )
-    assert repo.list_due_notifications("start_notification", at=at, limit=9) == []
-    repo.finish_notification(SESSION, "start_notification", {"status": "sent"})
-
-    stored = _raw()["start_notification"]
-    assert (stored["status"], stored["attempts"], stored["lease_until"]) == ("sent", 1, None)
-
-
-def test_disable_notification_leaves_a_sent_message(init_db: Any) -> None:
-    sent = AgentSessionNotification(
-        event=AgentSessionLifecycleEvent.STARTED, status=AgentNotificationStatus.SENT
-    )
-    pending = AgentSessionNotification(
-        event=AgentSessionLifecycleEvent.COMPLETED, status=AgentNotificationStatus.PENDING
-    )
-    _session(start_notification=sent, end_notification=pending)
-    repo = MongoAgentSessionRepository()
-
-    repo.disable_notification(SESSION, "start_notification")
-    repo.disable_notification(SESSION, "end_notification")
-
-    raw = _raw()
-    assert raw["start_notification"]["status"] == "sent"
-    assert raw["end_notification"]["status"] == "disabled"
-
-
 def _intervention_raw(intervention_id: str, **fields: Any) -> dict[str, Any]:
     doc = AgentInterventionDocument(
         intervention_id=intervention_id,
@@ -223,8 +179,8 @@ def _intervention_raw(intervention_id: str, **fields: Any) -> dict[str, Any]:
 
 def test_intervention_raw_insert_and_session_counts(init_db: Any) -> None:
     repo = MongoAgentInterventionRepository()
-    repo.insert_raw_if_absent(_intervention_raw("i-1"))
-    repo.insert_raw_if_absent({**_intervention_raw("i-1"), "summary": "replayed"})
+    assert repo.insert_raw_if_absent(_intervention_raw("i-1"))
+    assert not repo.insert_raw_if_absent({**_intervention_raw("i-1"), "summary": "replayed"})
     repo.insert_raw_if_absent(_intervention_raw("i-2", status=AgentInterventionStatus.DISCARDED))
 
     with pytest.raises(DuplicateRecordError):

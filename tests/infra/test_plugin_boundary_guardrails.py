@@ -242,6 +242,53 @@ def test_slack_plugin_imports_only_plugin_sdk() -> None:
     )
 
 
+# Third-party packages only a plugin may import. Core posts to these services through plugin
+# hooks, so the API and worker images never need the client library.
+_PLUGIN_ONLY_PACKAGES = ("slack_sdk",)
+
+
+def test_core_never_imports_plugin_only_packages() -> None:
+    """Core QDash never imports `slack_sdk`; Slack lives in the `qdash-slack` plugin."""
+    violations = [
+        f"{_relative(path)}:{ref.line}: {ref.module}"
+        for path in sorted(CORE_ROOT.rglob("*.py"))
+        for ref in _iter_imports(
+            path.read_text(encoding="utf-8"), _package_of(path, REPO_ROOT / "src")
+        )
+        if any(_is_within(ref.module, package) for package in _PLUGIN_ONLY_PACKAGES)
+    ]
+
+    assert not violations, (
+        "Core QDash must not import a client library that belongs to a plugin. Emit a plugin "
+        "event (`qdash.common.plugins.emit_event`) and let the plugin's hook call the "
+        "service:\n" + "\n".join(violations)
+    )
+
+
+def test_core_does_not_depend_on_plugin_only_packages() -> None:
+    """No core package declares a plugin-only package as a direct dependency."""
+    offenders = []
+    for pyproject in (
+        REPO_ROOT / "pyproject.toml",
+        CORE_ROOT / "api/pyproject.toml",
+        CORE_ROOT / "workflow/pyproject.toml",
+    ):
+        dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"].get(
+            "dependencies", []
+        )
+        for dependency in dependencies:
+            name = dependency.split(";")[0].strip()
+            for separator in ("[", "=", "<", ">", "!", "~", " "):
+                name = name.split(separator)[0]
+            if name.replace("-", "_").lower() in _PLUGIN_ONLY_PACKAGES:
+                offenders.append(f"{_relative(pyproject)}: {dependency}")
+
+    assert not offenders, (
+        "Install a plugin's client library through the plugin's own dependencies or extras, "
+        "not core's:\n" + "\n".join(offenders)
+    )
+
+
 def test_flow_template_dirs_are_registered_template_indexes() -> None:
     """Each excluded directory must be a template index a registered backend publishes.
 

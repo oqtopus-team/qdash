@@ -6,6 +6,9 @@ from typing import Any, ClassVar
 import pytest
 
 from qdash.plugin_sdk import (
+    AgentInterventionEvent,
+    AgentSessionEvent,
+    ExecutionCompletedEvent,
     ExecutionStartedEvent,
     ForumPostCreatedEvent,
     ForumReplyCreatedEvent,
@@ -168,16 +171,16 @@ def test_trim(text: str, limit: int, expected: str) -> None:
 
 
 def test_an_event_without_a_layout_lists_its_fields() -> None:
-    payload = format_event_payload(
-        ExecutionStartedEvent(execution_id="e1", username="carol", chip_id="64Q")
-    )
+    @dataclass(frozen=True, kw_only=True)
+    class LabEvent(PluginEvent):
+        event_type: ClassVar[str] = "lab.fridge_warmed"
+        stage: str = ""
+        note: str = ""
 
-    assert _header(payload) == "QDash event: execution.started"
-    assert set(_texts(payload)[1:]) == {
-        "*chip_id*\n64Q",
-        "*execution_id*\ne1",
-        "*username*\ncarol",
-    }
+    payload = format_event_payload(LabEvent(chip_id="64Q", stage="4K"))
+
+    assert _header(payload) == "QDash event: lab.fridge_warmed"
+    assert set(_texts(payload)[1:]) == {"*chip_id*\n64Q", "*stage*\n4K"}
 
 
 def test_a_plugin_defined_event_falls_back_to_its_class_name() -> None:
@@ -205,3 +208,133 @@ def test_top_level_text_escapes_user_markup() -> None:
     )
     assert "<" not in payload["text"]
     assert ">" not in payload["text"]
+
+
+def _links(payload: dict[str, Any]) -> list[str]:
+    return [
+        element["text"]
+        for block in payload["blocks"]
+        if block["type"] == "context"
+        for element in block["elements"]
+    ]
+
+
+INTERVENTION_URL = "https://qdash.example.com/agent-sessions/s-1/interventions/i-1?project=lab"
+
+
+def test_an_opened_intervention_asks_for_an_expert_with_a_link() -> None:
+    payload = format_event_payload(
+        AgentInterventionEvent(
+            project_id="lab",
+            chip_id="64Q",
+            intervention_id="i-1",
+            session_id="s-1",
+            action="opened",
+            status="open",
+            reason="unknown_outcome",
+            summary="CheckRabi reported LOW_CONTRAST",
+            question="Rerun Rabi or stop?",
+            task_name="CheckRabi",
+            qids=("Q00", "Q01"),
+            actor="alice",
+            url=INTERVENTION_URL,
+        )
+    )
+
+    assert _header(payload) == "Agent needs an expert: Unknown outcome"
+    assert payload["text"] == "Agent needs an expert: Unknown outcome: 64Q Q00, Q01"
+    texts = _texts(payload)
+    for expected in (
+        "*Status*\nWaiting for an expert",
+        "*Targets*\nQ00, Q01",
+        "*Task*\nCheckRabi",
+        "*Session*\ns-1",
+        "Question:\nRerun Rabi or stop?",
+    ):
+        assert expected in texts
+    assert _links(payload) == [f"<{INTERVENTION_URL}|Open the intervention in QDash>"]
+
+
+def test_an_answered_intervention_shows_what_happened() -> None:
+    payload = format_event_payload(
+        AgentInterventionEvent(
+            action="stop",
+            status="stopped",
+            reason="agent_request",
+            detail="bob stopped the session.",
+            actor="bob",
+            url=INTERVENTION_URL,
+        )
+    )
+
+    assert _header(payload) == "Expert answered: stop"
+    texts = _texts(payload)
+    assert "*Status*\nStopped" in texts
+    assert "*By*\nbob" in texts
+    assert texts[-1] == "bob stopped the session."
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        "https://qdash.example.com/a|<!channel>",
+        "https://qdash.example.com/a b",
+        "https://qdash.example.com/" + "a" * 3000,
+        "",
+    ],
+)
+def test_an_unsafe_or_missing_link_is_left_out(url: str) -> None:
+    payload = format_event_payload(AgentInterventionEvent(action="opened", url=url))
+
+    assert _links(payload) == []
+
+
+def test_intervention_text_cannot_inject_slack_markup() -> None:
+    payload = format_event_payload(
+        AgentInterventionEvent(action="opened", question="<!channel> <https://evil|x> & <@U1>")
+    )
+
+    assert _texts(payload)[-1] == (
+        "Question:\n&lt;!channel&gt; &lt;https://evil|x&gt; &amp; &lt;@U1&gt;"
+    )
+
+
+def test_agent_session_events() -> None:
+    url = "https://qdash.example.com/agent-sessions/s-1?project=lab"
+    started = format_event_payload(
+        AgentSessionEvent(
+            project_id="lab",
+            chip_id="64Q",
+            session_id="s-1",
+            action="started",
+            status="active",
+            actor="alice",
+            created_by="alice",
+            qids=("Q00",),
+            url=url,
+        )
+    )
+    expired = format_event_payload(AgentSessionEvent(session_id="s-1", action="expired"))
+
+    assert _header(started) == "Agent session started"
+    assert started["text"] == "Agent session started: 64Q Q00"
+    assert "*Created by*\nalice" in _texts(started)
+    assert _links(started) == [f"<{url}|Open the session in QDash>"]
+    assert _header(expired) == "Agent session expired"
+    assert "*By*" not in "".join(_texts(expired))
+
+
+def test_execution_started_and_completed() -> None:
+    started = format_event_payload(
+        ExecutionStartedEvent(execution_id="e1", username="carol", backend="qubex", chip_id="64Q")
+    )
+    completed = format_event_payload(
+        ExecutionCompletedEvent(execution_id="e1", username="carol", status="failed")
+    )
+
+    assert _header(started) == "Execution started: e1"
+    assert started["text"] == "Execution started: e1: carol started e1"
+    assert {"*User*\ncarol", "*Backend*\nqubex", "*Chip*\n64Q"} <= set(_texts(started))
+    assert _header(completed) == "Execution failed: e1"
+    assert "*Status*\nfailed" in _texts(completed)

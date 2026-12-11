@@ -2,9 +2,8 @@
 
 An intervention's state is decided by conditional updates: each write names the state it
 expects (a status, a response ID, a lease's attempt number), so a request that lost a race
-changes nothing. The Slack delivery (``notification``) and the Forum thread
-(``forum_thread``) of an intervention are leased the same way, one attempt at a time. This
-module owns those queries so the intervention services never touch the persistence model.
+changes nothing. The Forum thread (``forum_thread``) of an intervention is leased the same
+way, one attempt at a time. This module owns those queries so the intervention services never touch the persistence model.
 """
 
 from __future__ import annotations
@@ -15,11 +14,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.datamodel.agent_session import (
-    AgentForumThreadStatus,
-    AgentInterventionStatus,
-    AgentNotificationStatus,
-)
+from qdash.datamodel.agent_session import AgentForumThreadStatus, AgentInterventionStatus
 from qdash.dbmodel.agent_session import AgentInterventionDocument
 from qdash.dbmodel.odm import SortDirection
 from qdash.repository.agent_session import DuplicateRecordError
@@ -108,19 +103,21 @@ class MongoAgentInterventionRepository:
             return existing
         return doc
 
-    def insert_raw_if_absent(self, raw: Mapping[str, Any]) -> None:
+    def insert_raw_if_absent(self, raw: Mapping[str, Any]) -> bool:
         """Insert a raw intervention (as BSON) unless one with its ``intervention_id`` exists.
 
-        Raises ``DuplicateRecordError`` when another record holds a unique key of it.
+        Returns whether this call inserted it. Raises ``DuplicateRecordError`` when another
+        record holds a unique key of it.
         """
         try:
-            AgentInterventionDocument.get_collection().update_one(
+            result = AgentInterventionDocument.get_collection().update_one(
                 {"intervention_id": raw["intervention_id"]},
                 {"$setOnInsert": dict(raw)},
                 upsert=True,
             )
         except DuplicateKeyError as exc:
             raise DuplicateRecordError(str(exc)) from exc
+        return result.upserted_id is not None
 
     def append_event(self, intervention_id: str, event: Mapping[str, Any], *, keep: int) -> None:
         """Append one audit event (as BSON), keeping only the latest ``keep`` events."""
@@ -191,85 +188,6 @@ class MongoAgentInterventionRepository:
             {"intervention_id": intervention_id, "resume_outcome": None},
             {"$set": {"resume_outcome": dict(outcome), "updated_at": at}},
         )
-
-    # --- Slack delivery -------------------------------------------------------------------
-
-    def disable_notification(self, intervention_id: str) -> None:
-        """Mark a pending or failed delivery disabled: Slack is not configured."""
-        AgentInterventionDocument.get_collection().update_one(
-            {
-                "intervention_id": intervention_id,
-                "notification.status": {"$in": ["pending", "failed"]},
-            },
-            {"$set": {"notification.status": AgentNotificationStatus.DISABLED.value}},
-        )
-
-    def lease_notification(
-        self, intervention_id: str, *, at: datetime, lease_until: datetime, explicit: bool
-    ) -> bool:
-        """Take the delivery for one attempt when it is due; whether this attempt holds it.
-
-        A delivery is due when its lease ran out, or, when pending, its next attempt is due.
-        An ``explicit`` retry also takes a pending, failed, or disabled delivery at once.
-        """
-        due: list[dict[str, Any]] = [
-            {"notification.status": "sending", "notification.lease_until": {"$lt": at}},
-        ]
-        if explicit:
-            due.append({"notification.status": {"$in": ["pending", "failed", "disabled"]}})
-        else:
-            due.append(
-                {
-                    "notification.status": "pending",
-                    "$or": [
-                        {"notification.next_attempt_at": None},
-                        {"notification.next_attempt_at": {"$lte": at}},
-                    ],
-                }
-            )
-        leased = AgentInterventionDocument.get_collection().find_one_and_update(
-            {"intervention_id": intervention_id, "$or": due},
-            {
-                "$set": {
-                    "notification.status": AgentNotificationStatus.SENDING.value,
-                    "notification.lease_until": lease_until,
-                    "notification.last_attempt_at": at,
-                },
-                "$inc": {"notification.attempts": 1},
-            },
-            return_document=ReturnDocument.AFTER,
-        )
-        return leased is not None
-
-    def set_notification(self, intervention_id: str, fields: Mapping[str, Any]) -> None:
-        """Set delivery ``fields``, named as in ``notification`` (``status``, not the path)."""
-        AgentInterventionDocument.get_collection().update_one(
-            {"intervention_id": intervention_id},
-            {"$set": {f"notification.{name}": value for name, value in fields.items()}},
-        )
-
-    def list_due_notifications(
-        self, *, at: datetime, limit: int
-    ) -> list[AgentInterventionDocument]:
-        """Interventions whose delivery is due at ``at``: pending and due, or lease expired."""
-        return AgentInterventionDocument.find(
-            {
-                "$or": [
-                    {
-                        "notification.status": "pending",
-                        "$or": [
-                            {"notification.next_attempt_at": None},
-                            {"notification.next_attempt_at": {"$lte": at}},
-                        ],
-                    },
-                    {
-                        "notification.status": "sending",
-                        "notification.lease_until": {"$lt": at},
-                    },
-                ]
-            },
-            limit=limit,
-        ).run()
 
     # --- Forum thread ---------------------------------------------------------------------
 

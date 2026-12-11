@@ -658,18 +658,6 @@ class AgentModelIdentity(BaseModel):
     """
 
 
-class AgentNotificationStatus(StrEnum):
-    """
-    Delivery state of the Slack root message for one intervention.
-    """
-
-    disabled = "disabled"
-    pending = "pending"
-    sending = "sending"
-    sent = "sent"
-    failed = "failed"
-
-
 class AgentParameterUpdatePolicy(BaseModel):
     """
     Opt-in authority, approved once with the session, to commit passing results.
@@ -1028,32 +1016,6 @@ class AgentSessionInFlightOperation(BaseModel):
     """
     The measurement's execution, once QDash knows it
     """
-
-
-class AgentSessionLifecycleEvent(StrEnum):
-    """
-    A session lifecycle event announced in the agent Slack channel.
-    """
-
-    started = "started"
-    completed = "completed"
-    cancelled = "cancelled"
-    expired = "expired"
-
-
-class AgentSessionNotificationResponse(BaseModel):
-    """
-    Slack delivery state of one session lifecycle message.
-    """
-
-    event: AgentSessionLifecycleEvent
-    actor: Annotated[str, Field(title="Actor")] = ""
-    status: AgentNotificationStatus
-    attempts: Annotated[int, Field(title="Attempts")]
-    last_error: Annotated[str, Field(title="Last Error")]
-    last_attempt_at: Annotated[AwareDatetime | None, Field(title="Last Attempt At")] = None
-    next_attempt_at: Annotated[AwareDatetime | None, Field(title="Next Attempt At")] = None
-    sent_at: Annotated[AwareDatetime | None, Field(title="Sent At")] = None
 
 
 class MaxRoundsPerQubit(RootModel[int]):
@@ -6438,7 +6400,6 @@ class SettingsResponse(BaseModel):
     client_url: Annotated[str, Field(title="Client Url")] = ""
     api_cors_origins: Annotated[list[str], Field(title="Api Cors Origins")] = []
     prefect_api_url: Annotated[str, Field(title="Prefect Api Url")]
-    slack_channel_id: Annotated[str, Field(title="Slack Channel Id")] = ""
     postgres_data_path: Annotated[str, Field(title="Postgres Data Path")]
     mongo_data_path: Annotated[str, Field(title="Mongo Data Path")]
     calib_data_path: Annotated[str, Field(title="Calib Data Path")]
@@ -8574,22 +8535,6 @@ class AgentDecisionResponse(BaseModel):
     """
 
 
-class AgentNotificationDeliveryResponse(BaseModel):
-    """
-    Slack delivery state shown with an intervention.
-    """
-
-    status: AgentNotificationStatus
-    attempts: Annotated[int, Field(title="Attempts")]
-    last_error: Annotated[str, Field(title="Last Error")]
-    last_attempt_at: Annotated[AwareDatetime | None, Field(title="Last Attempt At")] = None
-    next_attempt_at: Annotated[AwareDatetime | None, Field(title="Next Attempt At")] = None
-    channel_id: Annotated[str | None, Field(title="Channel Id")] = None
-    message_ts: Annotated[str | None, Field(title="Message Ts")] = None
-    sent_at: Annotated[AwareDatetime | None, Field(title="Sent At")] = None
-    last_reply_error: Annotated[str, Field(title="Last Reply Error")] = ""
-
-
 class AgentPlanCheckpoint(BaseModel):
     """
     Where a stopped plan was, so a runner can continue it without repeating work.
@@ -8759,14 +8704,6 @@ class AgentSessionResponse(BaseModel):
     active_intervention_id: Annotated[str | None, Field(title="Active Intervention Id")] = None
     """
     The intervention the session waits on, if any
-    """
-    start_notification: AgentSessionNotificationResponse | None = None
-    """
-    Slack delivery of the session's start message; null for a session created before lifecycle messages existed
-    """
-    end_notification: AgentSessionNotificationResponse | None = None
-    """
-    Slack delivery of the session's end message, stored by the update that ended it; null while the session is open
     """
     stop: AgentSessionStopRecord | None = None
     """
@@ -11804,7 +11741,6 @@ class AgentInterventionResponse(BaseModel):
     resumed_by: Annotated[str | None, Field(title="Resumed By")] = None
     resumed_at: Annotated[AwareDatetime | None, Field(title="Resumed At")] = None
     resume_outcome: AgentResumeOutcomeRecord | None = None
-    notification: AgentNotificationDeliveryResponse
     forum_thread: AgentInterventionForumThreadResponse | None = None
     """
     The intervention's Forum thread; None for interventions recorded before Forum threads existed

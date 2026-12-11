@@ -567,11 +567,11 @@ PLUGIN = PluginSpec(
 | `ParametersUpdatedEvent` | `parameters.updated` | The API, after a manual parameter edit is saved |
 | `ExecutionStartedEvent` | `execution.started` | The worker, when an execution starts |
 | `ExecutionCompletedEvent` | `execution.completed` | The worker, when an execution ends with `status` `completed`, `failed`, or `cancelled`; the Prefect terminal hooks and the API's cancellation, when they close an execution the run left open |
-| `ParametersUpdatedEvent` | `parameters.updated` | The API, after a manual parameter edit is saved |
 | `ForumPostCreatedEvent` | `forum.post.created` | The API, after a Forum thread is created |
 | `ForumReplyCreatedEvent` | `forum.reply.created` | The API, after a reply is posted to a Forum thread |
 | `ForumStatusChangedEvent` | `forum.status.changed` | The API, after a Forum thread's status changes |
-| `AgentInterventionEvent` | `agent.intervention` | The API, when an agent session opens an intervention (`action` `opened`) and when a person answers it (`action` is the decision) |
+| `AgentInterventionEvent` | `agent.intervention` | The API, when an agent session opens an intervention (`action` `opened`, once per intervention), when a person answers it (`action` is the decision, `resume` or `stop`), when a runner claims a resume (`resumed`) and reports its outcome (`resume_outcome`), and when stopping the session closes it (`closed`). It carries the question, a one-sentence `detail`, and the intervention page `url`, never the expert's guidance |
+| `AgentSessionEvent` | `agent.session` | The API, when an agent session is created (`action` `started`) and once when it ends (`completed`, `cancelled`, or `expired`), with the session page `url`. The API's sweeper expires overdue sessions, so an expiry is announced without a reader |
 
 An execution emits `execution.completed` once, from the first transition that ends it. Install
 the plugin in each process whose events it needs: the worker for task and execution events and
@@ -592,11 +592,14 @@ reported by the settings it names, without their values. To see a message, repro
 in a test of the plugin.
 
 `plugins/qdash-slack/` is the reference plugin for an external integration. It imports nothing
-from QDash except `qdash.plugin_sdk`, and its `slack-events` hook posts task, parameter, and
-Forum events to Slack from a background thread. It is the root project's `slack` extra and does
-nothing until a webhook URL, or a bot token with a channel ID, is set in its `plugins.yaml`
-`config` or in `QDASH_SLACK_WEBHOOK_URL`, `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID`; `plugins/qdash-slack/README.md` lists the settings. QDash's
-built-in Slack notifications are separate and work without it.
+from QDash except `qdash.plugin_sdk`, and its `slack-events` hook posts execution, task,
+parameter, Forum, and agent events to Slack from a background thread. It is the only Slack
+integration: QDash core has no Slack code, settings, or `slack-sdk` dependency, and a guardrail
+test keeps `slack_sdk` out of `src/qdash/`. The plugin is the `slack` extra of the root
+project, `qdash-api`, and `qdash-workflow`, installed in the default images, and does nothing
+until a webhook URL, or a bot token with a channel ID, is set in its `plugins.yaml` `config` or
+in `QDASH_SLACK_WEBHOOK_URL`, `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID`;
+`plugins/qdash-slack/README.md` lists the settings.
 
 ### Stop an execution or task before it starts
 

@@ -26,6 +26,7 @@ from typing import Any, ClassVar, Protocol, TypeAlias, runtime_checkable
 
 __all__ = [
     "AgentInterventionEvent",
+    "AgentSessionEvent",
     "BeforeEvent",
     "BeforeExecutionEvent",
     "BeforeHookHandler",
@@ -177,14 +178,21 @@ class ForumStatusChangedEvent(PluginEvent):
 
 @dataclass(frozen=True, kw_only=True)
 class AgentInterventionEvent(PluginEvent):
-    """An agent session asked a human to intervene, or a human answered.
+    """An agent session asked a human to intervene, or the intervention moved on.
 
     Attributes:
-        action: ``"opened"`` for a new intervention, or the human's decision, such as
-            ``"resume"`` or ``"stop"``.
-        status: The intervention's status after ``action``.
+        action: What happened: ``"opened"`` for a new intervention; the human's decision,
+            ``"resume"`` or ``"stop"``; ``"resumed"`` when a runner claimed an authorized
+            resume; ``"resume_outcome"`` when the resumed run reported how it ended; or
+            ``"closed"`` when stopping the session closed the intervention.
+        status: The intervention's status after ``action``, such as ``"open"``,
+            ``"resume_authorized"``, ``"resumed"``, or ``"stopped"``.
         reason: Why the agent asked, such as ``"agent_request"``.
-        actor: The user who opened or answered the intervention.
+        summary: The agent's short summary of the problem.
+        question: What the agent asks the expert. It never carries the expert's guidance.
+        detail: One sentence describing ``action``, such as who stopped the session.
+        actor: The user who opened, answered, or resumed the intervention.
+        url: The intervention's page in the QDash UI, with its project selected.
     """
 
     event_type: ClassVar[str] = "agent.intervention"
@@ -195,9 +203,45 @@ class AgentInterventionEvent(PluginEvent):
     status: str = ""
     reason: str = ""
     summary: str = ""
+    question: str = ""
+    detail: str = ""
     task_name: str | None = None
     qids: tuple[str, ...] = ()
     actor: str = ""
+    url: str = ""
+
+    @property
+    def awaits_expert(self) -> bool:
+        """Whether the intervention is open and waits for an expert's answer."""
+        return self.status == "open"
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentSessionEvent(PluginEvent):
+    """An approved agent session started or ended.
+
+    QDash emits ``"started"`` once when the session is created, and one end event when the
+    update that ends the session succeeds, so a session never reports two ends.
+
+    Attributes:
+        action: ``"started"``, ``"completed"`` (the agent completed the session),
+            ``"cancelled"`` (a person stopped it), or ``"expired"`` (its expiry passed).
+        status: The session's status after ``action``.
+        actor: The user who caused ``action``; empty for an expiry.
+        created_by: The user who created and approved the session.
+        qids: The qubits and couplings the session's policy targets.
+        url: The session's page in the QDash UI, with its project selected.
+    """
+
+    event_type: ClassVar[str] = "agent.session"
+
+    session_id: str = ""
+    action: str = ""
+    status: str = ""
+    actor: str = ""
+    created_by: str = ""
+    qids: tuple[str, ...] = ()
+    url: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)

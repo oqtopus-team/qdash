@@ -131,12 +131,18 @@ script access to untrusted users.
 
 ### Notify Experts of Agent Interventions in Slack
 
-Set `SLACK_BOT_TOKEN`, `SLACK_AGENT_NOTIFICATION=true`, and `SLACK_AGENT_CHANNEL_ID`; the bot
-must belong to the channel. Set `CLIENT_URL` and apply with `docker compose up -d api`.
+The `qdash-slack` plugin, installed in the default API and worker images, posts agent session
+starts and ends and expert requests to Slack. Set `QDASH_SLACK_BOT_TOKEN`,
+`QDASH_SLACK_CHANNEL_ID`, and `QDASH_SLACK_AGENT_CHANNEL_ID` in `.env`; the bot must belong to
+both channels. Set `CLIENT_URL` so the links open QDash, then apply with
+`docker compose up -d api workflow`. An incoming webhook (`QDASH_SLACK_WEBHOOK_URL`) works
+instead of a bot, with every event in the webhook's channel. The
+[plugin README](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-slack/README.md)
+lists the other settings, such as which events to post.
 
-The channel receives agent-session starts, ends, and expert requests for every project. Limit
-its membership accordingly. Links still require QDash project access. Failed sends retry and
-can occasionally duplicate; they do not change the recorded session or intervention.
+The agent channel receives agent-session starts, ends, and expert requests for every project.
+Limit its membership accordingly. Links still require QDash project access. A failed send is
+logged and not retried; it never changes the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 

@@ -513,6 +513,44 @@ def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
         assert "/app/sdk" in pythonpath.removeprefix("ENV PYTHONPATH=").split(":"), dockerfile
 
 
+IMAGE_DOCKERFILES = {
+    "api": "src/qdash/api/Dockerfile",
+    "user-flow-worker": "src/qdash/workflow/Dockerfile",
+}
+
+
+@pytest.mark.parametrize(("service", "dockerfile"), IMAGE_DOCKERFILES.items())
+def test_images_carry_the_source_of_every_installed_plugin(
+    tmp_path: Path, service: str, dockerfile: str
+) -> None:
+    """Each workspace plugin the image installs editable has its source where the install points.
+
+    The build stage copies a plugin's pyproject.toml so ``uv sync`` installs it editable from
+    /app/plugins/<plugin>/src; without the source copy, its entry point fails to import in the
+    image. compose.yaml bind-mounts the same path for development.
+    """
+    lines = (REPO_ROOT / dockerfile).read_text().splitlines()
+    plugins = [
+        line.split()[1].split("/")[1]
+        for line in lines
+        if line.startswith("COPY plugins/") and line.endswith("/pyproject.toml")
+    ]
+    assert "qdash-slack" in plugins
+    sources = {
+        volume["target"]: volume["source"]
+        for volume in render(tmp_path)["services"][service]["volumes"]
+    }
+
+    for plugin in plugins:
+        (package,) = [
+            init.parent.name
+            for init in (REPO_ROOT / "plugins" / plugin / "src").glob("*/__init__.py")
+        ]
+        relative = f"plugins/{plugin}/src/{package}"
+        assert f"COPY {relative} /app/{relative}" in lines, (dockerfile, plugin)
+        assert sources[f"/app/{relative}"] == str(REPO_ROOT / relative), (service, plugin)
+
+
 def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
     """prefect.yaml opens the worker log file, so only the worker loads it."""
     services = render(tmp_path)["services"]

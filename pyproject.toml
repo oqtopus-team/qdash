@@ -28,8 +28,9 @@ dependencies = [
 # calibration tasks, and the Qubex emulator backend. Core QDash runs without them; the worker
 # adds the qubex library through qdash-workflow's qubex extra.
 qubex = ["qdash-qubex", "qdash-qubex-emulator"]
-# Posts task, parameter, and Forum events to Slack through the qdash.plugins event hooks.
-slack = ["qdash-slack"]
+# Posts calibration, Forum, and agent events to Slack through the qdash.plugins event hooks,
+# with an incoming webhook or, through the bot extra, a bot token.
+slack = ["qdash-slack[bot]"]
 
 [build-system]
 requires = ["hatchling"]

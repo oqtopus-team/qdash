@@ -8,6 +8,7 @@ import pytest
 
 from qdash.plugin_sdk import (
     AgentInterventionEvent,
+    AgentSessionEvent,
     BeforeExecutionEvent,
     BeforeTaskEvent,
     EventListener,
@@ -32,6 +33,7 @@ EVENT_TYPES = {
     ForumReplyCreatedEvent: "forum.reply.created",
     ForumStatusChangedEvent: "forum.status.changed",
     AgentInterventionEvent: "agent.intervention",
+    AgentSessionEvent: "agent.session",
     BeforeExecutionEvent: "execution.before_start",
     BeforeTaskEvent: "task.before_run",
 }
@@ -94,3 +96,8 @@ def test_an_object_with_on_event_is_a_listener() -> None:
 
     assert isinstance(Listener(), EventListener)
     assert not isinstance(object(), EventListener)
+
+
+def test_intervention_event_awaits_an_expert_only_while_open() -> None:
+    assert AgentInterventionEvent(action="opened", status="open").awaits_expert
+    assert not AgentInterventionEvent(action="stop", status="stopped").awaits_expert

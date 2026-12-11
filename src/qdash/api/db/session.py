@@ -200,13 +200,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     """
     from qdash.api.logging_config import setup_logging
-    from qdash.api.services.agent_intervention import run_notification_sweeper
+    from qdash.api.services.agent_intervention import run_intervention_sweeper
     from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
 
     setup_logging()
     init_db()
     create_initial_admin()
-    sweeper = run_notification_sweeper()
+    sweeper = run_intervention_sweeper()
     # Closes automatic calibration sessions whose work ended, including after a crash.
     lifecycle_sweeper = run_lifecycle_sweeper()
     try:

@@ -64,16 +64,6 @@ class AgentInterventionDecision(StrEnum):
     STOP = "stop"
 
 
-class AgentNotificationStatus(StrEnum):
-    """Delivery state of the Slack root message for one intervention."""
-
-    DISABLED = "disabled"  # Slack agent notifications are not configured
-    PENDING = "pending"  # waiting for the first or next attempt
-    SENDING = "sending"  # an attempt holds the lease
-    SENT = "sent"
-    FAILED = "failed"  # automatic attempts are used up; an explicit retry is needed
-
-
 class AgentAutonomy(StrEnum):
     """How much of a plan the agent may run without a person confirming each step."""
 
@@ -590,21 +580,6 @@ class AgentResumeOutcomeRecord(BaseModel):
     recorded_at: datetime
 
 
-class AgentNotificationDelivery(BaseModel):
-    """Slack delivery state of an intervention's root message and thread replies."""
-
-    status: AgentNotificationStatus = AgentNotificationStatus.DISABLED
-    attempts: int = 0
-    last_error: str = ""
-    last_attempt_at: datetime | None = None
-    next_attempt_at: datetime | None = None
-    lease_until: datetime | None = None
-    channel_id: str | None = None
-    message_ts: str | None = None
-    sent_at: datetime | None = None
-    last_reply_error: str = ""
-
-
 class AgentForumThreadStatus(StrEnum):
     """Progress of the Forum thread QDash opens for one intervention."""
 
@@ -634,23 +609,12 @@ class AgentInterventionForumThread(BaseModel):
 
 
 class AgentSessionLifecycleEvent(StrEnum):
-    """A session lifecycle event announced in the agent Slack channel."""
+    """A session lifecycle event, emitted to plugin hooks as ``agent.session``."""
 
     STARTED = "started"  # the approved session was created
     COMPLETED = "completed"  # an authorized complete_session ended it
     CANCELLED = "cancelled"  # a person stopped it: an expert's stop answer or a stop request
     EXPIRED = "expired"  # its expiry passed while it was active or paused
-
-
-class AgentSessionNotification(AgentNotificationDelivery):
-    """Slack delivery of one session lifecycle message.
-
-    It is stored by the same update that makes the transition, so a crash between the
-    transition and the post leaves a pending delivery the sweeper finishes, never a lost one.
-    """
-
-    event: AgentSessionLifecycleEvent
-    actor: str = Field(default="", description="Who caused the event, from QDash's records")
 
 
 class AgentSessionStopRecord(BaseModel):

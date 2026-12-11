@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Play, RotateCcw, Square } from "lucide-react";
+import { ArrowLeft, Play, Square } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
@@ -10,7 +10,6 @@ import {
   getListAgentInterventionsQueryKey,
   useGetAgentIntervention,
   useRespondAgentIntervention,
-  useRetryAgentInterventionNotification,
 } from "@/client/agent-session/agent-session";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
@@ -25,7 +24,6 @@ import {
   interventionActionState,
   interventionReasonLabel,
   interventionStatusStyle,
-  notificationStyle,
   sessionStatusLabel,
 } from "./interventionLabels";
 import { projectRequest, useLinkedProject } from "./useLinkedProject";
@@ -362,72 +360,6 @@ function ResponseForm({
   );
 }
 
-function NotificationPanel({
-  intervention,
-  canEdit,
-  onRetried,
-}: {
-  intervention: AgentInterventionResponse;
-  canEdit: boolean;
-  onRetried: () => void;
-}) {
-  const retry = useRetryAgentInterventionNotification({
-    request: projectRequest(intervention.project_id),
-  });
-  const delivery = intervention.notification;
-  const style = notificationStyle(delivery.status);
-  const retryable = canEdit && ["pending", "failed", "sending"].includes(delivery.status);
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`badge badge-soft ${style.badge}`}>{style.label}</span>
-        <span className="text-xs text-base-content/60">
-          {delivery.attempts} {delivery.attempts === 1 ? "attempt" : "attempts"}
-          {delivery.sent_at ? ` · sent ${formatDateTime(delivery.sent_at)}` : ""}
-          {delivery.next_attempt_at && delivery.status === "pending"
-            ? ` · next try ${formatDateTime(delivery.next_attempt_at)}`
-            : ""}
-        </span>
-        {retryable ? (
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            disabled={retry.isPending}
-            onClick={() =>
-              retry.mutate(
-                {
-                  sessionId: intervention.session_id,
-                  interventionId: intervention.intervention_id,
-                },
-                {
-                  onSuccess: () => onRetried(),
-                  onError: (error) =>
-                    toast.error(getApiErrorMessage(error, "The Slack retry did not start")),
-                },
-              )
-            }
-          >
-            <RotateCcw data-icon="inline-start" aria-hidden="true" />
-            Retry Slack
-          </button>
-        ) : null}
-      </div>
-      {delivery.last_error ? (
-        <p className="text-xs text-error">Last error: {delivery.last_error}</p>
-      ) : null}
-      {delivery.last_reply_error ? (
-        <p className="text-xs text-warning">
-          Last thread reply failed: {delivery.last_reply_error}
-        </p>
-      ) : null}
-      <p className="text-xs text-base-content/60">
-        This page is the record. Slack only points to it, so the intervention is complete whether or
-        not a message was sent.
-      </p>
-    </div>
-  );
-}
-
 export function AgentInterventionPageContent({
   sessionId,
   interventionId,
@@ -588,10 +520,6 @@ export function AgentInterventionPageContent({
             </p>
           ) : null}
           {action.kind !== "answer" ? <ResponseRecord intervention={intervention} /> : null}
-        </Section>
-
-        <Section title="Slack">
-          <NotificationPanel intervention={intervention} canEdit={canEdit} onRetried={refresh} />
         </Section>
 
         <Section title="History">

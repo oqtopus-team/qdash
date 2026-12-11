@@ -23,6 +23,7 @@ from qdash.plugin_sdk.compatibility import (
 )
 from qdash.plugin_sdk.events import (
     AgentInterventionEvent,
+    AgentSessionEvent,
     BeforeEvent,
     BeforeExecutionEvent,
     BeforeHookHandler,
@@ -171,6 +172,7 @@ __all__ = [
     "SWEEP_VALUE_TYPES",
     "TIME_UNITS",
     "AgentInterventionEvent",
+    "AgentSessionEvent",
     "AgentToolSpec",
     "ApiRouteSpec",
     "ArrayRawData",

@@ -14,11 +14,11 @@ from qdash.api.schemas.agent_session import (
     StopAgentSessionResponse,
 )
 from qdash.api.services.agent_parameter_update import paused_session_overlap
+from qdash.api.services.agent_plugin_events import emit_session_event
 from qdash.api.services.agent_session.mappers import session_response
 from qdash.api.services.agent_session.records import LIST_SESSIONS_SCAN_LIMIT
 from qdash.api.services.agent_session_gate import (
     admit_calibration_child,
-    end_notification_update,
     expire_session_if_due,
     in_flight_operations,
     load_agent_session,
@@ -29,7 +29,6 @@ from qdash.api.services.agent_session_gate import (
     settle_calibration_admission,
     to_bson,
 )
-from qdash.api.services.agent_session_notifications import initial_start_notification
 from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
@@ -66,7 +65,6 @@ def create_session(
     project_id: str,
     username: str,
     body: CreateAgentSessionRequest,
-    notifications_enabled: bool,
 ) -> AgentSessionResponse:
     """Create an immutable authorization scope for one local agent."""
     if not MongoChipRepository().exists(project_id, body.chip_id):
@@ -139,8 +137,6 @@ def create_session(
             expires_at=timestamp + timedelta(seconds=body.expires_in_seconds),
             created_at=timestamp,
             updated_at=timestamp,
-            # Stored with the session, so the start message survives a crash after insert.
-            start_notification=initial_start_notification(notifications_enabled),
             calibration_session_id=calibration_session_id,
             # Written unadmitted: no operation passes until the reservation is finalized.
             calibration_admission=CalibrationAdmission.PENDING,
@@ -187,6 +183,7 @@ def create_session(
             ),
         )
     admit_calibration_child(doc)
+    emit_session_event(doc, AgentSessionLifecycleEvent.STARTED, actor=username)
     return session_response(doc)
 
 
@@ -294,14 +291,11 @@ def stop_session(
                 "active_intervention_id": None,
                 "updated_at": timestamp,
                 "stop": to_bson(record.model_dump()),
-                # The end message is stored by the same update that ends the session.
-                **end_notification_update(
-                    session, AgentSessionLifecycleEvent.CANCELLED, actor=username
-                ),
             },
         )
         if updated:
             outcome = "stopped"
+            emit_session_event(session, AgentSessionLifecycleEvent.CANCELLED, actor=username)
             break
         # Another write changed the session first; decide again on what it stored.
         session = load_agent_session(project_id, session_id)

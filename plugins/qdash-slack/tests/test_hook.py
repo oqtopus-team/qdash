@@ -11,7 +11,12 @@ from typing import Any, ClassVar
 import pytest
 
 import qdash_slack.hook as hook_module
-from qdash.plugin_sdk import ParametersUpdatedEvent, TaskCompletedEvent, TaskFailedEvent
+from qdash.plugin_sdk import (
+    AgentInterventionEvent,
+    ParametersUpdatedEvent,
+    TaskCompletedEvent,
+    TaskFailedEvent,
+)
 from qdash_slack.config import SlackPluginConfig
 from qdash_slack.formatter import format_event_payload
 from qdash_slack.hook import (
@@ -219,6 +224,19 @@ def test_bot_posts_with_chat_post_message(
     payload = format_event_payload(FAILED)
     assert client.posts == [{"channel": "C1", "text": payload["text"], "blocks": payload["blocks"]}]
     assert connection.instances == []
+
+
+def test_bot_posts_agent_events_to_the_agent_channel(slack_sdk: type[FakeWebClient]) -> None:
+    config = SlackPluginConfig(bot_token="xoxb-1", channel_id="C1", agent_channel_id="C-agent")
+    hook = SlackEventHook(config, background=False)
+
+    hook.on_event(AgentInterventionEvent(intervention_id="i-1", action="opened", status="open"))
+    hook.on_event(FAILED)
+
+    assert [post["channel"] for client in slack_sdk.instances for post in client.posts] == [
+        "C-agent",
+        "C1",
+    ]
 
 
 def test_webhook_takes_precedence_over_the_bot(

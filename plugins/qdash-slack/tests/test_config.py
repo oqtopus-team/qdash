@@ -14,6 +14,12 @@ from qdash_slack.plugin import SUBSCRIBED_EVENTS
 WEBHOOK = "https://hooks.slack.com/services/T000/B000/secret"
 
 
+def test_default_events_announce_agents_but_not_every_success() -> None:
+    assert set(SUBSCRIBED_EVENTS) >= DEFAULT_EVENTS
+    assert {"agent.intervention", "agent.session", "task.failed"} <= DEFAULT_EVENTS
+    assert not {"task.completed", "execution.started", "execution.completed"} & DEFAULT_EVENTS
+
+
 def test_no_settings_disable_the_plugin() -> None:
     config = SlackPluginConfig.from_env({})
 
@@ -68,7 +74,7 @@ def test_events_setting_selects_events(raw: str, expected: set[str]) -> None:
     assert config.enabled_events == expected
 
 
-@pytest.mark.parametrize("raw", ["task.started", "*,task.failed", "forum.post_created"])
+@pytest.mark.parametrize("raw", ["task.started", "*,task.failed", "forum.post_created", "agent.*"])
 def test_events_setting_rejects_unsupported_events(raw: str) -> None:
     with pytest.raises(ValueError, match="QDASH_SLACK_EVENTS lists unsupported events"):
         SlackPluginConfig.from_env({"QDASH_SLACK_EVENTS": raw})
@@ -76,7 +82,7 @@ def test_events_setting_rejects_unsupported_events(raw: str) -> None:
 
 def test_config_rejects_unsupported_events_directly() -> None:
     with pytest.raises(ValueError, match="Unsupported Slack plugin events"):
-        SlackPluginConfig(enabled_events=frozenset({"execution.started"}))
+        SlackPluginConfig(enabled_events=frozenset({"execution.before_start"}))
 
 
 @pytest.mark.parametrize(
@@ -160,3 +166,30 @@ def test_empty_plugin_config_reads_the_environment() -> None:
 def test_plugin_config_rejects_unknown_settings() -> None:
     with pytest.raises(ValueError, match=r"Unknown Slack plugin settings \['channel'\]"):
         SlackPluginConfig.from_plugin_config({"channel": "C42"}, {})
+
+
+def test_agent_events_go_to_the_agent_channel_when_one_is_set() -> None:
+    shared = SlackPluginConfig(bot_token="xoxb-1", channel_id="C1")
+    split = SlackPluginConfig.from_env(
+        {
+            "QDASH_SLACK_BOT_TOKEN": "xoxb-1",
+            "QDASH_SLACK_CHANNEL_ID": "C1",
+            "QDASH_SLACK_AGENT_CHANNEL_ID": " C-agent ",
+        }
+    )
+
+    assert shared.channel_for("agent.intervention") == "C1"
+    assert split.agent_channel_id == "C-agent"
+    assert split.channel_for("agent.intervention") == "C-agent"
+    assert split.channel_for("agent.session") == "C-agent"
+    assert split.channel_for("task.failed") == "C1"
+
+
+def test_plugin_config_sets_the_agent_channel() -> None:
+    config = SlackPluginConfig.from_plugin_config(
+        {"agent_channel_id": "C-experts"},
+        {"QDASH_SLACK_BOT_TOKEN": "xoxb-1", "QDASH_SLACK_CHANNEL_ID": "C01"},
+    )
+
+    assert config.channel_for("agent.session") == "C-experts"
+    assert config.channel_for("forum.post.created") == "C01"

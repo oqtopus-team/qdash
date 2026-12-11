@@ -6,19 +6,17 @@ session of one page in one query, so a page never reads per session.
 
 A session's state changes only through conditional updates: each names the state the caller
 decided on (``expect``), so a request that lost a race changes nothing. ``advance_state`` also
-increments ``state_version``. The Slack start and end messages of a session are leased the
-same way, one attempt at a time.
+increments ``state_version``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from typing import TYPE_CHECKING, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from qdash.datamodel.agent_session import AgentNotificationStatus
 from qdash.dbmodel.agent_session import (
     AgentActionDocument,
     AgentDecisionDocument,
@@ -36,9 +34,6 @@ if TYPE_CHECKING:
 AgentSessionRecord: TypeAlias = AgentSessionDocument
 AgentActionRecord: TypeAlias = AgentActionDocument
 AgentDecisionRecord: TypeAlias = AgentDecisionDocument
-
-# The two Slack lifecycle messages a session stores, each in its own field.
-NotificationSlot = Literal["start_notification", "end_notification"]
 
 
 class DuplicateRecordError(RuntimeError):
@@ -151,13 +146,9 @@ class MongoAgentSessionRepository:
     def list_overdue(
         self, *, statuses: Collection[str], at: datetime, limit: int
     ) -> list[AgentSessionDocument]:
-        """Sessions in ``statuses`` whose expiry passed at ``at`` and that hold a start message."""
+        """Sessions in ``statuses`` whose expiry passed at ``at``."""
         return AgentSessionDocument.find(
-            {
-                "status": {"$in": list(statuses)},
-                "expires_at": {"$lte": at},
-                "start_notification": {"$ne": None},
-            },
+            {"status": {"$in": list(statuses)}, "expires_at": {"$lte": at}},
             limit=limit,
         ).run()
 
@@ -167,56 +158,6 @@ class MongoAgentSessionRepository:
             {"project_id": project_id, "session_id": session_id},
             sort=[("recorded_at", SortDirection.ASCENDING)],
         ).run()
-
-    # --- Slack lifecycle messages ---------------------------------------------------------
-
-    def disable_notification(self, session_id: str, slot: NotificationSlot) -> None:
-        """Mark a pending or failed message disabled: Slack is not configured."""
-        AgentSessionDocument.get_collection().update_one(
-            {"session_id": session_id, f"{slot}.status": {"$in": ["pending", "failed"]}},
-            {"$set": {f"{slot}.status": AgentNotificationStatus.DISABLED.value}},
-        )
-
-    def lease_notification(
-        self, session_id: str, slot: NotificationSlot, *, at: datetime, lease_until: datetime
-    ) -> bool:
-        """Take a due message for one attempt; whether this attempt holds it."""
-        leased = AgentSessionDocument.get_collection().find_one_and_update(
-            {"session_id": session_id, **_notification_due(slot, at)},
-            {
-                "$set": {
-                    f"{slot}.status": AgentNotificationStatus.SENDING.value,
-                    f"{slot}.lease_until": lease_until,
-                    f"{slot}.last_attempt_at": at,
-                },
-                "$inc": {f"{slot}.attempts": 1},
-            },
-            return_document=ReturnDocument.AFTER,
-        )
-        return leased is not None
-
-    def finish_notification(
-        self, session_id: str, slot: NotificationSlot, fields: Mapping[str, Any]
-    ) -> None:
-        """Record an attempt's outcome and release its lease.
-
-        ``fields`` are named as in the slot (``status``, not the path).
-        """
-        AgentSessionDocument.get_collection().update_one(
-            {"session_id": session_id},
-            {
-                "$set": {
-                    **{f"{slot}.{name}": value for name, value in fields.items()},
-                    f"{slot}.lease_until": None,
-                }
-            },
-        )
-
-    def list_due_notifications(
-        self, slot: NotificationSlot, *, at: datetime, limit: int
-    ) -> list[AgentSessionDocument]:
-        """Sessions whose message in ``slot`` is due at ``at``: pending and due, or lease expired."""
-        return AgentSessionDocument.find(_notification_due(slot, at), limit=limit).run()
 
     # --- the sessions of a page -----------------------------------------------------------
 
@@ -313,27 +254,10 @@ def _scope(project_id: str, session_ids: Sequence[str]) -> dict[str, object]:
     return {"project_id": project_id, "session_id": {"$in": list(session_ids)}}
 
 
-def _notification_due(slot: NotificationSlot, at: datetime) -> dict[str, Any]:
-    """A pending message whose next attempt is due, or an attempt whose lease ran out."""
-    return {
-        "$or": [
-            {
-                f"{slot}.status": "pending",
-                "$or": [
-                    {f"{slot}.next_attempt_at": None},
-                    {f"{slot}.next_attempt_at": {"$lte": at}},
-                ],
-            },
-            {f"{slot}.status": "sending", f"{slot}.lease_until": {"$lt": at}},
-        ]
-    }
-
-
 __all__ = [
     "AgentActionRecord",
     "AgentDecisionRecord",
     "AgentSessionRecord",
     "DuplicateRecordError",
     "MongoAgentSessionRepository",
-    "NotificationSlot",
 ]

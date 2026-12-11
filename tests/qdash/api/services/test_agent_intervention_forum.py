@@ -14,7 +14,7 @@ from qdash.api.schemas.forum import ForumPostCreate, ForumPostUpdate
 from qdash.api.services.agent_intervention import (
     AgentInterventionForumService,
     AgentInterventionService,
-    run_notification_sweeper,
+    run_intervention_sweeper,
 )
 from qdash.api.services.agent_intervention import forum as intervention_forum
 from qdash.api.services.agent_intervention.forum import MAX_CONTENT_CHARS
@@ -34,9 +34,7 @@ from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from tests.qdash.api.services.test_agent_intervention_service import (
     PROJECT,
-    FakeSlack,
     _completed_run,
-    _notifier,
     _request,
     _session,
 )
@@ -45,13 +43,8 @@ OTHER_PROJECT = "project-2"
 
 
 @pytest.fixture
-def slack() -> FakeSlack:
-    return FakeSlack()
-
-
-@pytest.fixture
-def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
-    """An intervention service with Slack agent notifications turned off."""
+def interventions(init_db) -> AgentInterventionService:
+    """An intervention service on a project with one chip."""
     ChipDocument(
         project_id=PROJECT,
         chip_id="chip-001",
@@ -62,7 +55,7 @@ def interventions(init_db, slack: FakeSlack) -> AgentInterventionService:
     ProjectDocument(
         project_id=PROJECT, name="Lab A", owner_user_id="u-1", owner_username="tester"
     ).insert()
-    return AgentInterventionService(notifier=_notifier(slack, enabled=False))
+    return AgentInterventionService()
 
 
 @pytest.fixture
@@ -111,11 +104,10 @@ def _make_due(intervention_id: str) -> None:
     )
 
 
-def test_an_explicit_intervention_opens_one_linked_thread_without_slack(
+def test_an_explicit_intervention_opens_one_linked_thread(
     sessions: AgentSessionService,
     interventions: AgentInterventionService,
     forum_threads: AgentInterventionForumService,
-    slack: FakeSlack,
 ) -> None:
     session, opened = _open(sessions, interventions)
     assert opened.forum_thread is not None
@@ -129,9 +121,6 @@ def test_an_explicit_intervention_opens_one_linked_thread_without_slack(
     assert record.forum_thread.status.value == "created"
     assert record.forum_thread.post_id == str(thread.id)
     assert record.forum_thread.number == thread.number
-    # Slack is off: nothing was posted, and the thread exists anyway.
-    assert record.notification.status.value == "disabled"
-    assert slack.calls == []
     # Typed linkage, separate from the labels.
     assert thread.agent_intervention_id == opened.intervention_id
     assert thread.agent_session_id == session.session_id
@@ -581,14 +570,14 @@ def test_a_pause_whose_record_was_never_written_still_gets_its_thread(
     assert thread.agent_intervention_id == opened.intervention_id
 
 
-def test_the_sweeper_opens_threads_when_slack_is_off(
+def test_the_sweeper_opens_due_threads(
     sessions: AgentSessionService,
     interventions: AgentInterventionService,
 ) -> None:
     _, opened = _open(sessions, interventions)
 
     async def run() -> None:
-        task = run_notification_sweeper(interventions, interval_seconds=0.01)
+        task = run_intervention_sweeper(interventions, interval_seconds=0.01)
         for _ in range(200):
             await asyncio.sleep(0.01)
             if _threads():
@@ -616,7 +605,7 @@ def test_a_failing_pause_recovery_does_not_stop_thread_delivery(
     monkeypatch.setattr(interventions, "materialize_pending_pauses", failing_recovery)
 
     async def run() -> None:
-        task = run_notification_sweeper(interventions, interval_seconds=0.01)
+        task = run_intervention_sweeper(interventions, interval_seconds=0.01)
         for _ in range(200):
             await asyncio.sleep(0.01)
             if _threads():

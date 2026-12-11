@@ -45,12 +45,16 @@ def test_plugin_spec_contributes_one_hook() -> None:
     assert hook.target == "qdash_slack.hook:SlackEventHook"
     assert hook.events == SUBSCRIBED_EVENTS
     assert set(SUBSCRIBED_EVENTS) == {
+        "execution.started",
+        "execution.completed",
         "task.completed",
         "task.failed",
         "parameters.updated",
         "forum.post.created",
         "forum.reply.created",
         "forum.status.changed",
+        "agent.intervention",
+        "agent.session",
     }
 
 

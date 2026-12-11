@@ -167,7 +167,6 @@ export function startFakeAgentQDash({ username: initialUser = "alice", projectId
       status: "open",
       response: null,
       resume_claim_key: null,
-      notification: { status: "sent", attempts: 1, last_error: "" },
       events: [],
       created_at: created,
       updated_at: created,

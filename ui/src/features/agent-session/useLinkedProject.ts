@@ -6,7 +6,7 @@ import { useProject } from "@/contexts/ProjectContext";
 /**
  * Whether the project an agent-session page belongs to is selected.
  *
- * A Slack message links to `...?project=<id>`. The browser may still carry another project in
+ * A shared link, such as one a plugin posts to Slack, points to `...?project=<id>`. The browser may still carry another project in
  * storage, and requests take their project header from there, so a request sent before
  * `ProjectProvider` selects the linked project would ask the wrong project for the record. The
  * page waits until the selected project is the linked one, then pins its requests and cache

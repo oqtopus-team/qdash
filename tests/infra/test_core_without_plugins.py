@@ -1,10 +1,10 @@
 """QDash core installs and runs without its workspace plugins.
 
-``qdash-qubex`` and ``qdash-qubex-emulator`` are the ``qubex`` extra of the root project,
-``qdash-api``, and ``qdash-workflow``, and ``qdash-slack`` is the root project's ``slack``
-extra; none is a required dependency. The probe runs in a fresh interpreter in
-which an import hook refuses the plugins and the qubex library, and entry point discovery
-returns no ``qdash.*`` entry point, as in an environment synced without the extra.
+``qdash-qubex`` and ``qdash-qubex-emulator`` are the ``qubex`` extra, and ``qdash-slack`` the
+``slack`` extra, of the root project, ``qdash-api``, and ``qdash-workflow``; none is a required
+dependency. The probe runs in a fresh interpreter in which an import hook refuses the plugins,
+the qubex library, and ``slack_sdk``, and entry point discovery returns no ``qdash.*`` entry
+point, as in an environment synced without the extras.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ PYPROJECTS = (
     "src/qdash/api/pyproject.toml",
     "src/qdash/workflow/pyproject.toml",
 )
-BLOCKED = ("qdash_qubex", "qdash_qubex_emulator", "qdash_slack", "qubex")
+BLOCKED = ("qdash_qubex", "qdash_qubex_emulator", "qdash_slack", "qubex", "slack_sdk")
 
 PROBE = """
 import importlib.abc
@@ -134,10 +134,12 @@ def test_qubex_extra_installs_both_plugins(pyproject: str) -> None:
     assert names == set(QUBEX_DISTRIBUTIONS)
 
 
-def test_slack_extra_installs_only_the_slack_plugin() -> None:
-    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("pyproject", PYPROJECTS)
+def test_slack_extra_installs_only_the_slack_plugin(pyproject: str) -> None:
+    data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
 
-    assert data["project"]["optional-dependencies"]["slack"] == ["qdash-slack"]
+    # The bot extra brings slack-sdk, which only the plugin imports.
+    assert data["project"]["optional-dependencies"]["slack"] == ["qdash-slack[bot]"]
 
 
 def test_core_runs_without_plugins(tmp_path: Path) -> None:

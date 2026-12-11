@@ -21,6 +21,5 @@ export type { ListAgentSessionsRequest } from "./ListAgentSessionsRequest.js";
 export type { RecordAgentDecisionRequest } from "./RecordAgentDecisionRequest.js";
 export type { RecordAgentResumeOutcomeRequest } from "./RecordAgentResumeOutcomeRequest.js";
 export type { RespondAgentInterventionRequest } from "./RespondAgentInterventionRequest.js";
-export type { RetryAgentInterventionNotificationRequest } from "./RetryAgentInterventionNotificationRequest.js";
 export type { StopAgentSessionRequest } from "./StopAgentSessionRequest.js";
 export type { SubmitAgentActionRequest } from "./SubmitAgentActionRequest.js";

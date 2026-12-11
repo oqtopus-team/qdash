@@ -30,7 +30,6 @@ export interface AgentInterventionResponse {
     resumed_by?: (string | null) | undefined;
     resumed_at?: (string | null) | undefined;
     resume_outcome?: (QDashApi.AgentResumeOutcomeRecord | null) | undefined;
-    notification: QDashApi.AgentNotificationDeliveryResponse;
     /** The intervention's Forum thread; None for interventions recorded before Forum threads existed */
     forum_thread?: (QDashApi.AgentInterventionForumThreadResponse | null) | undefined;
     events: QDashApi.AgentInterventionEvent[];

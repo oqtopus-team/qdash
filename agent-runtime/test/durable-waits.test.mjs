@@ -479,7 +479,6 @@ function agentIntervention(status, response = null) {
     checkpoint: null,
     created_at: "2026-11-21T00:01:00Z",
     page_path: "/agent-sessions/s1/interventions/i1",
-    notification: { status: "sent" },
     idempotency_key: "k",
     response,
   };
