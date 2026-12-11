@@ -140,7 +140,7 @@ export class PluginsClient {
     }
 
     /**
-     * Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+     * Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.
      *
      * @param {QDashApi.InvokePluginAgentToolRequest} request
      * @param {PluginsClient.RequestOptions} requestOptions - Request-specific configuration.

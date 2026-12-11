@@ -18,6 +18,11 @@ export const REDACTED = "[redacted]";
 
 const SECRET_KEY = /token|password|passwd|secret|authorization|api[_-]?key|credential|cookie/i;
 
+/** Whether a field or argument named `key` holds a credential. */
+export function isSecretKey(key: string): boolean {
+  return SECRET_KEY.test(key);
+}
+
 // Group 1 is the kept prefix (the name and its separator); the value after it is replaced
 // whole. A quoted value is matched to its closing quote, past escaped quotes, so spaces,
 // semicolons, and \" inside it are redacted too.
@@ -96,7 +101,7 @@ export function redactCredentials<T>(value: T): T {
       return Object.fromEntries(
         Object.entries(item as Record<string, unknown>).map(([key, child]) => [
           key,
-          SECRET_KEY.test(key) ? REDACTED : walk(child),
+          isSecretKey(key) ? REDACTED : walk(child),
         ]),
       );
     }

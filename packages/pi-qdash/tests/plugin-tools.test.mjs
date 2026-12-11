@@ -37,8 +37,8 @@ function fakeClient(calls = []) {
       calls.push(["list"]);
       return { tools: TOOLS };
     },
-    async invokePluginAgentTool(pluginId, toolName, args) {
-      calls.push(["invoke", pluginId, toolName, args]);
+    async invokePluginAgentTool(pluginId, toolName, args, options) {
+      calls.push(["invoke", pluginId, toolName, args, options]);
       return { plugin_id: pluginId, tool_name: toolName, result: { kelvin: 0.01, args } };
     },
   };
@@ -71,7 +71,11 @@ test("a read-only plugin tool runs without approval", async () => {
     undefined,
     {},
   );
-  assert.deepEqual(calls, [["list"], ["invoke", "my-lab", "lookup-fridge", { fridge: "F1" }]]);
+  // QDash must refuse the call if the instance it builds changes state, since no one approved it.
+  assert.deepEqual(calls, [
+    ["list"],
+    ["invoke", "my-lab", "lookup-fridge", { fridge: "F1" }, { requireReadOnly: true }],
+  ]);
   assert.deepEqual(result.details.data, { kelvin: 0.01, args: { fridge: "F1" } });
   assert.equal(result.details.readOnly, true);
 });
@@ -94,4 +98,49 @@ test("a tool the listing does not show is refused before it runs", async () => {
     /qdash_list_plugin_tools/,
   );
   assert.deepEqual(calls, [["list"]]);
+});
+
+test("an approved writing plugin tool runs without requiring a read-only instance", async () => {
+  const calls = [];
+  const tool = registered(fakeClient(calls)).get("qdash_invoke_plugin_tool");
+  await tool.execute("t", { pluginId: "my-lab", toolName: "park-qubit" }, undefined, undefined, {
+    hasUI: true,
+    ui: { confirm: async () => true },
+  });
+  assert.deepEqual(calls, [["list"], ["invoke", "my-lab", "park-qubit", {}, { requireReadOnly: false }]]);
+});
+
+test("the listing redacts credentials in schema values but keeps the argument structure", async () => {
+  const secretTools = [
+    {
+      plugin_id: "my-lab",
+      name: "login",
+      description: "Logs in. Example: password=hunter2-description",
+      input_schema: {
+        type: "object",
+        properties: {
+          password: { type: "string", default: "hunter2-default", examples: ["hunter2-example"] },
+          api_token: { type: "string", const: "tok-const-123" },
+          header: { type: "string", default: "Authorization: Bearer abc.def.ghi-header" },
+          fridge: { type: "string", default: "F1", examples: ["F2"] },
+        },
+        required: ["password", "fridge"],
+      },
+      read_only: true,
+    },
+  ];
+  const client = { ...fakeClient(), listPluginAgentTools: async () => ({ tools: secretTools }) };
+  const result = await registered(client).get("qdash_list_plugin_tools").execute("t", {});
+  const text = result.content[0].text;
+  for (const secret of ["hunter2-default", "hunter2-example", "hunter2-description", "tok-const-123", "abc.def.ghi"]) {
+    assert.ok(!text.includes(secret), `${secret} leaked: ${text}`);
+  }
+  const schema = JSON.parse(text.slice(text.indexOf("```json\n") + 8, text.lastIndexOf("\n```")));
+  assert.deepEqual(Object.keys(schema.properties), ["password", "api_token", "header", "fridge"]);
+  assert.equal(schema.properties.password.type, "string");
+  assert.equal(schema.properties.password.default, "[redacted]");
+  assert.equal(schema.properties.password.examples, "[redacted]");
+  assert.deepEqual(schema.required, ["password", "fridge"]);
+  assert.equal(schema.properties.fridge.default, "F1");
+  assert.deepEqual(schema.properties.fridge.examples, ["F2"]);
 });

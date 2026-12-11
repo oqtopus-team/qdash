@@ -92,10 +92,11 @@ class PluginsClient:
         tool_name: str,
         *,
         arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        require_read_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> InvokePluginAgentToolResponse:
         """
-        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.
 
         Parameters
         ----------
@@ -107,6 +108,9 @@ class PluginsClient:
 
         arguments : typing.Optional[typing.Dict[str, typing.Any]]
             JSON object checked against the tool's input_schema
+
+        require_read_only : typing.Optional[bool]
+            Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -131,7 +135,11 @@ class PluginsClient:
         )
         """
         _response = self._raw_client.invoke_plugin_agent_tool(
-            plugin_id, tool_name, arguments=arguments, request_options=request_options
+            plugin_id,
+            tool_name,
+            arguments=arguments,
+            require_read_only=require_read_only,
+            request_options=request_options,
         )
         return _response.data
 
@@ -231,10 +239,11 @@ class AsyncPluginsClient:
         tool_name: str,
         *,
         arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        require_read_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> InvokePluginAgentToolResponse:
         """
-        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.
 
         Parameters
         ----------
@@ -246,6 +255,9 @@ class AsyncPluginsClient:
 
         arguments : typing.Optional[typing.Dict[str, typing.Any]]
             JSON object checked against the tool's input_schema
+
+        require_read_only : typing.Optional[bool]
+            Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -278,6 +290,10 @@ class AsyncPluginsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.invoke_plugin_agent_tool(
-            plugin_id, tool_name, arguments=arguments, request_options=request_options
+            plugin_id,
+            tool_name,
+            arguments=arguments,
+            require_read_only=require_read_only,
+            request_options=request_options,
         )
         return _response.data

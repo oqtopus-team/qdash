@@ -572,3 +572,54 @@ def test_an_instance_that_changes_state_is_refused_even_if_a_rebuild_would_not(
 
     assert response.status_code == 403, response.text
     assert len(plugin_package.BUILT) == 1
+
+
+@pytest.mark.parametrize("username", ["tool_admin", "tool_user"])
+def test_require_read_only_refuses_an_instance_that_changes_state(
+    plugin_package: Any, project_users: dict[str, dict[str, str]], username: str
+) -> None:
+    # The listing saw a read-only instance; the one built for this request changes state.
+    plugin_package.FLIP_SEQUENCE[:] = [False]
+    plugin_package.BUILT.clear()
+    client = TestClient(_app_with_plugins(_tool_plugin()))
+
+    response = client.post(
+        "/plugins/agent-tools/my-lab/flipping/invoke",
+        json={"arguments": {}, "require_read_only": True},
+        headers=project_users[username],
+    )
+
+    assert response.status_code == 409, response.text
+    assert "needs explicit approval" in response.json()["detail"]
+    assert len(plugin_package.BUILT) == 1
+
+
+def test_require_read_only_runs_a_read_only_instance(
+    plugin_package: Any, project_users: dict[str, dict[str, str]]
+) -> None:
+    plugin_package.FLIP_SEQUENCE[:] = [True]
+    plugin_package.BUILT.clear()
+    client = TestClient(_app_with_plugins(_tool_plugin()))
+
+    response = client.post(
+        "/plugins/agent-tools/my-lab/flipping/invoke",
+        json={"arguments": {}, "require_read_only": True},
+        headers=project_users["tool_user"],
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["read_only"] is True
+
+
+def test_an_approved_write_runs_without_require_read_only(
+    plugin_package: Any, project_users: dict[str, dict[str, str]]
+) -> None:
+    client = TestClient(_app_with_plugins(_tool_plugin()))
+
+    response = client.post(
+        "/plugins/agent-tools/my-lab/fridge/invoke",
+        json={"arguments": {"fridge": "A"}, "require_read_only": False},
+        headers=project_users["tool_admin"],
+    )
+
+    assert response.status_code == 200, response.text

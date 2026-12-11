@@ -713,22 +713,28 @@ shared top-level key, and applies them before the action starts:
 
 | Event | Key | Value | Effect |
 | --- | --- | --- | --- |
-| `execution.before_start` | `note` | Mapping of note keys to values | Merged into the execution note. Keys QDash owns, such as `stage_results`, are skipped |
+| `execution.before_start` | `note` | Mapping of note keys to values | Merged into the execution note. Keys QDash owns, such as `stage_results` and `flow_run_id`, and values that are not plain JSON are skipped |
 | `execution.before_start` | `tags` | List of strings | Added to the execution tags |
 | `task.before_run` | `run` (alias `run_parameters`) | Mapping of run parameter names to a value or `{"value": ...}` | Applied like a run override in the flow, so a re-execution snapshot keeps it |
 | `task.before_run` | `input` (alias `input_parameters`) | Mapping of calibration input names to a value or `{"value": ...}` | Replaces the preprocess result like an input override. A batch run has no preprocess, so it ignores this key |
 
 ```python title="my_lab/gates.py"
+from datetime import date
+
+from qdash.plugin_sdk import BeforeEvent, BeforeTaskEvent, InterceptDecision
+
+
 def fewer_shots_on_weekends(event: BeforeEvent) -> InterceptDecision | None:
-    if isinstance(event, BeforeTaskEvent) and is_weekend():
+    if isinstance(event, BeforeTaskEvent) and date.today().weekday() >= 5:
         return InterceptDecision(allow=True, overrides={"run": {"shots": 512}})
     return None
 ```
 
 In a batch run each qubit's before-hooks are asked, and their run overrides apply to the shared
 run in qubit order. Overrides are fail-open: QDash logs a warning and skips an unknown key, a
-value of the wrong type, a non-finite number such as `NaN` or an infinity, or a parameter the task
-does not declare; the parameter keeps its previous value and the action still starts.
+value of the wrong type, a non-finite number such as `NaN` or an infinity, a sweep element that is
+not a finite number, an input outside its declared bounds, or a parameter the task does not
+declare; the parameter keeps its previous value and the action still starts.
 
 ### Add API routes
 
@@ -771,8 +777,8 @@ The API serves the tools of the enabled plugins to any signed-in user:
 
 | Route | Operation ID | Result |
 | --- | --- | --- |
-| `GET /api/plugins/agent-tools` | `listPluginAgentTools` | Each tool's `plugin_id`, `name`, `description`, `input_schema`, and `read_only`. A tool whose target cannot be imported or built is logged and left out |
-| `POST /api/plugins/agent-tools/{plugin_id}/{tool_name}/invoke` | `invokePluginAgentTool` | Runs the tool with the body's `arguments` and returns `{plugin_id, tool_name, result}` |
+| `GET /api/plugins/agent-tools` | `listPluginAgentTools` | Each tool's `plugin_id`, `name`, `description`, `input_schema`, and `read_only`. A tool whose target cannot be imported, built, or described is logged and left out |
+| `POST /api/plugins/agent-tools/{plugin_id}/{tool_name}/invoke` | `invokePluginAgentTool` | Runs the tool with the body's `arguments` and returns `{plugin_id, tool_name, result}`. With `require_read_only: true`, a tool that changes state is refused with 409 and never runs |
 
 An `X-Project-Id` header on the invoke request names the project the tool runs in. Before it runs
 a tool, QDash reads the tool's `read_only` flag and checks the caller's permission:
@@ -784,13 +790,16 @@ a tool, QDash reads the tool's `read_only` flag and checks the caller's permissi
 
 QDash checks `arguments` against the top-level `type`, `required`,
 `properties` (`type` and `enum`), and `additionalProperties: false` keywords and answers 400 when
-they fail; a tool that needs deeper validation checks its arguments itself. An unknown or disabled
+they fail. Values compare as JSON: `1.0` is an `integer` and matches an `enum` value `1`, while
+`true` matches neither; a tool that needs deeper validation checks its arguments itself. An unknown or disabled
 tool is 404. A tool that fails or returns a value that is not JSON is 500, and the response and
 logs describe the failure without the tool's message. Because these routes sit under
 `/api/plugins/agent-tools`, do not use `agent-tools` as a plugin `id`.
 
 In pi CLI, the `pi-qdash` tools `qdash_list_plugin_tools` and `qdash_invoke_plugin_tool` call
-these routes; invoking a tool that is not read-only asks the user for approval first. The QDash
+these routes; invoking a tool that is not read-only asks the user for approval first. A call made
+without approval sends `require_read_only: true`, so a tool that reports a write when it is built
+to run is refused instead of running. The QDash
 web Agent does not offer the plugin tools yet. See [pi-qdash](/reference/pi-qdash/#plugin-agent-tools).
 
 ### Install the plugin in the images

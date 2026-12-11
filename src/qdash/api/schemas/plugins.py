@@ -66,6 +66,14 @@ class InvokePluginAgentToolRequest(BaseModel):
     arguments: dict[str, Any] = Field(
         default_factory=dict, description="JSON object checked against the tool's input_schema"
     )
+    require_read_only: bool = Field(
+        default=False,
+        description=(
+            "Run the tool only if the instance built for this request is read-only; otherwise "
+            "reject with 409. A client that skipped its write approval because the listing "
+            "showed the tool as read-only sets this."
+        ),
+    )
 
 
 class InvokePluginAgentToolResponse(BaseModel):

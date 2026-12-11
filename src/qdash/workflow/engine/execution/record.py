@@ -11,14 +11,24 @@ atomic in the repository, so another handle to the same execution, or the finali
 it from another process, never makes it emit twice.
 """
 
+import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Final
+
+import bson
+from bson.errors import BSONError
 
 from qdash.common.plugins import PluginInterceptionError, emit_event, require_allowed
 from qdash.datamodel.execution import (
     ExecutionModel,
     ExecutionStatusModel,
+)
+from qdash.datamodel.step_record import (
+    NOTE_STEP_KEY,
+    NOTE_STEP_KIND,
+    NOTE_STEP_TYPE,
+    NOTE_TRANSFORM_RESULT,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
@@ -26,6 +36,7 @@ from qdash.plugin_sdk import BeforeExecutionEvent, ExecutionCompletedEvent, Exec
 from qdash.repository import MongoExecutionRepository
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
+from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow.engine.execution.models import KNOWN_NOTE_FIELDS, ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,
@@ -37,6 +48,29 @@ logger = logging.getLogger(__name__)
 
 EXECUTION_OVERRIDE_KEYS: Final = ("note", "tags")
 """The before-hook ``overrides`` keys :meth:`ExecutionRecord.start` applies."""
+
+LIFECYCLE_NOTE_KEYS: Final = frozenset(
+    {
+        "flow_run_id",
+        "hardware_reservation",
+        NOTE_RUN_KEY,
+        NOTE_SESSION_KEY,
+        "pipeline",
+        "pipeline_name",
+        "step_name",
+        "step_index",
+        "step_id",
+        NOTE_STEP_KEY,
+        NOTE_STEP_KIND,
+        NOTE_STEP_TYPE,
+        NOTE_TRANSFORM_RESULT,
+    }
+)
+"""Note keys the run lifecycle writes and API readers rely on to link executions to their
+flow run, calibration session, reservation, and pipeline step. Before-hooks cannot replace
+them."""
+
+PROTECTED_NOTE_KEYS: Final = KNOWN_NOTE_FIELDS | LIFECYCLE_NOTE_KEYS
 
 
 class ExecutionRecord:
@@ -261,11 +295,20 @@ class ExecutionRecord:
             )
             return
         for key, entry in value.items():
-            if key in KNOWN_NOTE_FIELDS:
+            if key in PROTECTED_NOTE_KEYS:
                 logger.warning(
                     "Ignoring plugin before-hook note %r for execution %s: QDash owns it",
                     key,
                     self.execution_id,
+                )
+                continue
+            if not _is_persistable(key, entry):
+                logger.warning(
+                    "Ignoring plugin before-hook note %r for execution %s: the entry cannot be "
+                    "stored as JSON and BSON (%s)",
+                    key,
+                    self.execution_id,
+                    type(entry).__name__,
                 )
                 continue
             self.state_manager.note.extra[key] = entry
@@ -452,3 +495,19 @@ class ExecutionRecord:
     def message(self) -> str:
         """Get message."""
         return str(self.state_manager.message)
+
+
+def _is_persistable(key: str, value: object) -> bool:
+    """Whether note entry ``key: value`` is finite JSON that BSON can store, so saving cannot
+    fail on it: BSON also rejects integers beyond 64 bits and keys holding a null byte."""
+    try:
+        json.dumps(value, allow_nan=False, default=_reject)
+        bson.encode({key: value})
+    except (BSONError, TypeError, ValueError, OverflowError, RecursionError):
+        return False
+    return True
+
+
+def _reject(value: object) -> object:
+    msg = f"{type(value).__name__} is not JSON-encodable"
+    raise TypeError(msg)

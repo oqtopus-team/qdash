@@ -34,10 +34,16 @@ class OverriddenTask(BaseTask):
     name = "PluginOverrideTask"
     backend = "plugin_override_stub"
     task_type = "qubit"
-    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(AMPLITUDE)
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(
+        AMPLITUDE,
+        detuning=InputParameterSpec.database_or_default(
+            default=1.0, greater_than=0, parameter_name="detuning"
+        ),
+    )
     run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
         "interval": RunParameterSpec(unit=Unit.ns, value_type="float", default=100.0),
+        "window": RunParameterSpec(unit=Unit.ns, value_type="np.linspace", default=(0, 100, 51)),
     }
 
     @override
@@ -114,3 +120,65 @@ def test_an_integer_too_large_for_the_parameter_is_skipped(
     assert task.run_parameters["interval"].value == 100.0
     assert task.run_overrides == {}
     assert "'interval'" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        [0, "bad", 51],
+        [0, True, 51],
+        [0, float("nan"), 51],
+        [0, 10**400, 51],
+        {"value": [0, 100, 50.5], "value_type": "np.linspace"},
+        {"value": [0, 10, 0.5], "value_type": "range"},
+        {"value": [1.0, "x"], "value_type": "list"},
+        {"value": [0, None, 2], "value_type": "np.arange"},
+    ],
+)
+def test_malformed_sweep_overrides_are_skipped_and_keep_the_previous_value(
+    caplog: pytest.LogCaptureFixture, value: object
+) -> None:
+    task = OverriddenTask()
+    task.run_overrides["window"] = (0, 50, 26)
+    task.run_parameters["window"].value = (0, 50, 26)
+
+    with caplog.at_level(logging.WARNING, logger=plugin_overrides.__name__):
+        apply_task_overrides(task, {"run": {"window": value}})
+
+    assert task.run_parameters["window"].value == (0, 50, 26)
+    assert task.run_parameters["window"].value_type == "np.linspace"
+    assert task.run_overrides == {"window": (0, 50, 26)}
+    assert "override 'window'" in caplog.text
+
+
+def test_well_formed_sweep_overrides_are_applied() -> None:
+    task = OverriddenTask()
+
+    apply_task_overrides(
+        task, {"run": {"window": {"value": [0.0, 200, 101.0], "value_type": "np.linspace"}}}
+    )
+
+    assert task.run_parameters["window"].value == (0.0, 200, 101.0)
+    assert task.run_overrides == {"window": (0.0, 200, 101.0)}
+
+
+@pytest.mark.parametrize("value", [-1, 0, "-0.5"])
+def test_input_overrides_outside_the_declared_bounds_are_skipped(
+    caplog: pytest.LogCaptureFixture, value: object
+) -> None:
+    task = OverriddenTask()
+
+    with caplog.at_level(logging.WARNING, logger=plugin_overrides.__name__):
+        apply_task_overrides(task, {"input": {"detuning": value, "drive_amplitude": 0.25}})
+
+    assert task.input_overrides == {"drive_amplitude": 0.25}
+    assert "override 'detuning'" in caplog.text
+    assert "greater than 0" in caplog.text
+
+
+def test_input_overrides_inside_the_declared_bounds_are_applied() -> None:
+    task = OverriddenTask()
+
+    apply_task_overrides(task, {"input": {"detuning": "0.5"}})
+
+    assert task.input_overrides == {"detuning": 0.5}

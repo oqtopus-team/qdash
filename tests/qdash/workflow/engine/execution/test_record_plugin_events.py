@@ -243,3 +243,64 @@ def test_malformed_execution_overrides_are_ignored(
     assert record.note.extra == {}
     assert "override 'note'" in caplog.text
     assert "override 'tags'" in caplog.text
+
+
+def test_before_hook_cannot_replace_lifecycle_note_keys(
+    events: list[PluginEvent], caplog: pytest.LogCaptureFixture
+) -> None:
+    get_event_bus().register_before_hook(
+        "gate",
+        lambda _: InterceptDecision(
+            overrides={"note": {"flow_run_id": "forged", "calibration_run_id": "x", "lab": "B"}}
+        ),
+    )
+    repository = MockExecutionRepository()
+    record = ExecutionRecord.create(
+        username="alice",
+        execution_id="exec-001",
+        calib_data_path="/tmp/calib",
+        chip_id="chip-1",
+        note={"flow_run_id": "flow-1"},
+        repository=repository,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.workflow.engine.execution.record"):
+        record.start()
+
+    assert repository.stored_model is not None
+    assert repository.stored_model.note == {"flow_run_id": "flow-1", "lab": "B"}
+    assert "'flow_run_id'" in caplog.text
+    assert "'calibration_run_id'" in caplog.text
+
+
+def test_non_json_note_overrides_are_skipped(
+    events: list[PluginEvent], caplog: pytest.LogCaptureFixture
+) -> None:
+    get_event_bus().register_before_hook(
+        "gate",
+        lambda _: InterceptDecision(
+            overrides={
+                "note": {
+                    "bad": object(),
+                    "nan": float("nan"),
+                    "int_keys": {1: "a"},
+                    "huge": 2**100,
+                    "null_key": {"bad\0key": "v"},
+                    "outer\0key": "v",
+                    "good": "ok",
+                    "nested": {"a": [1, 2.5, None, True]},
+                }
+            }
+        ),
+    )
+    repository = MockExecutionRepository()
+    record = _record(repository)
+
+    with caplog.at_level(logging.WARNING, logger="qdash.workflow.engine.execution.record"):
+        record.start()
+
+    assert record.status == ExecutionStatusModel.RUNNING
+    assert repository.stored_model is not None
+    assert repository.stored_model.note == {"good": "ok", "nested": {"a": [1, 2.5, None, True]}}
+    for key in ("'bad'", "'nan'", "'int_keys'", "'huge'", "'null_key'", "'outer\\x00key'"):
+        assert key in caplog.text

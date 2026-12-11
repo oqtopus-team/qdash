@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
@@ -91,6 +92,31 @@ def negative_inf_model(arguments):
     return Reading(fridge="F1", kelvin=float("-inf"))
 
 
+class ExplodingSchema:
+    read_only = True
+
+    @property
+    def input_schema(self):
+        raise RuntimeError("secret-token-123")
+
+    def run(self, arguments, context):
+        return {"ran": True}
+
+
+class ExplodingRun:
+    @property
+    def run(self):
+        raise RuntimeError("secret-token-123")
+
+
+def counter(arguments):
+    return {"n": arguments.get("n")}
+
+
+def items(arguments):
+    return arguments
+
+
 NOT_A_TOOL = 42
 """
 
@@ -123,6 +149,27 @@ def module(plugin_env: PluginEnv) -> str:
                 AgentToolSpec("nested-inf", f"{name}:nested_inf"),
                 AgentToolSpec("inf-model", f"{name}:negative_inf_model"),
                 AgentToolSpec("not-a-tool", f"{name}:NOT_A_TOOL"),
+                AgentToolSpec("exploding-schema", f"{name}:ExplodingSchema"),
+                AgentToolSpec("exploding-run", f"{name}:ExplodingRun"),
+                AgentToolSpec(
+                    "counter",
+                    f"{name}:counter",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"n": {"type": "integer"}, "level": {"enum": [0, 1]}},
+                    },
+                ),
+                AgentToolSpec(
+                    "picker",
+                    f"{name}:items",
+                    input_schema={
+                        "properties": {"choice": {"enum": [{"a": [1, True]}, [0, None], "x"]}}
+                    },
+                ),
+                AgentToolSpec("array-root", f"{name}:items", input_schema={"type": "array"}),
+                AgentToolSpec(
+                    "nullable-root", f"{name}:items", input_schema={"type": ["object", "null"]}
+                ),
             ),
         )
     )
@@ -213,3 +260,66 @@ def test_a_frozen_spec_schema_is_described_as_plain_json(module: str) -> None:
 
     assert type(lookup.input_schema) is dict
     assert type(lookup.input_schema["properties"]) is dict
+
+
+def test_a_tool_whose_metadata_raises_is_skipped_when_listed(
+    module: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="qdash.common.plugins.agent_tools"):
+        tools = {tool.name for tool in list_plugin_agent_tools()}
+
+    assert "exploding-schema" not in tools
+    assert "exploding-run" not in tools
+    assert {"lookup", "thermometer", "counter"} <= tools
+    assert "exploding-schema" in caplog.text
+    assert "secret-token-123" not in caplog.text
+
+
+@pytest.mark.parametrize("tool", ["exploding-schema", "exploding-run"])
+def test_a_tool_whose_metadata_raises_cannot_be_loaded(module: str, tool: str) -> None:
+    with pytest.raises(AgentToolExecutionError) as caught:
+        load_plugin_agent_tool("lab", tool)
+
+    assert "secret-token-123" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    with pytest.raises(AgentToolExecutionError):
+        invoke_plugin_agent_tool("lab", tool, {}, CONTEXT)
+
+
+@pytest.mark.parametrize("value", [1, 1.0, -3.0, 0])
+def test_an_integer_argument_accepts_integral_numbers(module: str, value: object) -> None:
+    assert invoke_plugin_agent_tool("lab", "counter", {"n": value}, CONTEXT) == {"n": value}
+
+
+@pytest.mark.parametrize("value", [True, False, 1.5, float("nan"), float("inf"), "1"])
+def test_an_integer_argument_rejects_other_values(module: str, value: object) -> None:
+    with pytest.raises(AgentToolArgumentsError):
+        invoke_plugin_agent_tool("lab", "counter", {"n": value}, CONTEXT)
+
+
+@pytest.mark.parametrize("value", [0, 1, 1.0, 0.0])
+def test_an_enum_accepts_json_equal_numbers(module: str, value: object) -> None:
+    invoke_plugin_agent_tool("lab", "counter", {"level": value}, CONTEXT)
+
+
+@pytest.mark.parametrize("value", [True, False, "1", 2])
+def test_an_enum_rejects_booleans_for_numbers(module: str, value: object) -> None:
+    with pytest.raises(AgentToolArgumentsError):
+        invoke_plugin_agent_tool("lab", "counter", {"level": value}, CONTEXT)
+
+
+@pytest.mark.parametrize("value", [{"a": [1.0, True]}, [0.0, None], "x"])
+def test_an_enum_compares_nested_values_as_json(module: str, value: object) -> None:
+    invoke_plugin_agent_tool("lab", "picker", {"choice": value}, CONTEXT)
+
+
+@pytest.mark.parametrize("value", [{"a": [True, True]}, {"a": [1, 1]}, [False, None], ["x"]])
+def test_an_enum_rejects_nested_values_that_differ_as_json(module: str, value: object) -> None:
+    with pytest.raises(AgentToolArgumentsError):
+        invoke_plugin_agent_tool("lab", "picker", {"choice": value}, CONTEXT)
+
+
+def test_a_schema_whose_root_type_is_not_object_rejects_the_arguments(module: str) -> None:
+    with pytest.raises(AgentToolArgumentsError, match="not an object"):
+        invoke_plugin_agent_tool("lab", "array-root", {}, CONTEXT)
+    assert invoke_plugin_agent_tool("lab", "nullable-root", {"k": 1}, CONTEXT) == {"k": 1}

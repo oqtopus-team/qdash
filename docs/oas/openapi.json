@@ -13696,7 +13696,7 @@
           "plugins"
         ],
         "summary": "Invoke a plugin agent tool",
-        "description": "Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.",
+        "description": "Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.",
         "operationId": "invokePluginAgentTool",
         "security": [
           {
@@ -39409,6 +39409,12 @@
             "type": "object",
             "title": "Arguments",
             "description": "JSON object checked against the tool's input_schema"
+          },
+          "require_read_only": {
+            "type": "boolean",
+            "title": "Require Read Only",
+            "description": "Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.",
+            "default": false
           }
         },
         "type": "object",

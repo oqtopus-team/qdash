@@ -12,8 +12,10 @@ effect exactly like the run and input overrides a workflow sets on the task:
   preprocess result. Batch execution has no preprocess, so it skips them.
 
 Everything is fail-open: an unknown key, a value of the wrong type, a non-finite number
-(``NaN`` or an infinity, which no calibration parameter takes), or a parameter the task does
-not declare is logged as a warning and skipped, the parameter keeps its previous value, and the
+(``NaN`` or an infinity, which no calibration parameter takes), a sweep whose elements are not
+finite numbers (integers where the constructor counts or steps through them), an input outside
+its declared bounds, or a parameter the task does not declare is logged as a warning and
+skipped, the parameter keeps its previous value, and the
 task still runs.
 """
 
@@ -24,7 +26,13 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
-from qdash.plugin_sdk import BaseTask, InputParameterSpec, ParameterModel, RunParameterModel
+from qdash.plugin_sdk import (
+    SWEEP_OVERRIDE_VALUE_TYPES,
+    BaseTask,
+    InputParameterSpec,
+    ParameterModel,
+    RunParameterModel,
+)
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -101,6 +109,41 @@ def _require_finite(name: str, value: object) -> None:
         raise ValueError(msg)
 
 
+# Sweep constructors whose listed positions must be integral: ``range`` steps through
+# integers, and the ``np.linspace``/``np.logspace`` third element is a point count.
+_INTEGRAL_SWEEP_POSITIONS: Final[Mapping[str, tuple[int, ...]]] = {
+    "range": (0, 1, 2),
+    "np.linspace": (2,),
+    "np.logspace": (2,),
+}
+
+
+def _require_sweep_elements(name: str, value: object, value_type: object) -> None:
+    """Reject a sweep ``value`` whose elements the ``value_type`` constructor cannot take.
+
+    Every element of a sweep (or of explicit ``list`` values for one) must be a finite
+    ``int`` or ``float``, never a ``bool`` or a string, and the positions the constructor
+    counts with must be integral.
+
+    Raises:
+        TypeError: ``value`` is not a list or tuple.
+        ValueError: An element is not a finite number, or not integral where required.
+    """
+    if value_type not in SWEEP_OVERRIDE_VALUE_TYPES:
+        return
+    if not isinstance(value, (list, tuple)):
+        msg = f"Override {name!r} must be a list of numbers for {value_type}, got {value!r}"
+        raise TypeError(msg)
+    integral = _INTEGRAL_SWEEP_POSITIONS.get(str(value_type), ())
+    for index, item in enumerate(value):
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+            msg = f"Override {name!r} element {index} must be a finite number, got {item!r}"
+            raise ValueError(msg)
+        if index in integral and not float(item).is_integer():
+            msg = f"Override {name!r} element {index} must be an integer for {value_type}"
+            raise ValueError(msg)
+
+
 def _set_run_override(task: TaskProtocol, name: str, data: object) -> None:
     """Set run parameter ``name`` from ``data`` as the task's own run overrides do.
 
@@ -122,6 +165,7 @@ def _set_run_override(task: TaskProtocol, name: str, data: object) -> None:
         msg = f"Run parameter {name!r} for {task_name} needs a value"
         raise ValueError(msg)
     if isinstance(parameter, (ParameterModel, RunParameterModel)):
+        _require_sweep_elements(name, value, parameter.value_type)
         parameter.value = value
     task.run_overrides[name] = value
 
@@ -129,11 +173,15 @@ def _set_run_override(task: TaskProtocol, name: str, data: object) -> None:
 def _set_base_task_run_override(task: BaseTask, name: str, data: object) -> None:
     """Set the override through the task's own path, which converts and type-checks it.
 
-    A value that only becomes non-finite on conversion, such as the string ``"1e400"``,
-    is undone, so the parameter keeps its previous value.
+    A value that only becomes non-finite on conversion, such as the string ``"1e400"``, or
+    a sweep with an element its constructor cannot take, is undone, so the parameter and
+    the task's run overrides keep their previous values.
 
     Raises:
-        ValueError: The task rejects the value, or it converts to a non-finite number.
+        TypeError: The converted sweep value is not a list or tuple.
+        OverflowError: A sweep element is an integer too large to compare as a float.
+        ValueError: The task rejects the value, it converts to a non-finite number, or a
+            sweep element is invalid.
     """
     parameter = task.run_parameters.get(name)
     previous = None if parameter is None else (parameter.value, parameter.value_type)
@@ -141,8 +189,11 @@ def _set_base_task_run_override(task: BaseTask, name: str, data: object) -> None
     previous_override = task.run_overrides.get(name)
     task._set_run_overrides({name: data})
     try:
-        _require_finite(name, task.run_overrides[name])
-    except ValueError:
+        converted = task.run_overrides[name]
+        _require_finite(name, converted)
+        if parameter is not None:
+            _require_sweep_elements(name, converted, parameter.value_type)
+    except (ValueError, TypeError, OverflowError):
         if parameter is not None and previous is not None:
             parameter.value, parameter.value_type = previous
         if had_override:
@@ -157,7 +208,7 @@ def _coerce_input_override(task: TaskProtocol, name: str, data: object) -> objec
 
     Raises:
         ValueError: The task does not declare the input or forbids overriding it, or the
-            value is missing or cannot be converted.
+            value is missing, cannot be converted, or falls outside the declared bounds.
     """
     task_name = task.get_name()
     value = _override_value(data)
@@ -170,6 +221,7 @@ def _coerce_input_override(task: TaskProtocol, name: str, data: object) -> objec
     if isinstance(declaration, InputParameterSpec):
         value = declaration.coerce_override(name, value)
         _require_finite(name, value)
+        declaration.validate_effective_value(name, value)
         return value
     if name not in task.input_parameters:
         msg = f"{task_name} does not declare calibration input {name!r}"

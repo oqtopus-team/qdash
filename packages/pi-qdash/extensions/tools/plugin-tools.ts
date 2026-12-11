@@ -4,6 +4,7 @@ import { Type } from "typebox";
 
 import { requireWriteApproval, type WriteApprovalContext } from "../lib/approval/write-approval.js";
 import type { QDashConnection } from "../lib/connection/qdash-connection.js";
+import { isSecretKey, REDACTED, redactCredentialText, redactCredentials } from "../lib/query/credential-redaction.js";
 import { toTextToolResult, toToolResult } from "../lib/query/results.js";
 import { connectionParams } from "../lib/query/tool-params.js";
 
@@ -18,7 +19,9 @@ import { connectionParams } from "../lib/query/tool-params.js";
  * A plugin marks a tool that changes state with `read_only=False`. Invoking
  * such a tool needs the user's approval like any other QDash write; a
  * read-only tool runs without one. A tool the listing does not show is
- * refused, so its read-only flag is always known before it runs.
+ * refused, so its read-only flag is always known before it runs. A call made
+ * without approval asks QDash to require a read-only tool, so an instance that
+ * reports a write when it is built to run is refused (409) rather than run.
  */
 
 type ConnectionParams = { profile?: string; configPath?: string; useEnv?: boolean };
@@ -35,9 +38,45 @@ export type PluginToolDependencies = {
   makeClient(params: ConnectionParams): Promise<PluginToolClient>;
 };
 
+// Schema keywords that carry example or fixed values rather than structure.
+const VALUE_KEYWORDS = new Set(["default", "examples", "example", "const"]);
+
+/**
+ * `schema` with credentials redacted from its values while its structure stays intact:
+ * argument names, types, and `required` lists are kept. A `default`, `examples`, or `const`
+ * of an argument named like a credential (password, token, ...) is replaced whole; any
+ * other value and every description has credentials written inside it redacted.
+ */
+export function redactSchemaCredentials(schema: unknown): unknown {
+  const walk = (node: unknown, secret: boolean): unknown => {
+    if (typeof node === "string") return redactCredentialText(node);
+    if (Array.isArray(node)) return node.map((item) => walk(item, secret));
+    if (!node || typeof node !== "object") return node;
+    return Object.fromEntries(
+      Object.entries(node as Record<string, unknown>).map(([key, child]) => {
+        if (VALUE_KEYWORDS.has(key)) return [key, secret ? REDACTED : redactCredentials(child)];
+        if ((key === "properties" || key === "patternProperties") && child && typeof child === "object") {
+          return [
+            key,
+            Object.fromEntries(
+              Object.entries(child as Record<string, unknown>).map(([name, property]) => [
+                name,
+                walk(property, isSecretKey(name)),
+              ]),
+            ),
+          ];
+        }
+        return [key, walk(child, secret)];
+      }),
+    );
+  };
+  return walk(schema, false);
+}
+
 /**
  * The model-visible listing: each tool's address, whether it writes, what it does, and its
  * input schema as JSON, so the model sees which arguments are required before it calls one.
+ * Credentials in the description or in schema values are redacted first.
  */
 export function formatPluginTools(tools: readonly QDashApi.PluginAgentToolInfo[]): string {
   if (tools.length === 0) return "No enabled QDash plugin contributes an agent tool.";
@@ -47,10 +86,10 @@ export function formatPluginTools(tools: readonly QDashApi.PluginAgentToolInfo[]
       [
         "",
         `## ${tool.plugin_id}/${tool.name} (${tool.read_only ? "read-only" : "writes; needs approval"})`,
-        ...(tool.description ? [tool.description] : []),
+        ...(tool.description ? [redactCredentialText(tool.description)] : []),
         "Input schema:",
         "```json",
-        JSON.stringify(tool.input_schema, null, 2),
+        JSON.stringify(redactSchemaCredentials(tool.input_schema), null, 2),
         "```",
       ].join("\n"),
     ),
@@ -124,7 +163,10 @@ export function registerPluginTools(pi: Pick<ExtensionAPI, "registerTool">, deps
           },
         );
       }
-      const response = await client.invokePluginAgentTool(tool.plugin_id, tool.name, params.arguments ?? {});
+      // Without approval, QDash must refuse the call if the instance it builds turns out to write.
+      const response = await client.invokePluginAgentTool(tool.plugin_id, tool.name, params.arguments ?? {}, {
+        requireReadOnly: tool.read_only,
+      });
       return toToolResult(response.result, {
         tool: "qdash_invoke_plugin_tool",
         pluginId: tool.plugin_id,

@@ -268,7 +268,7 @@ Installed QDash plugins can add agent tools with `AgentToolSpec`; see
 | Tool | Purpose |
 | --- | --- |
 | `qdash_list_plugin_tools` | List the plugin tools: plugin ID, name, description, input schema, and whether the tool only reads |
-| `qdash_invoke_plugin_tool` | Run one tool by `pluginId` and `toolName` with a JSON `arguments` object. A tool the plugin marks as writing needs approval; a tool the listing does not show is refused |
+| `qdash_invoke_plugin_tool` | Run one tool by `pluginId` and `toolName` with a JSON `arguments` object. A tool the plugin marks as writing needs approval; a call without approval asks QDash to refuse (409) a tool that turns out to write. A tool the listing does not show is refused |
 
 These tools are available in standalone pi only; the QDash web Agent does not offer them yet.
 

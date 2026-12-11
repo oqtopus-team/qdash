@@ -3,13 +3,16 @@
 A tool's target is imported and built when it is listed or invoked (see
 :mod:`qdash.plugin_sdk.agent_tools` for the contract); a class target receives the plugin's
 validated ``plugins.yaml`` config like a hook class. :func:`list_plugin_agent_tools` is
-fail-open: a tool whose target cannot be built is logged and left out. A call to
+fail-open: a tool whose target cannot be built, or whose metadata (``input_schema``,
+``read_only``) cannot be read, is logged and left out. A call to
 :func:`invoke_plugin_agent_tool` raises a :class:`AgentToolError` subclass instead, whose
 message names the plugin and tool but quotes neither the arguments nor the tool's error.
 
 ``arguments`` is checked against the tool's ``input_schema`` before the tool runs. The check
 covers the JSON Schema keywords an agent tool schema uses at its top level: ``type: object``,
 ``required``, ``properties`` with a ``type`` or ``enum``, and ``additionalProperties: false``.
+Values compare as JSON does: ``1.0`` is an ``integer`` and equals ``1``, and ``true`` is
+neither ``1`` nor a number.
 A tool that needs deeper validation checks its arguments itself.
 
 This module is imported by the API, so it depends on nothing but the plugin SDK, the plugin
@@ -21,6 +24,7 @@ from __future__ import annotations
 import inspect
 import json
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
@@ -105,24 +109,29 @@ def _tool_label(spec: PluginSpec, tool: AgentToolSpec) -> str:
     return f"agent tool {tool.name!r} of {plugin_origin(spec)}"
 
 
-def _build_handler(spec: PluginSpec, tool: AgentToolSpec) -> object:
-    """Import and build the tool's target and check that QDash can call it.
+def _load(spec: PluginSpec, tool: AgentToolSpec) -> LoadedPluginAgentTool:
+    """Import and build the tool's target, check that QDash can call it, and read its metadata.
+
+    Building, inspecting, and describing all run plugin code (a constructor, a ``run`` or
+    ``input_schema`` property), so they share one boundary whose error is described without
+    the plugin's message.
 
     Raises:
-        AgentToolExecutionError: The target cannot be imported or built, or is not callable.
+        AgentToolExecutionError: The target cannot be imported or built, is not callable, or
+            its metadata cannot be read.
     """
+    label = _tool_label(spec, tool)
     try:
         handler = build_target(spec, tool.target)
+        runnable = callable(getattr(handler, _RUN_METHOD, None)) or callable(handler)
+        info = _describe(spec, tool, handler) if runnable else None
     except Exception as error:
-        msg = f"The {_tool_label(spec, tool)} cannot be loaded: {describe_error(error)}"
+        msg = f"The {label} cannot be loaded: {describe_error(error)}"
         raise AgentToolExecutionError(msg) from None
-    if not callable(getattr(handler, _RUN_METHOD, None)) and not callable(handler):
-        msg = (
-            f"The {_tool_label(spec, tool)} target {tool.target!r} is neither callable nor has "
-            "a run method"
-        )
+    if info is None:
+        msg = f"The {label} target {tool.target!r} is neither callable nor has a run method"
         raise AgentToolExecutionError(msg)
-    return handler
+    return LoadedPluginAgentTool(info=info, label=label, handler=handler)
 
 
 def _describe(spec: PluginSpec, tool: AgentToolSpec, handler: object) -> PluginAgentTool:
@@ -147,16 +156,16 @@ def _describe(spec: PluginSpec, tool: AgentToolSpec, handler: object) -> PluginA
 def list_plugin_agent_tools() -> tuple[PluginAgentTool, ...]:
     """Return every enabled plugin's agent tools, in plugin id order.
 
-    Fail-open: a tool whose target cannot be built is logged and left out.
+    Fail-open: a tool whose target cannot be built or described is logged and left out.
     """
     tools: list[PluginAgentTool] = []
     for spec, tool in iter_agent_tool_specs():
         try:
-            handler = _build_handler(spec, tool)
+            loaded = _load(spec, tool)
         except AgentToolExecutionError as error:
             logger.warning("Skipping %s", error)
             continue
-        tools.append(_describe(spec, tool, handler))
+        tools.append(loaded.info)
     return tuple(tools)
 
 
@@ -185,16 +194,41 @@ def _matches_type(value: object, expected: object) -> bool:
             continue
         if isinstance(value, types):
             return True
+        # JSON has one number type, so ``1.0`` is an integer.
+        if name == "integer" and isinstance(value, float) and _is_integral(value):
+            return True
     return False
+
+
+def _is_integral(value: float) -> bool:
+    return math.isfinite(value) and float(value).is_integer()
+
+
+def _json_equal(left: object, right: object) -> bool:
+    """Compare as JSON values: ``true`` is not ``1``, ``1`` equals ``1.0``, recursively."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left == right
+    if isinstance(left, Mapping) and isinstance(right, Mapping):
+        return left.keys() == right.keys() and all(
+            _json_equal(left[key], right[key]) for key in left
+        )
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        return len(left) == len(right) and all(map(_json_equal, left, right))
+    if isinstance(left, (Mapping, list, tuple)) or isinstance(right, (Mapping, list, tuple)):
+        return False
+    return left == right
 
 
 def _check_arguments(label: str, schema: Mapping[str, Any], arguments: Mapping[str, Any]) -> None:
     """Check ``arguments`` against the top-level keywords of ``schema``.
 
     Raises:
-        AgentToolArgumentsError: An argument is missing, unexpected, or of the wrong type.
+        AgentToolArgumentsError: The schema does not take an object, or an argument is
+            missing, unexpected, or of the wrong type.
     """
     problems: list[str] = []
+    if "type" in schema and not _matches_type(arguments, schema["type"]):
+        problems.append(f"the input schema takes type {schema['type']}, not an object")
     required = schema.get("required", [])
     if isinstance(required, list):
         problems.extend(
@@ -216,7 +250,7 @@ def _check_arguments(label: str, schema: Mapping[str, Any], arguments: Mapping[s
         if "type" in declaration and not _matches_type(value, declaration["type"]):
             problems.append(f"argument {name!r} must be of type {declaration['type']}")
         enum = declaration.get("enum")
-        if isinstance(enum, list) and value not in enum:
+        if isinstance(enum, list) and not any(_json_equal(value, item) for item in enum):
             problems.append(f"argument {name!r} must be one of the allowed values")
     if problems:
         msg = f"The {label} rejects its arguments: " + "; ".join(problems)
@@ -308,13 +342,11 @@ def load_plugin_agent_tool(plugin_id: str, tool_name: str) -> LoadedPluginAgentT
 
     Raises:
         AgentToolNotFoundError: No enabled plugin ``plugin_id`` contributes ``tool_name``.
-        AgentToolExecutionError: The tool's target cannot be loaded.
+        AgentToolExecutionError: The tool's target cannot be loaded or described. The
+            target's own error is described by type only.
     """
     spec, tool = _find_tool(plugin_id, tool_name)
-    handler = _build_handler(spec, tool)
-    return LoadedPluginAgentTool(
-        info=_describe(spec, tool, handler), label=_tool_label(spec, tool), handler=handler
-    )
+    return _load(spec, tool)
 
 
 def invoke_plugin_agent_tool(

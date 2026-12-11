@@ -14,4 +14,6 @@ export interface InvokePluginAgentToolRequest {
     tool_name: string;
     /** JSON object checked against the tool's input_schema */
     arguments?: Record<string, unknown>;
+    /** Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this. */
+    require_read_only?: boolean;
 }

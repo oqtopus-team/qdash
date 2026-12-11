@@ -79,14 +79,21 @@ export class QDashConnectionCore {
     return this.read((o) => this.api.plugins.listPluginAgentTools(o));
   }
 
-  /** Run one plugin agent tool with `args`; QDash checks them against the tool's input schema. */
+  /**
+   * Run one plugin agent tool with `args`; QDash checks them against the tool's input schema.
+   * With `requireReadOnly`, QDash refuses (409) to run an instance that changes state.
+   */
   invokePluginAgentTool(
     pluginId: string,
     toolName: string,
     args: Record<string, unknown>,
+    { requireReadOnly = false }: { requireReadOnly?: boolean } = {},
   ): Promise<QDashApi.InvokePluginAgentToolResponse> {
     return this.send((o) =>
-      this.api.plugins.invokePluginAgentTool({ plugin_id: pluginId, tool_name: toolName, arguments: args }, o),
+      this.api.plugins.invokePluginAgentTool(
+        { plugin_id: pluginId, tool_name: toolName, arguments: args, require_read_only: requireReadOnly },
+        o,
+      ),
     );
   }
 

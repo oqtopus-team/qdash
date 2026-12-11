@@ -5,7 +5,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from qdash.api.lib.errors import NotFoundError, OperationFailedError, ValidationError
+from qdash.api.lib.errors import (
+    ConflictError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.schemas.plugins import (
     InvokePluginAgentToolResponse,
     ListPluginAgentToolsResponse,
@@ -86,6 +91,23 @@ def load_agent_tool(plugin_id: str, tool_name: str) -> LoadedPluginAgentTool:
         raise NotFoundError(str(error)) from None
     except AgentToolExecutionError as error:
         raise _execution_failed(plugin_id, tool_name, error) from None
+
+
+def require_read_only_tool(tool: LoadedPluginAgentTool) -> None:
+    """Refuse a loaded tool that changes state when the caller asked only for a read-only one.
+
+    A client that skipped its own write approval because the listing showed the tool as
+    read-only sends ``require_read_only``; the instance that would run decides.
+
+    Raises:
+        ConflictError: The loaded instance reports that it changes state.
+    """
+    if not tool.info.read_only:
+        msg = (
+            f"Plugin agent tool {tool.info.plugin_id}/{tool.info.name} changes state "
+            "(read_only false) and needs explicit approval; it was not run"
+        )
+        raise ConflictError(msg)
 
 
 def invoke_agent_tool(

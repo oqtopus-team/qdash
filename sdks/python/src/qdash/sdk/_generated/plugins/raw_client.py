@@ -110,10 +110,11 @@ class RawPluginsClient:
         tool_name: str,
         *,
         arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        require_read_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[InvokePluginAgentToolResponse]:
         """
-        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.
 
         Parameters
         ----------
@@ -125,6 +126,9 @@ class RawPluginsClient:
 
         arguments : typing.Optional[typing.Dict[str, typing.Any]]
             JSON object checked against the tool's input_schema
+
+        require_read_only : typing.Optional[bool]
+            Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -139,6 +143,7 @@ class RawPluginsClient:
             method="POST",
             json={
                 "arguments": arguments,
+                "require_read_only": require_read_only,
             },
             headers={
                 "content-type": "application/json",
@@ -267,10 +272,11 @@ class AsyncRawPluginsClient:
         tool_name: str,
         *,
         arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        require_read_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[InvokePluginAgentToolResponse]:
         """
-        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403. With require_read_only true, a tool that changes state is rejected with 409 and never runs, whatever the caller's privileges.
 
         Parameters
         ----------
@@ -282,6 +288,9 @@ class AsyncRawPluginsClient:
 
         arguments : typing.Optional[typing.Dict[str, typing.Any]]
             JSON object checked against the tool's input_schema
+
+        require_read_only : typing.Optional[bool]
+            Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -296,6 +305,7 @@ class AsyncRawPluginsClient:
             method="POST",
             json={
                 "arguments": arguments,
+                "require_read_only": require_read_only,
             },
             headers={
                 "content-type": "application/json",

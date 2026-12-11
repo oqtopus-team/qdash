@@ -12,7 +12,12 @@ from qdash.api.schemas.plugins import (
     ListPluginAgentToolsResponse,
     ListPluginsResponse,
 )
-from qdash.api.services.plugin_service import invoke_agent_tool, list_agent_tools, load_agent_tool
+from qdash.api.services.plugin_service import (
+    invoke_agent_tool,
+    list_agent_tools,
+    load_agent_tool,
+    require_read_only_tool,
+)
 from qdash.api.services.plugin_service import list_plugins as list_installed_plugins
 
 router = APIRouter()
@@ -55,7 +60,9 @@ def list_plugin_agent_tools(user: CurrentUserDep) -> ListPluginAgentToolsRespons
         "schema. The optional X-Project-Id header names the project the tool runs in. A "
         "read-only tool needs viewer access to that project, or no project. A tool that changes "
         "state (read_only false) needs editor access to the project, or, without the header, "
-        "system admin privileges; otherwise the request is rejected with 403."
+        "system admin privileges; otherwise the request is rejected with 403. With "
+        "require_read_only true, a tool that changes state is rejected with 409 and never runs, "
+        "whatever the caller's privileges."
     ),
     operation_id="invokePluginAgentTool",
 )
@@ -68,10 +75,12 @@ def invoke_plugin_agent_tool(
 ) -> InvokePluginAgentToolResponse:
     """Check the caller may run the plugin agent tool, then run it and return its result.
 
-    The tool is built once: the permission check reads ``read_only`` from the same instance
-    that then runs.
+    The tool is built once: the ``require_read_only`` and permission checks read
+    ``read_only`` from the same instance that then runs.
     """
     tool = load_agent_tool(plugin_id, tool_name)
+    if request.require_read_only:
+        require_read_only_tool(tool)
     project = authorize_plugin_agent_tool(user, project_id_header, read_only=tool.info.read_only)
     return invoke_agent_tool(
         tool,
