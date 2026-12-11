@@ -1188,16 +1188,49 @@ class BackendDefinitionResponse(BaseModel):
     tasks: Annotated[list[str], Field(title="Tasks")] = []
 
 
+class Source(StrEnum):
+    """
+    Where the backend comes from: an enabled plugin, a plugins.yaml entry, or only a project database record
+    """
+
+    plugin = "plugin"
+    configured = "configured"
+    database = "database"
+
+
 class BackendResponseModel(BaseModel):
     """
-    Response model for backend operations.
-
-    Inherits from BackendModel and is used to format the response
-    for backend-related API endpoints.
+    One backend a project can run calibrations on.
     """
 
     name: Annotated[str, Field(title="Name")]
-    username: Annotated[str, Field(title="Username")]
+    """
+    Backend name
+    """
+    username: Annotated[str, Field(title="Username")] = ""
+    """
+    Creator username for project database records, or empty for deployment-configured/plugin backends
+    """
+    display_name: Annotated[str, Field(title="Display Name")] = ""
+    """
+    Human-readable backend display name from its manifest, or the backend name
+    """
+    description: Annotated[str, Field(title="Description")] = ""
+    """
+    Backend description from plugins.yaml, when configured
+    """
+    source: Annotated[Source, Field(title="Source")] = Source.database
+    """
+    Where the backend comes from: an enabled plugin, a plugins.yaml entry, or only a project database record
+    """
+    work_pool: Annotated[str, Field(title="Work Pool")] = "user-flows-pool"
+    """
+    Prefect work pool that runs this backend
+    """
+    is_default: Annotated[bool, Field(title="Is Default")] = False
+    """
+    Whether this backend is the deployment default backend
+    """
 
 
 class BodyBulkImportUsers(BaseModel):
@@ -1700,6 +1733,10 @@ class ChipConfigOptions(BaseModel):
     preset: Annotated[Preset | None, Field(title="Preset")] = None
     """
     Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
+    """
+    deployment_backend: Annotated[str | None, Field(title="Deployment Backend")] = None
+    """
+    Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend
     """
 
 
@@ -3166,6 +3203,10 @@ class FlowSummary(BaseModel):
     """
     When the flow was archived
     """
+    backend: Annotated[str | None, Field(title="Backend")] = None
+    """
+    Target backend name whose work pool runs this flow; null uses the deployment default backend
+    """
 
 
 class MuxId(RootModel[int]):
@@ -3951,6 +3992,10 @@ class GetFlowResponse(BaseModel):
     """
     When the flow was archived
     """
+    backend: Annotated[str | None, Field(title="Backend")] = None
+    """
+    Target backend name whose work pool runs this flow; null uses the deployment default backend
+    """
 
 
 class GitPullResponse(BaseModel):
@@ -4096,12 +4141,17 @@ class LineageEdgeResponse(BaseModel):
 
 class ListBackendsResponse(BaseModel):
     """
-    Response model for listing all backends.
-
-    Wraps list of backends for API consistency and future extensibility.
+    The backends of the deployment and of the current project.
     """
 
     backends: Annotated[list[BackendResponseModel], Field(title="Backends")]
+    """
+    Backends, deduplicated by name
+    """
+    default_backend: Annotated[str, Field(title="Default Backend")] = ""
+    """
+    Deployment default backend name, or empty when none is configured
+    """
 
 
 class ListConfigSourcesResponse(BaseModel):
@@ -4324,12 +4374,12 @@ class MetricHeatmapResponse(BaseModel):
     unit: Annotated[str | None, Field(title="Unit")] = None
 
 
-class SourceEnum(StrEnum):
+class Source1Enum(StrEnum):
     database = "database"
 
 
-class Source(RootModel[SourceEnum | None]):
-    root: Annotated[SourceEnum | None, Field(title="Source")] = None
+class Source1(RootModel[Source1Enum | None]):
+    root: Annotated[Source1Enum | None, Field(title="Source")] = None
 
 
 class InputParameters(BaseModel):
@@ -4342,7 +4392,7 @@ class InputParameters(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source | None, Field(title="Source")] = None
+    source: Annotated[Source1 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -4356,12 +4406,12 @@ class InputParameters(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source1Enum(StrEnum):
+class Source2Enum(StrEnum):
     database = "database"
 
 
-class Source1(RootModel[Source1Enum | None]):
-    root: Annotated[Source1Enum | None, Field(title="Source")] = None
+class Source2(RootModel[Source2Enum | None]):
+    root: Annotated[Source2Enum | None, Field(title="Source")] = None
 
 
 class DatabaseUpdate(BaseModel):
@@ -4385,7 +4435,7 @@ class OutputParameters(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source1 | None, Field(title="Source")] = None
+    source: Annotated[Source2 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -4486,7 +4536,7 @@ class MetricScriptCatalogResponse(BaseModel):
     coupling_metrics: Annotated[list[MetricCatalogEntry], Field(title="Coupling Metrics")]
 
 
-class Source2(RootModel[str]):
+class Source3(RootModel[str]):
     root: Annotated[str, Field(max_length=262144, title="Source")]
     """
     Python source (≤ 256 KiB)
@@ -4508,7 +4558,7 @@ class MetricScriptCreateRequest(BaseModel):
     name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
     visibility: Annotated[Visibility, Field(title="Visibility")] = Visibility.private
-    source: Annotated[Source2 | None, Field(title="Source")] = None
+    source: Annotated[Source3 | None, Field(title="Source")] = None
     """
     Python source (≤ 256 KiB)
     """
@@ -4571,7 +4621,7 @@ class Description3(RootModel[str]):
     root: Annotated[str, Field(max_length=2000, title="Description")]
 
 
-class Source3(RootModel[str]):
+class Source4(RootModel[str]):
     root: Annotated[str, Field(max_length=262144, title="Source")]
 
 
@@ -4590,7 +4640,7 @@ class MetricScriptUpdateRequest(BaseModel):
     name: Annotated[Name3 | None, Field(title="Name")] = None
     description: Annotated[Description3 | None, Field(title="Description")] = None
     visibility: Annotated[Visibility | None, Field(title="Visibility")] = None
-    source: Annotated[Source3 | None, Field(title="Source")] = None
+    source: Annotated[Source4 | None, Field(title="Source")] = None
     expected_revision: Annotated[ExpectedRevision | None, Field(title="Expected Revision")] = None
     """
     Reject with 409 unless the script is still at this revision
@@ -4732,12 +4782,12 @@ class MoveFlowResponse(BaseModel):
     """
 
 
-class Source4Enum(StrEnum):
+class Source5Enum(StrEnum):
     database = "database"
 
 
-class Source4(RootModel[Source4Enum | None]):
-    root: Annotated[Source4Enum | None, Field(title="Source")] = None
+class Source5(RootModel[Source5Enum | None]):
+    root: Annotated[Source5Enum | None, Field(title="Source")] = None
 
 
 class InputParameters1(BaseModel):
@@ -4750,7 +4800,7 @@ class InputParameters1(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source4 | None, Field(title="Source")] = None
+    source: Annotated[Source5 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -4764,12 +4814,12 @@ class InputParameters1(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source5Enum(StrEnum):
+class Source6Enum(StrEnum):
     database = "database"
 
 
-class Source5(RootModel[Source5Enum | None]):
-    root: Annotated[Source5Enum | None, Field(title="Source")] = None
+class Source6(RootModel[Source6Enum | None]):
+    root: Annotated[Source6Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters1(BaseModel):
@@ -4782,7 +4832,7 @@ class OutputParameters1(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source5 | None, Field(title="Source")] = None
+    source: Annotated[Source6 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -5072,12 +5122,12 @@ class ParameterDiffResponse(BaseModel):
     delta_percent: Annotated[float | None, Field(title="Delta Percent")] = None
 
 
-class Source6Enum(StrEnum):
+class Source7Enum(StrEnum):
     database = "database"
 
 
-class Source6(RootModel[Source6Enum | None]):
-    root: Annotated[Source6Enum | None, Field(title="Source")] = None
+class Source7(RootModel[Source7Enum | None]):
+    root: Annotated[Source7Enum | None, Field(title="Source")] = None
 
 
 class ParameterModel(BaseModel):
@@ -5108,7 +5158,7 @@ class ParameterModel(BaseModel):
 
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source6 | None, Field(title="Source")] = None
+    source: Annotated[Source7 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[float | int | None, Field(title="Value")] = 0
     value_type: Annotated[str, Field(title="Value Type")] = "float"
@@ -6322,6 +6372,10 @@ class SaveFlowRequest(BaseModel):
     """
     Folder path inside the creator's space, e.g. "daily/t1"; "" is the root. Omitted keeps an existing flow's folder (a new flow goes to the root).
     """
+    backend: Annotated[str | None, Field(title="Backend")] = None
+    """
+    Target backend whose work pool runs this flow. Omitted or null keeps an existing flow's stored backend (a new flow uses the deployment default backend); an empty or whitespace-only string ("") resets the flow to the deployment default backend. Surrounding whitespace is trimmed.
+    """
     create_only: Annotated[bool, Field(title="Create Only")] = False
     """
     Create a new flow only. When a flow or flow file with this name already exists in the project, the request fails with 409 and changes nothing. False (the default) creates the flow or overwrites an existing one.
@@ -6679,12 +6733,12 @@ class TargetNoteEntry(BaseModel):
     metric_notes: Annotated[dict[str, NoteModel] | None, Field(title="Metric Notes")] = None
 
 
-class Source7Enum(StrEnum):
+class Source8Enum(StrEnum):
     database = "database"
 
 
-class Source7(RootModel[Source7Enum | None]):
-    root: Annotated[Source7Enum | None, Field(title="Source")] = None
+class Source8(RootModel[Source8Enum | None]):
+    root: Annotated[Source8Enum | None, Field(title="Source")] = None
 
 
 class InputParameters2(BaseModel):
@@ -6697,7 +6751,7 @@ class InputParameters2(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source7 | None, Field(title="Source")] = None
+    source: Annotated[Source8 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -6711,12 +6765,12 @@ class InputParameters2(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source8Enum(StrEnum):
+class Source9Enum(StrEnum):
     database = "database"
 
 
-class Source8(RootModel[Source8Enum | None]):
-    root: Annotated[Source8Enum | None, Field(title="Source")] = None
+class Source9(RootModel[Source9Enum | None]):
+    root: Annotated[Source9Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters2(BaseModel):
@@ -6729,7 +6783,7 @@ class OutputParameters2(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source8 | None, Field(title="Source")] = None
+    source: Annotated[Source9 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -6990,12 +7044,12 @@ class TaskResponse(BaseModel):
     output_parameters: Annotated[dict[str, InputParameterModel], Field(title="Output Parameters")]
 
 
-class Source9Enum(StrEnum):
+class Source10Enum(StrEnum):
     database = "database"
 
 
-class Source9(RootModel[Source9Enum | None]):
-    root: Annotated[Source9Enum | None, Field(title="Source")] = None
+class Source10(RootModel[Source10Enum | None]):
+    root: Annotated[Source10Enum | None, Field(title="Source")] = None
 
 
 class InputParameters3(BaseModel):
@@ -7008,7 +7062,7 @@ class InputParameters3(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source9 | None, Field(title="Source")] = None
+    source: Annotated[Source10 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -7022,12 +7076,12 @@ class InputParameters3(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source10Enum(StrEnum):
+class Source11Enum(StrEnum):
     database = "database"
 
 
-class Source10(RootModel[Source10Enum | None]):
-    root: Annotated[Source10Enum | None, Field(title="Source")] = None
+class Source11(RootModel[Source11Enum | None]):
+    root: Annotated[Source11Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters3(BaseModel):
@@ -7040,7 +7094,7 @@ class OutputParameters3(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source10 | None, Field(title="Source")] = None
+    source: Annotated[Source11 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -7077,12 +7131,12 @@ class TaskResultExcludeResponse(BaseModel):
     excluded_at: Annotated[AwareDatetime | None, Field(title="Excluded At")]
 
 
-class Source11Enum(StrEnum):
+class Source12Enum(StrEnum):
     database = "database"
 
 
-class Source11(RootModel[Source11Enum | None]):
-    root: Annotated[Source11Enum | None, Field(title="Source")] = None
+class Source12(RootModel[Source12Enum | None]):
+    root: Annotated[Source12Enum | None, Field(title="Source")] = None
 
 
 class InputParameters4(BaseModel):
@@ -7095,7 +7149,7 @@ class InputParameters4(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source11 | None, Field(title="Source")] = None
+    source: Annotated[Source12 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -7109,12 +7163,12 @@ class InputParameters4(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source12Enum(StrEnum):
+class Source13Enum(StrEnum):
     database = "database"
 
 
-class Source12(RootModel[Source12Enum | None]):
-    root: Annotated[Source12Enum | None, Field(title="Source")] = None
+class Source13(RootModel[Source13Enum | None]):
+    root: Annotated[Source13Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters4(BaseModel):
@@ -7127,7 +7181,7 @@ class OutputParameters4(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source12 | None, Field(title="Source")] = None
+    source: Annotated[Source13 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -7552,7 +7606,7 @@ class User(BaseModel):
     system_role: SystemRole = SystemRole.user
 
 
-class Source13(StrEnum):
+class Source14(StrEnum):
     """
     automatic (derived from the username) or custom (chosen in the picker)
     """
@@ -7566,7 +7620,7 @@ class UserAvatarResponse(BaseModel):
     The avatar the current user shows.
     """
 
-    source: Annotated[Source13, Field(title="Source")]
+    source: Annotated[Source14, Field(title="Source")]
     """
     automatic (derived from the username) or custom (chosen in the picker)
     """

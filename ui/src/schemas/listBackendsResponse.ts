@@ -8,10 +8,11 @@
 import type { BackendResponseModel } from './backendResponseModel';
 
 /**
- * Response model for listing all backends.
- *
- * Wraps list of backends for API consistency and future extensibility.
+ * The backends of the deployment and of the current project.
  */
 export interface ListBackendsResponse {
+  /** Backends, deduplicated by name */
   backends: BackendResponseModel[];
+  /** Deployment default backend name, or empty when none is configured */
+  default_backend?: string;
 }

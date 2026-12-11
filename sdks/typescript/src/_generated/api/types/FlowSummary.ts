@@ -28,4 +28,6 @@ export interface FlowSummary {
     is_archived?: boolean | undefined;
     /** When the flow was archived */
     archived_at?: (string | null) | undefined;
+    /** Target backend name whose work pool runs this flow; null uses the deployment default backend */
+    backend?: (string | null) | undefined;
 }

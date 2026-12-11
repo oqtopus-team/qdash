@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { ChipConfigOptionsBackend } from './chipConfigOptionsBackend';
+import type { ChipConfigOptionsDeploymentBackend } from './chipConfigOptionsDeploymentBackend';
 import type { ChipConfigOptionsPreset } from './chipConfigOptionsPreset';
 import type { ChipConfigOptionsSourceSystemId } from './chipConfigOptionsSourceSystemId';
 
@@ -21,4 +22,6 @@ export interface ChipConfigOptions {
   backend?: ChipConfigOptionsBackend;
   /** Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology */
   preset?: ChipConfigOptionsPreset;
+  /** Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend */
+  deployment_backend?: ChipConfigOptionsDeploymentBackend;
 }

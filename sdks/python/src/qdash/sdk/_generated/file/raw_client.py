@@ -182,11 +182,14 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_file_tree(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[typing.List[FileTreeNode]]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -198,6 +201,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/tree",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -210,6 +216,17 @@ class RawFileClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -220,12 +237,19 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_file_content(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[FileContentResponse]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -240,6 +264,7 @@ class RawFileClient:
             method="GET",
             params={
                 "path": path,
+                "backend": backend,
             },
             request_options=request_options,
         )
@@ -307,7 +332,12 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def save_file_content(
-        self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        content: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[SaveFileResponse]:
         """
         Parameters
@@ -315,6 +345,9 @@ class RawFileClient:
         path : str
 
         content : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -327,6 +360,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/content",
             method="PUT",
+            params={
+                "backend": backend,
+            },
             json={
                 "path": path,
                 "content": content,
@@ -391,12 +427,19 @@ class RawFileClient:
 
     @contextlib.contextmanager
     def get_file_image(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> typing.Iterator[HttpResponse[typing.Iterator[bytes]]]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
@@ -411,6 +454,7 @@ class RawFileClient:
             method="GET",
             params={
                 "path": path,
+                "backend": backend,
             },
             request_options=request_options,
         ) as _response:
@@ -451,7 +495,12 @@ class RawFileClient:
             yield _stream()
 
     def validate_file_content(
-        self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        content: str,
+        file_type: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ValidateFileResponse]:
         """
         Parameters
@@ -459,6 +508,9 @@ class RawFileClient:
         content : str
 
         file_type : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -471,6 +523,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/validate",
             method="POST",
+            params={
+                "backend": backend,
+            },
             json={
                 "content": content,
                 "file_type": file_type,
@@ -534,11 +589,14 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[GitStatusResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -550,6 +608,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/git/status",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -564,6 +625,17 @@ class RawFileClient:
                 return HttpResponse(response=_response, data=_data)
             if _response.status_code == 404:
                 raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
                     headers=dict(_response.headers),
                     body=typing.cast(
                         typing.Any,
@@ -594,11 +666,14 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[GitPullResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -610,6 +685,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/git/pull",
             method="POST",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -622,6 +700,17 @@ class RawFileClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 500:
                 raise InternalServerError(
                     headers=dict(_response.headers),
@@ -643,11 +732,18 @@ class RawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def git_push_config(
-        self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        backend: typing.Optional[str] = None,
+        commit_message: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[GitPushResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         commit_message : typing.Optional[str]
 
         request_options : typing.Optional[RequestOptions]
@@ -661,6 +757,9 @@ class RawFileClient:
         _response = self._client_wrapper.httpx_client.request(
             "config/files/git/push",
             method="POST",
+            params={
+                "backend": backend,
+            },
             json={
                 "commit_message": commit_message,
             },
@@ -866,11 +965,14 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_file_tree(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[typing.List[FileTreeNode]]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -882,6 +984,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/tree",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -894,6 +999,17 @@ class AsyncRawFileClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -904,12 +1020,19 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_file_content(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[FileContentResponse]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -924,6 +1047,7 @@ class AsyncRawFileClient:
             method="GET",
             params={
                 "path": path,
+                "backend": backend,
             },
             request_options=request_options,
         )
@@ -991,7 +1115,12 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def save_file_content(
-        self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        content: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[SaveFileResponse]:
         """
         Parameters
@@ -999,6 +1128,9 @@ class AsyncRawFileClient:
         path : str
 
         content : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1011,6 +1143,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/content",
             method="PUT",
+            params={
+                "backend": backend,
+            },
             json={
                 "path": path,
                 "content": content,
@@ -1075,12 +1210,19 @@ class AsyncRawFileClient:
 
     @contextlib.asynccontextmanager
     async def get_file_image(
-        self, *, path: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        path: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> typing.AsyncIterator[AsyncHttpResponse[typing.AsyncIterator[bytes]]]:
         """
         Parameters
         ----------
         path : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
@@ -1095,6 +1237,7 @@ class AsyncRawFileClient:
             method="GET",
             params={
                 "path": path,
+                "backend": backend,
             },
             request_options=request_options,
         ) as _response:
@@ -1136,7 +1279,12 @@ class AsyncRawFileClient:
             yield await _stream()
 
     async def validate_file_content(
-        self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        content: str,
+        file_type: str,
+        backend: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ValidateFileResponse]:
         """
         Parameters
@@ -1144,6 +1292,9 @@ class AsyncRawFileClient:
         content : str
 
         file_type : str
+
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1156,6 +1307,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/validate",
             method="POST",
+            params={
+                "backend": backend,
+            },
             json={
                 "content": content,
                 "file_type": file_type,
@@ -1219,11 +1373,14 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_git_status(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[GitStatusResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1235,6 +1392,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/git/status",
             method="GET",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -1249,6 +1409,17 @@ class AsyncRawFileClient:
                 return AsyncHttpResponse(response=_response, data=_data)
             if _response.status_code == 404:
                 raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
                     headers=dict(_response.headers),
                     body=typing.cast(
                         typing.Any,
@@ -1279,11 +1450,14 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def git_pull_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, backend: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[GitPullResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1295,6 +1469,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/git/pull",
             method="POST",
+            params={
+                "backend": backend,
+            },
             request_options=request_options,
         )
         try:
@@ -1307,6 +1484,17 @@ class AsyncRawFileClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 500:
                 raise InternalServerError(
                     headers=dict(_response.headers),
@@ -1328,11 +1516,18 @@ class AsyncRawFileClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def git_push_config(
-        self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        backend: typing.Optional[str] = None,
+        commit_message: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[GitPushResponse]:
         """
         Parameters
         ----------
+        backend : typing.Optional[str]
+            Backend whose configuration tree to access; defaults to the configured default backend
+
         commit_message : typing.Optional[str]
 
         request_options : typing.Optional[RequestOptions]
@@ -1346,6 +1541,9 @@ class AsyncRawFileClient:
         _response = await self._client_wrapper.httpx_client.request(
             "config/files/git/push",
             method="POST",
+            params={
+                "backend": backend,
+            },
             json={
                 "commit_message": commit_message,
             },

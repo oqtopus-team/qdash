@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 
+import { FlowBackendSelect } from "@/features/workflow/editor/FlowBackendSelect";
 import { FlowExplorer } from "@/features/workflow/FlowExplorer";
 import { FlowSchedulePanel } from "@/features/workflow/FlowSchedulePanel";
 import type { FlowDocument } from "@/features/workflow/useFlowDocument";
@@ -227,7 +228,7 @@ function SidePropertiesForm({
   onOpenProperties: () => void;
 }) {
   const name = doc.name ?? "";
-  const { flowFunctionName, chipId, propertyErrors } = doc;
+  const { flowFunctionName, chipId, backend, propertyErrors } = doc;
   return (
     <div className="flex-1 overflow-y-auto p-3">
       <div className="mb-3 rounded border border-base-300 bg-base-100 p-3">
@@ -242,6 +243,11 @@ function SidePropertiesForm({
         </div>
         <div className="mt-3 flex flex-wrap gap-1">
           <span className="badge badge-xs badge-outline">{chipId || "No chip"}</span>
+          {backend && (
+            <span className="badge badge-xs badge-primary badge-soft" title="Target backend">
+              {backend}
+            </span>
+          )}
           <span className="badge badge-xs badge-outline">{activeScheduleCount} schedules</span>
           <span className={`badge badge-xs ${isEditorLocked ? "badge-ghost" : "badge-warning"}`}>
             {isEditorLocked ? "Read-only" : "Editing"}
@@ -312,6 +318,17 @@ function SidePropertiesForm({
             onChange={(e) => doc.setChipId(e.target.value)}
           />
         </label>
+        <div className="form-control flex flex-col gap-1">
+          <label htmlFor="flow-side-backend" className="label py-1">
+            <span className="label-text text-xs">Backend</span>
+          </label>
+          <FlowBackendSelect
+            id="flow-side-backend"
+            name="flowBackend"
+            value={backend}
+            onChange={doc.setBackend}
+          />
+        </div>
         <label className="form-control flex flex-col gap-1">
           <span className="label py-1">
             <span className="label-text text-xs">Tags</span>

@@ -121,9 +121,10 @@ export function CreateChipModal({
   const navigate = useNavigate();
 
   // Systems in the backend configuration tree whose wiring a new chip can copy
-  const { data: configSourcesData, isError: isConfigSourcesError } = useListChipConfigSources({
-    query: { enabled: isOpen },
-  });
+  const { data: configSourcesData, isError: isConfigSourcesError } = useListChipConfigSources(
+    undefined,
+    { query: { enabled: isOpen } },
+  );
   const configAvailable = configSourcesData?.data?.available ?? false;
   const configSources = configSourcesData?.data?.sources ?? [];
   // Controller backends a new chip may run come from the deployment backend, such as the

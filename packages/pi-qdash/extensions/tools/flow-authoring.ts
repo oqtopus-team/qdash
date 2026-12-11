@@ -46,6 +46,8 @@ export type SaveFlowRequest = {
   default_parameters: Record<string, unknown>;
   default_run_parameters: Record<string, unknown>;
   tags: string[];
+  // Omitted keeps a saved flow's target backend; "" resets it to the deployment default.
+  backend?: string | null;
 };
 
 export type SaveFlowResult = { name: string; file_path: string; message: string };

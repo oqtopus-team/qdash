@@ -96,7 +96,8 @@ export class ChipClient {
      * ``config.source_system_id`` when given; parameter files always start from the
      * backend's templates. ``config.preset`` writes a complete virtual
      * configuration instead; a preset is accepted only when the deployment backend
-     * publishes it and the chip uses the preset's topology.
+     * publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+     * selects another backend's configuration tree and presets.
      *
      * Parameters
      * ----------
@@ -201,6 +202,7 @@ export class ChipClient {
      * chip directory of the tree. The response also lists the controller backends a new
      * chip may run and the presets of the deployment backend.
      *
+     * @param {QDashApi.ListChipConfigSourcesRequest} request
      * @param {ChipClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
@@ -211,14 +213,20 @@ export class ChipClient {
      *     await client.chip.listChipConfigSources()
      */
     public listChipConfigSources(
+        request: QDashApi.ListChipConfigSourcesRequest = {},
         requestOptions?: ChipClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.ListConfigSourcesResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__listChipConfigSources(requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__listChipConfigSources(request, requestOptions));
     }
 
     private async __listChipConfigSources(
+        request: QDashApi.ListChipConfigSourcesRequest = {},
         requestOptions?: ChipClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ListConfigSourcesResponse>> {
+        const { backend } = request;
+        const _queryParams: Record<string, unknown> = {
+            backend,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -234,7 +242,11 @@ export class ChipClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,

@@ -24,6 +24,7 @@ const EMPTY_PROPERTIES: FlowPropertiesFormInput = {
   flow_function_name: "",
   username: "",
   chip_id: "",
+  backend: "",
   tags: "",
   folder: "",
   default_interval: "",
@@ -63,6 +64,9 @@ export interface FlowDocument {
   setUsername: (value: string) => void;
   chipId: string;
   setChipId: (value: string) => void;
+  /** The target backend whose work pool runs the workflow; "" is the deployment default. */
+  backend: string;
+  setBackend: (value: string) => void;
   tags: string;
   setTags: (value: string) => void;
   folder: string;
@@ -109,6 +113,8 @@ function buildSaveRequest(
     chip_id: values.chip_id,
     tags: values.tags,
     folder: values.folder,
+    // "" resets the workflow to the deployment default backend.
+    backend: values.backend,
     default_parameters: {
       username: values.username,
       chip_id: values.chip_id,
@@ -159,6 +165,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
   const { field: flowFunctionNameField } = useController({ control, name: "flow_function_name" });
   const { field: usernameField } = useController({ control, name: "username" });
   const { field: chipIdField } = useController({ control, name: "chip_id" });
+  const { field: backendField } = useController({ control, name: "backend" });
   const { field: tagsField } = useController({ control, name: "tags" });
   const { field: folderField } = useController({ control, name: "folder" });
   const { field: defaultIntervalField } = useController({ control, name: "default_interval" });
@@ -202,6 +209,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
       flow_function_name: flow.flow_function_name,
       username: flowUsername || currentUsername.current || "",
       chip_id: flow.chip_id,
+      backend: flow.backend ?? "",
       tags: flow.tags?.join(", ") || "",
       folder: flow.folder ?? "",
       default_interval: runParams?.interval?.value != null ? String(runParams.interval.value) : "",
@@ -325,6 +333,8 @@ export function useFlowDocument(name: string | null): FlowDocument {
     setUsername: usernameField.onChange,
     chipId,
     setChipId: chipIdField.onChange,
+    backend: backendField.value,
+    setBackend: backendField.onChange,
     tags: tagsField.value,
     setTags: tagsField.onChange,
     folder: folderField.value,
@@ -341,6 +351,7 @@ export function useFlowDocument(name: string | null): FlowDocument {
           flow_function_name: flowFunctionNameField.value,
           username,
           chip_id: chipId,
+          backend: backendField.value,
           tags: tagsField.value,
           folder: folderField.value,
           default_interval: defaultIntervalField.value,

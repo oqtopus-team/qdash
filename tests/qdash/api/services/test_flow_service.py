@@ -25,7 +25,7 @@ from qdash.api.services.orchestration import (
     SystemDeployment,
     SystemDeploymentUnavailable,
 )
-from qdash.repository.flow import DuplicateFlowError
+from qdash.repository.flow import UNSET, DuplicateFlowError
 
 if TYPE_CHECKING:
     from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
@@ -91,7 +91,10 @@ class _FakeFlowRepository:
             raise failure
         self.updated.append({"flow": flow, **kwargs})
         for key, value in kwargs.items():
-            if value is not None:
+            if key == "backend":
+                if value is not UNSET:
+                    setattr(flow, key, value)
+            elif value is not None:
                 setattr(flow, key, value)
 
     def delete_by_project_and_name(self, project_id: str, name: str) -> None:
@@ -234,6 +237,7 @@ def _make_flow(**overrides: Any) -> SimpleNamespace:
         "folder": "",
         "is_archived": False,
         "archived_at": None,
+        "backend": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -266,9 +270,10 @@ async def test_save_flow_registers_on_the_default_backends_work_pool(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A saved flow names no backend, so it runs on the default backend's pool."""
+    """A saved flow that names no backend runs on the default backend's pool."""
     monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
-    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", lambda: "lab-pool")
+    pools = {None: "lab-pool"}
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", pools.__getitem__)
     deployment = _StubDeploymentClient()
     service = _service(tmp_path, deployment=deployment)
 
@@ -279,6 +284,165 @@ async def test_save_flow_registers_on_the_default_backends_work_pool(
     )
 
     assert deployment.calls[0]["work_pool_name"] == "lab-pool"
+
+
+def _pool_of(backend: str | None = None) -> str:
+    """Serve ``lab`` and ``sim`` from pools of their own; the default backend is ``lab``."""
+    return {"lab": "lab-pool", "sim": "sim-pool"}[backend or "lab"]
+
+
+@pytest.mark.asyncio
+async def test_save_flow_creates_a_flow_on_its_target_backends_pool(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new flow that names a backend stores it and registers on that backend's pool."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", _pool_of)
+    repo = _FakeFlowRepository()
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", backend=" sim "),
+        "operator",
+        "project-1",
+    )
+
+    assert repo.created[0]["backend"] == "sim"
+    assert deployment.calls[0]["work_pool_name"] == "sim-pool"
+
+
+@pytest.mark.asyncio
+async def test_save_flow_without_a_backend_creates_a_default_backend_flow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new flow that names no backend stores None and uses the default backend's pool."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", _pool_of)
+    repo = _FakeFlowRepository()
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", backend=""),
+        "operator",
+        "project-1",
+    )
+
+    assert repo.created[0]["backend"] is None
+    assert deployment.calls[0]["work_pool_name"] == "lab-pool"
+
+
+@pytest.mark.asyncio
+async def test_save_flow_keeps_the_stored_backend_when_the_request_omits_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An update without ``backend`` (an older client) keeps the flow on its backend."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", _pool_of)
+    flow = _make_flow(backend="sim")
+    repo = _FakeFlowRepository(flow=flow)
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
+        "operator",
+        "project-1",
+    )
+
+    assert deployment.calls[0]["work_pool_name"] == "sim-pool"
+    assert repo.updated[-1]["backend"] is UNSET
+    assert flow.backend == "sim"
+
+
+@pytest.mark.asyncio
+async def test_save_flow_changes_the_backend_of_an_existing_flow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An update that names another backend moves the flow and its deployment there."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", _pool_of)
+    flow = _make_flow(backend=None)
+    repo = _FakeFlowRepository(flow=flow)
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", backend="sim"),
+        "operator",
+        "project-1",
+    )
+
+    assert deployment.calls[0]["work_pool_name"] == "sim-pool"
+    assert repo.updated[-1]["backend"] == "sim"
+    assert flow.backend == "sim"
+
+
+@pytest.mark.asyncio
+async def test_save_flow_with_an_empty_backend_resets_the_flow_to_the_default(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``backend=""`` clears the stored backend and registers on the default backend's pool."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", _pool_of)
+    flow = _make_flow(backend="sim")
+    repo = _FakeFlowRepository(flow=flow)
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", backend="  "),
+        "operator",
+        "project-1",
+    )
+
+    assert deployment.calls[0]["work_pool_name"] == "lab-pool"
+    assert repo.updated[-1]["backend"] is None
+    assert flow.backend is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", ["Sim", "sim-1", "1sim", "sim lab"])
+async def test_save_flow_rejects_an_invalid_backend_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+) -> None:
+    """An invalid backend name fails with 400 before anything is stored or registered."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    repo = _FakeFlowRepository()
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, repo=repo, deployment=deployment)
+
+    with pytest.raises(AppError) as exc_info:
+        await service.save_flow(
+            SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1", backend=backend),
+            "operator",
+            "project-1",
+        )
+
+    assert exc_info.value.status_code == 400
+    assert repo.created == []
+    assert deployment.calls == []
+
+
+def test_list_and_get_flow_report_the_target_backend(tmp_path: Path) -> None:
+    """Listings and flow details name the flow's backend; None means the default backend."""
+    repo = _FakeFlowRepository(flow=_make_flow(backend="sim"))
+    repo.listed = [_make_flow(backend="sim"), _make_flow(name="other", backend=None)]
+    service = _service(tmp_path, repo=repo)
+
+    listed = service.list_flows("operator", "project-1")
+    detail = service.get_flow("my_flow", "operator", "project-1")
+
+    assert [flow.backend for flow in listed.flows] == ["sim", None]
+    assert detail.backend == "sim"
 
 
 @pytest.mark.asyncio

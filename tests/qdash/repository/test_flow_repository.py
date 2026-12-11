@@ -107,3 +107,55 @@ def test_create_flow_reports_a_taken_name_as_duplicate(init_db) -> None:
         _create(repo)
 
     assert FlowDocument.find({"project_id": "project-1", "name": "my_flow"}).count() == 1
+
+
+def test_update_flow_sets_keeps_and_clears_the_target_backend(init_db) -> None:
+    repo = MongoFlowRepository()
+    flow = _create(repo)
+    assert _raw(flow).get("backend") is None
+
+    repo.update_flow(flow, backend="sim")
+    assert _raw(flow)["backend"] == "sim"
+
+    repo.update_flow(flow, description="edited")
+    assert _raw(flow)["backend"] == "sim"
+    assert flow.backend == "sim"
+
+    repo.update_flow(flow, backend=None)
+    raw = _raw(flow)
+    assert "backend" in raw
+    assert raw["backend"] is None
+    assert flow.backend is None
+
+
+def test_create_flow_stores_the_target_backend(init_db) -> None:
+    repo = MongoFlowRepository()
+    flow = repo.create_flow(
+        project_id="project-1",
+        name="sim_flow",
+        username="alice",
+        chip_id="64Qv3",
+        description="",
+        flow_function_name="sim_flow",
+        default_parameters={},
+        file_path="flows/sim_flow.py",
+        deployment_id=None,
+        tags=[],
+        backend="sim",
+    )
+
+    assert _raw(flow)["backend"] == "sim"
+    stored = repo.find_by_project_and_name("project-1", "sim_flow")
+    assert stored is not None
+    assert stored.backend == "sim"
+
+
+def test_a_flow_stored_without_a_backend_reads_as_the_default(init_db) -> None:
+    repo = MongoFlowRepository()
+    flow = _create(repo)
+    FlowDocument.get_collection().update_one({"_id": flow.id}, {"$unset": {"backend": ""}})
+
+    stored = repo.find_by_project_and_name("project-1", "my_flow")
+
+    assert stored is not None
+    assert stored.backend is None

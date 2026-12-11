@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from qdash.api.lib.errors import (
@@ -29,6 +30,7 @@ from qdash.api.services.flow.target_defaults import (
     supported_target_modes,
 )
 from qdash.api.services.flow.validation import (
+    normalize_flow_backend,
     normalize_folder,
     validate_flow_code,
     validate_flow_name,
@@ -36,7 +38,7 @@ from qdash.api.services.flow.validation import (
 from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
 from qdash.common.config.plugins import get_backend_work_pool
 from qdash.common.user_flows import user_flow_logical_path
-from qdash.repository.flow import DuplicateFlowError
+from qdash.repository.flow import UNSET, DuplicateFlowError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -92,6 +94,12 @@ class FlowLibrary:
         # None keeps the stored folder, so a client that does not know about
         # folders (the Agent's save tool) does not move the flow to the root.
         folder = normalize_folder(request.folder) if request.folder is not None else None
+        # None keeps the stored backend for the same reason; "" resets it to the default.
+        backend_change = (
+            _BackendChange(normalize_flow_backend(request.backend))
+            if request.backend is not None
+            else None
+        )
 
         if request.flow_function_name is None:
             request.flow_function_name = request.name
@@ -105,7 +113,9 @@ class FlowLibrary:
         # Saves of one flow run one at a time, also across API processes, so two saves
         # never replace the same deployment at once.
         async with self._save_lock.hold(project_id, request.name):
-            return await self._save_flow_locked(request, username, project_id, folder)
+            return await self._save_flow_locked(
+                request, username, project_id, folder, backend_change
+            )
 
     async def _save_flow_locked(
         self,
@@ -113,6 +123,7 @@ class FlowLibrary:
         username: str,
         project_id: str,
         folder: str | None,
+        backend_change: _BackendChange | None,
     ) -> SaveFlowResponse:
         """Save a flow while holding its save lock."""
         flow_function_name = request.flow_function_name or request.name
@@ -123,9 +134,13 @@ class FlowLibrary:
         if existing_flow is not None and existing_flow.is_archived:
             raise _flow_archived(request.name)
         deployment_name = f"{project_id}-{request.name}"
+        if backend_change is not None:
+            backend = backend_change.backend
+        else:
+            backend = existing_flow.backend if existing_flow is not None else None
 
         if existing_flow is None:
-            flow = self._create_flow(request, username, project_id, folder, file_path)
+            flow = self._create_flow(request, username, project_id, folder, file_path, backend)
 
             def undo() -> None:
                 self._flow_repo.delete_by_project_and_name(project_id, request.name)
@@ -160,9 +175,9 @@ class FlowLibrary:
                 flow_function_name=flow_function_name,
                 deployment_name=deployment_name,
                 old_deployment_id=old_deployment_id,
-                # A saved flow names no backend before it runs, so it goes to the pool
-                # of the deployment's default backend.
-                work_pool_name=get_backend_work_pool(),
+                # The flow's target backend picks the pool; a flow without one goes to the
+                # pool of the deployment's default backend.
+                work_pool_name=get_backend_work_pool(backend),
             )
             logger.info("Registered deployment: %s", deployment_id)
         except Exception as exc:
@@ -195,6 +210,8 @@ class FlowLibrary:
                     deployment_id=deployment_id,
                     tags=request.tags,
                     folder=folder,
+                    # An omitted backend leaves the stored one untouched.
+                    backend=backend if backend_change is not None else UNSET,
                 )
             else:
                 self._flow_repo.update_flow(flow=flow, deployment_id=deployment_id)
@@ -225,6 +242,7 @@ class FlowLibrary:
         project_id: str,
         folder: str | None,
         file_path: str,
+        backend: str | None,
     ) -> FlowRecord:
         """Store a new flow with its source and no deployment yet; the name is claimed here."""
         try:
@@ -242,6 +260,7 @@ class FlowLibrary:
                 default_run_parameters=request.default_run_parameters,
                 folder=folder or "",
                 code=request.code,
+                backend=backend,
             )
         except DuplicateFlowError as exc:
             # Another writer created the flow after the lookup.
@@ -285,6 +304,7 @@ class FlowLibrary:
                     file_exists=flow.code != "",
                     is_archived=flow.is_archived,
                     archived_at=flow.archived_at,
+                    backend=flow.backend,
                 )
                 for flow in flows
             ]
@@ -327,6 +347,7 @@ class FlowLibrary:
             folder=flow.folder,
             is_archived=flow.is_archived,
             archived_at=flow.archived_at,
+            backend=flow.backend,
         )
 
     def move_flow(self, name: str, project_id: str, folder: str) -> MoveFlowResponse:
@@ -455,6 +476,13 @@ class FlowLibrary:
             ) from exc
 
         return SuccessResponse(message=f"Flow '{name}' deleted successfully")
+
+
+@dataclass(frozen=True, slots=True)
+class _BackendChange:
+    """A save's explicit target backend; ``None`` resets the flow to the default backend."""
+
+    backend: str | None
 
 
 def _registration_may_have_succeeded(error: Exception) -> bool:

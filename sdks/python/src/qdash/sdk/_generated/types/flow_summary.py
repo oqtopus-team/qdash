@@ -72,4 +72,9 @@ class FlowSummary(UniversalBaseModel):
     When the flow was archived
     """
 
+    backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Target backend name whose work pool runs this flow; null uses the deployment default backend
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

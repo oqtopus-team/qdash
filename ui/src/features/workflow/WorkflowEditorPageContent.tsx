@@ -91,6 +91,7 @@ const PROPERTY_INPUT_IDS: Record<FlowPropertyField, { side: string; modal: strin
   flow_function_name: { side: "flow-side-entrypoint", modal: "flow-entrypoint" },
   username: { side: "flow-side-username", modal: "flow-username" },
   chip_id: { side: "flow-side-chip-id", modal: "flow-chip-id" },
+  backend: { side: "flow-side-backend", modal: "flow-backend" },
   tags: { side: "flow-side-tags", modal: "flow-tags" },
   folder: { side: "flow-side-folder", modal: "flow-folder" },
   default_interval: { side: "flow-side-default-interval", modal: "flow-interval" },

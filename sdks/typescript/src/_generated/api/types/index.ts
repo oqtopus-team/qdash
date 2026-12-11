@@ -94,6 +94,7 @@ export * from "./ArtifactPreviewResponseRowsItemValue.js";
 export * from "./BackendConfigResponse.js";
 export * from "./BackendDefinitionResponse.js";
 export * from "./BackendResponseModel.js";
+export * from "./BackendResponseModelSource.js";
 export * from "./BodyLogin.js";
 export * from "./BringUpStep.js";
 export * from "./BringUpStepExecutionMode.js";

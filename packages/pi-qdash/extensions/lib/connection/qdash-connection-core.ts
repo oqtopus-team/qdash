@@ -326,7 +326,7 @@ export class QDashConnectionCore {
 
   /** The config file tree (`GET /config/files/tree`). */
   async getFilesTree(): Promise<QDashApi.FileTreeNode[]> {
-    const payload: unknown = await this.read((o) => this.api.file.getFileTree(o));
+    const payload: unknown = await this.read((o) => this.api.file.getFileTree(undefined, o));
     if (Array.isArray(payload)) return payload as QDashApi.FileTreeNode[];
     const tree = isRecord(payload) ? payload.tree : undefined;
     return Array.isArray(tree) ? (tree as QDashApi.FileTreeNode[]) : [];
@@ -339,7 +339,7 @@ export class QDashConnectionCore {
 
   /** The config repository's git status (`GET /config/files/git/status`). */
   getGitStatus(): Promise<QDashApi.GitStatusResponse> {
-    return this.read((o) => this.api.file.getGitStatus(o));
+    return this.read((o) => this.api.file.getGitStatus(undefined, o));
   }
 
   listFlows(): Promise<QDashApi.ListFlowsResponse> {

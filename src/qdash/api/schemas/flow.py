@@ -19,6 +19,9 @@ IDEMPOTENCY_KEY_FIELD = (
     "another, and a run whose launch outcome is unknown is never launched again with it. "
     "Without a key, every request starts a new run."
 )
+FLOW_BACKEND_FIELD = (
+    "Target backend name whose work pool runs this flow; null uses the deployment default backend"
+)
 
 
 class SaveFlowRequest(BaseModel):
@@ -44,6 +47,15 @@ class SaveFlowRequest(BaseModel):
         description=(
             'Folder path inside the creator\'s space, e.g. "daily/t1"; "" is the root.'
             " Omitted keeps an existing flow's folder (a new flow goes to the root)."
+        ),
+    )
+    backend: str | None = Field(
+        default=None,
+        description=(
+            "Target backend whose work pool runs this flow. Omitted or null keeps an existing"
+            " flow's stored backend (a new flow uses the deployment default backend); an empty"
+            ' or whitespace-only string ("") resets the flow to the deployment default backend.'
+            " Surrounding whitespace is trimmed."
         ),
     )
     create_only: bool = Field(
@@ -105,6 +117,7 @@ class FlowSummary(BaseModel):
     file_exists: bool = Field(True, description="Whether the flow source file exists")
     is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
     archived_at: datetime | None = Field(None, description="When the flow was archived")
+    backend: str | None = Field(default=None, description=FLOW_BACKEND_FIELD)
 
 
 class ListFlowsResponse(BaseModel):
@@ -147,6 +160,7 @@ class GetFlowResponse(BaseModel):
     )
     is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
     archived_at: datetime | None = Field(None, description="When the flow was archived")
+    backend: str | None = Field(default=None, description=FLOW_BACKEND_FIELD)
 
 
 class ExecutionPlanIssue(BaseModel):

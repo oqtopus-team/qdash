@@ -377,6 +377,8 @@ export function NewFlowPageContent() {
       chip_id: chipId.trim(),
       tags: values.tags,
       folder: values.folder,
+      // The template backend is also the flow's target backend, whose work pool runs it.
+      backend: selectedBackend || undefined,
       default_parameters: {
         username: values.username,
         chip_id: chipId.trim(),

@@ -98,6 +98,7 @@ from .artifact_preview_response_rows_item_value import ArtifactPreviewResponseRo
 from .backend_config_response import BackendConfigResponse
 from .backend_definition_response import BackendDefinitionResponse
 from .backend_response_model import BackendResponseModel
+from .backend_response_model_source import BackendResponseModelSource
 from .body_login import BodyLogin
 from .bring_up_step import BringUpStep
 from .bring_up_step_execution_mode import BringUpStepExecutionMode
@@ -736,6 +737,7 @@ __all__ = [
     "BackendConfigResponse",
     "BackendDefinitionResponse",
     "BackendResponseModel",
+    "BackendResponseModelSource",
     "BodyLogin",
     "BringUpStep",
     "BringUpStepExecutionMode",

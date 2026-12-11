@@ -23,6 +23,7 @@ from git import Repo
 from git.exc import GitCommandError
 
 from qdash.api.lib.backend_manifest import (
+    _check_backend_name,
     get_backend_manifest,
     list_registered_backend_manifests,
 )
@@ -100,6 +101,26 @@ def _default_config_tree() -> Path:
     return _UNCONFIGURED_CONFIG_TREE
 
 
+def _config_tree_for_backend(backend: str | None = None) -> Path:
+    """The configuration tree of ``backend``; None, "" or whitespace means the config workspace.
+
+    A named database-only backend gets no other backend's tree: it is served the
+    unconfigured tree, which the Config page reports as missing.
+
+    Raises:
+        ValidationError: ``backend`` is not a valid backend name.
+    """
+    name = "" if backend is None else backend.strip()
+    if name == "":
+        return _default_config_tree()
+    try:
+        _check_backend_name(name)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+    base = get_backend_manifest(name).config_tree_base()
+    return base if base is not None else _UNCONFIGURED_CONFIG_TREE
+
+
 # Codes of unexpected workspace file failures; the handler logs the cause under an error ID.
 FILE_READ_FAILED = "file_read_failed"
 FILE_SAVE_FAILED = "file_save_failed"
@@ -126,6 +147,7 @@ class FileService:
         after_pull: Callable[[], None] | None = None,
         push_exclude: tuple[str, ...] = (),
         branch: str | None = None,
+        backend: str | None = None,
     ) -> None:
         """Initialize the service.
 
@@ -147,9 +169,17 @@ class FileService:
         branch : str | None
             Remote branch to pull from and open pull requests against. Defaults to
             ``github.branch`` in ``config/app/workflow.yaml``, else ``main``.
+        backend : str | None
+            Backend whose configuration tree is the workspace when ``config_base_path`` is
+            not given; see :func:`_config_tree_for_backend`.
+
+        Raises
+        ------
+        ValidationError
+            ``backend`` is not a valid backend name.
 
         """
-        self._base_path = config_base_path or _default_config_tree()
+        self._base_path = config_base_path or _config_tree_for_backend(backend)
         self._label = label
         self._repo_url_env = repo_url_env
         self._after_save = after_save

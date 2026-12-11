@@ -43,6 +43,8 @@ const mocks = vi.hoisted(() => ({
   failingFlows: new Set<string>(),
   // Workflows that load as archived.
   archivedFlows: new Set<string>(),
+  // Saved target backend per workflow, when a test sets one.
+  flowBackends: {} as Record<string, string>,
   getFlow: vi.fn(),
   archiveFlow: vi.fn(),
   // The page the editor registered with the chat dock, to send it proposed edits.
@@ -198,9 +200,27 @@ mocks.getFlow.mockImplementation((flowName: string) =>
           folder: "",
           is_archived: mocks.archivedFlows.has(flowName),
           archived_at: mocks.archivedFlows.has(flowName) ? "2026-10-03T00:00:00Z" : null,
+          backend: mocks.flowBackends[flowName] ?? null,
         },
       }),
 );
+
+// The reconciled backend list: a plugin backend, and a configured and a project-only backend
+// that have no task catalog.
+vi.mock("@/client/backend/backend", () => ({
+  useListBackends: () => ({
+    data: {
+      data: {
+        default_backend: "qubex",
+        backends: [
+          { name: "qubex", display_name: "Qubex", source: "plugin", is_default: true },
+          { name: "lab_rig", display_name: "lab_rig", source: "configured", is_default: false },
+          { name: "old_sim", display_name: "old_sim", source: "database", is_default: false },
+        ],
+      },
+    },
+  }),
+}));
 
 vi.mock("@/client/flow/flow", () => ({
   getFlow: (flowName: string) => mocks.getFlow(flowName),
@@ -805,6 +825,7 @@ describe("WorkflowEditorPageContent properties", () => {
       chip_id: "chip-a",
       tags: ["t1", "daily"],
       folder: "",
+      backend: "",
       default_parameters: { username: "alice", chip_id: "chip-a" },
       default_run_parameters: {
         interval: { value: "150 * 1024", value_type: "int", unit: "ns" },
@@ -813,6 +834,85 @@ describe("WorkflowEditorPageContent properties", () => {
     await waitFor(() => expect(screen.queryByTitle("Unsaved changes")).toBeNull());
     expect(warnsBeforeUnload()).toBe(false);
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("saves the target backend chosen in the properties panel", async () => {
+    vi.mocked(saveFlow).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof saveFlow>>);
+    renderEditor();
+    await unlockEditor();
+    openPropertiesPanel();
+
+    const backend = screen.getByLabelText("Backend");
+    expect(backend).toHaveValue("");
+    expect(screen.queryByTitle("Target backend")).toBeNull();
+    // Configured and project-only backends without a task catalog are offered too.
+    expect(
+      within(backend)
+        .getAllByRole("option")
+        .map((option) => [option.getAttribute("value"), option.textContent]),
+    ).toEqual([
+      ["", "Default backend"],
+      ["qubex", "Qubex (qubex)"],
+      ["lab_rig", "lab_rig"],
+      ["old_sim", "old_sim"],
+    ]);
+    fireEvent.change(backend, { target: { value: "lab_rig" } });
+    expect(screen.getByTitle("Target backend")).toHaveTextContent("lab_rig");
+    await expectNoA11yViolations();
+
+    await pressSaveShortcut();
+
+    await waitFor(() =>
+      expect(saveFlow).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "first_calibration", backend: "lab_rig" }),
+      ),
+    );
+  });
+
+  it("keeps a saved backend the server no longer lists and resets it to the default", async () => {
+    mocks.flowBackends.first_calibration = "retired_lab";
+    vi.mocked(saveFlow).mockResolvedValue({ data: {} } as Awaited<ReturnType<typeof saveFlow>>);
+    try {
+      renderEditor();
+      await unlockEditor();
+      openPropertiesPanel();
+
+      const backend = screen.getByLabelText("Backend");
+      expect(backend).toHaveValue("retired_lab");
+      expect(within(backend).getByRole("option", { name: "retired_lab" })).toBeInTheDocument();
+      expect(screen.getByTitle("Target backend")).toHaveTextContent("retired_lab");
+      await expectNoA11yViolations();
+
+      fireEvent.change(backend, { target: { value: "" } });
+      expect(screen.queryByTitle("Target backend")).toBeNull();
+      await pressSaveShortcut();
+
+      await waitFor(() =>
+        expect(saveFlow).toHaveBeenCalledWith(expect.objectContaining({ backend: "" })),
+      );
+    } finally {
+      delete mocks.flowBackends.first_calibration;
+    }
+  });
+
+  it("edits the same target backend in the properties modal", async () => {
+    mocks.flowBackends.first_calibration = "qubex";
+    try {
+      renderEditor();
+      await unlockEditor();
+      openPropertiesPanel();
+      fireEvent.click(screen.getByRole("button", { name: "Advanced Settings" }));
+
+      const dialog = await screen.findByRole("dialog");
+      const backend = within(dialog).getByLabelText("Backend");
+      expect(backend).toHaveValue("qubex");
+      expect(backend).toHaveAccessibleDescription(/default backend when none is chosen/);
+      fireEvent.change(backend, { target: { value: "old_sim" } });
+      expect(screen.getByTitle("Target backend")).toHaveTextContent("old_sim");
+      await expectNoA11yViolations();
+    } finally {
+      delete mocks.flowBackends.first_calibration;
+    }
   });
 
   it("does not save through Cmd/Ctrl+S while the editor is locked", async () => {

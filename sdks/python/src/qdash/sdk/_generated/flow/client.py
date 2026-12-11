@@ -87,6 +87,7 @@ class FlowClient:
         default_run_parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         tags: typing.Optional[typing.Sequence[str]] = OMIT,
         folder: typing.Optional[str] = OMIT,
+        backend: typing.Optional[str] = OMIT,
         create_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> SaveFlowResponse:
@@ -125,6 +126,9 @@ class FlowClient:
 
         folder : typing.Optional[str]
             Folder path inside the creator's space, e.g. "daily/t1"; "" is the root. Omitted keeps an existing flow's folder (a new flow goes to the root).
+
+        backend : typing.Optional[str]
+            Target backend whose work pool runs this flow. Omitted or null keeps an existing flow's stored backend (a new flow uses the deployment default backend); an empty or whitespace-only string ("") resets the flow to the deployment default backend. Surrounding whitespace is trimmed.
 
         create_only : typing.Optional[bool]
             Create a new flow only. When a flow or flow file with this name already exists in the project, the request fails with 409 and changes nothing. False (the default) creates the flow or overwrites an existing one.
@@ -167,6 +171,7 @@ class FlowClient:
             default_run_parameters=default_run_parameters,
             tags=tags,
             folder=folder,
+            backend=backend,
             create_only=create_only,
             request_options=request_options,
         )
@@ -923,6 +928,7 @@ class AsyncFlowClient:
         default_run_parameters: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
         tags: typing.Optional[typing.Sequence[str]] = OMIT,
         folder: typing.Optional[str] = OMIT,
+        backend: typing.Optional[str] = OMIT,
         create_only: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> SaveFlowResponse:
@@ -961,6 +967,9 @@ class AsyncFlowClient:
 
         folder : typing.Optional[str]
             Folder path inside the creator's space, e.g. "daily/t1"; "" is the root. Omitted keeps an existing flow's folder (a new flow goes to the root).
+
+        backend : typing.Optional[str]
+            Target backend whose work pool runs this flow. Omitted or null keeps an existing flow's stored backend (a new flow uses the deployment default backend); an empty or whitespace-only string ("") resets the flow to the deployment default backend. Surrounding whitespace is trimmed.
 
         create_only : typing.Optional[bool]
             Create a new flow only. When a flow or flow file with this name already exists in the project, the request fails with 409 and changes nothing. False (the default) creates the flow or overwrites an existing one.
@@ -1011,6 +1020,7 @@ class AsyncFlowClient:
             default_run_parameters=default_run_parameters,
             tags=tags,
             folder=folder,
+            backend=backend,
             create_only=create_only,
             request_options=request_options,
         )
