@@ -317,7 +317,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ {{.PYTEST_XDIST}} -v
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v
 
   test-fast:
     desc: Run tests, stop on first failure
@@ -325,7 +325,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
   test-api:
     desc: Run API router tests
@@ -440,12 +440,12 @@ tasks:
   test-coverage:
     desc: Run tests with coverage report
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov-report=term --cov-report=html
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov=plugins/qdash-slack/src/qdash_slack --cov-report=term --cov-report=html
 
   test-parallel:
     desc: Run tests in parallel on every core
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ -v -n auto --dist loadgroup
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ -v -n auto --dist loadgroup
 
   test-watch:
     desc: Run tests in watch mode (requires pytest-watch)
@@ -713,7 +713,7 @@ tasks:
       # grouped log to the failures instead of a line per test. No test uses the coverage or
       # typeguard plugins; not loading them saves each xdist worker about 0.6 s.
       - >-
-        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ {{.PYTEST_XDIST}}
+        uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}}
         -q --tb=short -p no:cov -p no:typeguard
 
   check-lane-typescript:
@@ -763,6 +763,8 @@ tasks:
       # The qdash-qubex plugin has its own ty settings (task override rules, test imports).
       - cd plugins/qdash-qubex && uv run --project ../.. ty check src tests
       - cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests
+      # qdash-slack is type checked against the plugin SDK alone.
+      - cd plugins/qdash-slack && uv run --project ../.. ty check src tests
 
   ci-test:
     desc: Run all tests with coverage
@@ -770,7 +772,7 @@ tasks:
       PYTEST_XDIST:
         sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
     cmds:
-      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov-report=xml --cov-report=term
+      - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v --tb=short --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator --cov=plugins/qdash-slack/src/qdash_slack --cov-report=xml --cov-report=term
 
   knip:
     desc: Check for unused exports, dependencies, and files in UI

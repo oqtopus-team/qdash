@@ -10,11 +10,20 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.plugin_sdk import PostProcessResult, RunResult
+from qdash.common.plugins import clear_event_bus, get_event_bus
+from qdash.plugin_sdk import (
+    PluginEvent,
+    PostProcessResult,
+    RunResult,
+    TaskCompletedEvent,
+    TaskFailedEvent,
+)
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
@@ -557,4 +566,60 @@ def test_each_mux_member_keeps_its_own_warnings() -> None:
         "5": [],
         "6": ["qid=6"],
         "7": ["qid=7"],
+    }
+
+
+@pytest.fixture
+def task_events() -> Iterator[list[PluginEvent]]:
+    """Record the task events emitted through the process-wide bus."""
+    received: list[PluginEvent] = []
+    clear_event_bus()
+    get_event_bus().register_hook(
+        "record", received.append, events=("task.completed", "task.failed")
+    )
+    yield received
+    clear_event_bus()
+
+
+def _outcomes(events: list[PluginEvent]) -> dict[str, str | None]:
+    """qid -> ``None`` for a completed task, or the error of a failed one."""
+    return {
+        event.qid: event.error if isinstance(event, TaskFailedEvent) else None
+        for event in events
+        if isinstance(event, (TaskCompletedEvent, TaskFailedEvent))
+    }
+
+
+def test_each_distributed_sibling_emits_its_own_task_event(
+    task_events: list[PluginEvent],
+) -> None:
+    executor = _per_qid_executor()
+    task = _PerQidProbeTask(rejected={"6"})
+    original = task.postprocess
+
+    def postprocess(
+        backend: object, execution_id: str, run_result: RunResult, qid: str
+    ) -> PostProcessResult:
+        if qid == "7":
+            raise KeyError("fig")
+        return original(backend, execution_id, run_result, qid)
+
+    task.postprocess = postprocess  # ty: ignore[invalid-assignment]
+    record = MagicMock(chip_id="chip-x")
+    record.state_manager.project_id = "project-1"
+
+    executor.execute(
+        cast("Any", task), cast("Any", SimpleNamespace(name="lab")), "4", execution_record=record
+    )
+
+    assert _outcomes(task_events) == {
+        "5": None,
+        "6": "mapping is ambiguous for qid=6",
+        "7": "'fig'",
+        "4": None,
+    }
+    outcomes = [e for e in task_events if isinstance(e, (TaskCompletedEvent, TaskFailedEvent))]
+    assert len(outcomes) == len(task_events)
+    assert {(event.backend, event.task_name) for event in outcomes} == {
+        ("lab", "CheckResonatorQubitMapping")
     }

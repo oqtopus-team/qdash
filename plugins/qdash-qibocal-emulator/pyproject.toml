@@ -18,11 +18,8 @@ dependencies = [
     "qibolab>=0.2.8,<0.3",
 ]
 
-[project.entry-points."qdash.backends"]
-qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
-
-[project.entry-points."qdash.calibtasks"]
-qibocal_emulator = "qdash_qibocal_emulator.tasks"
+[project.entry-points."qdash.plugins"]
+qibocal_emulator = "qdash_qibocal_emulator.plugin:PLUGIN"
 
 [build-system]
 requires = ["hatchling"]

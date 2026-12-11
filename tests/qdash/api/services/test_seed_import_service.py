@@ -18,6 +18,7 @@ from qdash.api.services.seed_import_service import (
     SeedImportService,
     _load_importable_parameter_names,
 )
+from qdash.plugin_sdk import ConfigTreeSpec
 from qdash.repository.qubit import MongoQubitCalibrationRepository
 
 
@@ -774,7 +775,7 @@ def plugin_params(tmp_path, monkeypatch):
     monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
     clear_backend_manifest_cache()
     register_backend_manifest(
-        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: root)
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: root))
     )
     yield root
     clear_backend_manifest_cache()
@@ -798,8 +799,8 @@ def test_explicit_config_base_wins_over_the_plugin_tree(plugin_params, tmp_path)
 
 @pytest.fixture(
     params=[
-        BackendManifest(name="my_lab", config_tree=True),
-        BackendManifest(name="my_lab", config_tree=True, config_tree_resolver=lambda: None),
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec()),
+        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: None)),
     ],
     ids=["no-resolver", "resolver-returns-none"],
 )

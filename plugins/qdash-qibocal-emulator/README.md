@@ -44,13 +44,15 @@ the last release that accepts `plotly` 5, fails to import with qibo 0.3.7. To ke
 development environment untouched, run the worker for this backend from a separate virtual
 environment.
 
-Installing the package registers both halves of the plugin through entry points, so no
-`adapter` or `task_modules` entry is needed:
+Installing the package registers both halves of the plugin through the `qdash.plugins` entry
+point `qibocal_emulator = "qdash_qibocal_emulator.plugin:PLUGIN"`, so no `adapter` or
+`task_modules` entry is needed. `qdash_qibocal_emulator.plugin` imports only the plugin SDK, and
+its `PluginSpec` contributes one backend without a manifest:
 
-| Entry point group | Entry | Registers |
+| `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
-| `qdash.backends` | `qibocal_emulator = "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"` | The `qibocal_emulator` backend |
-| `qdash.calibtasks` | `qibocal_emulator = "qdash_qibocal_emulator.tasks"` | The four tasks |
+| `adapter` | `qdash_qibocal_emulator.backend:QibocalEmulatorBackend` | The `qibocal_emulator` backend |
+| `task_modules` | `qdash_qibocal_emulator.tasks` | The four tasks |
 
 The worker imports neither module until a run selects the `qibocal_emulator` backend. The API lists the
 tasks by parsing their source; it needs the package on its import path but not Qibocal.
@@ -78,7 +80,7 @@ backends:
         - CheckT1
 ```
 
-An explicit `adapter` under `qibocal_emulator` replaces the installed `qdash.backends` entry point, for
+An explicit `adapter` under `qibocal_emulator` replaces the installed plugin's adapter, for
 example to point the name at a subclass of `QibocalEmulatorBackend`. Without the package installed, set
 `adapter: "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"` and list `qdash_qibocal_emulator.tasks` under
 `task_modules` to load the plugin from `PYTHONPATH` instead.
@@ -197,7 +199,7 @@ The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDa
 `qdash_qibocal_emulator/tasks/` holds the tasks, grouped in category packages named after the
 Qubex task categories; the four tasks here are in `tasks/one_qubit_coarse/`. `tasks/registry.py`
 imports each category package and lists its tasks in `ONE_QUBIT_COARSE_TASKS` and `ALL_TASKS`,
-and `tasks/__init__.py`, the `qdash.calibtasks` entry point, imports the registry so that
+and `tasks/__init__.py`, the plugin's task module, imports the registry so that
 loading the package registers every task. The tasks share their base class (`base.py`) and the
 fit and parameter helpers only the tasks use (`fits.py` and `params.py`). Unit conversion both
 sides share lives in `qdash_qibocal_emulator/units.py`. To add a task category, create its

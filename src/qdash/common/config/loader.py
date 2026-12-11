@@ -120,8 +120,9 @@ class ConfigLoader:
     def load_plugins(cls) -> dict[str, Any]:
         """Load the deployment plugin configuration, ``app/plugins.yaml``.
 
-        Returns an empty dict when the file is absent. A legacy
-        ``app/backend.yaml`` without ``app/plugins.yaml`` raises instead of
+        Returns an empty dict when the file is absent or empty. A file whose YAML root is
+        not a mapping, such as a list, raises instead of reading as an empty configuration.
+        A legacy ``app/backend.yaml`` without ``app/plugins.yaml`` raises instead of
         being read or ignored, so a deployment that has not renamed it fails
         with a migration hint rather than silently running without plugins.
         """
@@ -134,7 +135,20 @@ class ConfigLoader:
                 f"'config/{LEGACY_BACKEND_CONFIG_FILE}' to 'config/{PLUGINS_CONFIG_FILE}'."
             )
             raise ValueError(msg)
-        return cls._load_yaml(path)
+        if not path.exists():
+            return {}
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        if data is None:
+            return {}
+        if isinstance(data, dict):
+            expanded = _expand_env_vars(data)
+            return expanded if isinstance(expanded, dict) else {}
+        msg = (
+            f"'config/{PLUGINS_CONFIG_FILE}' must hold a mapping of settings, "
+            f"not a {type(data).__name__}"
+        )
+        raise ValueError(msg)
 
     @classmethod
     @lru_cache(maxsize=1)

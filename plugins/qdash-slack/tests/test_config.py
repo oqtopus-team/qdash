@@ -1,0 +1,137 @@
+"""Reading and validating the Slack settings."""
+
+import pytest
+
+from qdash_slack.config import (
+    DEFAULT_EVENTS,
+    DEFAULT_TIMEOUT_SECONDS,
+    SlackPluginConfig,
+    WebhookTarget,
+    parse_webhook_url,
+)
+
+WEBHOOK = "https://hooks.slack.com/services/T000/B000/secret"
+
+
+def test_no_settings_disable_the_plugin() -> None:
+    config = SlackPluginConfig.from_env({})
+
+    assert config == SlackPluginConfig()
+    assert config.is_enabled is False
+    assert config.enabled_events == DEFAULT_EVENTS
+    assert config.timeout_seconds == DEFAULT_TIMEOUT_SECONDS
+    assert not config.posts("task.failed")
+
+
+def test_from_env_reads_the_process_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDASH_SLACK_WEBHOOK_URL", f"  {WEBHOOK}  ")
+    monkeypatch.setenv("QDASH_SLACK_TIMEOUT_SECONDS", "2.5")
+
+    config = SlackPluginConfig.from_env()
+
+    assert config.webhook_url == WEBHOOK
+    assert config.timeout_seconds == 2.5
+    assert config.is_enabled
+
+
+@pytest.mark.parametrize(
+    ("env", "enabled"),
+    [
+        ({"QDASH_SLACK_WEBHOOK_URL": WEBHOOK}, True),
+        ({"QDASH_SLACK_BOT_TOKEN": "xoxb-1", "QDASH_SLACK_CHANNEL_ID": "C1"}, True),
+        ({"QDASH_SLACK_BOT_TOKEN": "xoxb-1"}, False),
+        ({"QDASH_SLACK_CHANNEL_ID": "C1"}, False),
+        ({"QDASH_SLACK_WEBHOOK_URL": "   "}, False),
+    ],
+)
+def test_a_webhook_or_a_complete_bot_setting_enables_the_plugin(
+    env: dict[str, str], enabled: bool
+) -> None:
+    assert SlackPluginConfig.from_env(env).is_enabled is enabled
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("", DEFAULT_EVENTS),
+        ("  ", DEFAULT_EVENTS),
+        ("*", {"task.completed", "task.failed", "parameters.updated", "forum.post.created"}),
+        (" * ", {"task.completed", "task.failed", "parameters.updated", "forum.post.created"}),
+        ("task.completed", {"task.completed"}),
+        ("task.failed, forum.post.created,", {"task.failed", "forum.post.created"}),
+    ],
+)
+def test_events_setting_selects_events(raw: str, expected: set[str]) -> None:
+    config = SlackPluginConfig.from_env({"QDASH_SLACK_EVENTS": raw})
+
+    assert config.enabled_events == expected
+
+
+@pytest.mark.parametrize("raw", ["task.started", "*,task.failed", "forum.post_created"])
+def test_events_setting_rejects_unsupported_events(raw: str) -> None:
+    with pytest.raises(ValueError, match="QDASH_SLACK_EVENTS lists unsupported events"):
+        SlackPluginConfig.from_env({"QDASH_SLACK_EVENTS": raw})
+
+
+def test_config_rejects_unsupported_events_directly() -> None:
+    with pytest.raises(ValueError, match="Unsupported Slack plugin events"):
+        SlackPluginConfig(enabled_events=frozenset({"execution.started"}))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://hooks.slack.com/services/T000/B000/secret",
+        "file:///etc/passwd",
+        "ftp://hooks.slack.com/x",
+        "hooks.slack.com/services/x",
+        "https:///services/x",
+        "HTTPS-ish://hooks.slack.com",
+    ],
+)
+def test_webhook_url_must_be_https(url: str) -> None:
+    with pytest.raises(ValueError, match="must be an https:// URL") as raised:
+        SlackPluginConfig.from_env({"QDASH_SLACK_WEBHOOK_URL": url})
+
+    assert url not in str(raised.value)
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "nan", "inf", "soon"])
+def test_timeout_must_be_a_positive_number(raw: str) -> None:
+    with pytest.raises(ValueError, match="QDASH_SLACK_TIMEOUT_SECONDS must be"):
+        SlackPluginConfig.from_env({"QDASH_SLACK_TIMEOUT_SECONDS": raw})
+
+
+def test_credentials_stay_out_of_repr() -> None:
+    config = SlackPluginConfig(webhook_url=WEBHOOK, bot_token="xoxb-secret", channel_id="C1")
+
+    assert "secret" not in repr(config)
+    assert "C1" in repr(config)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://hooks.slack.com\uff0fservices\uff0fT\uff0fB\uff0fFAKE_SECRET",
+        "https://hooks.slack.com:FAKE_SECRET/services/T/B/X",
+        "https://hooks.slack.com:99999/services/FAKE_SECRET",
+        "https://hooks.slack.com:0/services/FAKE_SECRET",
+    ],
+)
+def test_malformed_webhook_url_is_rejected_without_revealing_it(url: str) -> None:
+    with pytest.raises(ValueError, match="valid port") as raised:
+        SlackPluginConfig.from_env({"QDASH_SLACK_WEBHOOK_URL": url})
+
+    error = raised.value
+    assert "FAKE_SECRET" not in str(error)
+    assert error.__cause__ is None
+    assert error.__context__ is None or error.__suppress_context__
+
+
+def test_parse_webhook_url_returns_the_request_target() -> None:
+    assert parse_webhook_url("https://hooks.slack.com:8443/services/T/B/X?a=1") == WebhookTarget(
+        host="hooks.slack.com", port=8443, path="/services/T/B/X?a=1"
+    )
+    assert parse_webhook_url("https://hooks.slack.com") == WebhookTarget(
+        host="hooks.slack.com", port=None, path="/"
+    )

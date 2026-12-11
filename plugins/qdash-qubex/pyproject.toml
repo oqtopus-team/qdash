@@ -21,14 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 backend = ["qubex[backend]"]
 
-[project.entry-points."qdash.manifests"]
-qubex = "qdash_qubex.manifest:MANIFEST"
-
-[project.entry-points."qdash.backends"]
-qubex = "qdash_qubex.backend:QubexBackend"
-
-[project.entry-points."qdash.calibtasks"]
-qubex = "qdash_qubex.tasks"
+[project.entry-points."qdash.plugins"]
+qubex = "qdash_qubex.plugin:PLUGIN"
 
 [build-system]
 requires = ["hatchling"]

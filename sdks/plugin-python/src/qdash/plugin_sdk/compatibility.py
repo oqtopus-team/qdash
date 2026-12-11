@@ -1,10 +1,11 @@
 """The contract version handshake between QDash and its plugins.
 
-A plugin that pins ``sdk_api_version`` on its ``BackendManifest`` or ``BaseBackend``
-states the ``qdash-plugin-sdk`` contract it was built against. QDash loads the plugin
-only when its own :data:`PLUGIN_SDK_API_VERSION` has the same major version and is at
+A plugin that pins ``sdk_api_version`` on its ``PluginSpec``, ``BackendManifest`` or
+``BaseBackend`` states the ``qdash-plugin-sdk`` contract it was built against. QDash loads
+the plugin only when its own :data:`PLUGIN_SDK_API_VERSION` has the same major version and is at
 least as new. The contract version changes only when the plugin contract does, so it is
-independent of the package version that release tags set.
+independent of the package version that release tags set: a QDash update that leaves the
+contract unchanged keeps loading the plugins built for it.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ __all__ = [
     "parse_semver",
 ]
 
-PLUGIN_SDK_API_VERSION: Final[str] = "1.1.0"
+PLUGIN_SDK_API_VERSION: Final[str] = "1.0.0"
 """The ``MAJOR.MINOR.PATCH`` version of the plugin contract this package defines."""
 
 _SEMVER_PATTERN: Final = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")

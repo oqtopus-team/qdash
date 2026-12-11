@@ -34,7 +34,7 @@ OneQubitRoundScheduleResult
 
 Scheduler plugins
 -----------------
-The ``qdash.schedulers`` registry (``registry.py``) resolves a plugin that plans rounds
+The scheduler registry (``registry.py``) resolves a plugin that plans rounds
 from a backend's hardware-neutral ``WiringIR``: an explicit plugin name, then the
 backend's default plugin, then the generic ``ResourceConflictOneQubitScheduler`` or
 ``ResourceConflictTwoQubitScheduler`` from ``qdash.plugin_sdk``. ``load_backend_wiring_ir``

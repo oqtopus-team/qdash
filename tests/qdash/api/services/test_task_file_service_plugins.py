@@ -1,4 +1,4 @@
-"""The task catalog lists plugin tasks from ``task_modules`` and ``qdash.calibtasks`` entry points.
+"""The task catalog lists plugin tasks from ``task_modules`` and ``qdash.plugins`` plugins.
 
 Plugin sources are parsed statically, between the built-in tasks and the
 ``CALIB_TASKS_EXTRA_PATHS`` directories, as the workflow loader registers them.
@@ -10,17 +10,17 @@ import importlib
 import os
 import sys
 import textwrap
-from importlib.metadata import EntryPoint, EntryPoints
 from typing import TYPE_CHECKING
 
 import pytest
 from fastapi import HTTPException
 
-from qdash.api.lib.task_catalog import load_builtin_task_catalog, plugins
-from qdash.api.lib.task_catalog.plugins import ENTRY_POINT_GROUP
+from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec, TaskSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -52,10 +52,9 @@ def builtin_names(backend: str) -> list[str]:
 
 
 class PluginEnv:
-    def __init__(self, root: Path, config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(self, root: Path, config_dir: Path) -> None:
         self.root = root
         self.config_dir = config_dir
-        self._monkeypatch = monkeypatch
 
     def module(self, dotted: str, source: str = "", *, package: bool = False) -> Path:
         parts = dotted.split(".")
@@ -77,17 +76,18 @@ class PluginEnv:
         (self.config_dir / "plugins.yaml").write_text(textwrap.dedent(content), encoding="utf-8")
         clear_cache()
 
-    def entry_points(self, specs: list[tuple[str, str]]) -> None:
-        discovered = EntryPoints(
-            EntryPoint(name=name, value=value, group=ENTRY_POINT_GROUP) for name, value in specs
+    @staticmethod
+    def task_plugin(backend: str, *modules: str) -> None:
+        """Register a plugin adding ``modules`` to the tasks of ``backend``."""
+        register_plugin(
+            PluginSpec(
+                id=f"{backend.replace('_', '-')}-extra",
+                name=f"{backend} extra tasks",
+                version="1",
+                sdk_api_version=PLUGIN_SDK_API_VERSION,
+                tasks=(TaskSpec(backend=backend, modules=modules),),
+            )
         )
-
-        def select(*, group: str, name: str | None = None) -> EntryPoints:
-            if name is None:
-                return discovered.select(group=group)
-            return discovered.select(group=group, name=name)
-
-        self._monkeypatch.setattr(plugins, "entry_points", select)
 
 
 @pytest.fixture
@@ -100,10 +100,11 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Plug
     root.mkdir()
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.syspath_prepend(str(root))
-    env = PluginEnv(root, config_dir / "app", monkeypatch)
-    env.entry_points([])
+    env = PluginEnv(root, config_dir / "app")
+    clear_plugin_registry_cache()
     env.plugins_yaml("backends: {}\n")
     yield env
+    clear_plugin_registry_cache()
     clear_cache()
 
 
@@ -178,11 +179,11 @@ def test_single_task_module_is_parsed_without_running_plugin_code(plugin_env: Pl
     assert "qibo" not in sys.modules
 
 
-def test_entry_point_modules_are_listed(plugin_env: PluginEnv) -> None:
+def test_task_spec_modules_are_listed(plugin_env: PluginEnv) -> None:
     plugin_env.module(
         f"{PREFIX}.entry", task_source("LabEntry", "Entry.", prelude=IMPORT_TRAP), package=True
     )
-    plugin_env.entry_points([("lab", f"{PREFIX}.entry")])
+    plugin_env.task_plugin("lab", f"{PREFIX}.entry")
     service = TaskFileService(extra_paths=[])
 
     tasks = tasks_by_name(service, "lab")
@@ -194,7 +195,7 @@ def test_entry_point_modules_are_listed(plugin_env: PluginEnv) -> None:
     assert not [name for name in sys.modules if name.startswith(PREFIX)]
 
 
-def test_local_paths_win_over_entry_points_over_task_modules_over_built_ins(
+def test_local_paths_win_over_task_specs_over_task_modules_over_built_ins(
     plugin_env: PluginEnv, tmp_path: Path
 ) -> None:
     builtin_order = TaskFileService(extra_paths=[]).task_names("qubex")
@@ -215,7 +216,7 @@ def test_local_paths_win_over_entry_points_over_task_modules_over_built_ins(
             task_modules: [{PREFIX}.configured]
         """
     )
-    plugin_env.entry_points([("qubex", f"{PREFIX}.entry")])
+    plugin_env.task_plugin("qubex", f"{PREFIX}.entry")
     extra = tmp_path / "extra"
     (extra / "qubex").mkdir(parents=True)
     (extra / "qubex" / "local.py").write_text(task_source("LabOnly", "Local only."))
@@ -296,7 +297,7 @@ def test_unresolvable_plugin_degrades_without_breaking_other_backends(
             task_modules: [{PREFIX}_absent, "not a module"]
         """
     )
-    plugin_env.entry_points([("lab", f"{PREFIX}_absent:attribute")])
+    plugin_env.task_plugin("lab", f"{PREFIX}_gone")
     service = TaskFileService(extra_paths=[])
 
     assert set(tasks_by_name(service, "qubex")) == set(builtin_names("qubex"))

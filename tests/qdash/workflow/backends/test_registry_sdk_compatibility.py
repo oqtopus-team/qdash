@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.metadata import EntryPoints
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -10,6 +11,8 @@ from typing_extensions import override
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.common.mux_mapping import MuxMapping
+from qdash.common.plugins import clear_plugin_registry_cache
+from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BaseBackend,
@@ -101,14 +104,16 @@ def _assert_incompatible(err: BackendRegistrationError, version: str) -> None:
 
 @pytest.fixture(autouse=True)
 def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Start with no registrations, entry points, or ``plugins.yaml``."""
+    """Start with no registrations, plugins, or ``plugins.yaml``."""
     monkeypatch.setattr(registry, "_registered", {})
-    monkeypatch.setattr(registry, "entry_points", lambda *, group: [])
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
     (tmp_path / "config").mkdir()
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
     ConfigLoader.clear_cache()
     clear_plugins_config_cache()
     yield
+    clear_plugin_registry_cache()
     ConfigLoader.clear_cache()
     clear_plugins_config_cache()
 
@@ -133,7 +138,7 @@ def test_backend_class_with_an_incompatible_version_is_rejected(version: str) ->
 def test_class_loaded_from_a_source_with_an_incompatible_version_is_rejected(
     monkeypatch: pytest.MonkeyPatch, version: str
 ) -> None:
-    # A source registered before the check, as an entry point or plugins.yaml adapter is.
+    # A source registered before the check, as a plugin or plugins.yaml adapter is.
     monkeypatch.setitem(registry._registered, "lab", _backend_pinned_to(version))
 
     with pytest.raises(BackendRegistrationError) as info:

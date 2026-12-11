@@ -31,8 +31,10 @@ from qdash.api.services.calibration_github_service import CalibrationGitHubServi
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.domain.qubit import qid_to_label
+from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.plugin_sdk import ParametersUpdatedEvent
 from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
@@ -242,6 +244,16 @@ class ManualUpdateService:
             list(request.parameters.keys()),
             username,
         )
+        emit_event(
+            ParametersUpdatedEvent(
+                project_id=project_id,
+                chip_id=request.chip_id,
+                qid=request.qid,
+                parameter_names=tuple(request.parameters),
+                source="manual_edit",
+                username=username,
+            )
+        )
 
         return ManualParameterUpdateResponse(
             updated_count=len(request.parameters),
@@ -313,7 +325,7 @@ class ManualUpdateService:
     ) -> AbstractContextManager[None]:
         """Use the backend's YAML mapping and the same shared files as the workflow worker."""
         manifest = get_backend_manifest(get_default_backend())
-        if not manifest.parameter_yaml_sync:
+        if manifest.parameter_yaml_sync is None:
             return nullcontext()
         config_base = manifest.config_tree_base()
         if config_base is None or not manifest.resolve_parameter_yaml_file_names(parameters):

@@ -45,13 +45,15 @@ sys.meta_path.insert(0, Refuse())
 import qdash_qubex_emulator
 from qdash_qubex_emulator.device import EMULATOR_DEVICE_QUBITS
 from qdash_qubex_emulator.manifest import MANIFEST
+from qdash_qubex_emulator.plugin import PLUGIN
 
 print(
     json.dumps(
         {
             "name": MANIFEST.name,
-            "config_tree": MANIFEST.config_tree,
+            "config_tree": MANIFEST.config_tree is not None,
             "qubits": EMULATOR_DEVICE_QUBITS,
+            "plugin_manifest": PLUGIN.backends[0].manifest is MANIFEST,
         }
     )
 )
@@ -72,4 +74,5 @@ def test_api_layer_imports_without_backend_runtime_or_qdash_layers() -> None:
         "name": "qubex_emulator",
         "config_tree": True,
         "qubits": 16,
+        "plugin_manifest": True,
     }

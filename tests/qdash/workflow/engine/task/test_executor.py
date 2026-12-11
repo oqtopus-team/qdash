@@ -1,6 +1,6 @@
 """Tests for TaskExecutor."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
 from unittest.mock import ANY, MagicMock
 
@@ -8,16 +8,20 @@ import plotly.graph_objects as go
 import pytest
 from typing_extensions import override
 
+from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     ParameterModel,
+    PluginEvent,
     PostProcessResult,
     PreProcessResult,
     RunParameterModel,
     RunResult,
+    TaskCompletedEvent,
+    TaskFailedEvent,
 )
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.result_processor import (
@@ -172,6 +176,17 @@ class TestTaskExecutorInit:
 
 class TestTaskExecutorExecuteTask:
     """Test TaskExecutor.execute_task method."""
+
+    @pytest.fixture
+    def event_hook(self) -> Iterator[list[PluginEvent]]:
+        """Record the task events the executor emits through the process-wide bus."""
+        received: list[PluginEvent] = []
+        clear_event_bus()
+        get_event_bus().register_hook(
+            "record", received.append, events=("task.completed", "task.failed")
+        )
+        yield received
+        clear_event_bus()
 
     @pytest.fixture
     def mock_state_manager(self) -> MagicMock:
@@ -460,6 +475,42 @@ class TestTaskExecutorExecuteTask:
         mock_state_manager.update_task_status_to_failed.assert_called()
         mock_state_manager.update_task_status_to_completed.assert_called()
 
+    def test_execute_batch_emits_one_outcome_per_qid_when_a_later_qid_raises(
+        self,
+        executor: TaskExecutor,
+        mock_state_manager: MagicMock,
+        event_hook: list[PluginEvent],
+    ) -> None:
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+
+        def postprocess(
+            _session: Any, _execution_id: str, _run_result: RunResult, qid: str
+        ) -> PostProcessResult:
+            if qid == "0":
+                return PostProcessResult(
+                    output_parameters={"qubit_frequency": OutputParameterModel(value=0.0)},
+                    validation_error="Qubit frequency too low for qid=0",
+                )
+            raise RuntimeError("qid 4 crashed")
+
+        task.postprocess = MagicMock(side_effect=postprocess)
+
+        with pytest.raises(TaskExecutionError, match="qid 4 crashed"):
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        failures = [event for event in event_hook if isinstance(event, TaskFailedEvent)]
+        assert len(failures) == len(event_hook)
+        assert [(event.qid, event.error) for event in failures] == [
+            ("0", "Qubit frequency too low for qid=0"),
+            ("4", "qid 4 crashed"),
+        ]
+        failed = mock_state_manager.update_task_status_to_failed.call_args_list
+        assert [(call.args[3], call.args[1]) for call in failed] == [
+            ("0", "Qubit frequency too low for qid=0"),
+            ("4", "qid 4 crashed"),
+        ]
+
     def test_execute_batch_saves_qid_raw_data_before_postprocess(
         self, executor: TaskExecutor, mock_data_saver: MagicMock
     ) -> None:
@@ -568,6 +619,44 @@ class TestTaskExecutorExecuteTask:
             executor.execute_task(task, session, "0")
 
         mock_state_manager.update_task_status_to_failed.assert_called_once()
+
+    def test_execute_task_emits_task_completed_to_plugin_hooks(
+        self, executor: TaskExecutor, event_hook: list[PluginEvent]
+    ) -> None:
+        executor.execute_task(MockTask(), MockSession(), "0")  # ty: ignore[invalid-argument-type]
+
+        assert event_hook == [
+            TaskCompletedEvent(
+                execution_id="exec-001",
+                task_name="CheckRabi",
+                qid="0",
+                backend="test-session",
+                status="completed",
+            )
+        ]
+
+    def test_execute_task_emits_task_failed_and_survives_a_raising_hook(
+        self, executor: TaskExecutor, event_hook: list[PluginEvent]
+    ) -> None:
+        def explode(event: PluginEvent) -> None:
+            raise RuntimeError("hook broke")
+
+        get_event_bus().register_hook("explode", explode)
+        task: Any = MockTask()
+        task.run = MagicMock(side_effect=RuntimeError("Unexpected error"))
+
+        with pytest.raises(TaskExecutionError, match="Unexpected error"):
+            executor.execute_task(task, MockSession(), "0")  # ty: ignore[invalid-argument-type]
+
+        assert event_hook == [
+            TaskFailedEvent(
+                execution_id="exec-001",
+                task_name="CheckRabi",
+                qid="0",
+                backend="test-session",
+                error="Unexpected error",
+            )
+        ]
 
     def test_execute_task_always_calls_end_task(
         self, executor: TaskExecutor, mock_state_manager: MagicMock

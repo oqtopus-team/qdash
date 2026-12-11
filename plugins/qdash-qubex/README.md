@@ -5,7 +5,7 @@ superconducting qubit hardware through the [Qubex](https://github.com/amachino/q
 library, together with the backend's manifest, the rules of its `qubex-config` file tree, and the
 Qubex calibration tasks. The package is a member of the QDash `uv` workspace and `uv.lock`, so
 `uv sync` in the repository installs it, and the QDash API and workflow worker images ship it.
-It plugs into QDash through the same entry points as any other plugin.
+It plugs into QDash through a `qdash.plugins` entry point like any other plugin.
 
 ## Install
 
@@ -23,14 +23,16 @@ built with `--build-arg API_UV_EXTRAS=""` or `--build-arg WORKFLOW_UV_EXTRAS=""`
 without it has neither plugin and serves only backends that other plugins or
 `config/app/plugins.yaml` provide.
 
-Installing the package registers the plugin through three entry points, so `config/app/plugins.yaml`
-needs no `adapter` or `task_modules` entry for `qubex`:
+Installing the package registers the plugin through the `qdash.plugins` entry point
+`qubex = "qdash_qubex.plugin:PLUGIN"`, so `config/app/plugins.yaml` needs no `adapter` or
+`task_modules` entry for `qubex`. `qdash_qubex.plugin` imports only the plugin SDK and the
+manifest, and its `PluginSpec` contributes one backend:
 
-| Entry point group | Entry | Registers |
+| `BackendSpec` field | Value | Registers |
 | --- | --- | --- |
-| `qdash.manifests` | `qubex = "qdash_qubex.manifest:MANIFEST"` | The backend manifest the API reads: configuration tree, parameter YAML sync, MUX layout check |
-| `qdash.backends` | `qubex = "qdash_qubex.backend:QubexBackend"` | The `qubex` backend of the worker |
-| `qdash.calibtasks` | `qubex = "qdash_qubex.tasks"` | The Qubex calibration tasks |
+| `manifest` | `qdash_qubex.manifest.MANIFEST` | The backend manifest the API reads: configuration tree, parameter YAML sync, MUX layout check |
+| `adapter` | `qdash_qubex.backend:QubexBackend` | The `qubex` backend of the worker |
+| `task_modules` | `qdash_qubex.tasks` | The Qubex calibration tasks |
 
 A `config/app/plugins.yaml` renamed from an earlier release's `backend.yaml` may still set
 `adapter: qdash.workflow.backends.qubex:QubexBackend`. That module no longer exists: delete the

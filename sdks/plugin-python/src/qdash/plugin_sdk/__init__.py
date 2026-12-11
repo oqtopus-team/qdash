@@ -21,6 +21,17 @@ from qdash.plugin_sdk.compatibility import (
     is_sdk_api_compatible,
     parse_semver,
 )
+from qdash.plugin_sdk.events import (
+    EventHookHandler,
+    EventListener,
+    ExecutionCompletedEvent,
+    ExecutionStartedEvent,
+    ForumPostCreatedEvent,
+    ParametersUpdatedEvent,
+    PluginEvent,
+    TaskCompletedEvent,
+    TaskFailedEvent,
+)
 from qdash.plugin_sdk.figures import (
     ALLOWED_FIGURE_ROLES,
     FIGURE_ROLE_META_KEY,
@@ -28,7 +39,13 @@ from qdash.plugin_sdk.figures import (
     set_figure_role,
 )
 from qdash.plugin_sdk.logging import run_logger
-from qdash.plugin_sdk.manifest import BackendManifest, ConfigPreset
+from qdash.plugin_sdk.manifest import (
+    BackendManifest,
+    ConfigPreset,
+    ConfigTreeSpec,
+    MuxLayoutSpec,
+    ParameterYamlSyncSpec,
+)
 from qdash.plugin_sdk.parameter_spec import (
     DatabaseResolution,
     InputOverrides,
@@ -62,6 +79,13 @@ from qdash.plugin_sdk.params_updater import (
     ParamsFileUndo,
     ParamsRollbackResult,
     ParamsUpdater,
+)
+from qdash.plugin_sdk.plugin import (
+    BackendSpec,
+    HookSpec,
+    PluginSpec,
+    SchedulerSpec,
+    TaskSpec,
 )
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
 from qdash.plugin_sdk.protocols import (
@@ -131,16 +155,25 @@ __all__ = [
     "ArrayRawData",
     "BackendManifest",
     "BackendSessionConfig",
+    "BackendSpec",
     "BaseBackend",
     "BaseTask",
     "CalibrationDataProvider",
     "ConfigPreset",
     "ConfigRepositoryLayout",
+    "ConfigTreeSpec",
     "DatabaseResolution",
+    "EventHookHandler",
+    "EventListener",
+    "ExecutionCompletedEvent",
     "ExecutionConfigProtocol",
+    "ExecutionStartedEvent",
+    "ForumPostCreatedEvent",
+    "HookSpec",
     "InputOverrides",
     "InputParameterModel",
     "InputParameterSpec",
+    "MuxLayoutSpec",
     "MuxMappingError",
     "MuxMappingProtocol",
     "NDArray",
@@ -155,12 +188,16 @@ __all__ = [
     "ParameterModel",
     "ParameterRef",
     "ParameterSpec",
+    "ParameterYamlSyncSpec",
+    "ParametersUpdatedEvent",
     "ParamsApplyRecord",
     "ParamsFieldUndo",
     "ParamsFileUndo",
     "ParamsRollbackResult",
     "ParamsUpdater",
     "PluginCompatibilityError",
+    "PluginEvent",
+    "PluginSpec",
     "PostProcessResult",
     "PreFitRawData",
     "PreProcessResult",
@@ -172,11 +209,15 @@ __all__ = [
     "RunParameterSpec",
     "RunResult",
     "SchedulePlan",
+    "SchedulerSpec",
+    "TaskCompletedEvent",
     "TaskDescriptorProtocol",
     "TaskDocumentation",
+    "TaskFailedEvent",
     "TaskProgress",
     "TaskResultParameters",
     "TaskResultProvider",
+    "TaskSpec",
     "TaskType",
     "TaskTypes",
     "TaskWarning",

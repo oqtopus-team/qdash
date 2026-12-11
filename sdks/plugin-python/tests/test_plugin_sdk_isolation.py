@@ -129,6 +129,30 @@ print(json.dumps({
     "run_logger": sdk.run_logger(fallback) is fallback,
     "manifest": sdk.BackendManifest(name="isolated").wiring_path("chip") is None,
     "edge_warning": sdk.frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
+    "plugin": sdk.PluginSpec(
+        id="isolated",
+        name="Isolated",
+        version="0.1.0",
+        sdk_api_version=sdk.PLUGIN_SDK_API_VERSION,
+        backends=(
+            sdk.BackendSpec(
+                name="isolated",
+                adapter="isolated.backend:Backend",
+                manifest=sdk.BackendManifest(name="isolated"),
+                task_modules=("isolated.tasks",),
+            ),
+        ),
+        schedulers=(sdk.SchedulerSpec(name="isolated-1q", target="isolated.s:S"),),
+        hooks=(sdk.HookSpec(name="isolated-hook", target="isolated.h:hook"),),
+    ).id,
+    "event": sdk.TaskFailedEvent(task_name="CheckT1", qid="0", error="boom").event_type,
+    "sdk_api_version": sdk.PLUGIN_SDK_API_VERSION,
+    "specs": sdk.BackendManifest(
+        name="isolated",
+        config_tree=sdk.ConfigTreeSpec(root_resolver=lambda: None),
+        parameter_yaml_sync=sdk.ParameterYamlSyncSpec(),
+        mux_layout=sdk.MuxLayoutSpec(requirement="any layout"),
+    ).mux_layout_requirement,
     "loaded": sorted(
         name for name in sys.modules
         if any(name == module or name.startswith(module + ".") for module in blocked)
@@ -159,5 +183,9 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "run_logger": True,
         "manifest": True,
         "edge_warning": "frequency_near_window_edge",
+        "plugin": "isolated",
+        "event": "task.failed",
+        "sdk_api_version": "1.0.0",
+        "specs": "any layout",
         "loaded": [],
     }

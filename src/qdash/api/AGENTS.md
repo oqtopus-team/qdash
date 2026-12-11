@@ -32,7 +32,7 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   serves built-in tasks from the generated `lib/task_catalog/builtin_task_catalog.json` and
   never reads `calibtasks/` at runtime; it parses sources only from a custom
   `CALIB_TASKS_PATH` (full replacement), from the plugin modules a backend's `task_modules`
-  and `qdash.calibtasks` entry points name (located by `lib/task_catalog/plugins.py` without
+  and `qdash.plugins` task specs name (located by `lib/task_catalog/plugins.py` without
   importing them), and from `CALIB_TASKS_EXTRA_PATHS` directories. `lib/task_catalog/overlay.py`
   layers plugins and then extra directories over the base tasks with the workflow loader's rules.
   Regenerate the manifest with `task generate-task-catalog`.

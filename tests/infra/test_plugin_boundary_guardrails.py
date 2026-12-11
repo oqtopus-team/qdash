@@ -8,6 +8,8 @@ or deleted in the same change.
 
 `qdash-qibocal-emulator` is the reference out-of-tree plugin: it imports nothing from QDash
 except `qdash.plugin_sdk`, which proves the SDK is enough to write a backend and its tasks.
+`qdash-slack` is the reference external integration and is held to the same rule, which proves
+the SDK is enough to write an event hook.
 `qdash-qubex` and `qdash-qubex-emulator` still import QDash internals; a second per-file ratchet
 keeps those imports from growing until both plugins reach the SDK alone.
 
@@ -31,6 +33,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_DIR = REPO_ROOT / "plugins"
 CORE_ROOT = REPO_ROOT / "src/qdash"
 SDK_REFERENCE_PLUGIN_SRC = PLUGINS_DIR / "qdash-qibocal-emulator/src"
+SLACK_PLUGIN_SRC = PLUGINS_DIR / "qdash-slack/src"
 RATCHETED_PLUGIN_SRCS = (
     PLUGINS_DIR / "qdash-qubex/src",
     PLUGINS_DIR / "qdash-qubex-emulator/src",
@@ -43,7 +46,7 @@ FLOW_TEMPLATE_DIRS = (PLUGINS_DIR / "qdash-qubex-emulator/src/qdash_qubex_emulat
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
 # silently empty the plugin set and turn the ratchet into a no-op.
 _KNOWN_PLUGIN_PACKAGES = frozenset(
-    {"qdash_qubex", "qdash_qubex_emulator", "qdash_qibocal_emulator"}
+    {"qdash_qubex", "qdash_qubex_emulator", "qdash_qibocal_emulator", "qdash_slack"}
 )
 
 # Current plugin imports per core file, counted as one per `import` alias or `from` statement.
@@ -214,6 +217,25 @@ def test_sdk_reference_plugin_imports_only_plugin_sdk() -> None:
         "`from qdash.plugin_sdk[.sub] import ...` only, never `from qdash import ...`; if the "
         "SDK lacks something, add it to "
         "the SDK instead of importing QDash internals:\n" + "\n".join(violations)
+    )
+
+
+def test_slack_plugin_imports_only_plugin_sdk() -> None:
+    """`qdash-slack` reaches QDash only through `qdash.plugin_sdk`, with no baseline."""
+    sources = sorted(SLACK_PLUGIN_SRC.rglob("*.py"))
+    violations = [
+        f"{_relative(path)}:{violation}"
+        for path in sources
+        for violation in _non_sdk_qdash_imports(
+            path.read_text(encoding="utf-8"), _package_of(path, SLACK_PLUGIN_SRC)
+        )
+    ]
+
+    assert sources, f"Update SLACK_PLUGIN_SRC; no sources under {_relative(SLACK_PLUGIN_SRC)}"
+    assert not violations, (
+        "qdash-slack is the reference event hook plugin and imports QDash only through "
+        "`qdash.plugin_sdk`. If the SDK lacks something the hook needs, add it to the SDK:\n"
+        + "\n".join(violations)
     )
 
 

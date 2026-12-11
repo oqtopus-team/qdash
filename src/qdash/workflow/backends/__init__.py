@@ -24,7 +24,7 @@ BaseBackend (``qdash.plugin_sdk``)
 
 QubexBackend (``qdash_qubex.backend``)
     Real hardware backend using the qubex library, shipped by the default workspace
-    plugin ``plugins/qdash-qubex`` and registered through its ``qdash.backends``
+    plugin ``plugins/qdash-qubex`` and registered through its ``qdash.plugins``
     entry point. Importing the package does not import qubex; constructing the
     backend does.
 
@@ -38,10 +38,10 @@ create_backend
 
 register_backend / available_backends / backend_class (``backends/registry.py``)
     Contract-validated registry; QDash core builds in no backend. A backend comes
-    from a ``qdash.backends`` entry point of an installed package (such as
+    from a ``qdash.plugins`` backend spec of an installed package (such as
     ``qubex`` from ``qdash-qubex``), or an ``adapter`` in ``config/app/plugins.yaml``.
-    An explicit ``adapter`` replaces an entry point; a ``plugins.yaml`` entry for a
-    backend an entry point already provides may omit it. In process,
+    An explicit ``adapter`` replaces a plugin's adapter; a ``plugins.yaml`` entry for a
+    backend a plugin already provides may omit it. In process,
     ``register_backend()`` enables a backend under any name.
     ``backend_class()`` returns the class whose class-level hooks describe a
     backend name without building it.
@@ -103,12 +103,17 @@ Adding a New Backend
          my_backend:
            adapter: "my_lab.backend:MyBackend"
 
-   A distributed package can declare the same reference as a
-   ``qdash.backends`` entry point instead, so installing it enables the
-   backend::
+   A distributed package can contribute the backend from a ``PluginSpec`` it
+   publishes through a ``qdash.plugins`` entry point instead, so installing it
+   enables the backend::
 
-       [project.entry-points."qdash.backends"]
-       my_backend = "my_lab.backend:MyBackend"
+       PLUGIN = PluginSpec(
+           id="my-lab",
+           ...,
+           backends=(
+               BackendSpec(name="my_backend", adapter="my_lab.backend:MyBackend"),
+           ),
+       )
 
    Names are lowercase identifiers. A target that declares a ``mux_mapping``
    parameter also receives the chip's MUX mapping.

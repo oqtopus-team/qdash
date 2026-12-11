@@ -94,13 +94,12 @@ assert plan.rounds == (("0", "2"), ("1",))
 ```
 
 A backend picks its own plugins with `default_one_qubit_scheduler_plugin()` and
-`default_two_qubit_scheduler_plugin()`. A package can also provide a plugin through a
-`qdash.schedulers` entry point that names a plugin instance or a class that builds one without
-arguments:
+`default_two_qubit_scheduler_plugin()`. A package can also provide a plugin with a
+`SchedulerSpec` in its `PluginSpec` (see [Register the plugin](#register-the-plugin)),
+whose `target` names a plugin instance or a class that builds one without arguments:
 
-```toml
-[project.entry-points."qdash.schedulers"]
-my-lab-1q = "my_lab.scheduling:MyLabScheduler"
+```python
+SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyLabScheduler")
 ```
 
 ## Implement a task
@@ -176,13 +175,35 @@ QDash saves Plotly figures.
 
 ## Register the plugin
 
-Register the task modules under the `qdash.calibtasks` entry point group, named after the
-backend, so the QDash worker loads them once the package is installed:
+Declare everything the plugin adds in one `PluginSpec`, in a module that imports only
+`qdash.plugin_sdk`, and publish it through a `qdash.plugins` entry point named after its `id`, so
+QDash finds the backend and the worker loads its task modules once the package is installed:
+
+```python
+from qdash.plugin_sdk import BackendSpec, PluginSpec
+
+PLUGIN = PluginSpec(
+    id="my-lab",
+    name="My Lab",
+    version="0.1.0",
+    sdk_api_version="1.0.0",
+    backends=(
+        BackendSpec(
+            name="my_backend",
+            adapter="my_lab.backend:MyBackend",
+            task_modules=("my_lab.tasks",),
+        ),
+    ),
+)
+```
 
 ```toml
-[project.entry-points."qdash.calibtasks"]
-my_backend = "my_lab.tasks"
+[project.entry-points."qdash.plugins"]
+my-lab = "my_lab.plugin:PLUGIN"
 ```
+
+To add tasks to a backend another plugin provides, such as `qubex`, use
+`TaskSpec(backend="qubex", modules=("my_lab.qubex_tasks",))` in `tasks` instead.
 
 Then enable the backend in QDash's `config/app/plugins.yaml`, for both the API and the worker:
 

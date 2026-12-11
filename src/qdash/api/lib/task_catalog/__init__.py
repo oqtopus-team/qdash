@@ -11,7 +11,7 @@ modules, so listing tasks cannot run workflow code:
 - ``catalog``: deterministic catalog generation.
 - ``manifest``: the versioned catalog schema and the packaged built-in manifest.
 - ``overlay``: layering of plugin and ``CALIB_TASKS_EXTRA_PATHS`` tasks over the base tasks.
-- ``plugins``: static location of ``task_modules`` and ``qdash.calibtasks`` entry point sources.
+- ``plugins``: static location of ``plugins.yaml`` and ``qdash.plugins`` task module sources.
 
 ``scripts/generate_task_catalog.py`` writes the catalog of ``src/qdash/workflow/calibtasks/``
 and of the bundled plugin task packages (each manifest's ``bundled_task_module``, such as

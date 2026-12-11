@@ -191,7 +191,7 @@ class SeedImportService:
         """
         if request.source == SeedImportSource.QUBEX_PARAMS:
             manifest = get_backend_manifest()
-            if not manifest.config_tree:
+            if manifest.config_tree is None:
                 raise ValueError(
                     f"The '{manifest.name}' backend has no parameter files to import; "
                     "use the manual source instead"
@@ -711,7 +711,7 @@ class SeedImportService:
 
         """
         _validate_chip_id(chip_id)
-        if not get_backend_manifest().config_tree or self._config_tree_base() is None:
+        if get_backend_manifest().config_tree is None or self._config_tree_base() is None:
             return []
         params_dir = self._params_dir(chip_id)
         if not params_dir.exists():

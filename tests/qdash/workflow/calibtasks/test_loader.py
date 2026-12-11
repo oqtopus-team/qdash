@@ -10,14 +10,22 @@ import sys
 import textwrap
 import threading
 import types
-from importlib.metadata import EntryPoint, EntryPoints, PathDistribution
+from importlib.metadata import EntryPoints
 from importlib.metadata import entry_points as installed_entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.plugin_sdk import BaseTask
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
+from qdash.common.plugins import registry as plugin_registry
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    BackendSpec,
+    BaseTask,
+    PluginSpec,
+    TaskSpec,
+)
 from qdash.workflow.calibtasks import ensure_backend_tasks_loaded, extensions, loader
 from qdash.workflow.calibtasks.extensions import EXTENSION_PACKAGE_PREFIX
 
@@ -260,7 +268,8 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
     monkeypatch.setattr(extensions, "_failed_modules", set())
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(extra_root))
     monkeypatch.syspath_prepend(str(plugin_root))
-    monkeypatch.setattr(loader, "entry_points", _entry_points_from([]))
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
     clear_cache()
 
     def write_backend_yaml(content: str) -> None:
@@ -281,6 +290,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         extra_root=extra_root,
     )
     clear_cache()
+    clear_plugin_registry_cache()
     BaseTask.registry.clear()
     BaseTask.registry.update(snapshot)
     for name in [
@@ -289,39 +299,22 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         del sys.modules[name]
 
 
-def _entry_points_from(
-    specs: list[tuple[str, str]],
-) -> Callable[..., EntryPoints]:
-    """Stand in for ``importlib.metadata.entry_points`` with ``(name, module)`` pairs."""
-    discovered = EntryPoints(
-        EntryPoint(name=name, value=value, group=loader.ENTRY_POINT_GROUP) for name, value in specs
+def _add_tasks(plugin_id: str, backend: str, *modules: str) -> None:
+    """Register a plugin adding ``modules`` to the tasks of ``backend``."""
+    register_plugin(
+        PluginSpec(
+            id=plugin_id,
+            name=plugin_id,
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            tasks=(TaskSpec(backend=backend, modules=modules),),
+        )
     )
 
-    def select(*, group: str, name: str) -> EntryPoints:
-        return discovered.select(group=group, name=name)
 
-    return select
-
-
-def _distribution_entry_points(
-    tmp_path: Path, *distributions: tuple[str, dict[str, dict[str, str]]]
-) -> Callable[..., EntryPoints]:
-    """Stand in for ``entry_points`` with distributions given as ``(name, {group: entries})``."""
-    discovered: list[EntryPoint] = []
-    for dist_name, groups in distributions:
-        info = tmp_path / "dists" / f"{dist_name}.dist-info"
-        info.mkdir(parents=True)
-        (info / "METADATA").write_text(f"Name: {dist_name}\n", encoding="utf-8")
-        lines: list[str] = []
-        for group, entries in groups.items():
-            lines += [f"[{group}]", *(f"{name} = {value}" for name, value in entries.items())]
-        (info / "entry_points.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        discovered.extend(PathDistribution(info).entry_points)
-
-    def select(*, group: str, name: str) -> EntryPoints:
-        return EntryPoints(discovered).select(group=group, name=name)
-
-    return select
+def _use_installed_plugins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plugin_registry, "entry_points", installed_entry_points)
+    clear_plugin_registry_cache()
 
 
 def _origin(backend: str, task_name: str) -> str:
@@ -347,8 +340,8 @@ def test_task_modules_register_the_backend_tasks(plugin_env: types.SimpleNamespa
     assert "lab" in loader._loaded_backends
 
 
-def test_local_directories_override_entry_points_which_override_task_modules(
-    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+def test_local_directories_override_task_specs_which_override_task_modules(
+    plugin_env: types.SimpleNamespace,
 ) -> None:
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.module_tasks",
@@ -357,9 +350,9 @@ def test_local_directories_override_entry_points_which_override_task_modules(
         + _task_source("ModuleLocal", "Local", "lab", "module"),
     )
     plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.entry_point_tasks",
-        _task_source("EntryShared", "Shared", "lab", "entry_point")
-        + _task_source("EntryLocal", "Local", "lab", "entry_point"),
+        f"{_PLUGIN_PREFIX}.extra_tasks",
+        _task_source("ExtraShared", "Shared", "lab", "task_spec")
+        + _task_source("ExtraLocal", "Local", "lab", "task_spec"),
     )
     local = plugin_env.extra_root / "lab" / "local.py"
     local.parent.mkdir()
@@ -372,37 +365,30 @@ def test_local_directories_override_entry_points_which_override_task_modules(
               - {_PLUGIN_PREFIX}.module_tasks
         """
     )
-    monkeypatch.setattr(
-        loader, "entry_points", _entry_points_from([("lab", f"{_PLUGIN_PREFIX}.entry_point_tasks")])
-    )
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.extra_tasks")
 
     ensure_backend_tasks_loaded("lab")
 
     assert _origin("lab", "ModuleOnly") == "module"
-    assert _origin("lab", "Shared") == "entry_point"
+    assert _origin("lab", "Shared") == "task_spec"
     assert _origin("lab", "Local") == "local"
 
 
-def test_entry_points_load_only_for_the_requested_backend(
-    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+def test_task_specs_load_only_for_the_requested_backend(
+    plugin_env: types.SimpleNamespace,
 ) -> None:
     plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.lab_tasks", _task_source("LabProbe", "LabProbe", "lab", "entry_point")
+        f"{_PLUGIN_PREFIX}.lab_tasks", _task_source("LabProbe", "LabProbe", "lab", "task_spec")
     )
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.other_tasks", "raise RuntimeError('wrong backend')\n"
     )
-    monkeypatch.setattr(
-        loader,
-        "entry_points",
-        _entry_points_from(
-            [("other", f"{_PLUGIN_PREFIX}.other_tasks"), ("lab", f"{_PLUGIN_PREFIX}.lab_tasks")]
-        ),
-    )
+    _add_tasks("other-extra", "other", f"{_PLUGIN_PREFIX}.other_tasks")
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.lab_tasks")
 
     ensure_backend_tasks_loaded("lab")
 
-    assert _origin("lab", "LabProbe") == "entry_point"
+    assert _origin("lab", "LabProbe") == "task_spec"
     assert f"{_PLUGIN_PREFIX}.other_tasks" not in sys.modules
 
 
@@ -477,28 +463,29 @@ _HOOKED_TASKS = textwrap.dedent(
 
 
 def test_own_task_module_hook_runs_once_after_every_task_source(
-    plugin_env: types.SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    plugin_env: types.SimpleNamespace,
 ) -> None:
     plugin_env.write_module(f"{_PLUGIN_PREFIX}.own_tasks", _HOOKED_TASKS)
     plugin_env.write_module(f"{_PLUGIN_PREFIX}.other_tasks", _HOOKED_TASKS.replace("Own", "Other"))
     local = plugin_env.extra_root / "lab" / "local.py"
     local.parent.mkdir()
     local.write_text(_task_source("Local", "Local", "lab", "local"))
-    monkeypatch.setattr(
-        loader,
-        "entry_points",
-        _distribution_entry_points(
-            tmp_path,
-            (
-                "lab-backend",
-                {
-                    "qdash.backends": {"lab": "lab_backend:LabBackend"},
-                    loader.ENTRY_POINT_GROUP: {"lab": f"{_PLUGIN_PREFIX}.own_tasks"},
-                },
+    register_plugin(
+        PluginSpec(
+            id="lab-backend",
+            name="Lab backend",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name="lab",
+                    adapter="lab_backend:LabBackend",
+                    task_modules=(f"{_PLUGIN_PREFIX}.own_tasks",),
+                ),
             ),
-            ("lab-extra", {loader.ENTRY_POINT_GROUP: {"lab": f"{_PLUGIN_PREFIX}.other_tasks"}}),
-        ),
+        )
     )
+    _add_tasks("lab-extra", "lab", f"{_PLUGIN_PREFIX}.other_tasks")
 
     ensure_backend_tasks_loaded("lab")
     ensure_backend_tasks_loaded("lab")
@@ -511,7 +498,7 @@ def test_own_task_module_hook_runs_once_after_every_task_source(
 def test_emulator_loads_qubex_and_its_task_modules_before_routing(
     plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(loader, "entry_points", installed_entry_points)
+    _use_installed_plugins(monkeypatch)
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
     )
@@ -659,28 +646,11 @@ def test_declared_package_wins_over_an_earlier_module_that_imports_it(
     assert _origin("lab", "Shared") == "package"
 
 
-def test_entry_point_naming_an_attribute_is_rejected(
-    plugin_env: types.SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    plugin_env.write_module(
-        f"{_PLUGIN_PREFIX}.tasks", _task_source("LabProbe", "LabProbe", "lab", "entry_point")
-    )
-    monkeypatch.setattr(
-        loader, "entry_points", _entry_points_from([("lab", f"{_PLUGIN_PREFIX}.tasks:register")])
-    )
-
-    with pytest.raises(ValueError, match="must reference a Python module"):
-        ensure_backend_tasks_loaded("lab")
-
-    assert "lab" not in loader._loaded_backends
-    assert f"{_PLUGIN_PREFIX}.tasks" not in sys.modules
-
-
 @pytest.mark.parametrize("order", [("qubex", "qubex_emulator"), ("qubex_emulator", "qubex")])
 def test_qubex_local_override_wins_in_either_load_order(
     plugin_env: types.SimpleNamespace, order: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(loader, "entry_points", installed_entry_points)
+    _use_installed_plugins(monkeypatch)
     plugin_env.write_module(
         f"{_PLUGIN_PREFIX}.qubex_tasks", _task_source("PluginT1", "CheckT1", "qubex", "plugin")
     )

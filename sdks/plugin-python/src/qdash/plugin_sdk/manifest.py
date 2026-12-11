@@ -1,9 +1,8 @@
 """What the QDash API may assume about a backend it never imports.
 
 The API does not import workflow backends, so a backend package states its API-side
-behavior with a :class:`BackendManifest` value. A package publishes it through a
-``qdash.manifests`` entry point named after the backend, pointing at an
-instance or at a callable that returns one without arguments.
+behavior with a :class:`BackendManifest` value. A plugin publishes it as the ``manifest``
+of the backend's ``BackendSpec`` in its ``PluginSpec``.
 """
 
 from __future__ import annotations
@@ -56,6 +55,52 @@ class ConfigPreset:
 
 
 @dataclass(frozen=True)
+class ConfigTreeSpec:
+    """Chips of the backend have a ``<chip_id>/`` directory in a configuration tree.
+
+    Attributes:
+        root_resolver: Returns the configuration tree's root directory.
+        wiring_path_resolver: Returns a chip's ``wiring.yaml`` that execution locks read.
+        presets: Configuration presets a deployment of the backend offers when a chip is
+            created; each preset's ``deployment_backend`` must equal the manifest's ``name``.
+    """
+
+    root_resolver: Callable[[], Path | None] | None = None
+    wiring_path_resolver: Callable[[str], Path | None] | None = None
+    presets: tuple[ConfigPreset, ...] = ()
+
+
+@dataclass(frozen=True)
+class ParameterYamlSyncSpec:
+    """Manual parameter edits also update the chip's ``params/`` YAML in the tree.
+
+    Attributes:
+        file_names_resolver: Returns the ``params/`` YAML file names a set of output
+            parameters maps to.
+        applier: Returns a context manager that writes output parameters into a chip's
+            ``params/`` directory for one qubit or coupling label, holds the file locks while
+            the caller commits the database, and restores the files if the block raises.
+    """
+
+    file_names_resolver: Callable[[dict[str, Any]], set[str]] | None = None
+    applier: Callable[[Path, str, str, dict[str, Any]], AbstractContextManager[None]] | None = None
+
+
+@dataclass(frozen=True)
+class MuxLayoutSpec:
+    """The backend drives only some MUX layouts.
+
+    Attributes:
+        validator: Returns the ways a chip's MUX mapping disagrees with the layout the
+            backend drives.
+        requirement: Sentence explaining the layout the validator enforces.
+    """
+
+    validator: Callable[[MuxMappingProtocol], list[str]] | None = None
+    requirement: str = ""
+
+
+@dataclass(frozen=True)
 class BackendManifest:
     """The API-side behavior of one backend.
 
@@ -64,79 +109,66 @@ class BackendManifest:
         label: Name used in messages; defaults to ``name``.
         config_tree: Chips have a ``<chip_id>/`` directory in the configuration tree
             (``config/``, ``params/``) that QDash scaffolds, lists, and imports seeds from.
+            ``None`` means the backend has no configuration tree.
         parameter_yaml_sync: Manual parameter edits also update the chip's ``params/``
-            YAML and are published to the config repository.
+            YAML and are published to the config repository. ``None`` turns this off.
+        mux_layout: The MUX layouts the backend drives. ``None`` accepts every layout.
         session_readout_duration: The backend session is opened with one
             ``readout_duration`` shared by every task in the run, so the API carries the
             task's duration to the session.
         source_dependencies: Installed packages the Agent may read source from when it
             investigates a failure, unless ``QDASH_SOURCE_DEPENDENCIES`` overrides them.
-        mux_mapping_validator: Returns the ways a chip's MUX mapping disagrees with the
-            layout the backend drives; ``None`` accepts every layout. QDash passes its
-            ``MuxMapping`` model.
-        mux_layout_requirement: Sentence explaining the layout the validator enforces.
-        config_tree_resolver: Returns the configuration tree's root directory. Used only
-            when ``config_tree`` is set.
-        wiring_path_resolver: Returns a chip's ``wiring.yaml`` that execution locks read.
-            Used only when ``config_tree`` is set.
-        parameter_yaml_file_names_resolver: Returns the ``params/`` YAML file names that
-            a set of output parameters maps to. Used only when ``parameter_yaml_sync`` is
-            set.
-        parameter_yaml_applier: Returns a context manager that writes output parameters
-            into a chip's ``params/`` directory for one qubit or coupling label, holds the
-            file locks while the caller commits the database, and restores the original
-            files if the block raises. Called with the params directory, the QID, the
-            label, and the parameters. Used only when ``parameter_yaml_sync`` is set.
-        config_presets: Configuration presets a deployment of this backend offers when a
-            chip is created. Writing one needs ``config_tree`` and a mounted tree. Each
-            preset's ``deployment_backend`` must equal ``name``.
         bundled_task_module: Dotted path of the backend's task package, such as
             ``"qdash_qubex.tasks"``, when the package ships with the QDash workspace and
             ``builtin_task_catalog.json`` already indexes its tasks. The task catalog
             generator parses it into the built-in catalog, and the API does not parse its
-            ``qdash.calibtasks`` entry point again. Leave it ``None`` for an external
-            plugin, whose tasks the API reads from their sources.
+            task module again. Leave it ``None`` for an external plugin, whose tasks the API
+            reads from their sources.
         flow_templates_dir_resolver: Returns the directory of flow templates this backend
             contributes, or ``None`` when it has none. The directory holds a
             ``templates.json`` index in the same format as the core one and the template
             files it names. Every entry's ``backend`` must equal ``name``, and every
             ``filename`` must stay inside the directory.
         sdk_api_version: The ``qdash-plugin-sdk`` contract version the manifest was
-            built against, as a literal such as ``"1.0.0"``. QDash refuses to load a
-            manifest whose version it cannot honor; ``None`` skips the check. A plugin
-            distributed on its own must not assign the imported
+            built against, such as ``"1.0.0"``. QDash refuses to load a manifest whose
+            version it cannot honor; ``None`` skips the check. A plugin distributed on its
+            own must write it as a literal rather than assign the imported
             ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
-
     """
 
     name: str
     label: str = ""
-    config_tree: bool = False
-    parameter_yaml_sync: bool = False
+    config_tree: ConfigTreeSpec | None = None
+    parameter_yaml_sync: ParameterYamlSyncSpec | None = None
+    mux_layout: MuxLayoutSpec | None = None
     session_readout_duration: bool = False
     source_dependencies: tuple[str, ...] = ()
-    mux_mapping_validator: Callable[[MuxMappingProtocol], list[str]] | None = None
-    mux_layout_requirement: str = ""
-    config_tree_resolver: Callable[[], Path | None] | None = None
-    wiring_path_resolver: Callable[[str], Path | None] | None = None
-    parameter_yaml_file_names_resolver: Callable[[dict[str, Any]], set[str]] | None = None
-    parameter_yaml_applier: (
-        Callable[[Path, str, str, dict[str, Any]], AbstractContextManager[None]] | None
-    ) = None
-    config_presets: tuple[ConfigPreset, ...] = ()
     bundled_task_module: str | None = None
     flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     sdk_api_version: str | None = None
 
     def __post_init__(self) -> None:
-        """Reject a malformed ``sdk_api_version`` and presets of another backend.
+        """Reject a spec of the wrong type, a malformed version, and foreign presets.
 
         Whether the version is compatible is checked when QDash loads the manifest.
 
         Raises:
+            TypeError: ``config_tree``, ``parameter_yaml_sync`` or ``mux_layout`` is neither
+                ``None`` nor its spec type.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
             ValueError: A preset names a ``deployment_backend`` other than ``name``.
         """
+        for field_name, value, expected in (
+            ("config_tree", self.config_tree, ConfigTreeSpec),
+            ("parameter_yaml_sync", self.parameter_yaml_sync, ParameterYamlSyncSpec),
+            ("mux_layout", self.mux_layout, MuxLayoutSpec),
+        ):
+            if value is not None and not isinstance(value, expected):
+                msg = (
+                    f"Backend manifest {self.name!r} {field_name} is {type(value).__name__}, "
+                    f"not {expected.__name__}"
+                )
+                raise TypeError(msg)
         if self.sdk_api_version is not None:
             parse_semver(self.sdk_api_version)
         for preset in self.config_presets:
@@ -149,21 +181,35 @@ class BackendManifest:
                 raise ValueError(msg)
 
     @property
+    def config_presets(self) -> tuple[ConfigPreset, ...]:
+        """Configuration presets a deployment of this backend offers when a chip is created."""
+        if self.config_tree is None:
+            return ()
+        return self.config_tree.presets
+
+    @property
+    def mux_layout_requirement(self) -> str:
+        """Sentence explaining the MUX layout the backend drives; empty without a rule."""
+        if self.mux_layout is None:
+            return ""
+        return self.mux_layout.requirement
+
+    @property
     def display_name(self) -> str:
         """The name messages use for this backend."""
         return self.label or self.name
 
     def validate_mux_mapping(self, mapping: MuxMappingProtocol) -> list[str]:
         """Return why the backend cannot drive ``mapping``; empty when it can."""
-        if self.mux_mapping_validator is None:
+        if self.mux_layout is None or self.mux_layout.validator is None:
             return []
-        return self.mux_mapping_validator(mapping)
+        return self.mux_layout.validator(mapping)
 
     def config_tree_base(self) -> Path | None:
         """The configuration tree this backend reads, or ``None`` when it has none."""
-        if not self.config_tree or self.config_tree_resolver is None:
+        if self.config_tree is None or self.config_tree.root_resolver is None:
             return None
-        return self.config_tree_resolver()
+        return self.config_tree.root_resolver()
 
     def wiring_path(self, chip_id: str) -> Path | None:
         """The chip's ``wiring.yaml`` that execution locks read, or ``None`` without a tree.
@@ -171,9 +217,9 @@ class BackendManifest:
         Mirrors ``BaseBackend.resource_wiring_path`` on the workflow side, so the API
         reserves the same hardware scope the run later claims.
         """
-        if not self.config_tree or self.wiring_path_resolver is None:
+        if self.config_tree is None or self.config_tree.wiring_path_resolver is None:
             return None
-        return self.wiring_path_resolver(chip_id)
+        return self.config_tree.wiring_path_resolver(chip_id)
 
     def resolve_flow_templates_dir(self) -> Path | None:
         """The directory of flow templates this backend contributes, or ``None``."""
@@ -183,9 +229,10 @@ class BackendManifest:
 
     def resolve_parameter_yaml_file_names(self, parameters: dict[str, Any]) -> set[str]:
         """The ``params/`` YAML files ``parameters`` map to; empty without YAML sync."""
-        if not self.parameter_yaml_sync or self.parameter_yaml_file_names_resolver is None:
+        sync = self.parameter_yaml_sync
+        if sync is None or sync.file_names_resolver is None:
             return set()
-        return set(self.parameter_yaml_file_names_resolver(parameters))
+        return set(sync.file_names_resolver(parameters))
 
     def apply_parameter_yaml_update(
         self,
@@ -198,6 +245,7 @@ class BackendManifest:
 
         Returns a no-op context manager when the backend has no YAML sync.
         """
-        if not self.parameter_yaml_sync or self.parameter_yaml_applier is None:
+        sync = self.parameter_yaml_sync
+        if sync is None or sync.applier is None:
             return nullcontext()
-        return self.parameter_yaml_applier(params_dir, qid, label, parameters)
+        return sync.applier(params_dir, qid, label, parameters)

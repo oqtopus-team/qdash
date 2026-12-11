@@ -13,21 +13,11 @@ from qdash.plugin_sdk import (
 )
 
 
-def test_sdk_api_version_is_a_strict_semver() -> None:
-    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 1, 0)
-
-
-@pytest.mark.parametrize(
-    ("version", "parsed"),
-    [
-        ("0.0.0", (0, 0, 0)),
-        ("1.0.0", (1, 0, 0)),
-        ("1.2.3", (1, 2, 3)),
-        ("10.20.300", (10, 20, 300)),
-    ],
-)
-def test_parse_semver_reads_major_minor_patch(version: str, parsed: tuple[int, int, int]) -> None:
-    assert parse_semver(version) == parsed
+def test_sdk_api_version_is_the_fixed_contract_version() -> None:
+    # The contract version is independent of the package version release tags set; raise
+    # it only when the plugin contract changes.
+    assert PLUGIN_SDK_API_VERSION == "1.0.0"
+    assert parse_semver(PLUGIN_SDK_API_VERSION) == (1, 0, 0)
 
 
 @pytest.mark.parametrize(

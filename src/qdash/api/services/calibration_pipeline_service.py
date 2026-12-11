@@ -474,7 +474,7 @@ class CalibrationPipelineService:
     ) -> None:
         """Report a MUX layout the backend would refuse before connecting."""
         manifest = get_backend_manifest(backend)
-        if manifest.mux_mapping_validator is None:
+        if manifest.mux_layout is None or manifest.mux_layout.validator is None:
             return
         chip = MongoChipRepository().find_by_id(project_id, chip_id)
         if chip is None:
