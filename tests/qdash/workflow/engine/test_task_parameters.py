@@ -386,7 +386,7 @@ class TestPerTaskDefaultsAreInternal:
     def test_bundled_templates_do_not_pass_deprecated_task_settings(self) -> None:
         from pathlib import Path
 
-        import qdash.workflow.templates as templates
+        import qdash_qubex.templates as templates
 
         (template_dir,) = templates.__path__
         assert list(Path(template_dir).glob("characterization.py"))

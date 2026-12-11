@@ -18,6 +18,7 @@ from qdash.api.lib.task_catalog import (
     bundled_task_directories,
     bundled_task_modules,
     render_task_catalog,
+    task_inheritance,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -45,7 +46,9 @@ def main() -> None:
             f"Cannot locate the bundled task packages {listed}; run this script with "
             "`uv run --all-packages`"
         )
-    rendered = render_task_catalog(build_task_catalog(args.source.resolve(), packages))
+    rendered = render_task_catalog(
+        build_task_catalog(args.source.resolve(), packages, task_inheritance())
+    )
     if args.check:
         if not output.is_file() or output.read_text(encoding="utf-8") != rendered:
             raise SystemExit(

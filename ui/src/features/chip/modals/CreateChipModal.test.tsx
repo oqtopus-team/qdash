@@ -168,7 +168,7 @@ describe("CreateChipModal", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Unable to check how this deployment creates chips",
     );
-    expect(screen.queryByText(/No Qubex configuration tree is mounted/)).toBeNull();
+    expect(screen.queryByText(/No backend configuration tree is mounted/)).toBeNull();
     expect(screen.queryByLabelText("Topology Template")).toBeNull();
     expect(screen.queryByText(/Virtual device/)).toBeNull();
     expect(screen.getByRole("button", { name: "Create Chip" })).toBeDisabled();
@@ -281,7 +281,7 @@ describe("CreateChipModal", () => {
     mocks.configSources.available = false;
     renderWithRouter(<CreateChipModal isOpen onClose={vi.fn()} />);
 
-    expect(screen.getByText(/No Qubex configuration tree is mounted/)).toBeTruthy();
+    expect(screen.getByText(/No backend configuration tree is mounted/)).toBeTruthy();
     expect(screen.queryByLabelText("Wiring")).toBeNull();
     // Without a configuration tree there is no existing configuration to register.
     expect(screen.queryByRole("tab", { name: "Use existing config" })).toBeNull();

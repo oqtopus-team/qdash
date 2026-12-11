@@ -168,13 +168,15 @@ class BackendManifest:
             generator parses it into the built-in catalog, and the API does not parse its
             task module again. Leave it ``None`` for an external plugin, whose tasks the API
             reads from their sources.
+        inherits_tasks_from: Name of the backend whose tasks this backend runs when
+            ``plugins.yaml`` lists a task for it that it does not define itself, such as
+            ``"qubex"`` for a simulator of Qubex hardware. The task catalog then lists the
+            other backend's declaration of each such task. ``None`` inherits nothing.
         flow_templates_dir_resolver: Returns the directory of flow templates this backend
             contributes, or ``None`` when it has none. The directory holds a
             ``templates.json`` index in the same format as the core one and the template
             files it names. Every entry's ``backend`` must equal ``name``, and every
             ``filename`` must stay inside the directory.
-        inherits_tasks_from: Backend whose implementation of a configured task this backend
-            runs when it does not define the task itself, such as ``"qubex"``.
         capabilities: The opt-in behaviors of the backend, at most one of each
             :class:`BackendCapability` type. Read them with :meth:`get_capability` or the
             helpers below.
@@ -189,8 +191,8 @@ class BackendManifest:
     label: str = ""
     source_dependencies: tuple[str, ...] = ()
     bundled_task_module: str | None = None
-    flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     inherits_tasks_from: str | None = None
+    flow_templates_dir_resolver: Callable[[], Path | None] | None = None
     capabilities: tuple[BackendCapability, ...] = ()
     sdk_api_version: str | None = None
 
@@ -202,26 +204,24 @@ class BackendManifest:
         Raises:
             TypeError: ``capabilities`` is not a tuple of ``BackendCapability``.
             ValueError: Two capabilities share a type, a capability lacks the
-                ``ConfigTreeSpec`` it requires, ``inherits_tasks_from`` is malformed or names
-                this backend, or a preset names a ``deployment_backend`` other than ``name``.
+                ``ConfigTreeSpec`` it requires, a preset names a ``deployment_backend`` other
+                than ``name``, or ``inherits_tasks_from`` is empty, not a backend name, or
+                names this backend.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
         """
         self._check_capabilities()
-        if self.inherits_tasks_from is not None:
-            if (
-                not isinstance(self.inherits_tasks_from, str)
-                or _BACKEND_NAME_PATTERN.fullmatch(self.inherits_tasks_from) is None
-            ):
-                msg = (
-                    f"Backend manifest {self.name!r} inherits_tasks_from "
-                    f"{self.inherits_tasks_from!r} is not a backend name such as 'qubex'"
-                )
-                raise ValueError(msg)
-            if self.inherits_tasks_from == self.name:
-                msg = f"Backend manifest {self.name!r} cannot inherit tasks from itself"
-                raise ValueError(msg)
         if self.sdk_api_version is not None:
             parse_semver(self.sdk_api_version)
+        if self.inherits_tasks_from is not None and (
+            not isinstance(self.inherits_tasks_from, str)
+            or _BACKEND_NAME_PATTERN.fullmatch(self.inherits_tasks_from) is None
+            or self.inherits_tasks_from == self.name
+        ):
+            msg = (
+                f"Backend manifest {self.name!r} inherits_tasks_from must name another "
+                f"backend, not {self.inherits_tasks_from!r}"
+            )
+            raise ValueError(msg)
         for preset in self.config_presets:
             if preset.deployment_backend != self.name:
                 msg = (

@@ -7,6 +7,7 @@ imports only the configuration tree layer.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.plugin_sdk import (
@@ -25,7 +26,6 @@ from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
-    from pathlib import Path
 
 
 def _apply_qubex_parameter_yaml(
@@ -38,11 +38,21 @@ def _apply_qubex_parameter_yaml(
     return YamlParamsUpdater(params_dir=params_dir, label=label).applied(qid, parameters)
 
 
+FLOW_TEMPLATES_DIR: Final = Path(__file__).resolve().parent / "templates"
+"""The Qubex flow templates and their ``templates.json`` index."""
+
+
+def flow_templates_dir() -> Path:
+    """Return the directory of the flow templates this backend contributes."""
+    return FLOW_TEMPLATES_DIR
+
+
 MANIFEST: Final = BackendManifest(
     name="qubex",
     label="Qubex",
     source_dependencies=("qdash_qubex", "qubex", "qubecalib"),
     bundled_task_module="qdash_qubex.tasks",
+    flow_templates_dir_resolver=flow_templates_dir,
     capabilities=(
         ConfigTreeSpec(
             root_resolver=resolve_qubex_config_dir,
@@ -67,4 +77,4 @@ MANIFEST: Final = BackendManifest(
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 
-__all__ = ["MANIFEST"]
+__all__ = ["FLOW_TEMPLATES_DIR", "MANIFEST", "flow_templates_dir"]

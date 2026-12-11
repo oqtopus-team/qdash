@@ -44,8 +44,8 @@ from qdash.api.lib.task_catalog import (
     parse_task_catalog,
     plugin_backends,
     plugin_task_sources,
+    task_inheritance,
 )
-from qdash.api.lib.task_catalog.catalog import INHERITED_BACKEND, INHERITING_BACKEND
 from qdash.api.schemas.task_file import (
     BackendConfigResponse,
     ListTaskFileBackendsResponse,
@@ -292,9 +292,10 @@ class TaskFileService:
                 current_mtime = self._get_directory_mtime_sum(self._base_path, backend_path)
         mtime_layers = list(extra_layers)
         mtime_sources = list(plugin_sources)
-        if backend == INHERITING_BACKEND:
-            mtime_layers += self._extra_backend_layers(INHERITED_BACKEND)
-            mtime_sources += plugin_task_sources(INHERITED_BACKEND)
+        lender = task_inheritance().get(backend)
+        if lender is not None:
+            mtime_layers += self._extra_backend_layers(lender)
+            mtime_sources += plugin_task_sources(lender)
         current_mtime += sum(
             self._get_directory_mtime_sum(root, path, is_extension_task_entry)
             for root, path in mtime_layers
@@ -431,8 +432,9 @@ class TaskFileService:
     ) -> list[TaskInfo]:
         """Overlay the plugin, then the ``CALIB_TASKS_EXTRA_PATHS``, tasks of ``backend``.
 
-        The qubex_emulator backend also follows plugin and custom qubex tasks it borrows, as
-        the workflow routes configured emulator tasks to the current qubex classes.
+        A backend whose manifest sets ``inherits_tasks_from`` also follows the plugin and
+        custom tasks it borrows from that backend, as the workflow routes its configured
+        tasks to the lender's current classes.
         """
         plugin_overlay = self._plugin_tasks(plugin_sources)
         extra_overlay = merge_overlay_layers(
@@ -442,24 +444,24 @@ class TaskFileService:
             tasks = overlay_tasks(tasks, plugin_overlay)
         if extra_overlay:
             tasks = overlay_tasks(tasks, extra_overlay)
-        if backend != INHERITING_BACKEND:
+        lender = task_inheritance().get(backend)
+        if lender is None:
             return tasks
-        lender_sources = plugin_task_sources(INHERITED_BACKEND)
-        lender_layers = self._extra_backend_layers(INHERITED_BACKEND)
+        lender_sources = plugin_task_sources(lender)
+        lender_layers = self._extra_backend_layers(lender)
         if not lender_sources and not lender_layers:
             return tasks
         lender_path = (
             None
             if self._base_path is None
-            else self._find_source_backend_path(self._base_path, INHERITED_BACKEND, required=False)
+            else self._find_source_backend_path(self._base_path, lender, required=False)
         )
         lender_base = {
-            task.name: task
-            for task in self._base_tasks(INHERITED_BACKEND, lender_path, required=False)
+            task.name: task for task in self._base_tasks(lender, lender_path, required=False)
         }
         return borrow_overlay_tasks(
             tasks,
-            configured=get_tasks(INHERITING_BACKEND),
+            configured=get_tasks(backend),
             lender_base=lender_base,
             lender_overlay=merge_overlay_layers(
                 [

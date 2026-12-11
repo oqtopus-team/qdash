@@ -259,7 +259,6 @@ _COMMON_FORBIDDEN_IMPORTS = (
 # Current counts of forbidden imports per file. Lower an entry when you remove an import
 # and delete it at zero; never raise one.
 _COMMON_UPWARD_IMPORT_BASELINE: dict[str, int] = {
-    "src/qdash/common/domain/qubit.py": 1,
     "src/qdash/common/raw_data.py": 1,
     "src/qdash/common/visualization/metrics_chart.py": 1,
 }

@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
 from qdash.common.config.path_resolver import resolve_calib_data_path
-from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
+from qdash.plugin_sdk import FIGURE_ROLE_META_KEY
 from qdash.repository.task_result_history import (
     MongoTaskResultHistoryRepository,
     TaskResultHistoryRecord,

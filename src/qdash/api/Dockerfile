@@ -32,6 +32,8 @@ COPY plugins/qdash-qubex/pyproject.toml plugins/qdash-qubex/pyproject.toml
 COPY plugins/qdash-qubex/README.md plugins/qdash-qubex/README.md
 COPY plugins/qdash-qubex-emulator/pyproject.toml plugins/qdash-qubex-emulator/pyproject.toml
 COPY plugins/qdash-qubex-emulator/README.md plugins/qdash-qubex-emulator/README.md
+COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/pyproject.toml
+COPY plugins/qdash-slack/README.md plugins/qdash-slack/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 # Extras of qdash-api to install. Build with --build-arg API_UV_EXTRAS="" for an API that
 # serves only database-only custom backends and ships without the Qubex plugins.

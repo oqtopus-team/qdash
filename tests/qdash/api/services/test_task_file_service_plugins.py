@@ -15,12 +15,16 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi import HTTPException
 
+from qdash.api.lib.backend_manifest import (
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
 from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec, TaskSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, PluginSpec, TaskSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -276,6 +280,33 @@ def test_fake_plugin_task_wins_over_a_borrowed_qubex_plugin_task(plugin_env: Plu
     tasks = tasks_by_name(TaskFileService(extra_paths=[]), "qubex_emulator")
 
     assert tasks[borrowed].description == "Plugin emulator."
+
+
+def test_a_custom_backend_borrows_the_tasks_of_the_backend_it_inherits_from(
+    plugin_env: PluginEnv,
+) -> None:
+    plugin_env.module(f"{PREFIX}.hw_tasks", task_source("HwProbe", "Hardware probe."))
+    plugin_env.module(f"{PREFIX}.sim_tasks", task_source("SimOnly", "Simulator only."))
+    plugin_env.plugins_yaml(
+        f"""
+        backends:
+          my_hw:
+            task_modules: [{PREFIX}.hw_tasks]
+          my_sim:
+            tasks:
+              all: [HwProbe]
+            task_modules: [{PREFIX}.sim_tasks]
+        """
+    )
+    register_backend_manifest(BackendManifest(name="my_sim", inherits_tasks_from="my_hw"))
+    try:
+        tasks = tasks_by_name(TaskFileService(extra_paths=[]), "my_sim")
+    finally:
+        clear_backend_manifest_cache()
+
+    assert tasks["HwProbe"].description == "Hardware probe."
+    assert set(tasks) == {"HwProbe", "SimOnly"}
+    assert set(tasks_by_name(TaskFileService(extra_paths=[]), "my_sim")) == {"SimOnly"}
 
 
 def test_without_plugins_qubex_and_fake_match_the_built_in_catalog(plugin_env: PluginEnv) -> None:

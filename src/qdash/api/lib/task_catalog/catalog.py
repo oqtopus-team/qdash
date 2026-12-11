@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
 from qdash.api.lib.task_catalog.manifest import TASK_CATALOG_VERSION, TaskCatalog
+from qdash.api.lib.task_catalog.plugins import task_inheritance
 from qdash.common.config.plugins import get_tasks
 
 if TYPE_CHECKING:
@@ -26,31 +27,33 @@ if TYPE_CHECKING:
 
 # Fields set from runtime configuration when tasks are listed, never published.
 RUNTIME_TASK_FIELDS: Final = frozenset({"category", "enabled"})
-# The qubex_emulator backend runs the qubex implementation of every configured task
-# it does not define itself.
-INHERITING_BACKEND: Final = "qubex_emulator"
-INHERITED_BACKEND: Final = "qubex"
 
 
 class TaskCatalogError(RuntimeError):
     """Task sources cannot be published as a complete catalog."""
 
 
-def build_task_catalog(base_path: Path, packages: Mapping[str, Path] | None = None) -> TaskCatalog:
+def build_task_catalog(
+    base_path: Path,
+    packages: Mapping[str, Path] | None = None,
+    inheritance: Mapping[str, str] | None = None,
+) -> TaskCatalog:
     """Return deterministic task metadata for every backend under ``base_path``.
 
     Backend directories whose names start with ``_`` are skipped. ``packages`` maps a
     backend name to a task package directory outside ``base_path``, such as a bundled
-    plugin's ``qdash_qubex/tasks``, whose tasks are listed under that backend. Nothing is
+    plugin's ``qdash_qubex/tasks``, whose tasks are listed under that backend.
+    ``inheritance`` maps a backend to the backend it inherits its unimplemented tasks from;
+    it defaults to the registered manifests' ``inherits_tasks_from``. Nothing is
     imported from the task sources.
 
     Raises
     ------
     TaskCatalogError
         If a backend has both a directory under ``base_path`` and a package, a task
-        documentation declaration is not literal, the qubex_emulator backend lists a
-        task no qubex source defines, or a run parameter default could not be resolved
-        statically.
+        documentation declaration is not literal, an inheriting backend lists a task
+        that neither it nor the backend it inherits from defines, or a run parameter
+        default could not be resolved statically.
 
     """
     collector = task_constant_collector(base_path)
@@ -80,7 +83,7 @@ def build_task_catalog(base_path: Path, packages: Mapping[str, Path] | None = No
             "Task documentation must be a literal TaskDocumentation(...) call: "
             + "; ".join(documentation_errors)
         )
-    inherit_configured_tasks(discovered)
+    inherit_configured_tasks(discovered, task_inheritance() if inheritance is None else inheritance)
     _check_run_parameter_defaults(discovered)
     return {
         "version": TASK_CATALOG_VERSION,
@@ -117,27 +120,38 @@ def _completeness(task: TaskInfo) -> tuple[bool, int]:
     return task.task_type is not None, len(task.input_parameters) + len(task.run_parameters)
 
 
-def inherit_configured_tasks(discovered: dict[str, dict[str, TaskInfo]]) -> None:
-    """Publish the qubex declaration of each configured emulator task the emulator lacks.
+def inherit_configured_tasks(
+    discovered: dict[str, dict[str, TaskInfo]], inheritance: Mapping[str, str]
+) -> None:
+    """Publish the lender's declaration of each configured task an inheriting backend lacks.
+
+    ``inheritance`` maps a backend to the backend it inherits from. Only backends whose
+    sources this catalog covers inherit, and only from the lender's own declarations:
+    inheritance does not chain.
 
     Raises
     ------
     TaskCatalogError
-        If ``plugins.yaml`` lists a qubex_emulator task that no qubex source defines.
+        If ``plugins.yaml`` lists a task for an inheriting backend that the backend it
+        inherits from does not define either.
 
     """
-    inherited_tasks = discovered.get(INHERITED_BACKEND, {})
-    inheriting_tasks = discovered.setdefault(INHERITING_BACKEND, {})
-    for task_name in get_tasks(INHERITING_BACKEND):
-        if task_name in inheriting_tasks:
+    own_tasks = {backend: set(tasks) for backend, tasks in discovered.items()}
+    for backend, lender in sorted(inheritance.items()):
+        inheriting_tasks = discovered.get(backend)
+        if inheriting_tasks is None:
             continue
-        inherited = inherited_tasks.get(task_name)
-        if inherited is None:
-            raise TaskCatalogError(
-                f"plugins.yaml lists '{task_name}' for the {INHERITING_BACKEND} backend, "
-                f"but no {INHERITED_BACKEND} task defines it"
-            )
-        inheriting_tasks[task_name] = inherited.model_copy(deep=True)
+        lender_tasks = discovered.get(lender, {})
+        for task_name in get_tasks(backend):
+            if task_name in own_tasks[backend]:
+                continue
+            inherited = lender_tasks.get(task_name)
+            if inherited is None or task_name not in own_tasks.get(lender, set()):
+                raise TaskCatalogError(
+                    f"plugins.yaml lists '{task_name}' for the {backend} backend, "
+                    f"but no {lender} task defines it"
+                )
+            inheriting_tasks[task_name] = inherited.model_copy(deep=True)
 
 
 def _check_run_parameter_defaults(discovered: dict[str, dict[str, TaskInfo]]) -> None:

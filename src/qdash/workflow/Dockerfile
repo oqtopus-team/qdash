@@ -42,6 +42,8 @@ COPY plugins/qdash-qubex/pyproject.toml plugins/qdash-qubex/pyproject.toml
 COPY plugins/qdash-qubex/README.md plugins/qdash-qubex/README.md
 COPY plugins/qdash-qubex-emulator/pyproject.toml plugins/qdash-qubex-emulator/pyproject.toml
 COPY plugins/qdash-qubex-emulator/README.md plugins/qdash-qubex-emulator/README.md
+COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/pyproject.toml
+COPY plugins/qdash-slack/README.md plugins/qdash-slack/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 # Extras of qdash-workflow to install. Build with --build-arg WORKFLOW_UV_EXTRAS="" for a
 # worker that runs only custom backends and must not install Qubex.

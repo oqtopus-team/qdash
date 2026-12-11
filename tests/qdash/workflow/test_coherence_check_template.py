@@ -25,7 +25,7 @@ from tests.qdash.workflow.task_call_helpers import (
     settings,
 )
 
-coherence_check_module = importlib.import_module("qdash.workflow.templates.coherence_check")
+coherence_check_module = importlib.import_module("qdash_qubex.templates.coherence_check")
 
 
 FakeCalibService = fake_session_class()

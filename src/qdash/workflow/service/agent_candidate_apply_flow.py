@@ -21,8 +21,8 @@ from uuid import UUID
 
 from prefect import flow, get_run_logger
 
-from qdash.common.config.params_updater import ParamsApplyRecord
 from qdash.common.config.plugins import get_default_backend
+from qdash.plugin_sdk import ParamsApplyRecord
 from qdash.repository.agent_candidate_apply import (
     AgentCandidateCommitRecord,
     MongoAgentCandidateApplyRepository,
@@ -36,7 +36,7 @@ from qdash.workflow.service._internal.runtime import read_flow_run_id_from_conte
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.common.config.params_updater import ParamsUpdater
+    from qdash.plugin_sdk import ParamsUpdater
     from qdash.workflow.service.github import GitHubIntegration
 
 

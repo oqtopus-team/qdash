@@ -14,7 +14,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-coarse_one_module = importlib.import_module("qdash.workflow.templates.coarse_one")
+coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
 
 
 FakeCalibService = fake_session_class()

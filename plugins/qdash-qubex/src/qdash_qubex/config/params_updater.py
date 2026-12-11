@@ -14,7 +14,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.params_updater import (
+from qdash.plugin_sdk import (
     ParamsApplyRecord,
     ParamsFieldUndo,
     ParamsFileUndo,

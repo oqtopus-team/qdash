@@ -520,10 +520,10 @@ The other manifest fields apply to every backend:
 | Field | Meaning |
 | --- | --- |
 | `source_dependencies` | Installed packages the Agent may read source from |
-| `inherits_tasks_from` | Backend whose implementation of a configured task this backend runs when it does not define the task itself, such as `"qubex"` for `qubex_emulator`; it must name another backend |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace and is already in the built-in task catalog, such as `qdash_qubex.tasks`. The catalog generator parses it, and the API does not parse its task module again. Leave it unset in an external plugin, whose task sources the API reads |
+| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The backend's own `on_tasks_loaded` hook still routes the tasks in the worker. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
 The manifest also exposes `config_tree`, `parameter_yaml_sync`, `mux_layout`,
 `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read from its

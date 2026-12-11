@@ -7,7 +7,7 @@ import numpy as np
 import plotly.graph_objs as go
 import pytest
 
-from qdash.common.visualization.figure_metadata import set_figure_role
+from qdash.plugin_sdk import set_figure_role
 from qdash.repository.filesystem import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import ArrayRawData, to_netcdf_artifacts
 

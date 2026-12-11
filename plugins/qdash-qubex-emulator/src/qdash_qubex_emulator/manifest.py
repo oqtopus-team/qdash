@@ -67,8 +67,9 @@ MANIFEST: Final = BackendManifest(
     label="Qubex emulator",
     source_dependencies=("qdash_qubex", "qdash_qubex_emulator"),
     bundled_task_module="qdash_qubex_emulator.tasks",
-    flow_templates_dir_resolver=flow_templates_dir,
+    # The emulator runs the Qubex class of each configured task it does not implement itself.
     inherits_tasks_from="qubex",
+    flow_templates_dir_resolver=flow_templates_dir,
     capabilities=(
         ConfigTreeSpec(
             root_resolver=resolve_qubex_config_dir,

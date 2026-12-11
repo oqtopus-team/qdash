@@ -4,9 +4,14 @@ from pathlib import Path
 
 import pytest
 
+from qdash.api.lib.backend_manifest import (
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.lib.task_catalog import (
     RABI_NORMALIZATION_INPUT_UNITS,
     ConstantCollector,
+    TaskCatalog,
     TaskCatalogError,
     UnsupportedExpressionError,
     build_task_catalog,
@@ -22,6 +27,7 @@ from qdash.api.lib.task_catalog.constants import MAX_IMPORT_DEPTH
 from qdash.api.lib.task_catalog.expressions import MAX_EXPRESSION_NODES, validate_value
 from qdash.api.lib.task_catalog.registry import read_parameter_definitions
 from qdash.api.schemas.task_file import TaskInfo
+from qdash.plugin_sdk import BackendManifest
 
 QDASH_TASKS_DIR = Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks"
 
@@ -626,6 +632,59 @@ def test_build_task_catalog_rejects_missing_inherited_task(
 
     with pytest.raises(TaskCatalogError, match="'Missing' for the qubex_emulator backend"):
         build_task_catalog(catalog_tree)
+
+
+@pytest.fixture
+def custom_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``my_hw`` and ``my_sim`` sources, with ``Shared`` configured for every backend."""
+    monkeypatch.setattr(catalog_module, "get_tasks", lambda backend: ["Shared"])
+    _write(
+        tmp_path / "my_hw" / "tasks.py",
+        "class Shared:\n    name = 'Shared'\n    task_type = 'qubit'\n",
+    )
+    _write(tmp_path / "my_sim" / "tasks.py", "class SimOnly:\n    name = 'SimOnly'\n")
+    return tmp_path
+
+
+def _names(catalog: TaskCatalog, backend: str) -> list[str]:
+    return [str(task["name"]) for task in catalog["backends"][backend]]
+
+
+def test_build_task_catalog_inherits_tasks_of_any_backend(custom_tree: Path) -> None:
+    catalog = build_task_catalog(custom_tree, inheritance={"my_sim": "my_hw"})
+
+    assert _names(catalog, "my_sim") == ["Shared", "SimOnly"]
+    assert catalog["backends"]["my_sim"][0] == catalog["backends"]["my_hw"][0]
+
+
+def test_build_task_catalog_reads_inheritance_from_the_registered_manifests(
+    custom_tree: Path,
+) -> None:
+    register_backend_manifest(BackendManifest(name="my_sim", inherits_tasks_from="my_hw"))
+    try:
+        catalog = build_task_catalog(custom_tree)
+    finally:
+        clear_backend_manifest_cache()
+
+    assert _names(catalog, "my_sim") == ["Shared", "SimOnly"]
+
+
+def test_build_task_catalog_inherits_nothing_without_inheritance(custom_tree: Path) -> None:
+    catalog = build_task_catalog(custom_tree, inheritance={})
+
+    assert _names(catalog, "my_sim") == ["SimOnly"]
+
+
+def test_build_task_catalog_inheritance_does_not_chain(
+    custom_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(custom_tree / "my_sim_lite" / "tasks.py", "class Lite:\n    name = 'Lite'\n")
+    monkeypatch.setattr(
+        catalog_module, "get_tasks", lambda backend: {"my_sim_lite": ["Shared"]}.get(backend, [])
+    )
+
+    with pytest.raises(TaskCatalogError, match="'Shared' for the my_sim_lite backend"):
+        build_task_catalog(custom_tree, inheritance={"my_sim_lite": "my_sim", "my_sim": "my_hw"})
 
 
 def test_build_task_catalog_rejects_unresolved_run_defaults(catalog_tree: Path) -> None:

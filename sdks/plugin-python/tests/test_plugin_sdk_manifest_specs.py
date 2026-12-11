@@ -101,8 +101,8 @@ def test_the_core_fields_are_backend_agnostic() -> None:
         "label",
         "source_dependencies",
         "bundled_task_module",
-        "flow_templates_dir_resolver",
         "inherits_tasks_from",
+        "flow_templates_dir_resolver",
         "capabilities",
         "sdk_api_version",
     ]
@@ -225,18 +225,23 @@ def test_tree_capabilities_require_a_config_tree(capability: BackendCapability) 
         BackendManifest(name="lab", capabilities=(capability,))
 
 
-@pytest.mark.parametrize("value", ["Qubex", "", "lab"])
-def test_inherits_tasks_from_must_name_another_backend(value: str) -> None:
-    with pytest.raises(ValueError, match=r"inherits_tasks_from|inherit tasks from itself"):
-        BackendManifest(name="lab", inherits_tasks_from=value)
-
-
 def test_a_preset_of_another_backend_is_rejected() -> None:
     with pytest.raises(ValueError, match="may publish only its own presets"):
         BackendManifest(
             name="lab",
             capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(_preset("other"),))),
         )
+
+
+def test_a_manifest_inherits_tasks_from_another_backend() -> None:
+    assert BackendManifest(name="lab").inherits_tasks_from is None
+    assert BackendManifest(name="lab_sim", inherits_tasks_from="lab").inherits_tasks_from == "lab"
+
+
+@pytest.mark.parametrize("lender", ["", "lab", "Qubex"])
+def test_a_manifest_cannot_inherit_tasks_from_nothing_or_itself(lender: str) -> None:
+    with pytest.raises(ValueError, match="inherits_tasks_from must name another backend"):
+        BackendManifest(name="lab", inherits_tasks_from=lender)
 
 
 def test_specs_are_immutable() -> None:
