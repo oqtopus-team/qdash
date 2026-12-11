@@ -158,3 +158,49 @@ def test_event_filters_must_be_tuples_of_names(spec_type: type) -> None:
 def test_an_agent_tool_rejects_a_non_string_description() -> None:
     with pytest.raises(TypeError, match="description must be a string"):
         AgentToolSpec(name="lookup", target="lab.tools:lookup", description=None)  # ty: ignore[invalid-argument-type]
+
+
+def test_an_agent_tool_keeps_its_flag_and_a_frozen_copy_of_its_schema() -> None:
+    schema: dict[str, Any] = {
+        "type": "object",
+        "properties": {"fridge": {"type": "string", "enum": ["A", "B"]}},
+        "required": ["fridge"],
+    }
+    tool = AgentToolSpec(
+        name="lookup", target="lab.tools:lookup", read_only=False, input_schema=schema
+    )
+    schema["required"].append("extra")
+    schema["properties"]["fridge"]["type"] = "integer"
+    schema["properties"]["fridge"]["enum"].append("C")
+
+    assert tool.read_only is False
+    assert tool.input_schema is not None
+    assert tool.input_schema["required"] == ("fridge",)
+    assert tool.input_schema["properties"]["fridge"] == {"type": "string", "enum": ("A", "B")}
+    assert hash(tool) == hash(
+        AgentToolSpec(name="lookup", target="lab.tools:lookup", read_only=False)
+    )
+    assert AgentToolSpec(name="lookup", target="lab.tools:lookup").read_only is True
+
+
+def test_a_registered_agent_tool_schema_cannot_be_mutated() -> None:
+    tool = AgentToolSpec(
+        name="lookup",
+        target="lab.tools:lookup",
+        input_schema={"type": "object", "properties": {"fridge": {"type": "string"}}},
+    )
+    schema: Any = tool.input_schema
+
+    with pytest.raises(TypeError):
+        schema["type"] = "array"
+    with pytest.raises(TypeError):
+        schema["properties"]["fridge"]["type"] = "integer"
+
+
+@pytest.mark.parametrize(
+    "keywords",
+    [{"read_only": "yes"}, {"input_schema": ["type"]}, {"input_schema": {1: "object"}}],
+)
+def test_an_agent_tool_rejects_a_malformed_flag_or_schema(keywords: dict[str, object]) -> None:
+    with pytest.raises(TypeError):
+        AgentToolSpec(name="lookup", target="lab.tools:lookup", **keywords)  # ty: ignore[invalid-argument-type]

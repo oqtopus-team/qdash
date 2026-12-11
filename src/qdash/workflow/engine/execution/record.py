@@ -11,14 +11,24 @@ atomic in the repository, so another handle to the same execution, or the finali
 it from another process, never makes it emit twice.
 """
 
+import json
 import logging
-from collections.abc import Callable, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final
+
+import bson
+from bson.errors import BSONError
 
 from qdash.common.plugins import PluginInterceptionError, emit_event, require_allowed
 from qdash.datamodel.execution import (
     ExecutionModel,
     ExecutionStatusModel,
+)
+from qdash.datamodel.step_record import (
+    NOTE_STEP_KEY,
+    NOTE_STEP_KIND,
+    NOTE_STEP_TYPE,
+    NOTE_TRANSFORM_RESULT,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
@@ -26,7 +36,8 @@ from qdash.plugin_sdk import BeforeExecutionEvent, ExecutionCompletedEvent, Exec
 from qdash.repository import MongoExecutionRepository
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
-from qdash.workflow.engine.execution.models import ExecutionNote
+from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
+from qdash.workflow.engine.execution.models import KNOWN_NOTE_FIELDS, ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,
 )
@@ -34,6 +45,32 @@ from qdash.workflow.engine.execution.state_manager import (
 initialize_repository()
 
 logger = logging.getLogger(__name__)
+
+EXECUTION_OVERRIDE_KEYS: Final = ("note", "tags")
+"""The before-hook ``overrides`` keys :meth:`ExecutionRecord.start` applies."""
+
+LIFECYCLE_NOTE_KEYS: Final = frozenset(
+    {
+        "flow_run_id",
+        "hardware_reservation",
+        NOTE_RUN_KEY,
+        NOTE_SESSION_KEY,
+        "pipeline",
+        "pipeline_name",
+        "step_name",
+        "step_index",
+        "step_id",
+        NOTE_STEP_KEY,
+        NOTE_STEP_KIND,
+        NOTE_STEP_TYPE,
+        NOTE_TRANSFORM_RESULT,
+    }
+)
+"""Note keys the run lifecycle writes and API readers rely on to link executions to their
+flow run, calibration session, reservation, and pipeline step. Before-hooks cannot replace
+them."""
+
+PROTECTED_NOTE_KEYS: Final = KNOWN_NOTE_FIELDS | LIFECYCLE_NOTE_KEYS
 
 
 class ExecutionRecord:
@@ -192,7 +229,10 @@ class ExecutionRecord:
         """Start the execution, persist, and emit ``execution.started``.
 
         The plugin before-hooks are asked first. When one stops the execution, it is
-        persisted as failed with the hook's reason and never started.
+        persisted as failed with the hook's reason and never started. The ``overrides`` of
+        the hooks that allowed it are applied before it starts: ``"note"`` (a mapping merged
+        into the execution note) and ``"tags"`` (strings added to the execution tags). Any
+        other key, or a value of the wrong type, is logged and ignored.
 
         Raises
         ------
@@ -201,7 +241,7 @@ class ExecutionRecord:
 
         """
         try:
-            require_allowed(
+            decision = require_allowed(
                 BeforeExecutionEvent(
                     project_id=self.project_id,
                     chip_id=self.chip_id,
@@ -215,6 +255,7 @@ class ExecutionRecord:
         except PluginInterceptionError as error:
             self.fail(str(error))
             raise
+        self._apply_overrides(decision.overrides)
         self.state_manager.start()
         self.save()
         emit_event(
@@ -227,6 +268,64 @@ class ExecutionRecord:
             )
         )
         return self
+
+    def _apply_overrides(self, overrides: Mapping[str, object]) -> None:
+        """Apply a before-hook decision's ``overrides``; log and skip what does not apply."""
+        for key, value in overrides.items():
+            if key == "note":
+                self._merge_note_override(value)
+            elif key == "tags":
+                self._merge_tags_override(value)
+            else:
+                logger.warning(
+                    "Ignoring unsupported plugin before-hook override %r for execution %s; "
+                    "supported keys are %s",
+                    key,
+                    self.execution_id,
+                    ", ".join(repr(k) for k in EXECUTION_OVERRIDE_KEYS),
+                )
+
+    def _merge_note_override(self, value: object) -> None:
+        if not isinstance(value, Mapping) or not all(isinstance(k, str) for k in value):
+            logger.warning(
+                "Ignoring plugin before-hook override 'note' for execution %s: expected a "
+                "mapping with str keys, got %s",
+                self.execution_id,
+                type(value).__name__,
+            )
+            return
+        for key, entry in value.items():
+            if key in PROTECTED_NOTE_KEYS:
+                logger.warning(
+                    "Ignoring plugin before-hook note %r for execution %s: QDash owns it",
+                    key,
+                    self.execution_id,
+                )
+                continue
+            if not _is_persistable(key, entry):
+                logger.warning(
+                    "Ignoring plugin before-hook note %r for execution %s: the entry cannot be "
+                    "stored as JSON and BSON (%s)",
+                    key,
+                    self.execution_id,
+                    type(entry).__name__,
+                )
+                continue
+            self.state_manager.note.extra[key] = entry
+
+    def _merge_tags_override(self, value: object) -> None:
+        if not isinstance(value, (list, tuple)) or not all(isinstance(t, str) for t in value):
+            logger.warning(
+                "Ignoring plugin before-hook override 'tags' for execution %s: expected a list "
+                "of strings, got %s",
+                self.execution_id,
+                type(value).__name__,
+            )
+            return
+        tags = self.state_manager.tags
+        for tag in value:
+            if tag not in tags:
+                tags.append(tag)
 
     def complete(self) -> "ExecutionRecord":
         """Complete the execution, persist, and emit ``execution.completed``."""
@@ -396,3 +495,19 @@ class ExecutionRecord:
     def message(self) -> str:
         """Get message."""
         return str(self.state_manager.message)
+
+
+def _is_persistable(key: str, value: object) -> bool:
+    """Whether note entry ``key: value`` is finite JSON that BSON can store, so saving cannot
+    fail on it: BSON also rejects integers beyond 64 bits and keys holding a null byte."""
+    try:
+        json.dumps(value, allow_nan=False, default=_reject)
+        bson.encode({key: value})
+    except (BSONError, TypeError, ValueError, OverflowError, RecursionError):
+        return False
+    return True
+
+
+def _reject(value: object) -> object:
+    msg = f"{type(value).__name__} is not JSON-encodable"
+    raise TypeError(msg)

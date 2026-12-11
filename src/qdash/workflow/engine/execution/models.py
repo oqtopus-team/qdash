@@ -17,7 +17,7 @@ Kept as a plain dict so the service layer can store its ``GitHubPushResultsDict`
 TypedDict without a conversion contract.
 """
 
-_KNOWN_NOTE_FIELDS = frozenset({"stage_results", "github_push_results", "config_commit_id"})
+KNOWN_NOTE_FIELDS = frozenset({"stage_results", "github_push_results", "config_commit_id"})
 
 
 class StageResult(BaseModel):
@@ -127,5 +127,5 @@ class ExecutionNote(BaseModel):
             stage_results=stage_results,
             github_push_results=data.get("github_push_results", {}),
             config_commit_id=data.get("config_commit_id"),
-            extra={k: v for k, v in data.items() if k not in _KNOWN_NOTE_FIELDS},
+            extra={k: v for k, v in data.items() if k not in KNOWN_NOTE_FIELDS},
         )

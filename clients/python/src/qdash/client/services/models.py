@@ -4018,6 +4018,34 @@ class InputParameterModel(BaseModel):
     description: Annotated[str, Field(title="Description")] = ""
 
 
+class InvokePluginAgentToolRequest(BaseModel):
+    """
+    The arguments to run a plugin agent tool with.
+    """
+
+    arguments: Annotated[dict[str, Any] | None, Field(title="Arguments")] = None
+    """
+    JSON object checked against the tool's input_schema
+    """
+    require_read_only: Annotated[bool, Field(title="Require Read Only")] = False
+    """
+    Run the tool only if the instance built for this request is read-only; otherwise reject with 409. A client that skipped its write approval because the listing showed the tool as read-only sets this.
+    """
+
+
+class InvokePluginAgentToolResponse(BaseModel):
+    """
+    The JSON result of a plugin agent tool.
+    """
+
+    plugin_id: Annotated[str, Field(title="Plugin Id")]
+    tool_name: Annotated[str, Field(title="Tool Name")]
+    result: Annotated[Any, Field(title="Result")]
+    """
+    The tool's JSON-serializable result
+    """
+
+
 class KnowledgeFigureResponse(BaseModel):
     """
     A figure of the knowledge, inlined so the UI can show it without another request.
@@ -5200,6 +5228,33 @@ class PipelineProblemsDetail(BaseModel):
 class Kind6(StrEnum):
     calibration = "calibration"
     transform = "transform"
+
+
+class PluginAgentToolInfo(BaseModel):
+    """
+    An agent tool an enabled plugin contributes.
+    """
+
+    plugin_id: Annotated[str, Field(title="Plugin Id")]
+    """
+    ID of the plugin that contributes the tool
+    """
+    name: Annotated[str, Field(title="Name")]
+    """
+    Tool name, unique within the plugin
+    """
+    description: Annotated[str, Field(title="Description")]
+    """
+    What the tool does, for the agent
+    """
+    input_schema: Annotated[dict[str, Any], Field(title="Input Schema")]
+    """
+    JSON Schema object describing the tool's arguments
+    """
+    read_only: Annotated[bool, Field(title="Read Only")]
+    """
+    False when the tool changes state
+    """
 
 
 class PluginInfo(BaseModel):
@@ -10464,6 +10519,14 @@ class ListNotificationsResponse(BaseModel):
     unread_count: Annotated[int, Field(title="Unread Count")]
     skip: Annotated[int, Field(title="Skip")]
     limit: Annotated[int, Field(title="Limit")]
+
+
+class ListPluginAgentToolsResponse(BaseModel):
+    """
+    The agent tools of the enabled plugins, in plugin ID order.
+    """
+
+    tools: Annotated[list[PluginAgentToolInfo], Field(title="Tools")]
 
 
 class ListPluginsResponse(BaseModel):

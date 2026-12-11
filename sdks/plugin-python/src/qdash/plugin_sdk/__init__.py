@@ -5,6 +5,12 @@ needs only Pydantic at run time. QDash imports the same classes, so a plugin's t
 register with the QDash worker that loads them.
 """
 
+from qdash.plugin_sdk.agent_tools import (
+    AgentToolContext,
+    AgentToolFunction,
+    AgentToolHandler,
+    AgentToolProtocol,
+)
 from qdash.plugin_sdk.backend import (
     BackendSessionConfig,
     BaseBackend,
@@ -212,6 +218,10 @@ __all__ = [
     "WIRING_ROWS_SOURCE_FORMAT",
     "AgentInterventionEvent",
     "AgentSessionEvent",
+    "AgentToolContext",
+    "AgentToolFunction",
+    "AgentToolHandler",
+    "AgentToolProtocol",
     "AgentToolSpec",
     "ApiRouteSpec",
     "ArrayRawData",

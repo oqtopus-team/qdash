@@ -1,5 +1,16 @@
-"""Discovery of ``qdash.plugins`` plugins and delivery of lifecycle events to their hooks."""
+"""Discovery of ``qdash.plugins`` plugins, delivery of events to their hooks, and their agent tools."""
 
+from qdash.common.plugins.agent_tools import (
+    AgentToolArgumentsError,
+    AgentToolError,
+    AgentToolExecutionError,
+    AgentToolNotFoundError,
+    LoadedPluginAgentTool,
+    PluginAgentTool,
+    invoke_plugin_agent_tool,
+    list_plugin_agent_tools,
+    load_plugin_agent_tool,
+)
 from qdash.common.plugins.diagnostics import (
     DiagnosticIssue,
     PluginDiagnosticsReport,
@@ -50,15 +61,21 @@ from qdash.common.plugins.registry import (
     register_plugin,
     unregister_plugin,
 )
-from qdash.common.plugins.targets import load_plugin_config
+from qdash.common.plugins.targets import call_with_config, load_plugin_config
 
 __all__ = [
     "ALL_EVENTS",
     "PLUGIN_ENTRY_POINT_GROUP",
+    "AgentToolArgumentsError",
+    "AgentToolError",
+    "AgentToolExecutionError",
+    "AgentToolNotFoundError",
     "DiagnosticIssue",
     "EventBus",
     "EventDispatchReport",
     "HookError",
+    "LoadedPluginAgentTool",
+    "PluginAgentTool",
     "PluginConfigError",
     "PluginDiagnosticsReport",
     "PluginError",
@@ -69,6 +86,7 @@ __all__ = [
     "PluginSummary",
     "PluginTargetError",
     "PluginsConfigSummary",
+    "call_with_config",
     "clear_event_bus",
     "clear_plugin_registry_cache",
     "collect_plugin_diagnostics",
@@ -80,6 +98,7 @@ __all__ = [
     "format_plugin_list",
     "get_event_bus",
     "get_plugin",
+    "invoke_plugin_agent_tool",
     "iter_agent_tool_specs",
     "iter_backend_specs",
     "iter_before_hook_specs",
@@ -88,6 +107,8 @@ __all__ = [
     "iter_route_specs",
     "iter_scheduler_specs",
     "iter_task_specs",
+    "list_plugin_agent_tools",
+    "load_plugin_agent_tool",
     "load_plugin_config",
     "plugin_origin",
     "plugin_source",

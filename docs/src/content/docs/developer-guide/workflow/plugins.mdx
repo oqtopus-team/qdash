@@ -418,14 +418,14 @@ schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`
 
 | Spec | Field | Meaning |
 | --- | --- | --- |
-| `BackendSpec` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks |
+| `BackendSpec` | `backends` | A backend: its `name`, the `adapter` the worker builds it from, an optional `manifest` for the API, and `task_modules` that load as the backend's own tasks. The adapter is called with the session config, plus `mux_mapping=` and `plugin_config=` when it declares those keyword parameters |
 | `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`; a plugin lists its own backend's modules in `BackendSpec.task_modules` instead |
-| `SchedulerSpec` | `schedulers` | A scheduler plugin: its `name` and the `target` class or instance |
+| `SchedulerSpec` | `schedulers` | A scheduler plugin: its `name` and the `target` class, factory, or instance. A class or factory with a `config` parameter receives the plugin's config |
 | `HookSpec` | `hooks` | A lifecycle event subscriber; see [Subscribe to lifecycle events](#subscribe-to-lifecycle-events) |
 | `BeforeHookSpec` | `before_hooks` | A hook that may stop an execution or task before it starts; see [Stop an execution or task before it starts](#stop-an-execution-or-task-before-it-starts) |
 | `ExporterSpec` | `exporters` | An event sink for an external system; QDash delivers events to it after the hooks, with the same rules |
 | `ApiRouteSpec` | `routes` | A FastAPI `APIRouter`, or a callable returning one, mounted under `/api/plugins/<id><prefix>`; see [Add API routes](#add-api-routes) |
-| `AgentToolSpec` | `agent_tools` | A tool offered to the QDash agent: its `name`, `target`, and `description` |
+| `AgentToolSpec` | `agent_tools` | A tool offered to the QDash agent: its `name`, `target`, `description`, `read_only` flag, and optional `input_schema`; see [Offer tools to the QDash agent](#offer-tools-to-the-qdash-agent) |
 
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
 model, a dataclass, or a callable that the plugin's `plugins.yaml` `config` is validated into; see
@@ -495,9 +495,22 @@ plugins:
 
 QDash never loads the entry point of a disabled plugin, so none of its specs apply; `list` and
 `doctor` still report it. A hook, before-hook, or exporter class whose constructor takes a
-`config` parameter, and a route factory that takes one, receives the plugin's `config` mapping,
-validated into `config_schema` when the plugin declares one; `${NAME}` in a value reads an
-environment variable. A config the schema rejects fails only the target that needed it.
+`config` parameter, a scheduler class or factory and an agent tool class that take one, and a
+route factory that takes one, receive the plugin's `config` mapping, validated into
+`config_schema` when the plugin declares one; `${NAME}` in a value reads an environment variable.
+A backend adapter receives the same value as its `plugin_config` keyword argument, because its
+first positional argument is already the session config:
+
+```python title="my_lab/backend.py"
+class MyBackend(BaseBackend):
+    def __init__(self, config, *, mux_mapping=None, plugin_config=None):
+        super().__init__(config)
+        self.lab_settings = plugin_config
+```
+
+A target without these parameters is built as before. A config the schema rejects fails only the
+target that needed it: a scheduler that cannot be built raises `SchedulerRegistrationError`, and
+the error names the rejected settings without their values.
 
 Earlier releases read the same keys from `config/app/backend.yaml`. Rename that file to
 `config/app/plugins.yaml` without changing its contents. While the configuration directory holds
@@ -693,8 +706,35 @@ decision with `allow=False` stops the action and skips the rest: a stopped execu
 as failed with the reason and never started, and a stopped task fails like any other task error,
 emitting `task.failed`; one stopped qubit stops a whole batch. A before-hook that raises, or
 returns something other than an `InterceptDecision` or `None`, is logged and treated as allowing
-the action. QDash merges the `overrides` of the hooks that allowed the action but does not apply
-them to executions or tasks yet.
+the action.
+
+QDash merges the `overrides` of the hooks that allowed the action, a later hook winning on a
+shared top-level key, and applies them before the action starts:
+
+| Event | Key | Value | Effect |
+| --- | --- | --- | --- |
+| `execution.before_start` | `note` | Mapping of note keys to values | Merged into the execution note. Keys QDash owns, such as `stage_results` and `flow_run_id`, and values that are not plain JSON are skipped |
+| `execution.before_start` | `tags` | List of strings | Added to the execution tags |
+| `task.before_run` | `run` (alias `run_parameters`) | Mapping of run parameter names to a value or `{"value": ...}` | Applied like a run override in the flow, so a re-execution snapshot keeps it |
+| `task.before_run` | `input` (alias `input_parameters`) | Mapping of calibration input names to a value or `{"value": ...}` | Replaces the preprocess result like an input override. A batch run has no preprocess, so it ignores this key |
+
+```python title="my_lab/gates.py"
+from datetime import date
+
+from qdash.plugin_sdk import BeforeEvent, BeforeTaskEvent, InterceptDecision
+
+
+def fewer_shots_on_weekends(event: BeforeEvent) -> InterceptDecision | None:
+    if isinstance(event, BeforeTaskEvent) and date.today().weekday() >= 5:
+        return InterceptDecision(allow=True, overrides={"run": {"shots": 512}})
+    return None
+```
+
+In a batch run each qubit's before-hooks are asked, and their run overrides apply to the shared
+run in qubit order. Overrides are fail-open: QDash logs a warning and skips an unknown key, a
+value of the wrong type, a non-finite number such as `NaN` or an infinity, a sweep element that is
+not a finite number, an input outside its declared bounds, or a parameter the task does not
+declare; the parameter keeps its previous value and the action still starts.
 
 ### Add API routes
 
@@ -703,6 +743,64 @@ An `ApiRouteSpec` mounts a FastAPI `APIRouter`, or a callable returning one, und
 are left out of the OpenAPI document, so the generated clients do not change with the installed
 plugins. A router that cannot be imported or built is logged and skipped. `GET /api/plugins`
 returns the same report as `list --json`.
+
+### Offer tools to the QDash agent
+
+An `AgentToolSpec` target is a function taking `(arguments, context)` or `(arguments)`, an object
+with a `run(arguments, context)` method (`AgentToolProtocol`), or a class building one, which
+receives the plugin's config when its constructor takes `config`. `arguments` is the JSON object
+the agent sent and `context` an `AgentToolContext` with the caller's `project_id` and `username`.
+The tool returns a JSON-serializable value or a Pydantic model. `NaN` and infinities are not
+JSON, so a result that contains one anywhere fails like any other tool error.
+
+```python title="my_lab/plugin.py"
+AgentToolSpec(
+    name="lookup-fridge",
+    target="my_lab.tools:lookup_fridge",
+    description="Read the mixing-chamber temperature of a fridge.",
+    input_schema={
+        "type": "object",
+        "properties": {"fridge": {"type": "string"}},
+        "required": ["fridge"],
+        "additionalProperties": False,
+    },
+)
+```
+
+`read_only` defaults to `True`; set it to `False` for a tool that changes state. `input_schema`
+is a JSON Schema object for `arguments`; without it, QDash uses the target's own `input_schema`
+attribute or accepts any object. The spec keeps a deep, read-only copy of the schema, so changing
+the mapping you passed afterwards does not change the registered tool. An object target may also set `read_only`, and the tool counts
+as read-only only when both say so.
+
+The API serves the tools of the enabled plugins to any signed-in user:
+
+| Route | Operation ID | Result |
+| --- | --- | --- |
+| `GET /api/plugins/agent-tools` | `listPluginAgentTools` | Each tool's `plugin_id`, `name`, `description`, `input_schema`, and `read_only`. A tool whose target cannot be imported, built, or described is logged and left out |
+| `POST /api/plugins/agent-tools/{plugin_id}/{tool_name}/invoke` | `invokePluginAgentTool` | Runs the tool with the body's `arguments` and returns `{plugin_id, tool_name, result}`. With `require_read_only: true`, a tool that changes state is refused with 409 and never runs |
+
+An `X-Project-Id` header on the invoke request names the project the tool runs in. Before it runs
+a tool, QDash reads the tool's `read_only` flag and checks the caller's permission:
+
+| Tool | With `X-Project-Id` | Without `X-Project-Id` |
+| --- | --- | --- |
+| Read-only | Viewer access to the project | Any signed-in user |
+| Changes state (`read_only=False`) | Editor access to the project; a viewer gets 403 | System admin only; any other user gets 403 |
+
+QDash checks `arguments` against the top-level `type`, `required`,
+`properties` (`type` and `enum`), and `additionalProperties: false` keywords and answers 400 when
+they fail. Values compare as JSON: `1.0` is an `integer` and matches an `enum` value `1`, while
+`true` matches neither; a tool that needs deeper validation checks its arguments itself. An unknown or disabled
+tool is 404. A tool that fails or returns a value that is not JSON is 500, and the response and
+logs describe the failure without the tool's message. Because these routes sit under
+`/api/plugins/agent-tools`, do not use `agent-tools` as a plugin `id`.
+
+In pi CLI, the `pi-qdash` tools `qdash_list_plugin_tools` and `qdash_invoke_plugin_tool` call
+these routes; invoking a tool that is not read-only asks the user for approval first. A call made
+without approval sends `require_read_only: true`, so a tool that reports a write when it is built
+to run is refused instead of running. The QDash
+web Agent does not offer the plugin tools yet. See [pi-qdash](/reference/pi-qdash/#plugin-agent-tools).
 
 ### Install the plugin in the images
 

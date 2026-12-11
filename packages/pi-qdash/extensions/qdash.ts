@@ -41,6 +41,7 @@ import { registerFigureAndEvidenceTools } from "./tools/figures-and-evidence.js"
 import { registerFlowAuthoringTools } from "./tools/flow-authoring.js";
 import { registerForumTools } from "./tools/forum.js";
 import { registerMetricScriptTools } from "./tools/metric-scripts.js";
+import { registerPluginTools } from "./tools/plugin-tools.js";
 import { registerQueryTools, registerRawGetTool } from "./tools/query.js";
 import { registerReanalysisTools } from "./tools/reanalysis.js";
 import { registerSourceCodeTools } from "./tools/source-code.js";
@@ -99,6 +100,7 @@ export default function qdashExtension(host: ExtensionAPI) {
       client.getDefaultChipId(),
   });
   registerAgentLoopTools(pi, { makeClient });
+  registerPluginTools(pi, { makeClient });
   registerAgentSessionEndTool(pi, { makeClient });
   registerCalibrationPipelineTools(pi, {
     makeClient,

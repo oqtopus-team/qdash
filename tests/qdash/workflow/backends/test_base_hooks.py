@@ -7,6 +7,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend
+from qdash.repository.plugin_services import ensure_server_services
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
@@ -69,6 +70,8 @@ def test_qubex_compatible_backends_accept_qubex_and_emulator_tasks(
 
 @pytest.mark.parametrize("backend_class", [QubexBackend, QubexEmulatorBackend])
 def test_qubex_compatible_backends_write_qubex_params(backend_class: type[BaseBackend]) -> None:
+    # The Qubex params updater reads QDash services, which a worker installs at startup.
+    ensure_server_services()
     backend = cast("Any", backend_class)({"chip_id": "chip-1"})
 
     assert isinstance(backend.create_params_updater("chip-1"), QubexParamsUpdater)

@@ -20,7 +20,9 @@ imported only when a backend is built or its class is read.
 An adapter or registered target is either a concrete ``BaseBackend`` subclass
 or a factory callable. QDash calls it with the session config mapping, adds
 ``mux_mapping=`` when the target declares a ``mux_mapping`` parameter, and
-rejects any result that is not a ``BaseBackend`` instance. A backend class whose
+rejects any result that is not a ``BaseBackend`` instance. A target from a ``BackendSpec``
+that declares a ``plugin_config`` keyword parameter also receives its plugin's
+``plugins.yaml`` ``config``, validated into the plugin's ``config_schema``. A backend class whose
 ``sdk_api_version`` this QDash's ``PLUGIN_SDK_API_VERSION`` cannot honor is rejected
 with ``BackendRegistrationError``.
 """
@@ -38,6 +40,7 @@ from typing_extensions import override
 
 from qdash.common.config.plugins import get_default_backend, load_plugins_config
 from qdash.common.plugins import iter_backend_specs, plugin_origin
+from qdash.common.plugins.targets import load_plugin_config
 from qdash.plugin_sdk import BaseBackend, PluginCompatibilityError, check_sdk_api_compatibility
 from qdash.repository.plugin_services import ensure_server_services
 
@@ -45,6 +48,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.plugin_sdk import PluginSpec
 
 BackendFactory = Callable[[Mapping[str, Any]], BaseBackend]
 """A ``BaseBackend`` subclass or a callable that builds one from the session config."""
@@ -55,6 +59,7 @@ _CheckedTarget = Callable[..., object]
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
 _MUX_MAPPING_PARAMETER: Final = "mux_mapping"
+_PLUGIN_CONFIG_PARAMETER: Final = "plugin_config"
 _KEYWORD_PARAMETER_KINDS: Final = frozenset(
     {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY}
 )
@@ -99,6 +104,8 @@ class _BackendSource:
     origin: str
     load: Callable[[], object]
     adapter: AdapterSpec | None = None
+    plugin: "PluginSpec | None" = None
+    """The ``qdash.plugins`` plugin that contributes the backend, whose config it gets."""
 
 
 def validate_backend_name(name: str) -> str:
@@ -203,9 +210,11 @@ def _configured_adapters() -> dict[str, str]:
     }
 
 
-def _adapter_source(name: str, adapter: str, origin: str) -> _BackendSource:
+def _adapter_source(
+    name: str, adapter: str, origin: str, plugin: "PluginSpec | None" = None
+) -> _BackendSource:
     spec = parse_adapter(name, adapter)
-    return _BackendSource(name=name, origin=origin, load=spec.load, adapter=spec)
+    return _BackendSource(name=name, origin=origin, load=spec.load, adapter=spec, plugin=plugin)
 
 
 def _plugin_sources() -> dict[str, _BackendSource]:
@@ -220,7 +229,7 @@ def _plugin_sources() -> dict[str, _BackendSource]:
         if claimed is not None:
             msg = f"Backend {backend.name!r} is claimed by the {claimed.origin} and the {origin}"
             raise BackendRegistrationError(msg)
-        sources[backend.name] = _adapter_source(backend.name, backend.adapter, origin)
+        sources[backend.name] = _adapter_source(backend.name, backend.adapter, origin, spec)
     return sources
 
 
@@ -270,13 +279,13 @@ def _load_target(source: _BackendSource) -> _CheckedTarget:
         raise BackendRegistrationError(msg) from e
 
 
-def _accepts_mux_mapping(target: _CheckedTarget) -> bool:
-    """Return whether ``target`` declares a ``mux_mapping`` parameter it can take by keyword."""
+def _accepts_keyword(target: _CheckedTarget, name: str) -> bool:
+    """Return whether ``target`` declares a parameter ``name`` it can take by keyword."""
     try:
         parameters = inspect.signature(target).parameters
     except (TypeError, ValueError):
         return False
-    parameter = parameters.get(_MUX_MAPPING_PARAMETER)
+    parameter = parameters.get(name)
     return parameter is not None and parameter.kind in _KEYWORD_PARAMETER_KINDS
 
 
@@ -284,9 +293,12 @@ def _instantiate(
     source: _BackendSource, config: Mapping[str, Any], mux_mapping: "MuxMapping | None"
 ) -> object:
     target = _load_target(source)
-    if _accepts_mux_mapping(target):
-        return target(config, mux_mapping=mux_mapping)
-    return target(config)
+    keywords: dict[str, object] = {}
+    if _accepts_keyword(target, _MUX_MAPPING_PARAMETER):
+        keywords[_MUX_MAPPING_PARAMETER] = mux_mapping
+    if source.plugin is not None and _accepts_keyword(target, _PLUGIN_CONFIG_PARAMETER):
+        keywords[_PLUGIN_CONFIG_PARAMETER] = load_plugin_config(source.plugin)
+    return target(config, **keywords)
 
 
 def backend_class(name: str | None = None) -> type[BaseBackend]:
@@ -326,7 +338,8 @@ def build_backend(
     """Create the backend registered as ``name``.
 
     The target is called with ``config``, plus ``mux_mapping`` when it declares
-    a ``mux_mapping`` parameter. An ``ImportError`` from loading or calling the
+    a ``mux_mapping`` parameter and, for a plugin's backend, ``plugin_config`` when it
+    declares a ``plugin_config`` parameter. An ``ImportError`` from loading or calling the
     target propagates unchanged; a plugin with an optional dependency raises its
     own install guidance. QDash's server services are installed first, so the
     backend can reach them through ``qdash.plugin_sdk.get_services``.

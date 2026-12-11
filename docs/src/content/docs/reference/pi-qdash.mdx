@@ -260,6 +260,18 @@ replaces the entire list. HTTP 409 means a concurrent save: reload before editin
 
 Image replies accept at most eight PNG, JPEG, GIF, or WebP files, at most 5 MB each.
 
+## Plugin agent tools
+
+Installed QDash plugins can add agent tools with `AgentToolSpec`; see
+[Offer tools to the QDash agent](/developer-guide/workflow/plugins/#offer-tools-to-the-qdash-agent).
+
+| Tool | Purpose |
+| --- | --- |
+| `qdash_list_plugin_tools` | List the plugin tools: plugin ID, name, description, input schema, and whether the tool only reads |
+| `qdash_invoke_plugin_tool` | Run one tool by `pluginId` and `toolName` with a JSON `arguments` object. A tool the plugin marks as writing needs approval; a call without approval asks QDash to refuse (409) a tool that turns out to write. A tool the listing does not show is refused |
+
+These tools are available in standalone pi only; the QDash web Agent does not offer them yet.
+
 ## Fallback tools
 
 `qdash_query` provides other reads. Its file actions cover calibration configuration only;
