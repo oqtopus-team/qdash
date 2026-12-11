@@ -147,6 +147,7 @@ def test_the_core_fields_are_backend_agnostic() -> None:
         "flow_templates_dir_resolver",
         "capabilities",
         "sdk_api_version",
+        "topologies_dir_resolver",
     ]
 
 

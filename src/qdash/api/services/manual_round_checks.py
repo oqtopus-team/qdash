@@ -65,8 +65,13 @@ def load_chip_round_model(
     chip_id: str,
     coupling_ids: Callable[[str, str], Sequence[str]] | None,
     mux_mapping: Callable[[], MuxMapping] | None = None,
+    *,
+    backend: str | None = None,
 ) -> ChipRoundModel:
     """Read the chip's MUX mapping, its wiring and, when a loader is given, its coupling IDs.
+
+    The wiring is read from the configuration tree of ``backend``, the deployment's
+    default backend when it is None.
 
     The mapping is resolved from the chip's ``topology_id`` exactly as a
     worker session resolves it (``mux_mapping`` may supply that resolution
@@ -88,7 +93,7 @@ def load_chip_round_model(
     wiring_applicable = True
     if mapping is not None and not needs_wiring(mapping):
         wiring = []
-    elif (path := get_backend_manifest().wiring_path(chip_id)) is None:
+    elif (path := get_backend_manifest(backend).wiring_path(chip_id)) is None:
         # A database-only backend has no configuration tree, so the API has no
         # wiring.yaml to check rounds against; the worker checks them again at start.
         wiring, wiring_applicable = [], False

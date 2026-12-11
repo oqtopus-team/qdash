@@ -8,6 +8,7 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 
 # NetCDFArtifact lives in the plugin SDK so plugins can produce raw data without the server.
+from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.raw_data import NetCDFArtifact
 
 
@@ -17,7 +18,7 @@ class CalibDataSaver(Protocol):
 
     def save_figures(
         self,
-        figures: list[Any],
+        figures: Sequence[FigureLike],
         task_name: str,
         task_type: str,
         qid: str,
@@ -25,10 +26,14 @@ class CalibDataSaver(Protocol):
     ) -> tuple[list[str], list[str]]:
         """Save figures as PNG and JSON.
 
+        A figure that cannot be rendered as PNG (for example a Plotly figure without an
+        image renderer) is saved as JSON only, so the two lists can differ in length.
+
         Parameters
         ----------
-        figures : list
-            List of plotly figures to save
+        figures : Sequence[FigureLike]
+            Figures to save: Plotly figures, ``FigureArtifact`` instances, Plotly JSON
+            mappings, PNG bytes, or Matplotlib-like figures
         task_name : str
             The name of the task
         task_type : str

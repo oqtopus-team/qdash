@@ -6,9 +6,9 @@ core-to-plugin check is a ratchet: a per-file baseline records today's imports, 
 fails when a file adds one and when a file drops below its entry, so the baseline is lowered
 or deleted in the same change.
 
-Every plugin under `plugins/` imports nothing from QDash except `qdash.plugin_sdk`, which
-proves the SDK is enough to write a backend, its tasks, its API-side manifest, and an event
-hook. The flow templates a plugin publishes are the one exception: they are user flows written
+Every plugin under `plugins/`, and every example plugin under `examples/`, imports nothing
+from QDash except `qdash.plugin_sdk`, which proves the SDK is enough to write a backend, its
+tasks, its API-side manifest, and an event hook. The flow templates a plugin publishes are the one exception: they are user flows written
 against the flow API.
 
 Both checks parse sources with `ast`, so imports inside functions and `if TYPE_CHECKING:`
@@ -29,6 +29,8 @@ from qdash.api.services.flow.templates import TEMPLATES_INDEX_FILENAME
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGINS_DIR = REPO_ROOT / "plugins"
+# Copy-paste starter plugins; they are not workspace members but follow the same boundary.
+EXAMPLES_DIR = REPO_ROOT / "examples"
 CORE_ROOT = REPO_ROOT / "src/qdash"
 # Flow template sources a plugin publishes through `flow_templates_dir_resolver`. QDash copies
 # them into user flows that the worker runs, so they are written against the flow API
@@ -176,7 +178,12 @@ def test_core_imports_of_plugin_packages_do_not_grow() -> None:
 
 
 def _plugin_source_roots() -> list[Path]:
-    return sorted(path for path in PLUGINS_DIR.glob("*/src") if path.is_dir())
+    return sorted(
+        path
+        for directory in (PLUGINS_DIR, EXAMPLES_DIR)
+        for path in directory.glob("*/src")
+        if path.is_dir()
+    )
 
 
 def test_plugin_source_roots_cover_known_plugins() -> None:
@@ -187,7 +194,10 @@ def test_plugin_source_roots_cover_known_plugins() -> None:
         "qdash-qubex-emulator",
         "qdash-qibocal-emulator",
         "qdash-slack",
-    } <= roots, "Update _plugin_source_roots; plugins/*/src no longer finds every plugin"
+        "minimal-backend-plugin",
+    } <= roots, (
+        "Update _plugin_source_roots; plugins/*/src and examples/*/src no longer find every plugin"
+    )
 
 
 def test_plugins_import_only_plugin_sdk() -> None:

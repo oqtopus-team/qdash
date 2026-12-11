@@ -94,6 +94,9 @@ class SeedImportService:
     with full provenance tracking for data lineage.
     """
 
+    # The backend whose manifest reads the parameter files; None is the default backend.
+    _backend: str | None = None
+
     def __init__(
         self,
         activity_repo: MongoActivityRepository | None = None,
@@ -102,12 +105,16 @@ class SeedImportService:
         user_repository: MongoUserRepository | None = None,
         qubit_repo: MongoQubitCalibrationRepository | None = None,
         config_base: pathlib.Path | None = None,
+        backend: str | None = None,
     ) -> None:
         """Initialize the seed import service.
 
-        ``config_base`` replaces the deployment backend's configuration tree.
+        ``backend`` names the backend whose manifest locates and reads the parameter
+        files; None means the deployment's default backend. ``config_base`` replaces that
+        backend's configuration tree.
         """
         self._config_base: pathlib.Path | str | None = config_base
+        self._backend = backend
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
@@ -133,7 +140,7 @@ class SeedImportService:
             If the backend has no parameter files to import.
 
         """
-        manifest = get_backend_manifest()
+        manifest = get_backend_manifest(self._backend)
         spec = manifest.seed_import
         if spec is None:
             raise ValueError(
@@ -157,7 +164,7 @@ class SeedImportService:
         base = self._config_tree_base()
         if base is None:
             raise ValueError(
-                f"The '{get_backend_manifest().name}' backend resolves no configuration "
+                f"The '{get_backend_manifest(self._backend).name}' backend resolves no configuration "
                 "tree, so it has no parameter files"
             )
         return spec.params_dir_resolver(base, chip_id)
@@ -170,7 +177,7 @@ class SeedImportService:
         """
         if self._config_base is not None:
             return pathlib.Path(self._config_base)
-        return get_backend_manifest().config_tree_base()
+        return get_backend_manifest(self._backend).config_tree_base()
 
     def _user_id_for_username(self, username: str) -> str | None:
         user = self._user_repository.find_by_username(username)
@@ -698,7 +705,7 @@ class SeedImportService:
 
         """
         _validate_chip_id(chip_id)
-        spec = get_backend_manifest().seed_import
+        spec = get_backend_manifest(self._backend).seed_import
         if spec is None or self._config_tree_base() is None:
             return []
         params_dir = self._params_dir(chip_id)

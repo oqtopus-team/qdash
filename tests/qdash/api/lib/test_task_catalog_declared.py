@@ -10,7 +10,9 @@ import textwrap
 from typing import TYPE_CHECKING
 
 import pytest
+from fastapi import HTTPException
 
+from qdash.api.lib.backend_manifest import clear_backend_manifest_cache
 from qdash.api.lib.task_catalog import (
     clear_declared_catalog_cache,
     declared,
@@ -36,6 +38,7 @@ from qdash.common.plugins import (
 )
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    BackendManifest,
     BackendSpec,
     BaseTask,
     PluginSpec,
@@ -158,10 +161,12 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     registry = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     environment = Env(root, config_dir / "app")
     clear_plugin_registry_cache()
+    clear_backend_manifest_cache()
     clear_declared_catalog_cache()
     environment.plugins_yaml("backends: {}\n")
     yield environment
     clear_plugin_registry_cache()
+    clear_backend_manifest_cache()
     clear_declared_catalog_cache()
     clear_cache()
     BaseTask.registry.clear()
@@ -369,3 +374,165 @@ def test_diagnostics_check_declared_catalog_modules(env: Env) -> None:
         f"qdash.plugins plugin 'lab' backend {BACKEND!r} adapter",
         f"qdash.plugins plugin 'lab' backend {BACKEND!r} task catalog",
     ]
+
+
+def test_declared_catalog_tasks_follow_opt_out_exposure(env: Env) -> None:
+    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
+
+    service = TaskFileService(extra_paths=[])
+    assert {task.name for task in service.list_task_info(BACKEND).tasks if task.enabled} == {
+        "LabRabi",
+        "Lab_ramsey",
+        "Lab_echo",
+    }
+    assert set(service.enabled_task_names(BACKEND)) == {"LabRabi", "Lab_ramsey", "Lab_echo"}
+
+    env.plugins_yaml(
+        f"""
+        backends:
+          {BACKEND}:
+            disabled_tasks: [Lab_echo]
+        """
+    )
+
+    tasks = {task.name: task for task in service.list_task_info(BACKEND).tasks}
+    assert set(tasks) == {"LabRabi", "Lab_ramsey", "Lab_echo"}
+    assert not tasks["Lab_echo"].enabled
+    assert set(service.enabled_task_names(BACKEND)) == {"LabRabi", "Lab_ramsey"}
+    enabled_only = service.list_task_info(BACKEND, enabled_only=True).tasks
+    assert {task.name for task in enabled_only} == {"LabRabi", "Lab_ramsey"}
+
+
+MIRROR = "declared_mirror"
+
+
+def borrower_plugin(lender: str) -> None:
+    """Register a backend with no task source of its own that inherits ``lender``'s tasks."""
+    register_plugin(
+        PluginSpec(
+            id="mirror",
+            name="Mirror",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name=MIRROR,
+                    adapter=f"{PREFIX}.backend:Backend",
+                    manifest=BackendManifest(name=MIRROR, inherits_tasks_from=lender),
+                ),
+            ),
+        )
+    )
+    clear_backend_manifest_cache()
+
+
+def test_inheritance_only_backend_lists_its_lenders_catalog_tasks(env: Env) -> None:
+    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
+    borrower_plugin(BACKEND)
+    service = TaskFileService(extra_paths=[])
+    lent = {"LabRabi", "Lab_ramsey", "Lab_echo"}
+
+    tasks = {task.name: task for task in service.list_task_info(MIRROR).tasks}
+
+    assert set(tasks) == lent
+    assert all(task.enabled for task in tasks.values())
+    assert set(service.task_names(MIRROR)) == lent
+    assert set(service.enabled_task_names(MIRROR)) == lent
+
+    env.plugins_yaml(
+        f"""
+        backends:
+          {MIRROR}:
+            disabled_tasks: [Lab_echo]
+        """
+    )
+
+    enabled = {task.name for task in service.list_task_info(MIRROR).tasks if task.enabled}
+    assert enabled == {"LabRabi", "Lab_ramsey"}
+    assert set(service.enabled_task_names(MIRROR)) == {"LabRabi", "Lab_ramsey"}
+
+
+def test_inheritance_only_backend_with_a_task_list_borrows_the_listed_tasks(env: Env) -> None:
+    env.module(f"{PREFIX}.tasks", FUNCTION_TASKS)
+    env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
+    borrower_plugin(BACKEND)
+    env.plugins_yaml(
+        f"""
+        backends:
+          {MIRROR}:
+            tasks:
+              One Qubit: [LabRabi]
+        """
+    )
+
+    tasks = TaskFileService(extra_paths=[]).list_task_info(MIRROR).tasks
+
+    assert [(task.name, task.enabled) for task in tasks] == [("LabRabi", True)]
+
+
+@pytest.mark.parametrize("backend", [MIRROR, "declared_unknown"])
+def test_a_backend_without_own_or_inherited_tasks_is_not_found(env: Env, backend: str) -> None:
+    borrower_plugin("declared_void")
+    service = TaskFileService(extra_paths=[])
+
+    with pytest.raises(HTTPException) as caught:
+        service.list_task_info(backend)
+
+    assert caught.value.status_code == 404
+    assert service.enabled_task_names(backend) == []
+
+
+@pytest.mark.parametrize("listed", [False, True], ids=["opt-out", "task-list"])
+def test_inheritance_only_backend_borrows_its_lenders_bundled_tasks(
+    env: Env, tmp_path: Path, listed: bool
+) -> None:
+    catalog_path = tmp_path / "bundled_catalog.json"
+    probe = {"name": "LabProbe", "class_name": "LabProbe", "task_type": "qubit"}
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "backends": {BACKEND: [{**probe, "description": "Probe.", "file_path": "p.py"}]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    register_plugin(
+        PluginSpec(
+            id="lab",
+            name="Bundled lab",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name=BACKEND,
+                    adapter=f"{PREFIX}.backend:Backend",
+                    manifest=BackendManifest(
+                        name=BACKEND,
+                        bundled_task_module=f"{PREFIX}.bundled",
+                        bundled_task_catalog_resolver=lambda: catalog_path,
+                    ),
+                ),
+            ),
+        )
+    )
+    borrower_plugin(BACKEND)
+    if listed:
+        env.plugins_yaml(
+            f"""
+            backends:
+              {MIRROR}:
+                tasks:
+                  One Qubit: [LabProbe]
+            """
+        )
+    service = TaskFileService(extra_paths=[])
+
+    tasks = service.list_task_info(MIRROR).tasks
+
+    assert [(task.name, task.enabled, task.description) for task in tasks] == [
+        ("LabProbe", True, "Probe.")
+    ]
+    assert service.task_names(MIRROR) == ["LabProbe"]

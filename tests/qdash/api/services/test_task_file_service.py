@@ -12,6 +12,7 @@ from qdash.api.lib.task_catalog import (
 )
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
+from qdash.common.config import plugins as plugins_config
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
@@ -875,6 +876,7 @@ def test_get_backend_config_accepts_adapter_without_exposing_it(
         encoding="utf-8",
     )
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
     ConfigLoader.clear_cache()
     clear_plugins_config_cache()
@@ -888,3 +890,118 @@ def test_get_backend_config_accepts_adapter_without_exposing_it(
         "qubex": {"description": "hw", "tasks": ["CheckRabi"]},
         "my_backend": {"description": "lab", "tasks": ["CheckT1"]},
     }
+
+
+# --- Opt-out task exposure ---
+
+_TYPED_TASK_SOURCE = 'class {name}:\n    name: str = "{name}"\n    task_type: str = "{task_type}"\n'
+
+
+@pytest.fixture
+def lab_backend(monkeypatch, tmp_path: Path):
+    """A ``my_lab`` backend with three tasks, provided by a plugin, and a qubex entry."""
+    base = tmp_path / "calibtasks"
+    for name, task_type in (("LabRabi", "qubit"), ("LabT1", "qubit"), ("LabZZ", "coupling")):
+        path = base / "my_lab" / f"{name.lower()}.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_TYPED_TASK_SOURCE.format(name=name, task_type=task_type), "utf-8")
+    config_dir = tmp_path / "config"
+    (config_dir / "app").mkdir(parents=True)
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: ["my_lab"])
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+
+    def write(content: str) -> TaskFileService:
+        (config_dir / "app" / "plugins.yaml").write_text(content, encoding="utf-8")
+        ConfigLoader.clear_cache()
+        clear_plugins_config_cache()
+        return TaskFileService(calibtasks_base_path=base, extra_paths=[])
+
+    yield write
+    ConfigLoader.clear_cache()
+    clear_plugins_config_cache()
+
+
+def _enabled(service: TaskFileService, backend: str) -> dict[str, str | None]:
+    tasks = service.list_task_info(backend, enabled_only=True).tasks
+    return {task.name: task.category for task in tasks}
+
+
+def test_plugin_backend_without_a_plugins_yaml_entry_exposes_every_task(lab_backend) -> None:
+    service = lab_backend("default_backend: qubex\nbackends:\n  qubex:\n    tasks: {}\n")
+
+    assert _enabled(service, "my_lab") == {
+        "LabRabi": "qubit",
+        "LabT1": "qubit",
+        "LabZZ": "coupling",
+    }
+    assert sorted(service.enabled_task_names("my_lab")) == ["LabRabi", "LabT1", "LabZZ"]
+    config = service.get_backend_config().model_dump()
+    assert config["backends"]["my_lab"]["description"] == ""
+    assert sorted(config["backends"]["my_lab"]["tasks"]) == ["LabRabi", "LabT1", "LabZZ"]
+
+
+def test_disabled_tasks_hide_auto_exposed_tasks(lab_backend) -> None:
+    service = lab_backend(
+        "default_backend: my_lab\nbackends:\n  my_lab:\n    disabled_tasks: [LabT1]\n"
+    )
+
+    assert _enabled(service, "my_lab") == {"LabRabi": "qubit", "LabZZ": "coupling"}
+    hidden = next(t for t in service.list_task_info("my_lab").tasks if t.name == "LabT1")
+    assert not hidden.enabled
+    assert hidden.category is None
+    config = service.get_backend_config().model_dump()
+    assert config["categories"] == {"coupling": ["LabZZ"], "qubit": ["LabRabi"]}
+    ordered = service.list_task_info("my_lab", sort_order="category", enabled_only=True).tasks
+    assert [task.name for task in ordered] == ["LabZZ", "LabRabi"]
+
+
+def test_explicit_task_list_still_limits_the_backend(lab_backend) -> None:
+    service = lab_backend(
+        "backends:\n  my_lab:\n    tasks:\n      Lab: [LabT1, LabRabi]\n"
+        "    disabled_tasks: [LabRabi]\n"
+    )
+
+    assert _enabled(service, "my_lab") == {"LabT1": "Lab"}
+    assert service.enabled_task_names("my_lab") == ["LabT1"]
+
+
+def test_catalog_run_resolves_an_auto_exposed_task(lab_backend) -> None:
+    from qdash.api.services.catalog_task_run import resolve_catalog_task
+
+    service = lab_backend("backends:\n  my_lab:\n    disabled_tasks: [LabT1]\n")
+
+    task, backend = resolve_catalog_task(service, "LabRabi", "my_lab")
+    assert (task.name, backend) == ("LabRabi", "my_lab")
+    with pytest.raises(HTTPException, match="not enabled"):
+        resolve_catalog_task(service, "LabT1", "my_lab")
+    with pytest.raises(HTTPException, match="not available"):
+        resolve_catalog_task(service, "Missing", "my_lab")
+
+
+def test_cached_task_list_follows_plugins_yaml_changes(lab_backend) -> None:
+    service = lab_backend("backends:\n  my_lab: {}\n")
+    assert set(_enabled(service, "my_lab")) == {"LabRabi", "LabT1", "LabZZ"}
+
+    # The task sources are unchanged, so only the exposure settings can invalidate the cache.
+    lab_backend("backends:\n  my_lab:\n    disabled_tasks: [LabRabi]\n")
+    assert set(_enabled(service, "my_lab")) == {"LabT1", "LabZZ"}
+    assert sorted(service.enabled_task_names("my_lab")) == ["LabT1", "LabZZ"]
+
+    lab_backend("backends:\n  my_lab:\n    tasks:\n      Lab: [LabZZ]\n")
+    assert _enabled(service, "my_lab") == {"LabZZ": "Lab"}
+
+
+def test_cached_task_order_follows_reordered_categories(lab_backend) -> None:
+    service = lab_backend(
+        "backends:\n  my_lab:\n    tasks:\n      cat_a: [LabRabi]\n      cat_b: [LabT1]\n"
+    )
+
+    def ordered() -> list[str]:
+        tasks = service.list_task_info("my_lab", sort_order="category", enabled_only=True).tasks
+        return [task.name for task in tasks]
+
+    assert ordered() == ["LabRabi", "LabT1"]
+
+    lab_backend("backends:\n  my_lab:\n    tasks:\n      cat_b: [LabT1]\n      cat_a: [LabRabi]\n")
+    assert ordered() == ["LabT1", "LabRabi"]

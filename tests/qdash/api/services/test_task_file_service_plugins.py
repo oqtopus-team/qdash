@@ -312,8 +312,12 @@ def test_a_custom_backend_borrows_the_tasks_of_the_backend_it_inherits_from(
 def test_without_plugins_qubex_and_fake_match_the_built_in_catalog(plugin_env: PluginEnv) -> None:
     service = TaskFileService(extra_paths=[])
 
-    for backend in ("qubex", "qubex_emulator"):
-        assert set(tasks_by_name(service, backend)) == set(builtin_names(backend))
+    assert set(tasks_by_name(service, "qubex")) == set(builtin_names("qubex"))
+    # plugins.yaml lists no emulator task, so the emulator borrows every qubex task it lacks,
+    # as the worker's task loader does.
+    assert set(tasks_by_name(service, "qubex_emulator")) == set(
+        builtin_names("qubex_emulator")
+    ) | set(builtin_names("qubex"))
 
 
 def test_unresolvable_plugin_degrades_without_breaking_other_backends(

@@ -539,8 +539,8 @@ class TestExecute:
         plan = _create(test_client, spec).json()
         original = CalibrationPipelineService.initial_target_qids
 
-        def fewer(self, project_id, chip_id, parsed):
-            qids, problem = original(self, project_id, chip_id, parsed)
+        def fewer(self, project_id, chip_id, parsed, backend=None):
+            qids, problem = original(self, project_id, chip_id, parsed, backend)
             return (qids or [])[:-1], problem
 
         with (

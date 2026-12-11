@@ -58,7 +58,11 @@ from qdash.plugin_sdk.events import (
 from qdash.plugin_sdk.figures import (
     ALLOWED_FIGURE_ROLES,
     FIGURE_ROLE_META_KEY,
+    PNG_SIGNATURE,
+    FigureArtifact,
+    FigureLike,
     figure_role_suffix,
+    normalize_figure_role,
     set_figure_role,
 )
 from qdash.plugin_sdk.functional import calibration_task, make_task
@@ -219,6 +223,7 @@ __all__ = [
     "FREQUENCY_NEAR_WINDOW_EDGE",
     "FREQUENCY_UNITS",
     "PLUGIN_SDK_API_VERSION",
+    "PNG_SIGNATURE",
     "SWEEP_OVERRIDE_VALUE_TYPES",
     "SWEEP_VALUE_TYPES",
     "TASK_CATALOG_VERSION",
@@ -262,6 +267,8 @@ __all__ = [
     "ExecutionConfigProtocol",
     "ExecutionStartedEvent",
     "ExporterSpec",
+    "FigureArtifact",
+    "FigureLike",
     "ForumPostCreatedEvent",
     "ForumReplyCreatedEvent",
     "ForumStatusChangedEvent",
@@ -359,6 +366,7 @@ __all__ = [
     "make_task",
     "mux_box_types",
     "mux_module_resources",
+    "normalize_figure_role",
     "normalize_qid",
     "outputs",
     "parse_semver",

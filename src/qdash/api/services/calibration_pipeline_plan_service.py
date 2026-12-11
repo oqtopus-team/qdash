@@ -178,7 +178,9 @@ class PipelinePlanService:
         if result.spec is None:
             raise RuntimeError("A valid calibration pipeline result carries no normalized spec")
         parsed = CalibrationPipelineSpec.model_validate(result.spec)
-        qids, problem = self._pipelines.initial_target_qids(project_id, chip_id, parsed)
+        qids, problem = self._pipelines.initial_target_qids(
+            project_id, chip_id, parsed, result.backend_name
+        )
         if problem is not None or qids is None:
             raise _invalid(
                 [problem] if problem else [], "calibration pipeline targets cannot be resolved"
