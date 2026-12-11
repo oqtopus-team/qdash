@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.services.forum.queries import find_live_post
 from qdash.common.plugins import emit_event
-from qdash.plugin_sdk import ForumPostCreatedEvent
+from qdash.plugin_sdk import (
+    ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
+    PluginEvent,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,21 +67,32 @@ class ForumNotifier:
             title=root_post.title,
             parent_author=root_doc.username if root_doc is not None else None,
         )
-        # Plugin hooks are fail-open; run them after the response like the Slack calls.
-        _run_now_or_later(
-            background_tasks,
-            emit_event,
-            event=ForumPostCreatedEvent(
+        event: PluginEvent
+        if root_doc is None:
+            event = ForumPostCreatedEvent(
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),
-                title=root_post.title or "",
+                title=doc.title or "",
                 content=doc.content,
                 author=actor_username,
-                category=root_post.category,
+                category=doc.category,
                 target=doc.target_id,
-            ),
-        )
+            )
+        else:
+            event = ForumReplyCreatedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                thread_id=str(root_doc.id),
+                title=root_doc.title or "",
+                content=doc.content,
+                author=actor_username,
+                category=root_doc.category,
+                target=doc.target_id,
+            )
+        # Plugin hooks are fail-open; run them after the response like the Slack calls.
+        _run_now_or_later(background_tasks, emit_event, event=event)
         if self._slack is None:
             return
         if root_doc is None:
@@ -132,7 +148,19 @@ class ForumNotifier:
         actor_username: str,
         background_tasks: BackgroundTasks | None,
     ) -> None:
-        """Notify Slack that a thread's status changed to ``doc.status``."""
+        """Notify Slack and plugin hooks that a thread's status changed to ``doc.status``."""
+        _run_now_or_later(
+            background_tasks,
+            emit_event,
+            event=ForumStatusChangedEvent(
+                project_id=doc.project_id,
+                chip_id=doc.chip_id,
+                post_id=str(doc.id),
+                title=doc.title or "",
+                status=doc.status,
+                username=actor_username,
+            ),
+        )
         if self._slack is not None:
             _run_now_or_later(
                 background_tasks,

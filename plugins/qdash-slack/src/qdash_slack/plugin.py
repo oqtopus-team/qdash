@@ -15,6 +15,8 @@ SUBSCRIBED_EVENTS: Final = (
     "task.failed",
     "parameters.updated",
     "forum.post.created",
+    "forum.reply.created",
+    "forum.status.changed",
 )
 """Every event the hook receives; ``QDASH_SLACK_EVENTS`` narrows which ones are posted."""
 
@@ -25,6 +27,7 @@ PLUGIN: Final = PluginSpec(
     # Released with QDash from this workspace, so it always matches the installed SDK.
     sdk_api_version=PLUGIN_SDK_API_VERSION,
     description="Posts task, parameter, and Forum events to a Slack channel.",
+    config_schema="qdash_slack.config:SlackPluginConfig.from_plugin_config",
     hooks=(
         HookSpec(
             name="slack-events",

@@ -49,6 +49,8 @@ def test_plugin_spec_contributes_one_hook() -> None:
         "task.failed",
         "parameters.updated",
         "forum.post.created",
+        "forum.reply.created",
+        "forum.status.changed",
     }
 
 

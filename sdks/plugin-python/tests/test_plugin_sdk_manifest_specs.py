@@ -1,20 +1,24 @@
-"""``BackendManifest`` keeps each optional behavior as one spec field."""
+"""``BackendManifest`` keeps each optional behavior as one opt-in capability."""
 
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import FrozenInstanceError, fields, replace
+from dataclasses import FrozenInstanceError, dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from qdash.plugin_sdk import (
+    BackendCapability,
     BackendManifest,
+    ChipScaffoldSpec,
     ConfigPreset,
     ConfigTreeSpec,
     MuxLayoutSpec,
     ParameterYamlSyncSpec,
+    SeedImportSpec,
+    SessionReadoutSpec,
 )
 
 if TYPE_CHECKING:
@@ -72,7 +76,8 @@ def _preset(backend: str) -> ConfigPreset:
 
 
 PRESET = _preset("lab")
-TREE = ConfigTreeSpec(root_resolver=root, wiring_path_resolver=wiring, presets=(PRESET,))
+TREE = ConfigTreeSpec(root_resolver=root, wiring_path_resolver=wiring)
+SCAFFOLD = ChipScaffoldSpec(presets=(PRESET,))
 SYNC = ParameterYamlSyncSpec(file_names_resolver=file_names, applier=applier)
 LAYOUT = MuxLayoutSpec(validator=validator, requirement=RULE)
 
@@ -81,38 +86,37 @@ def _manifest() -> BackendManifest:
     return BackendManifest(
         name="lab",
         label="Lab",
-        config_tree=TREE,
-        parameter_yaml_sync=SYNC,
-        mux_layout=LAYOUT,
-        session_readout_duration=True,
         source_dependencies=("lab_pkg",),
         bundled_task_module="lab_pkg.tasks",
         flow_templates_dir_resolver=templates,
+        inherits_tasks_from="qubex",
+        capabilities=(TREE, SCAFFOLD, SeedImportSpec(), SYNC, LAYOUT, SessionReadoutSpec()),
         sdk_api_version="1.4.0",
     )
 
 
-def test_the_specs_are_the_only_stored_behavior_fields() -> None:
+def test_the_core_fields_are_backend_agnostic() -> None:
     assert [field.name for field in fields(BackendManifest)] == [
         "name",
         "label",
-        "config_tree",
-        "parameter_yaml_sync",
-        "mux_layout",
-        "session_readout_duration",
         "source_dependencies",
         "bundled_task_module",
         "flow_templates_dir_resolver",
+        "inherits_tasks_from",
+        "capabilities",
         "sdk_api_version",
     ]
 
 
-def test_a_manifest_reads_its_behaviors_from_its_specs() -> None:
+def test_a_manifest_reads_its_behaviors_from_its_capabilities() -> None:
     manifest = _manifest()
 
     assert manifest.config_tree == TREE
+    assert manifest.chip_scaffold == SCAFFOLD
+    assert manifest.seed_import == SeedImportSpec()
     assert manifest.parameter_yaml_sync == SYNC
     assert manifest.mux_layout == LAYOUT
+    assert manifest.session_readout_duration
     assert manifest.config_tree_base() == ROOT
     assert manifest.wiring_path("64Q") == ROOT / "64Q/config/wiring.yaml"
     assert manifest.config_presets == (PRESET,)
@@ -122,14 +126,37 @@ def test_a_manifest_reads_its_behaviors_from_its_specs() -> None:
     assert manifest.validate_mux_mapping(MAPPING) == ["MUX 0 lists qubit 5"]
     assert manifest.mux_layout_requirement == RULE
     assert manifest.resolve_flow_templates_dir() == ROOT / "templates"
+    assert manifest.inherits_tasks_from == "qubex"
 
 
-def test_a_manifest_without_specs_leaves_the_behaviors_off() -> None:
+def test_get_capability_returns_the_capability_of_a_type() -> None:
+    manifest = _manifest()
+
+    assert manifest.get_capability(MuxLayoutSpec) is LAYOUT
+    assert manifest.has_capability(ConfigTreeSpec)
+    assert not BackendManifest(name="lab").has_capability(ConfigTreeSpec)
+    assert BackendManifest(name="lab").get_capability(SessionReadoutSpec) is None
+
+
+def test_a_custom_capability_is_found_by_its_type() -> None:
+    @dataclass(frozen=True)
+    class FridgeSpec(BackendCapability):
+        model: str = "XLD"
+
+    manifest = BackendManifest(name="lab", capabilities=(FridgeSpec(),))
+
+    assert manifest.get_capability(FridgeSpec) == FridgeSpec()
+
+
+def test_a_manifest_without_capabilities_leaves_the_behaviors_off() -> None:
     manifest = BackendManifest(name="lab")
 
     assert manifest.config_tree is None
+    assert manifest.chip_scaffold is None
+    assert manifest.seed_import is None
     assert manifest.parameter_yaml_sync is None
     assert manifest.mux_layout is None
+    assert not manifest.session_readout_duration
     assert manifest.config_tree_base() is None
     assert manifest.wiring_path("64Q") is None
     assert manifest.config_presets == ()
@@ -138,12 +165,22 @@ def test_a_manifest_without_specs_leaves_the_behaviors_off() -> None:
     assert manifest.mux_layout_requirement == ""
 
 
-def test_an_empty_spec_turns_its_behavior_on_without_resolvers() -> None:
+def test_session_readout_spec_can_turn_the_shared_duration_off() -> None:
+    manifest = BackendManifest(
+        name="lab", capabilities=(SessionReadoutSpec(session_readout_duration=False),)
+    )
+
+    assert not manifest.session_readout_duration
+
+
+def test_an_empty_capability_turns_its_behavior_on_without_resolvers() -> None:
     manifest = BackendManifest(
         name="lab",
-        config_tree=ConfigTreeSpec(),
-        parameter_yaml_sync=ParameterYamlSyncSpec(),
-        mux_layout=MuxLayoutSpec(requirement=RULE),
+        capabilities=(
+            ConfigTreeSpec(),
+            ParameterYamlSyncSpec(),
+            MuxLayoutSpec(requirement=RULE),
+        ),
     )
 
     assert manifest.config_tree is not None
@@ -154,40 +191,52 @@ def test_an_empty_spec_turns_its_behavior_on_without_resolvers() -> None:
     assert manifest.mux_layout_requirement == RULE
 
 
-def test_replace_swaps_a_whole_spec() -> None:
-    manifest = replace(_manifest(), config_tree=ConfigTreeSpec(root_resolver=other_root))
+def test_replace_swaps_the_capabilities() -> None:
+    manifest = replace(_manifest(), capabilities=(ConfigTreeSpec(root_resolver=other_root),))
 
     assert manifest.config_tree_base() == OTHER_ROOT
     assert manifest.wiring_path("64Q") is None
     assert manifest.config_presets == ()
-
-
-def test_replace_turning_a_spec_off_turns_its_behavior_off() -> None:
-    manifest = replace(_manifest(), config_tree=None, parameter_yaml_sync=None, mux_layout=None)
-
-    assert manifest.config_tree_base() is None
     assert manifest.resolve_parameter_yaml_file_names({"t1": 1}) == set()
     assert manifest.validate_mux_mapping(MAPPING) == []
-    assert manifest.mux_layout_requirement == ""
+
+
+@pytest.mark.parametrize("value", [True, MuxLayoutSpec(), {"requirement": "rule"}])
+def test_capabilities_must_be_a_tuple(value: Any) -> None:
+    with pytest.raises(TypeError, match="capabilities must be a tuple"):
+        BackendManifest(name="lab", capabilities=value)
+
+
+def test_a_capability_of_another_type_is_rejected() -> None:
+    with pytest.raises(TypeError, match="capability dict is not a BackendCapability"):
+        BackendManifest(name="lab", capabilities=({"requirement": "rule"},))  # ty: ignore[invalid-argument-type]
+
+
+def test_a_capability_type_may_appear_once() -> None:
+    with pytest.raises(ValueError, match="lists capability MuxLayoutSpec more than once"):
+        BackendManifest(name="lab", capabilities=(MuxLayoutSpec(), MuxLayoutSpec()))
 
 
 @pytest.mark.parametrize(
-    ("field_name", "value", "expected"),
-    [
-        ("config_tree", True, "ConfigTreeSpec"),
-        ("config_tree", MuxLayoutSpec(), "ConfigTreeSpec"),
-        ("parameter_yaml_sync", ConfigTreeSpec(), "ParameterYamlSyncSpec"),
-        ("mux_layout", {"requirement": "rule"}, "MuxLayoutSpec"),
-    ],
+    "capability", [ChipScaffoldSpec(), SeedImportSpec(), ParameterYamlSyncSpec()]
 )
-def test_a_spec_of_another_type_is_rejected(field_name: str, value: Any, expected: str) -> None:
-    with pytest.raises(TypeError, match=f"{field_name} is .*, not {expected}"):
-        BackendManifest(name="lab", **{field_name: value})
+def test_tree_capabilities_require_a_config_tree(capability: BackendCapability) -> None:
+    with pytest.raises(ValueError, match="requires ConfigTreeSpec"):
+        BackendManifest(name="lab", capabilities=(capability,))
+
+
+@pytest.mark.parametrize("value", ["Qubex", "", "lab"])
+def test_inherits_tasks_from_must_name_another_backend(value: str) -> None:
+    with pytest.raises(ValueError, match=r"inherits_tasks_from|inherit tasks from itself"):
+        BackendManifest(name="lab", inherits_tasks_from=value)
 
 
 def test_a_preset_of_another_backend_is_rejected() -> None:
     with pytest.raises(ValueError, match="may publish only its own presets"):
-        BackendManifest(name="lab", config_tree=ConfigTreeSpec(presets=(_preset("other"),)))
+        BackendManifest(
+            name="lab",
+            capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(_preset("other"),))),
+        )
 
 
 def test_specs_are_immutable() -> None:

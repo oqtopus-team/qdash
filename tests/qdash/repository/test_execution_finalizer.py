@@ -6,10 +6,12 @@ from unittest.mock import patch
 
 import pytest
 
+from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ExecutionCompletedEvent, PluginEvent
 from qdash.repository.execution_finalizer import (
     fail_open_executions,
     finalize_executions_by_flow_run_id,
@@ -652,3 +654,57 @@ def test_fail_open_executions_ignores_other_projects(init_db) -> None:
     )
 
     assert closed == []
+
+
+def test_each_closed_execution_emits_execution_completed(init_db) -> None:
+    _make_execution(status="running", execution_id="exec-1")
+    _make_execution(status="completed", execution_id="exec-2")
+    received: list[PluginEvent] = []
+    clear_event_bus()
+    get_event_bus().register_hook("record", received.append, events=("execution.completed",))
+    try:
+        finalize_executions_by_flow_run_id(
+            project_id=PROJECT_ID,
+            flow_run_id=FLOW_RUN_ID,
+            status="cancelled",
+            message="Execution was cancelled",
+        )
+    finally:
+        clear_event_bus()
+
+    assert received == [
+        ExecutionCompletedEvent(
+            project_id=PROJECT_ID,
+            chip_id="chip-1",
+            execution_id="exec-1",
+            username="tester",
+            status="cancelled",
+        )
+    ]
+
+
+def test_fail_open_executions_emits_execution_completed_for_each_closed_one(init_db) -> None:
+    _make_execution(status="running", execution_id="exec-1")
+    _make_execution(status="completed", execution_id="exec-2")
+    received: list[PluginEvent] = []
+    clear_event_bus()
+    get_event_bus().register_hook("record", received.append, events=("execution.completed",))
+    try:
+        fail_open_executions(
+            project_id=PROJECT_ID,
+            execution_ids=["exec-1", "exec-2"],
+            open_statuses=("running",),
+            message="forced",
+        )
+    finally:
+        clear_event_bus()
+
+    assert received == [
+        ExecutionCompletedEvent(
+            project_id=PROJECT_ID,
+            chip_id="chip-1",
+            execution_id="exec-1",
+            username="tester",
+            status="failed",
+        )
+    ]

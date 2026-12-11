@@ -52,6 +52,7 @@ export * from "./note/client/requests/index.js";
 export * as note from "./note/index.js";
 export * from "./notification/client/requests/index.js";
 export * as notification from "./notification/index.js";
+export * as plugins from "./plugins/index.js";
 export * from "./projects/client/requests/index.js";
 export * as projects from "./projects/index.js";
 export * from "./provenance/client/requests/index.js";

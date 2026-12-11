@@ -12,6 +12,7 @@ from qdash.api.services.agent_intervention import (
     AgentInterventionSlackNotifier,
 )
 from qdash.api.services.agent_session import AgentSessionService
+from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -19,6 +20,7 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk import AgentInterventionEvent, PluginEvent
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -202,6 +204,48 @@ def test_viewer_reads_but_only_an_editor_answers(test_client, slack: FakeSlack) 
     assert claimed.status_code == 200
     session = test_client.get(f"/agent-sessions/{session_id}", headers=_headers("owner-token"))
     assert session.json()["status"] == "active"
+
+
+def test_opening_and_answering_emit_agent_intervention_events(
+    test_client, slack: FakeSlack
+) -> None:
+    received: list[PluginEvent] = []
+    get_event_bus().register_hook("interventions", received.append, events=("agent.intervention",))
+    try:
+        session_id, created = _open_intervention(test_client)
+        intervention_id = created["intervention_id"]
+        path = f"/agent-sessions/{session_id}/interventions/{intervention_id}"
+        answered = test_client.post(
+            f"{path}/respond",
+            headers=_headers("owner-token"),
+            json={
+                "idempotency_key": "r-1",
+                "expected_state_version": created["session_state_version"],
+                "decision": "stop",
+            },
+        )
+        assert answered.status_code == 200, answered.text
+    finally:
+        clear_event_bus()
+
+    assert [
+        (e.action, e.status, e.actor) for e in received if isinstance(e, AgentInterventionEvent)
+    ] == [
+        ("opened", "open", "owner"),
+        ("stop", "stopped", "owner"),
+    ]
+    opened = received[0]
+    assert isinstance(opened, AgentInterventionEvent)
+    assert (opened.project_id, opened.session_id, opened.intervention_id) == (
+        "lab-a",
+        session_id,
+        intervention_id,
+    )
+    assert (opened.reason, opened.task_name, opened.qids) == (
+        "unknown_outcome",
+        "CheckRabi",
+        ("Q00",),
+    )
 
 
 def test_other_projects_cannot_see_or_answer(test_client, slack: FakeSlack) -> None:

@@ -5229,6 +5229,61 @@ class Kind6(StrEnum):
     transform = "transform"
 
 
+class PluginInfo(BaseModel):
+    """
+    An installed ``qdash.plugins`` plugin and the names of what it contributes.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    version: Annotated[str, Field(title="Version")]
+    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    """
+    Plugin SDK contract version it was built against
+    """
+    origin: Annotated[str, Field(title="Origin")]
+    """
+    The entry point or registration that provides it
+    """
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    False when config/app/plugins.yaml disables it
+    """
+    backends: Annotated[list[str], Field(title="Backends")]
+    tasks: Annotated[list[str], Field(title="Tasks")]
+    """
+    Backends it adds calibration tasks to
+    """
+    schedulers: Annotated[list[str], Field(title="Schedulers")]
+    hooks: Annotated[list[str], Field(title="Hooks")]
+    before_hooks: Annotated[list[str], Field(title="Before Hooks")]
+    routes: Annotated[list[str], Field(title="Routes")]
+    agent_tools: Annotated[list[str], Field(title="Agent Tools")]
+    exporters: Annotated[list[str], Field(title="Exporters")]
+
+
+class Severity(StrEnum):
+    error = "error"
+    warning = "warning"
+
+
+class PluginIssue(BaseModel):
+    """
+    One problem the plugin diagnostics found; an ``error`` makes the setup unhealthy.
+    """
+
+    severity: Annotated[Severity, Field(title="Severity")]
+    code: Annotated[str, Field(title="Code")]
+    """
+    Stable identifier of the kind of problem
+    """
+    message: Annotated[str, Field(title="Message")]
+    source: Annotated[str, Field(title="Source")] = ""
+    """
+    Where the problem comes from
+    """
+
+
 class Position(BaseModel):
     """
     Position of the qubit on the device.
@@ -10458,6 +10513,23 @@ class ListNotificationsResponse(BaseModel):
     unread_count: Annotated[int, Field(title="Unread Count")]
     skip: Annotated[int, Field(title="Skip")]
     limit: Annotated[int, Field(title="Limit")]
+
+
+class ListPluginsResponse(BaseModel):
+    """
+    The installed plugins and the problems QDash would hit loading them.
+    """
+
+    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    """
+    Plugin SDK contract version this QDash provides
+    """
+    ok: Annotated[bool, Field(title="Ok")]
+    """
+    Whether no issue is an error
+    """
+    plugins: Annotated[list[PluginInfo], Field(title="Plugins")]
+    issues: Annotated[list[PluginIssue], Field(title="Issues")]
 
 
 class ListQubitsResponse(BaseModel):

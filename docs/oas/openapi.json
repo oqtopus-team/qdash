@@ -13709,6 +13709,33 @@
         }
       }
     },
+    "/plugins": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List installed plugins",
+        "description": "Return the plugin SDK contract version, every installed qdash.plugins plugin with what it contributes and whether config/app/plugins.yaml enables it, and the problems QDash would hit loading them.",
+        "operationId": "listPlugins",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPluginsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/flows": {
       "post": {
         "tags": [
@@ -40720,6 +40747,43 @@
         "title": "ListNotificationsResponse",
         "description": "Paginated notifications for the current user."
       },
+      "ListPluginsResponse": {
+        "properties": {
+          "sdk_api_version": {
+            "type": "string",
+            "title": "Sdk Api Version",
+            "description": "Plugin SDK contract version this QDash provides"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "Whether no issue is an error"
+          },
+          "plugins": {
+            "items": {
+              "$ref": "#/components/schemas/PluginInfo"
+            },
+            "type": "array",
+            "title": "Plugins"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/PluginIssue"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sdk_api_version",
+          "ok",
+          "plugins",
+          "issues"
+        ],
+        "title": "ListPluginsResponse",
+        "description": "The installed plugins and the problems QDash would hit loading them."
+      },
       "ListQubitsResponse": {
         "properties": {
           "qubits": {
@@ -45300,6 +45364,148 @@
         ],
         "title": "PipelineStepTypeInfo",
         "description": "One step type an agent may use."
+      },
+      "PluginInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "sdk_api_version": {
+            "type": "string",
+            "title": "Sdk Api Version",
+            "description": "Plugin SDK contract version it was built against"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin",
+            "description": "The entry point or registration that provides it"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "False when config/app/plugins.yaml disables it"
+          },
+          "backends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backends"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tasks",
+            "description": "Backends it adds calibration tasks to"
+          },
+          "schedulers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Schedulers"
+          },
+          "hooks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Hooks"
+          },
+          "before_hooks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Before Hooks"
+          },
+          "routes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "agent_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Agent Tools"
+          },
+          "exporters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Exporters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "sdk_api_version",
+          "origin",
+          "enabled",
+          "backends",
+          "tasks",
+          "schedulers",
+          "hooks",
+          "before_hooks",
+          "routes",
+          "agent_tools",
+          "exporters"
+        ],
+        "title": "PluginInfo",
+        "description": "An installed ``qdash.plugins`` plugin and the names of what it contributes."
+      },
+      "PluginIssue": {
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Severity"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "Stable identifier of the kind of problem"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "Where the problem comes from",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "severity",
+          "code",
+          "message"
+        ],
+        "title": "PluginIssue",
+        "description": "One problem the plugin diagnostics found; an ``error`` makes the setup unhealthy."
       },
       "Position": {
         "properties": {

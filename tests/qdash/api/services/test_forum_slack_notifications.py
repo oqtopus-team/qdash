@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from qdash.api.services.forum import ForumService
+from qdash.common.plugins import emit_event
+from qdash.plugin_sdk import ForumStatusChangedEvent
 
 if TYPE_CHECKING:
     from qdash.api.services.slack_notification_service import SlackNotificationService
@@ -279,12 +281,20 @@ def test_update_post_status_change_defers_slack_via_background_tasks(init_db) ->
         background_tasks=background_tasks,
     )
 
-    # The notification is queued on the response's background tasks, not sent inline.
+    # The plugin event and the Slack notification are queued on the response's background
+    # tasks, not sent inline.
     assert slack.status_calls == []
-    assert len(background_tasks.tasks) == 1
-    task = background_tasks.tasks[0]
-    assert task.func == slack.notify_forum_status_change
-    assert task.kwargs["status"] == "investigating"
+    plugin_task, slack_task = background_tasks.tasks
+    assert plugin_task.func is emit_event
+    assert plugin_task.kwargs["event"] == ForumStatusChangedEvent(
+        project_id="project-1",
+        post_id=root.id,
+        title="T1 drift",
+        status="investigating",
+        username="alice",
+    )
+    assert slack_task.func == slack.notify_forum_status_change
+    assert slack_task.kwargs["status"] == "investigating"
 
 
 def test_update_post_same_status_does_not_notify_slack(init_db) -> None:

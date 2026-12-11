@@ -9,6 +9,7 @@ from qdash_slack.config import (
     WebhookTarget,
     parse_webhook_url,
 )
+from qdash_slack.plugin import SUBSCRIBED_EVENTS
 
 WEBHOOK = "https://hooks.slack.com/services/T000/B000/secret"
 
@@ -55,8 +56,8 @@ def test_a_webhook_or_a_complete_bot_setting_enables_the_plugin(
     [
         ("", DEFAULT_EVENTS),
         ("  ", DEFAULT_EVENTS),
-        ("*", {"task.completed", "task.failed", "parameters.updated", "forum.post.created"}),
-        (" * ", {"task.completed", "task.failed", "parameters.updated", "forum.post.created"}),
+        ("*", set(SUBSCRIBED_EVENTS)),
+        (" * ", set(SUBSCRIBED_EVENTS)),
         ("task.completed", {"task.completed"}),
         ("task.failed, forum.post.created,", {"task.failed", "forum.post.created"}),
     ],
@@ -135,3 +136,27 @@ def test_parse_webhook_url_returns_the_request_target() -> None:
     assert parse_webhook_url("https://hooks.slack.com") == WebhookTarget(
         host="hooks.slack.com", port=None, path="/"
     )
+
+
+def test_plugin_config_overrides_the_environment() -> None:
+    config = SlackPluginConfig.from_plugin_config(
+        {"channel_id": "C42", "events": ["task.failed"], "timeout_seconds": 2},
+        {"QDASH_SLACK_BOT_TOKEN": "xoxb-1", "QDASH_SLACK_CHANNEL_ID": "C01"},
+    )
+
+    assert config.bot_token == "xoxb-1"
+    assert config.channel_id == "C42"
+    assert config.enabled_events == {"task.failed"}
+    assert config.timeout_seconds == 2.0
+    assert config.is_enabled
+
+
+def test_empty_plugin_config_reads_the_environment() -> None:
+    environ = {"QDASH_SLACK_WEBHOOK_URL": WEBHOOK, "QDASH_SLACK_EVENTS": "*"}
+
+    assert SlackPluginConfig.from_plugin_config({}, environ) == SlackPluginConfig.from_env(environ)
+
+
+def test_plugin_config_rejects_unknown_settings() -> None:
+    with pytest.raises(ValueError, match=r"Unknown Slack plugin settings \['channel'\]"):
+        SlackPluginConfig.from_plugin_config({"channel": "C42"}, {})

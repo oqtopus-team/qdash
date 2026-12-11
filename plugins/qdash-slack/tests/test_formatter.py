@@ -8,6 +8,8 @@ import pytest
 from qdash.plugin_sdk import (
     ExecutionStartedEvent,
     ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
     ParametersUpdatedEvent,
     PluginEvent,
     TaskCompletedEvent,
@@ -100,10 +102,37 @@ def test_forum_post_created() -> None:
     assert "*Target*\n12" in texts
 
 
-def test_forum_reply_without_title() -> None:
+def test_forum_post_without_title() -> None:
     payload = format_event_payload(ForumPostCreatedEvent(content="+1"))
 
-    assert _header(payload) == "Forum post: Reply"
+    assert _header(payload) == "Forum post: Forum thread"
+
+
+def test_forum_reply_created() -> None:
+    payload = format_event_payload(
+        ForumReplyCreatedEvent(
+            post_id="r1",
+            thread_id="t1",
+            title="Q12 drifted",
+            content="Recalibrated",
+            author="alice",
+            target="12",
+        )
+    )
+
+    assert payload["text"] == "Forum reply: Q12 drifted: alice replied to Q12 drifted"
+    assert "Recalibrated" in _texts(payload)
+
+
+def test_forum_status_changed() -> None:
+    payload = format_event_payload(
+        ForumStatusChangedEvent(
+            post_id="t1", title="Q12 drifted", status="resolved", username="bob"
+        )
+    )
+
+    assert _header(payload) == "Forum thread resolved: Q12 drifted"
+    assert "*Status*\nresolved" in _texts(payload)
 
 
 def test_user_text_cannot_inject_slack_markup() -> None:

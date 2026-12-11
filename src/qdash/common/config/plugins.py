@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
-from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.loader import ConfigLoader, PluginsConfigError
 
 
 class BackendDefinition(BaseModel):
@@ -29,6 +29,15 @@ class BackendDefinition(BaseModel):
     task_modules: list[str] = Field(default_factory=list)
 
 
+class PluginEntryConfig(BaseModel):
+    """Deployment settings of one ``qdash.plugins`` plugin, keyed by its id."""
+
+    # A disabled plugin's entry point is never loaded, so none of its specs apply.
+    enabled: bool = True
+    # Passed to the plugin's hook and exporter classes, validated into its config_schema.
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
 class PluginsConfig(BaseModel):
     """Complete deployment plugin configuration."""
 
@@ -36,16 +45,18 @@ class PluginsConfig(BaseModel):
     # first configured backend.
     default_backend: str = ""
     backends: dict[str, BackendDefinition] = Field(default_factory=dict)
+    plugins: dict[str, PluginEntryConfig] = Field(default_factory=dict)
 
 
 def describe_validation_error(error: ValidationError) -> str:
-    """Describe each problem by location and message, never by the offending value.
+    """Describe each problem by its location and Pydantic error type, such as ``int_parsing``.
 
-    Values are expanded from environment variables and may hold a webhook URL or token,
-    so Pydantic's own text, which quotes each ``input_value``, is not used.
+    Values are expanded from environment variables and may hold a webhook URL or token.
+    Pydantic's text quotes each ``input_value``, and the message of a custom validator, such
+    as ``value_error``, can quote the value too, so neither is used.
     """
     problems = [
-        f"{'.'.join(str(part) for part in item['loc']) or '<root>'}: {item['msg']} ({item['type']})"
+        f"{'.'.join(str(part) for part in item['loc']) or '<root>'}: {item['type']}"
         for item in error.errors(include_input=False, include_url=False)
     ]
     return "; ".join(problems)
@@ -56,8 +67,8 @@ def load_plugins_config() -> PluginsConfig:
     """Load the deployment plugin configuration from ``config/app/plugins.yaml``.
 
     Raises:
-        ValueError: The file is not a mapping, or a setting is invalid. The message names
-            each invalid setting but none of their values.
+        PluginsConfigError: A setting is invalid. The message names each invalid setting
+            but none of their values.
     """
     data = ConfigLoader.load_plugins()
     try:
@@ -65,7 +76,7 @@ def load_plugins_config() -> PluginsConfig:
     except ValidationError as e:
         msg = f"Invalid plugin configuration: {describe_validation_error(e)}"
         # The cause would quote the values; drop it.
-        raise ValueError(msg) from None
+        raise PluginsConfigError(msg) from None
 
 
 def get_tasks(backend: str) -> list[str]:
@@ -93,6 +104,24 @@ def get_backend_options(backend: str) -> dict[str, Any]:
     if backend_def is None:
         return {}
     return copy.deepcopy(backend_def.options)
+
+
+def is_plugin_enabled(plugin_id: str) -> bool:
+    """Whether ``plugins.yaml`` leaves the plugin ``plugin_id`` enabled; true when omitted."""
+    entry = load_plugins_config().plugins.get(plugin_id)
+    return entry is None or entry.enabled
+
+
+def get_plugin_config(plugin_id: str) -> dict[str, Any]:
+    """Get a copy of the ``config`` mapping ``plugins.yaml`` sets for ``plugin_id``.
+
+    Returns an empty dict for a plugin without an entry. The copy is deep so callers
+    cannot mutate the cached configuration.
+    """
+    entry = load_plugins_config().plugins.get(plugin_id)
+    if entry is None:
+        return {}
+    return copy.deepcopy(entry.config)
 
 
 def get_available_backends() -> list[str]:

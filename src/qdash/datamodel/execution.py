@@ -9,6 +9,7 @@ from qdash.datamodel.field_types import ElapsedTime, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 
 __all__ = [
+    "TERMINAL_EXECUTION_STATUSES",
     "ExecutionModel",
     "ExecutionStatusModel",
 ]
@@ -31,6 +32,12 @@ class ExecutionStatusModel(StrEnum):
     COMPLETED = COMPLETED
     FAILED = FAILED
     CANCELLED = CANCELLED
+
+
+TERMINAL_EXECUTION_STATUSES = frozenset(
+    {ExecutionStatusModel.COMPLETED, ExecutionStatusModel.FAILED, ExecutionStatusModel.CANCELLED}
+)
+"""The statuses of an execution that has ended."""
 
 
 class ExecutionModel(BaseModel):

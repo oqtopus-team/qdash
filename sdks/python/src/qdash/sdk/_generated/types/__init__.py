@@ -342,6 +342,7 @@ from .list_metric_scripts_response import ListMetricScriptsResponse
 from .list_mux_response import ListMuxResponse
 from .list_note_events_response import ListNoteEventsResponse
 from .list_notifications_response import ListNotificationsResponse
+from .list_plugins_response import ListPluginsResponse
 from .list_qubits_response import ListQubitsResponse
 from .list_source_roots_response import ListSourceRootsResponse
 from .list_tag_response import ListTagResponse
@@ -463,6 +464,9 @@ from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
 from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
+from .plugin_info import PluginInfo
+from .plugin_issue import PluginIssue
+from .plugin_issue_severity import PluginIssueSeverity
 from .position import Position
 from .project_list_item import ProjectListItem
 from .project_response import ProjectResponse
@@ -974,6 +978,7 @@ __all__ = [
     "ListMuxResponse",
     "ListNoteEventsResponse",
     "ListNotificationsResponse",
+    "ListPluginsResponse",
     "ListQubitsResponse",
     "ListSourceRootsResponse",
     "ListTagResponse",
@@ -1083,6 +1088,9 @@ __all__ = [
     "PipelineStepTypeInfo",
     "PipelineStepTypeInfoKind",
     "PipelineTargets",
+    "PluginInfo",
+    "PluginIssue",
+    "PluginIssueSeverity",
     "Position",
     "ProjectListItem",
     "ProjectResponse",

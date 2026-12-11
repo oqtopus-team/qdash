@@ -153,10 +153,15 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "version": "0.1.0",
             "sdk_api_version": PLUGIN_SDK_API_VERSION,
             "origin": slack[0]["origin"],
+            "enabled": True,
             "backends": [],
             "tasks": [],
             "schedulers": [],
             "hooks": ["slack-events"],
+            "before_hooks": [],
+            "routes": [],
+            "agent_tools": [],
+            "exporters": [],
         }
     ]
     assert "qdash-slack" in slack[0]["origin"]

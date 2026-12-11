@@ -7,10 +7,15 @@ import dataclasses
 import pytest
 
 from qdash.plugin_sdk import (
+    AgentInterventionEvent,
+    BeforeExecutionEvent,
+    BeforeTaskEvent,
     EventListener,
     ExecutionCompletedEvent,
     ExecutionStartedEvent,
     ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
     ParametersUpdatedEvent,
     PluginEvent,
     TaskCompletedEvent,
@@ -24,6 +29,11 @@ EVENT_TYPES = {
     TaskFailedEvent: "task.failed",
     ParametersUpdatedEvent: "parameters.updated",
     ForumPostCreatedEvent: "forum.post.created",
+    ForumReplyCreatedEvent: "forum.reply.created",
+    ForumStatusChangedEvent: "forum.status.changed",
+    AgentInterventionEvent: "agent.intervention",
+    BeforeExecutionEvent: "execution.before_start",
+    BeforeTaskEvent: "task.before_run",
 }
 
 

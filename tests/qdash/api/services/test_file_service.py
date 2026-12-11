@@ -119,7 +119,9 @@ def test_defaults_to_the_tree_a_custom_backend_manifest_resolves(
     monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
     monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "ignored"))
     register_backend_manifest(
-        BackendManifest(name="my_lab", config_tree=ConfigTreeSpec(root_resolver=lambda: tmp_path))
+        BackendManifest(
+            name="my_lab", capabilities=(ConfigTreeSpec(root_resolver=lambda: tmp_path),)
+        )
     )
     try:
         assert FileService()._base_path == tmp_path

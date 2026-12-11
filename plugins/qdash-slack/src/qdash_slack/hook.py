@@ -114,10 +114,12 @@ def post_to_bot(token: str, channel: str, payload: dict[str, Any], *, timeout: f
 class SlackEventHook:
     """Posts each configured event to Slack.
 
-    QDash builds the hook without arguments, which reads :meth:`SlackPluginConfig.from_env`
-    and posts from a daemon thread started with the first message. Tests pass a ``config``,
-    a ``sender`` to post elsewhere, and ``background=False`` to post in the calling thread,
-    where a failed post raises.
+    QDash builds the hook with the ``config`` that
+    :meth:`SlackPluginConfig.from_plugin_config` reads from ``plugins.yaml`` and the
+    environment, and the hook posts from a daemon thread started with the first message.
+    Without a ``config`` it reads :meth:`SlackPluginConfig.from_env`. Tests pass a ``sender``
+    to post elsewhere and ``background=False`` to post in the calling thread, where a failed
+    post raises. QDash calls :meth:`close` when the process shuts down.
     """
 
     def __init__(

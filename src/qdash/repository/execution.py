@@ -14,9 +14,11 @@ from typing import Any
 
 from pymongo import MongoClient, ReturnDocument
 from pymongo.collection import Collection
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import (
+    TERMINAL_EXECUTION_STATUSES,
     ExecutionModel,
     ExecutionStatusModel,
 )
@@ -118,7 +120,63 @@ class MongoExecutionRepository:
 
         """
         ExecutionHistoryDocument.upsert_document(execution)
-        # Auto-register tags
+        self._register_tags(execution)
+
+    def save_finished(self, execution: ExecutionModel) -> bool:
+        """Save a terminal ``execution`` and report whether this save ended it.
+
+        One conditional update writes the execution only while its stored status is open, so
+        concurrent saves, and the finalizer's own conditional updates, end it once. An absent
+        execution is inserted, and the unique ``(project_id, execution_id)`` index lets only
+        one of several concurrent inserts succeed; the others retry the conditional update.
+        When it had already ended, the execution is saved unconditionally, as :meth:`save`
+        does.
+
+        Parameters
+        ----------
+        execution : ExecutionModel
+            The execution model to save, with a completed, failed, or cancelled status
+
+        Returns
+        -------
+        bool
+            True when the stored execution was absent or still open before this save
+
+        """
+        if self._end_if_open(execution):
+            return True
+        try:
+            ExecutionHistoryDocument.from_execution_model(execution).insert()
+        except DuplicateKeyError:
+            # It exists after all: created by another save since the update, or already ended.
+            if self._end_if_open(execution):
+                return True
+            self.save(execution)
+            return False
+        self._register_tags(execution)
+        return True
+
+    def _end_if_open(self, execution: ExecutionModel) -> bool:
+        """Write ``execution`` over the stored one only while that is open; report whether."""
+        result = (
+            ExecutionHistoryDocument.find(
+                {
+                    "project_id": execution.project_id,
+                    "execution_id": execution.execution_id,
+                    "status": {
+                        "$nin": sorted(status.value for status in TERMINAL_EXECUTION_STATUSES)
+                    },
+                }
+            )
+            .update_many(self._build_update_ops(execution))
+            .run()
+        )
+        if not result.matched_count:
+            return False
+        self._register_tags(execution)
+        return True
+
+    def _register_tags(self, execution: ExecutionModel) -> None:
         if execution.tags and execution.project_id is not None and execution.project_id != "":
             TagDocument.insert_tags(execution.tags, execution.username, execution.project_id)
 

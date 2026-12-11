@@ -21,6 +21,26 @@ class ExecutionRepository(Protocol):
         """
         ...
 
+    def save_finished(self, execution: ExecutionModel) -> bool:
+        """Save ``execution``, whose status is terminal, and report whether this save ended it.
+
+        The check and the write are one atomic step, so of several saves that end the same
+        execution, from this process or another, exactly one returns True. A stored
+        execution that already ended is still overwritten, as :meth:`save` does.
+
+        Parameters
+        ----------
+        execution : ExecutionModel
+            The execution model to save, with a completed, failed, or cancelled status
+
+        Returns
+        -------
+        bool
+            True when the stored execution was absent or still open before this save
+
+        """
+        ...
+
     def find_by_id(self, execution_id: str) -> ExecutionModel | None:
         """Find execution by ID.
 

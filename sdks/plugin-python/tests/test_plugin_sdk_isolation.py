@@ -149,9 +149,11 @@ print(json.dumps({
     "sdk_api_version": sdk.PLUGIN_SDK_API_VERSION,
     "specs": sdk.BackendManifest(
         name="isolated",
-        config_tree=sdk.ConfigTreeSpec(root_resolver=lambda: None),
-        parameter_yaml_sync=sdk.ParameterYamlSyncSpec(),
-        mux_layout=sdk.MuxLayoutSpec(requirement="any layout"),
+        capabilities=(
+            sdk.ConfigTreeSpec(root_resolver=lambda: None),
+            sdk.ParameterYamlSyncSpec(),
+            sdk.MuxLayoutSpec(requirement="any layout"),
+        ),
     ).mux_layout_requirement,
     "loaded": sorted(
         name for name in sys.modules

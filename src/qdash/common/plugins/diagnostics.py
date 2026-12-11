@@ -5,15 +5,17 @@ hook code:
 
 - the plugin contract version this QDash provides;
 - ``config/app/plugins.yaml``: the default backend and the configured backends;
-- every ``qdash.plugins`` plugin, loading each spec on its own so one broken plugin does not
-  hide the others.
+- every ``qdash.plugins`` plugin, disabled ones included and marked, loading each spec on its
+  own so one broken plugin does not hide the others.
 
-It then reports the problems the subsystem registries would raise at run time, such as two
-plugins claiming one backend, and, with ``check_modules=True``, every module path a plugin or
-``plugins.yaml`` names that cannot be found. Module paths are resolved the way the task
-catalog resolves them: only the top-level package goes through
+It then reports the problems the subsystem registries would raise at run time for the enabled
+plugins, such as two plugins claiming one backend, and, with ``check_modules=True``, every
+module path an enabled plugin or ``plugins.yaml`` names that cannot be found. Module paths are
+resolved the way the task catalog resolves them: only the top-level package goes through
 ``importlib.util.find_spec``, and the rest of the dotted name is looked up on the file
-system, so no plugin module is executed.
+system, so no plugin module is executed. Errors are described with
+:func:`~qdash.common.plugins.errors.describe_error`, so a report, which the ``/plugins`` API
+also returns, quotes no value an exception carried.
 
 ``python -m qdash.common.plugins`` prints the report; see ``__main__.py``. This module is
 imported by the API and the worker, so it depends on nothing but the plugin SDK, the plugin
@@ -36,9 +38,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from qdash.common.config.plugins import (
     BackendDefinition,
+    PluginsConfig,
     get_default_backend,
+    is_plugin_enabled,
     load_plugins_config,
 )
+from qdash.common.plugins.errors import describe_error
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
     discover_plugins_with_errors,
@@ -112,17 +117,25 @@ class DiagnosticIssue:
 
 @dataclass(frozen=True)
 class PluginSummary:
-    """A ``qdash.plugins`` plugin that loaded, with the names it contributes."""
+    """A ``qdash.plugins`` plugin that loaded, with the names it contributes.
+
+    ``enabled`` is false when ``plugins.yaml`` disables the plugin, so QDash ignores it.
+    """
 
     id: str
     name: str
     version: str
     sdk_api_version: str
     origin: str
+    enabled: bool = True
     backends: tuple[str, ...] = ()
     tasks: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
     hooks: tuple[str, ...] = ()
+    before_hooks: tuple[str, ...] = ()
+    routes: tuple[str, ...] = ()
+    agent_tools: tuple[str, ...] = ()
+    exporters: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as JSON-serializable data."""
@@ -172,34 +185,51 @@ class _ModuleRef:
 
 def _summarize_config(
     issues: list[DiagnosticIssue],
-) -> tuple[PluginsConfigSummary, Mapping[str, BackendDefinition]]:
-    """Return the ``plugins.yaml`` summary and its backend definitions (empty on failure)."""
+) -> tuple[PluginsConfigSummary, PluginsConfig | None]:
+    """Return the ``plugins.yaml`` summary and the configuration (``None`` on failure)."""
     try:
         config = load_plugins_config()
         default_backend = get_default_backend()
     except Exception as error:
-        message = f"config/app/plugins.yaml cannot be loaded: {error}"
+        problem = describe_error(error)
+        message = f"config/app/plugins.yaml cannot be loaded: {problem}"
         issues.append(DiagnosticIssue("error", "plugins_config_error", message, "plugins.yaml"))
-        no_definitions: dict[str, BackendDefinition] = {}
-        return PluginsConfigSummary(load_error=str(error)), no_definitions
+        return PluginsConfigSummary(load_error=problem), None
     summary = PluginsConfigSummary(
         default_backend=default_backend, configured_backends=tuple(config.backends)
     )
-    return summary, config.backends
+    return summary, config
 
 
-def _summarize_plugin(spec: PluginSpec) -> PluginSummary:
+def _summarize_plugin(spec: PluginSpec, *, enabled: bool) -> PluginSummary:
     return PluginSummary(
         id=spec.id,
         name=spec.name,
         version=spec.version,
         sdk_api_version=spec.sdk_api_version,
         origin=plugin_source(spec.id),
+        enabled=enabled,
         backends=tuple(backend.name for backend in spec.backends),
         tasks=tuple(tasks.backend for tasks in spec.tasks),
         schedulers=tuple(scheduler.name for scheduler in spec.schedulers),
         hooks=tuple(hook.name for hook in spec.hooks),
+        before_hooks=tuple(hook.name for hook in spec.before_hooks),
+        routes=tuple(route.name for route in spec.routes),
+        agent_tools=tuple(tool.name for tool in spec.agent_tools),
+        exporters=tuple(exporter.name for exporter in spec.exporters),
     )
+
+
+def _check_plugin_entries(
+    issues: list[DiagnosticIssue], config: PluginsConfig, known_ids: set[str]
+) -> None:
+    """Warn about each ``plugins.yaml`` plugin entry no installed plugin claims."""
+    for plugin_id in sorted(config.plugins.keys() - known_ids):
+        message = (
+            f"config/app/plugins.yaml configures plugin {plugin_id!r}, but no qdash.plugins "
+            "plugin has that id"
+        )
+        issues.append(DiagnosticIssue("warning", "plugin_config_unknown", message, "plugins.yaml"))
 
 
 def _report_duplicates(
@@ -324,10 +354,19 @@ def _module_refs(
             _ModuleRef(scheduler.target, f"{origin} scheduler {scheduler.name!r}", "reference")
             for scheduler in spec.schedulers
         )
-        refs.extend(
-            _ModuleRef(hook.target, f"{origin} hook {hook.name!r}", "reference")
-            for hook in spec.hooks
-        )
+        if spec.config_schema is not None:
+            refs.append(_ModuleRef(spec.config_schema, f"{origin} config schema", "reference"))
+        for kind, items in (
+            ("hook", spec.hooks),
+            ("before-hook", spec.before_hooks),
+            ("route", spec.routes),
+            ("agent tool", spec.agent_tools),
+            ("exporter", spec.exporters),
+        ):
+            refs.extend(
+                _ModuleRef(item.target, f"{origin} {kind} {item.name!r}", "reference")
+                for item in items
+            )
     for name, definition in definitions.items():
         source = f"plugins.yaml backend {name!r}"
         if definition.adapter is not None:
@@ -506,7 +545,7 @@ def _check_modules(issues: list[DiagnosticIssue], refs: list[_ModuleRef]) -> Non
         except Exception as error:
             message = (
                 f"Module {module!r} named by {ref.source} cannot be checked: "
-                f"{type(error).__name__}: {error}"
+                f"{describe_error(error)}"
             )
             issues.append(DiagnosticIssue("error", "module_check_error", message, ref.source))
             continue
@@ -518,18 +557,27 @@ def _check_modules(issues: list[DiagnosticIssue], refs: list[_ModuleRef]) -> Non
 def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnosticsReport:
     """Collect the plugin setup and every problem in it; never raises ``Exception``."""
     issues: list[DiagnosticIssue] = []
-    config, definitions = _summarize_config(issues)
+    config, plugins_config = _summarize_config(issues)
+    definitions: dict[str, BackendDefinition] = (
+        plugins_config.backends if plugins_config is not None else {}
+    )
     try:
-        specs, load_errors = discover_plugins_with_errors()
+        all_specs, load_errors = discover_plugins_with_errors(include_disabled=True)
     except Exception as error:
-        specs, load_errors = (), ()
-        message = f"qdash.plugins plugins cannot be listed: {error}"
+        all_specs, load_errors = (), ()
+        message = f"qdash.plugins plugins cannot be listed: {describe_error(error)}"
         issues.append(
             DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
         )
     for failure in load_errors:
-        message = f"Plugin {failure.plugin_id!r} cannot be loaded: {failure.error}"
+        message = f"Plugin {failure.plugin_id!r} cannot be loaded: {describe_error(failure.error)}"
         issues.append(DiagnosticIssue("error", "plugin_load_error", message, failure.origin))
+    # Without plugins.yaml every plugin counts as enabled, as the registry would treat it.
+    enabled = {spec.id: plugins_config is None or is_plugin_enabled(spec.id) for spec in all_specs}
+    specs = tuple(spec for spec in all_specs if enabled[spec.id])
+    if plugins_config is not None:
+        known_ids = {spec.id for spec in all_specs} | {f.plugin_id for f in load_errors}
+        _check_plugin_entries(issues, plugins_config, known_ids)
     _check_consistency(issues, config, definitions, specs)
     _check_manifest_versions(issues, specs)
     if check_modules:
@@ -537,7 +585,7 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
     return PluginDiagnosticsReport(
         sdk_api_version=PLUGIN_SDK_API_VERSION,
         config=config,
-        plugins=tuple(_summarize_plugin(spec) for spec in specs),
+        plugins=tuple(_summarize_plugin(spec, enabled=enabled[spec.id]) for spec in all_specs),
         issues=tuple(issues),
     )
 
@@ -560,14 +608,20 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
     if not report.plugins and not failures:
         lines.append("  (none)")
     for plugin in report.plugins:
+        state = "" if plugin.enabled else " [disabled]"
         lines.append(
-            f"  {plugin.id} {plugin.version} ({plugin.name}), SDK API {plugin.sdk_api_version}"
+            f"  {plugin.id} {plugin.version} ({plugin.name}), SDK API "
+            f"{plugin.sdk_api_version}{state}"
         )
         lines.append(f"    origin: {plugin.origin}")
         lines.append(f"    backends: {_names(plugin.backends)}")
         lines.append(f"    tasks for: {_names(plugin.tasks)}")
         lines.append(f"    schedulers: {_names(plugin.schedulers)}")
         lines.append(f"    hooks: {_names(plugin.hooks)}")
+        lines.append(f"    before-hooks: {_names(plugin.before_hooks)}")
+        lines.append(f"    routes: {_names(plugin.routes)}")
+        lines.append(f"    agent tools: {_names(plugin.agent_tools)}")
+        lines.append(f"    exporters: {_names(plugin.exporters)}")
     for failure in failures:
         lines.append(f"  cannot be loaded: {failure.message}")
         lines.append(f"    origin: {failure.source}")

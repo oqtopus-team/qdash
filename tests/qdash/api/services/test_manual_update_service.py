@@ -397,8 +397,10 @@ def lab_backend(tmp_path, init_db, monkeypatch):
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
-            config_tree=ConfigTreeSpec(root_resolver=lambda: tree),
-            parameter_yaml_sync=ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
+            capabilities=(
+                ConfigTreeSpec(root_resolver=lambda: tree),
+                ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
+            ),
         )
     )
     ChipDocument(

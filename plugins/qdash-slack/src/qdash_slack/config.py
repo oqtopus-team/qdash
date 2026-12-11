@@ -1,8 +1,10 @@
-"""Settings of the Slack plugin, read from the environment.
+"""Settings of the Slack plugin, read from ``plugins.yaml`` and the environment.
 
 The plugin posts through an incoming webhook when ``QDASH_SLACK_WEBHOOK_URL`` is set, and
 otherwise through the Slack Web API when both ``QDASH_SLACK_BOT_TOKEN`` and
-``QDASH_SLACK_CHANNEL_ID`` are set. With neither, the plugin does nothing.
+``QDASH_SLACK_CHANNEL_ID`` are set. With neither, the plugin does nothing. Each setting can
+also be given under ``plugins: {slack: {config: ...}}`` in ``plugins.yaml``
+(:meth:`SlackPluginConfig.from_plugin_config`), which takes precedence over the environment.
 """
 
 from __future__ import annotations
@@ -36,11 +38,17 @@ TIMEOUT_ENV: Final = "QDASH_SLACK_TIMEOUT_SECONDS"
 ALL_EVENTS: Final = "*"
 """A ``QDASH_SLACK_EVENTS`` value that posts every event the plugin subscribes to."""
 
-DEFAULT_EVENTS: Final = frozenset({"task.failed", "parameters.updated", "forum.post.created"})
+DEFAULT_EVENTS: Final = frozenset(
+    {"task.failed", "parameters.updated", "forum.post.created", "forum.reply.created"}
+)
 """Events posted when ``QDASH_SLACK_EVENTS`` is unset or blank: every task completion would
 flood a channel, so successful tasks are left out."""
 
 DEFAULT_TIMEOUT_SECONDS: Final = 5.0
+
+_PLUGIN_CONFIG_KEYS: Final = frozenset(
+    {"webhook_url", "bot_token", "channel_id", "events", "timeout_seconds"}
+)
 
 
 @dataclass(frozen=True)
@@ -161,6 +169,40 @@ class SlackPluginConfig:
             channel_id=env.get(CHANNEL_ID_ENV, "").strip(),
             enabled_events=_parse_events(env.get(EVENTS_ENV)),
             timeout_seconds=_parse_timeout(env.get(TIMEOUT_ENV)),
+        )
+
+    @classmethod
+    def from_plugin_config(
+        cls, config: Mapping[str, object], environ: Mapping[str, str] | None = None
+    ) -> SlackPluginConfig:
+        """Read ``plugins.yaml`` settings, falling back to the environment for each missing one.
+
+        ``config`` may set ``webhook_url``, ``bot_token``, ``channel_id``, ``events`` (a list
+        or a comma-separated string, as in ``QDASH_SLACK_EVENTS``), and ``timeout_seconds``.
+
+        Raises:
+            ValueError: A setting is malformed or unknown; see the class docstring.
+        """
+        unknown = sorted(set(config) - _PLUGIN_CONFIG_KEYS)
+        if unknown:
+            msg = f"Unknown Slack plugin settings {unknown}; use {sorted(_PLUGIN_CONFIG_KEYS)}"
+            raise ValueError(msg)
+        env = os.environ if environ is None else environ
+
+        def setting(key: str, env_name: str) -> str | None:
+            value = config.get(key)
+            if value is None:
+                return env.get(env_name)
+            if isinstance(value, (list, tuple)):
+                return ",".join(str(item) for item in value)
+            return str(value)
+
+        return cls(
+            webhook_url=(setting("webhook_url", WEBHOOK_URL_ENV) or "").strip(),
+            bot_token=(setting("bot_token", BOT_AUTH_ENV) or "").strip(),
+            channel_id=(setting("channel_id", CHANNEL_ID_ENV) or "").strip(),
+            enabled_events=_parse_events(setting("events", EVENTS_ENV)),
+            timeout_seconds=_parse_timeout(setting("timeout_seconds", TIMEOUT_ENV)),
         )
 
     @property

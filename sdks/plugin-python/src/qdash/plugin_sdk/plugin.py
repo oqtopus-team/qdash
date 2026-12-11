@@ -4,9 +4,11 @@ A plugin publishes a :class:`PluginSpec` through a ``qdash.plugins`` entry point
 its ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The spec lists what the plugin
 adds to QDash, each as its own spec: backends with their adapters, manifests and task modules
 (:class:`BackendSpec`), task modules for other backends (:class:`TaskSpec`), scheduler plugins
-(:class:`SchedulerSpec`), and hooks (:class:`HookSpec`). Adapters, schedulers and hooks are ``"<module>:<attribute>"`` strings that
-QDash imports only when it uses them, so loading a spec imports nothing but the module that
-defines it.
+(:class:`SchedulerSpec`), after-hooks (:class:`HookSpec`), before-hooks
+(:class:`BeforeHookSpec`), API routes (:class:`ApiRouteSpec`), agent tools
+(:class:`AgentToolSpec`), and event exporters (:class:`ExporterSpec`). Their targets are
+``"<module>:<attribute>"`` strings that QDash imports only when it uses them, so loading a
+spec imports nothing but the module that defines it.
 
 Every value is checked when it is constructed, so a malformed spec fails where the plugin
 defines it rather than when QDash first uses one of its specs.
@@ -23,7 +25,11 @@ from qdash.plugin_sdk.compatibility import parse_semver
 from qdash.plugin_sdk.manifest import BackendManifest
 
 __all__ = [
+    "AgentToolSpec",
+    "ApiRouteSpec",
     "BackendSpec",
+    "BeforeHookSpec",
+    "ExporterSpec",
     "HookSpec",
     "PluginSpec",
     "SchedulerSpec",
@@ -32,6 +38,7 @@ __all__ = [
 
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 _SLUG_PATTERN: Final = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
+_ROUTE_PREFIX_PATTERN: Final = re.compile(r"^(?:/[A-Za-z0-9._~-]+)+$")
 
 
 def _is_dotted_identifier(path: str) -> bool:
@@ -55,6 +62,17 @@ def _check_reference(owner: str, value: object) -> None:
         "such as 'my_lab.backend:MyBackend'"
     )
     raise ValueError(msg)
+
+
+def _check_events(owner: str, events: object) -> None:
+    """Reject ``events`` unless it is a tuple of non-empty event names."""
+    if not isinstance(events, tuple):
+        msg = f"{owner} events must be a tuple of event names"
+        raise TypeError(msg)
+    for event in events:
+        if not isinstance(event, str) or not event.strip():
+            msg = f"{owner} event {event!r} must be a non-empty string"
+            raise ValueError(msg)
 
 
 def _check_unique(plugin_id: str, kind: str, names: list[str]) -> None:
@@ -190,11 +208,13 @@ class TaskSpec:
 
 @dataclass(frozen=True)
 class HookSpec:
-    """A hook a plugin adds.
+    """An after-hook a plugin adds.
 
     Attributes:
         name: Hook name, unique within the plugin, such as ``"notify-slack"``.
-        target: ``"<module>:<attribute>"`` of the hook callable or listener object.
+        target: ``"<module>:<attribute>"`` of the hook callable, listener object, or listener
+            class. A class is built once; when its constructor takes a ``config``
+            parameter, it receives the plugin's ``plugins.yaml`` configuration.
         events: Names of the events the hook receives; empty receives every event.
     """
 
@@ -207,16 +227,134 @@ class HookSpec:
 
         Raises:
             ValueError: A value is malformed.
+            TypeError: ``events`` is not a tuple.
         """
         _check_pattern("hook name", self.name, _SLUG_PATTERN, "notify-slack")
         _check_reference(f"Hook {self.name!r} target", self.target)
-        if not isinstance(self.events, tuple):
-            msg = f"Hook {self.name!r} events must be a tuple of event names"
+        _check_events(f"Hook {self.name!r}", self.events)
+
+
+@dataclass(frozen=True)
+class BeforeHookSpec:
+    """A before-hook a plugin adds; it may stop an execution or task before it starts.
+
+    Attributes:
+        name: Hook name, unique among the plugin's before-hooks, such as ``"gate-runs"``.
+        target: ``"<module>:<attribute>"`` of a callable taking a ``BeforeEvent`` and
+            returning an ``InterceptDecision`` or ``None``, of an object with an
+            ``on_before(event)`` method, or of a class building one (see ``HookSpec``).
+        events: Names of the before-events the hook receives, such as
+            ``"execution.before_start"``; empty receives every before-event.
+    """
+
+    name: str
+    target: str
+    events: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name, target, or event list.
+
+        Raises:
+            ValueError: A value is malformed.
+            TypeError: ``events`` is not a tuple.
+        """
+        _check_pattern("before-hook name", self.name, _SLUG_PATTERN, "gate-runs")
+        _check_reference(f"Before-hook {self.name!r} target", self.target)
+        _check_events(f"Before-hook {self.name!r}", self.events)
+
+
+@dataclass(frozen=True)
+class ApiRouteSpec:
+    """API routes a plugin adds, mounted under ``/api/plugins/<plugin id><prefix>``.
+
+    The routes require an authenticated user and are left out of the OpenAPI document, so
+    the generated clients do not depend on the installed plugins.
+
+    Attributes:
+        name: Route group name, unique within the plugin, such as ``"reports"``.
+        target: ``"<module>:<attribute>"`` of a FastAPI ``APIRouter`` or a callable that
+            returns one without arguments.
+        prefix: Path under the plugin's mount point, such as ``"/reports"``; empty mounts
+            the router at the plugin's mount point.
+    """
+
+    name: str
+    target: str
+    prefix: str = ""
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name, target, or prefix.
+
+        Raises:
+            ValueError: A value is malformed.
+        """
+        _check_pattern("route name", self.name, _SLUG_PATTERN, "reports")
+        _check_reference(f"Route {self.name!r} target", self.target)
+        if not isinstance(self.prefix, str) or (
+            self.prefix and _ROUTE_PREFIX_PATTERN.fullmatch(self.prefix) is None
+        ):
+            msg = (
+                f"Route {self.name!r} prefix {self.prefix!r} must be empty or a path such as "
+                "'/reports', without a trailing slash"
+            )
+            raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class AgentToolSpec:
+    """A tool a plugin offers to the QDash agent.
+
+    Attributes:
+        name: Tool name, unique within the plugin, such as ``"lookup-fridge"``.
+        target: ``"<module>:<attribute>"`` of the tool implementation.
+        description: Sentence telling the agent what the tool does.
+    """
+
+    name: str
+    target: str
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name, target, or description.
+
+        Raises:
+            ValueError: The name or target is malformed.
+            TypeError: ``description`` is not a string.
+        """
+        _check_pattern("agent tool name", self.name, _SLUG_PATTERN, "lookup-fridge")
+        _check_reference(f"Agent tool {self.name!r} target", self.target)
+        if not isinstance(self.description, str):
+            msg = f"Agent tool {self.name!r} description must be a string"
             raise TypeError(msg)
-        for event in self.events:
-            if not isinstance(event, str) or not event.strip():
-                msg = f"Hook {self.name!r} event {event!r} must be a non-empty string"
-                raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class ExporterSpec:
+    """An exporter that ships lifecycle events to an external system.
+
+    QDash delivers events to an exporter after the plugins' hooks, with the same fail-open
+    rules and target forms as a ``HookSpec``.
+
+    Attributes:
+        name: Exporter name, unique within the plugin, such as ``"otel"``.
+        target: ``"<module>:<attribute>"`` of the exporter callable, listener, or class.
+        events: Names of the events the exporter receives; empty receives every event.
+    """
+
+    name: str
+    target: str
+    events: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name, target, or event list.
+
+        Raises:
+            ValueError: A value is malformed.
+            TypeError: ``events`` is not a tuple.
+        """
+        _check_pattern("exporter name", self.name, _SLUG_PATTERN, "otel")
+        _check_reference(f"Exporter {self.name!r} target", self.target)
+        _check_events(f"Exporter {self.name!r}", self.events)
 
 
 @dataclass(frozen=True)
@@ -225,7 +363,8 @@ class PluginSpec:
 
     Attributes:
         id: Plugin identifier, equal to the name of its ``qdash.plugins`` entry point, such as
-            ``"my-lab"``.
+            ``"my-lab"``. ``plugins.yaml`` enables, disables, and configures the plugin under
+            ``plugins: {<id>: ...}``.
         name: Human-readable plugin name.
         version: The plugin's own release version.
         sdk_api_version: The ``qdash-plugin-sdk`` contract version the plugin was built
@@ -237,7 +376,15 @@ class PluginSpec:
         tasks: Task modules the plugin adds to backends it does not contribute itself; at
             most one entry per backend.
         schedulers: Scheduler plugins the plugin adds; names must be unique.
-        hooks: Hooks the plugin adds; names must be unique.
+        hooks: After-hooks the plugin adds; names must be unique.
+        before_hooks: Before-hooks the plugin adds; names must be unique.
+        routes: API route groups the plugin adds; names must be unique.
+        agent_tools: Agent tools the plugin adds; names must be unique.
+        exporters: Event exporters the plugin adds; names must be unique.
+        config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
+            ``config`` mapping is validated into before a hook or exporter class receives it:
+            a Pydantic model, a dataclass, or a callable taking the mapping. ``None`` passes
+            the mapping as a ``dict``.
     """
 
     id: str
@@ -249,6 +396,11 @@ class PluginSpec:
     tasks: tuple[TaskSpec, ...] = ()
     schedulers: tuple[SchedulerSpec, ...] = ()
     hooks: tuple[HookSpec, ...] = ()
+    before_hooks: tuple[BeforeHookSpec, ...] = ()
+    routes: tuple[ApiRouteSpec, ...] = ()
+    agent_tools: tuple[AgentToolSpec, ...] = ()
+    exporters: tuple[ExporterSpec, ...] = ()
+    config_schema: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed metadata and duplicate or mistyped specs.
@@ -267,11 +419,17 @@ class PluginSpec:
             msg = f"Plugin {self.id!r} description must be a string"
             raise TypeError(msg)
         parse_semver(self.sdk_api_version)
+        if self.config_schema is not None:
+            _check_reference(f"Plugin {self.id!r} config schema", self.config_schema)
         spec_lists: tuple[tuple[str, tuple[object, ...], type], ...] = (
             ("backend", self.backends, BackendSpec),
             ("task", self.tasks, TaskSpec),
             ("scheduler plugin", self.schedulers, SchedulerSpec),
             ("hook", self.hooks, HookSpec),
+            ("before-hook", self.before_hooks, BeforeHookSpec),
+            ("route", self.routes, ApiRouteSpec),
+            ("agent tool", self.agent_tools, AgentToolSpec),
+            ("exporter", self.exporters, ExporterSpec),
         )
         for kind, items, item_type in spec_lists:
             if not isinstance(items, tuple) or not all(isinstance(i, item_type) for i in items):
@@ -291,3 +449,7 @@ class PluginSpec:
             self.id, "scheduler plugin", [scheduler.name for scheduler in self.schedulers]
         )
         _check_unique(self.id, "hook", [hook.name for hook in self.hooks])
+        _check_unique(self.id, "before-hook", [hook.name for hook in self.before_hooks])
+        _check_unique(self.id, "route", [route.name for route in self.routes])
+        _check_unique(self.id, "agent tool", [tool.name for tool in self.agent_tools])
+        _check_unique(self.id, "exporter", [exporter.name for exporter in self.exporters])

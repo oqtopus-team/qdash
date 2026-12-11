@@ -53,6 +53,10 @@ from qdash.api.services.agent_intervention.plan import (
     intervention_request_hash,
     plan_binding,
 )
+from qdash.api.services.agent_intervention.plugin_events import (
+    OPENED_ACTION,
+    emit_intervention_event,
+)
 from qdash.api.services.agent_intervention.records import (
     interventions,
     push_event,
@@ -261,9 +265,9 @@ class AgentInterventionService:
             )
             if paused:
                 session = self._load_session(project_id, session_id)
-                return intervention_response(
-                    reload_intervention(doc.intervention_id, self._interventions), session
-                )
+                opened = reload_intervention(doc.intervention_id, self._interventions)
+                emit_intervention_event(opened, action=OPENED_ACTION, actor=username)
+                return intervention_response(opened, session)
             # Another update won; a concurrent request with the same key may have paused it.
             session = self._load_session(project_id, session_id)
             existing = self._find_by_key(project_id, session_id, body.idempotency_key)
@@ -292,6 +296,7 @@ class AgentInterventionService:
         if stored is not doc:
             # A concurrent request with the same key recorded it first.
             return self._replay(stored, session, request_hash)
+        emit_intervention_event(doc, action=OPENED_ACTION, actor=username)
         return intervention_response(doc, session)
 
     def build_request_human(
@@ -487,9 +492,9 @@ class AgentInterventionService:
             repository=self._interventions,
         )
         session = self._load_session(project_id, session_id)
-        return intervention_response(
-            reload_intervention(intervention_id, self._interventions), session
-        )
+        answered = reload_intervention(intervention_id, self._interventions)
+        emit_intervention_event(answered, action=body.decision.value, actor=username)
+        return intervention_response(answered, session)
 
     # Resume
 

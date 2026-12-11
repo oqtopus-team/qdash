@@ -12,6 +12,8 @@ from typing import Any, Final
 
 from qdash.plugin_sdk import (
     ForumPostCreatedEvent,
+    ForumReplyCreatedEvent,
+    ForumStatusChangedEvent,
     ParametersUpdatedEvent,
     PluginEvent,
     TaskCompletedEvent,
@@ -127,7 +129,7 @@ def _parameters_updated(event: ParametersUpdatedEvent) -> dict[str, Any]:
 
 
 def _forum_post_created(event: ForumPostCreatedEvent) -> dict[str, Any]:
-    title = event.title or "Reply"
+    title = event.title or "Forum thread"
     return _message(
         f"Forum post: {title}",
         f"{event.author} posted {title}" if event.author else title,
@@ -138,6 +140,30 @@ def _forum_post_created(event: ForumPostCreatedEvent) -> dict[str, Any]:
             *_scope(event),
         ],
         event.content,
+    )
+
+
+def _forum_reply_created(event: ForumReplyCreatedEvent) -> dict[str, Any]:
+    title = event.title or "Forum thread"
+    return _message(
+        f"Forum reply: {title}",
+        f"{event.author} replied to {title}" if event.author else title,
+        [
+            ("Author", event.author),
+            ("Category", event.category),
+            ("Target", event.target or ""),
+            *_scope(event),
+        ],
+        event.content,
+    )
+
+
+def _forum_status_changed(event: ForumStatusChangedEvent) -> dict[str, Any]:
+    title = event.title or "Forum thread"
+    return _message(
+        f"Forum thread {event.status}: {title}",
+        f"{event.username} marked {title} {event.status}" if event.username else title,
+        [("Status", event.status), ("User", event.username), *_scope(event)],
     )
 
 
@@ -164,4 +190,8 @@ def format_event_payload(event: PluginEvent) -> dict[str, Any]:
         return _parameters_updated(event)
     if isinstance(event, ForumPostCreatedEvent):
         return _forum_post_created(event)
+    if isinstance(event, ForumReplyCreatedEvent):
+        return _forum_reply_created(event)
+    if isinstance(event, ForumStatusChangedEvent):
+        return _forum_status_changed(event)
     return _generic(event)

@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
     ConfigTreeSpec,
     PluginCompatibilityError,
     PluginSpec,
+    SessionReadoutSpec,
     parse_semver,
 )
 from qdash_qubex.manifest import MANIFEST as QUBEX
@@ -123,7 +124,7 @@ def test_tree_backends_lock_against_the_same_wiring_as_the_workflow(backend: str
     )
 
 
-_LAB = BackendManifest(name="my_lab", label="My Lab", session_readout_duration=True)
+_LAB = BackendManifest(name="my_lab", label="My Lab", capabilities=(SessionReadoutSpec(),))
 
 
 @pytest.fixture(autouse=True)
@@ -193,7 +194,7 @@ def test_registration_rejects_other_objects() -> None:
 
 def test_clearing_the_cache_drops_registrations(monkeypatch: pytest.MonkeyPatch) -> None:
     _publish(monkeypatch, _LAB)
-    register_backend_manifest(BackendManifest(name="my_lab", config_tree=ConfigTreeSpec()))
+    register_backend_manifest(BackendManifest(name="my_lab", capabilities=(ConfigTreeSpec(),)))
 
     clear_backend_manifest_cache()
 
@@ -204,9 +205,11 @@ def test_custom_resolvers_locate_a_plugin_config_tree(tmp_path: Path) -> None:
     register_backend_manifest(
         BackendManifest(
             name="my_lab",
-            config_tree=ConfigTreeSpec(
-                root_resolver=lambda: tmp_path,
-                wiring_path_resolver=lambda chip_id: tmp_path / chip_id / "wiring.yaml",
+            capabilities=(
+                ConfigTreeSpec(
+                    root_resolver=lambda: tmp_path,
+                    wiring_path_resolver=lambda chip_id: tmp_path / chip_id / "wiring.yaml",
+                ),
             ),
         )
     )

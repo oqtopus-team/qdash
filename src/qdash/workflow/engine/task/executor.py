@@ -16,9 +16,10 @@ import traceback
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.plugins import emit_event
+from qdash.common.plugins import emit_event, require_allowed
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.plugin_sdk import (
+    BeforeTaskEvent,
     PostProcessResult,
     PreProcessResult,
     RunResult,
@@ -191,6 +192,7 @@ class TaskExecutor:
 
         try:
             self._start_task(task_name, task_type, qid)
+            self._require_task_allowed(task_name, qid)
             self._require_mux_mapping(task, execution_record)
 
             execution_record, initial_run_parameters = self._prepare_inputs(
@@ -266,6 +268,9 @@ class TaskExecutor:
             for qid in qids:
                 self._start_task(task_name, task_type, qid)
                 started_qids.append(qid)
+            # A plugin before-hook that stops one qid stops the whole batch.
+            for qid in qids:
+                self._require_task_allowed(task_name, qid)
 
             # Reject the whole batch before any hardware work so every qid is
             # recorded as failed once and nothing is saved.
@@ -460,6 +465,32 @@ class TaskExecutor:
         self.state_manager.ensure_task_exists(task_name, task_type, qid)
         self.state_manager.start_task(task_name, task_type, qid)
 
+    def _require_task_allowed(self, task_name: str, qid: str) -> None:
+        """Ask the plugin before-hooks whether the task may run for ``qid``.
+
+        Fail-open like the before-hooks themselves: a run whose backend or record cannot
+        describe itself logs a warning and runs the task without asking.
+
+        Raises:
+            PluginInterceptionError: A before-hook stopped the task; the caller records it
+                as the task's failure.
+        """
+        try:
+            project_id, chip_id, backend = self._event_scope()
+        except Exception as e:
+            logger.warning("Cannot describe task %s for plugin before-hooks: %s", task_name, e)
+            return
+        require_allowed(
+            BeforeTaskEvent(
+                project_id=project_id,
+                chip_id=chip_id,
+                execution_id=self.execution_id,
+                task_name=task_name,
+                qid=qid,
+                backend=backend,
+            )
+        )
+
     def _require_mux_mapping(
         self, task: TaskProtocol, execution_record: "ExecutionRecord | None"
     ) -> None:
@@ -596,6 +627,14 @@ class TaskExecutor:
         self._event_backend = backend
         self._event_record = execution_record
 
+    def _event_scope(self) -> tuple[str | None, str | None, str]:
+        """Return the project, chip, and backend of the run in progress, for plugin events."""
+        record = self._event_record
+        chip_id = record.chip_id if record is not None else None
+        project_id = record.state_manager.project_id if record is not None else None
+        backend = self._event_backend.name if self._event_backend is not None else ""
+        return project_id, chip_id, backend
+
     def _emit_task_event(self, result: TaskExecutionResult, *, error: str | None) -> None:
         """Emit ``task.completed``, or ``task.failed`` with ``error``, to plugin hooks.
 
@@ -603,10 +642,7 @@ class TaskExecutor:
         logs a warning and emits nothing, and the task's outcome is unchanged.
         """
         try:
-            record = self._event_record
-            chip_id = record.chip_id if record is not None else None
-            project_id = record.state_manager.project_id if record is not None else None
-            backend = self._event_backend.name if self._event_backend is not None else ""
+            project_id, chip_id, backend = self._event_scope()
         except Exception as e:
             logger.warning("Cannot describe task %s for plugin hooks: %s", result.task_name, e)
             return

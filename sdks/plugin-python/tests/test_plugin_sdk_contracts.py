@@ -15,6 +15,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BaseBackend,
     BaseTask,
+    ChipScaffoldSpec,
     ConfigPreset,
     ConfigTreeSpec,
     InputParameterSpec,
@@ -336,7 +337,9 @@ def test_config_preset_carries_its_value_generators() -> None:
         workflow_template_id="lab_bring_up",
         param_value_generators=(("readout_amplitude.yaml", lambda qubit: 0.1 * qubit),),
     )
-    manifest = BackendManifest(name="lab", config_tree=ConfigTreeSpec(presets=(preset,)))
+    manifest = BackendManifest(
+        name="lab", capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(preset,)))
+    )
 
     assert manifest.config_presets == (preset,)
     assert [(name, value(2)) for name, value in preset.param_value_generators] == [
@@ -354,14 +357,20 @@ def test_config_preset_carries_its_value_generators() -> None:
     )
     assert without_values.param_value_generators == ()
     with pytest.raises(ValueError, match="may publish only its own presets"):
-        BackendManifest(name="other_lab", config_tree=ConfigTreeSpec(presets=(without_values,)))
+        BackendManifest(
+            name="other_lab",
+            capabilities=(ConfigTreeSpec(), ChipScaffoldSpec(presets=(without_values,))),
+        )
 
 
 @pytest.mark.parametrize(
     "manifest",
     [
         BackendManifest(name="plain"),
-        BackendManifest(name="sync_without_hooks", parameter_yaml_sync=ParameterYamlSyncSpec()),
+        BackendManifest(
+            name="sync_without_hooks",
+            capabilities=(ConfigTreeSpec(), ParameterYamlSyncSpec()),
+        ),
     ],
 )
 def test_manifest_without_yaml_sync_maps_no_files_and_writes_nothing(
@@ -376,7 +385,7 @@ def test_manifest_without_yaml_sync_maps_no_files_and_writes_nothing(
 
 def test_manifest_with_yaml_sync_delegates_to_its_hooks() -> None:
     calls: list[tuple[object, ...]] = []
-    manifest = BackendManifest(name="lab", parameter_yaml_sync=_yaml_sync(calls))
+    manifest = BackendManifest(name="lab", capabilities=(ConfigTreeSpec(), _yaml_sync(calls)))
     parameters = {"readout_frequency": {"value": 10.0}}
 
     names = manifest.resolve_parameter_yaml_file_names(parameters)

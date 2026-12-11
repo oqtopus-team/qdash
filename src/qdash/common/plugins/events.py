@@ -1,52 +1,86 @@
-"""Deliver lifecycle events to plugin hooks, fail-open.
+"""Deliver lifecycle events to plugin hooks, fail-open, and ask before-hooks for decisions.
 
 QDash emits a :class:`~qdash.plugin_sdk.PluginEvent` after the action it describes has
-happened. The bus delivers it to two kinds of hook, in this order:
+happened. :meth:`EventBus.emit` delivers it, in this order, to:
 
-1. The ``HookSpec`` entries of ``qdash.plugins`` plugins, sorted by plugin id and
-   hook name. A hook's ``"<module>:<attribute>"`` target is imported the first time an event
-   it subscribes to is emitted, so a hook that never matches is never imported. A target that
-   is a class is instantiated without arguments, once even when events are emitted from
-   several threads. Loaded targets are cached per plugin, hook, and target until
-   :meth:`EventBus.clear`.
-2. Hooks registered in-process with :meth:`EventBus.register_hook`, in registration order.
+1. The ``HookSpec`` entries of the enabled ``qdash.plugins`` plugins, sorted by plugin id and
+   hook name.
+2. Their ``ExporterSpec`` entries, in the same order.
+3. Hooks registered in-process with :meth:`EventBus.register_hook`, in registration order.
 
-A hook subscribes to the event types in its ``events`` filter; an empty filter or ``"*"``
-subscribes to every event. A target is either a callable taking the event or an object with
-an ``on_event(event)`` method.
+Before QDash starts an execution or a task it asks :meth:`EventBus.run_before_hooks` with a
+:class:`~qdash.plugin_sdk.BeforeEvent`. The plugins' ``BeforeHookSpec`` entries run first,
+sorted the same way, then hooks registered with :meth:`EventBus.register_before_hook`. The
+first decision with ``allow=False`` stops the action and the remaining hooks are skipped; the
+``overrides`` of the hooks that allowed it are merged, later hooks winning on a shared key.
 
-Delivery is fail-open: an exception from loading a plugin, importing a target, or calling a
-hook is logged and recorded in the returned :class:`EventDispatchReport`, and the remaining
-hooks still run. A plugin whose entry point fails to load is recorded as a hook named
-``<plugin ID>``; the hooks of every other plugin still run. :meth:`EventBus.emit` never raises ``Exception``, so emitting an
-event cannot fail the calibration task or API request that emits it. Hooks run synchronously
-in the emitting thread; a slow hook should hand its work off.
+A plugin target is imported the first time an event it subscribes to arrives, so a target that
+never matches is never imported. A target that is a class is built once, even when events
+arrive from several threads, and receives the plugin's ``plugins.yaml`` config when its
+constructor takes ``config`` (see :mod:`qdash.common.plugins.targets`). Built targets are
+cached until :meth:`EventBus.clear` or :meth:`EventBus.close`. :meth:`EventBus.close` also
+calls ``close`` on every cached target that defines one, and a target whose build was still in
+progress is closed once the event it was built for has been delivered; :func:`shutdown_event_bus`
+does it for the process-wide bus and runs at interpreter exit and when the API shuts down.
+
+A hook or exporter subscribes to the event types in its ``events`` filter; an empty filter or
+``"*"`` subscribes to every event. Its target is a callable taking the event or an object with
+an ``on_event(event)`` method. A before-hook's target is a callable or an object with an
+``on_before(event)`` method that returns an ``InterceptDecision`` or ``None``.
+
+Everything is fail-open: an exception from loading a plugin, importing or building a target,
+or calling it is logged, :meth:`EventBus.emit` records it in the returned
+:class:`EventDispatchReport`, and the remaining hooks still run. A before-hook that fails, or
+returns anything but a well-formed ``InterceptDecision`` or ``None``, counts as allowing the
+action. Logs describe a failure with :func:`~qdash.common.plugins.errors.describe_error`, never
+with its message or traceback, which may quote a secret from the plugin's config. A plugin whose entry point fails to load is recorded as a hook
+named ``<plugin ID>``. Neither :meth:`EventBus.emit` nor :meth:`EventBus.run_before_hooks`
+raises ``Exception``, so a hook cannot fail the calibration task or API request it observes.
+Hooks run synchronously in the calling thread; a slow hook should hand its work off.
 
 This module is imported by the API and the worker, so it depends on nothing but the plugin
-SDK and the plugin registry.
+SDK, the plugin registry, and the deployment configuration.
 """
 
 from __future__ import annotations
 
-import importlib
+import atexit
+import inspect
 import logging
 import threading
+from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
+from qdash.common.plugins.errors import PluginTargetError, describe_error
 from qdash.common.plugins.registry import discover_plugins_with_errors, plugin_origin
+from qdash.common.plugins.targets import build_target
+from qdash.plugin_sdk import InterceptDecision
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import EventHookHandler, HookSpec, PluginEvent, PluginSpec
+    from collections.abc import Generator
+
+    from qdash.plugin_sdk import (
+        BeforeEvent,
+        BeforeHookHandler,
+        EventHookHandler,
+        PluginEvent,
+        PluginSpec,
+    )
 
 __all__ = [
     "ALL_EVENTS",
     "EventBus",
     "EventDispatchReport",
     "HookError",
+    "PluginInterceptionError",
     "clear_event_bus",
     "emit_event",
     "get_event_bus",
+    "require_allowed",
+    "run_before_hooks",
+    "shutdown_event_bus",
 ]
 
 logger = logging.getLogger(__name__)
@@ -54,9 +88,17 @@ logger = logging.getLogger(__name__)
 ALL_EVENTS: Final = "*"
 """An ``events`` filter entry that subscribes a hook to every event."""
 
+DEFAULT_CLOSE_TIMEOUT: Final = 5.0
+"""Seconds each hook's ``close`` may wait when the process shuts down."""
+
 _DISCOVERY_HOOK: Final = "<discovery>"
-_HookKey = tuple[str, str, str]
-_HANDLER_METHOD: Final = "on_event"
+_EVENT_METHOD: Final = "on_event"
+_BEFORE_METHOD: Final = "on_before"
+_CLOSE_METHOD: Final = "close"
+
+_TargetKind = Literal["hook", "exporter", "before-hook"]
+# (kind, plugin id, name, target reference)
+_TargetKey = tuple[str, str, str, str]
 
 
 @dataclass(frozen=True)
@@ -74,7 +116,8 @@ class EventDispatchReport:
 
     Attributes:
         event_type: The delivered event's ``event_type``.
-        invoked: Number of subscribed hooks the bus tried to run, failed ones included.
+        invoked: Number of subscribed hooks and exporters the bus tried to run, failed ones
+            included.
         errors: The hooks that failed, in the order they ran.
     """
 
@@ -83,10 +126,39 @@ class EventDispatchReport:
     errors: tuple[HookError, ...] = ()
 
 
+class PluginInterceptionError(RuntimeError):
+    """A plugin before-hook stopped the action its event announced."""
+
+    def __init__(self, event: BeforeEvent, decision: InterceptDecision) -> None:
+        """Keep the event and the decision that stopped it."""
+        self.event = event
+        self.decision = decision
+        super().__init__(f"Stopped by a plugin before-hook: {decision.reason}")
+
+
+@dataclass(frozen=True)
+class _PluginTarget:
+    """One hook, exporter, or before-hook a plugin names."""
+
+    kind: _TargetKind
+    spec: PluginSpec
+    name: str
+    target: str
+    events: tuple[str, ...]
+
+    @property
+    def key(self) -> _TargetKey:
+        return (self.kind, self.spec.id, self.name, self.target)
+
+    @property
+    def origin(self) -> str:
+        return f"{plugin_origin(self.spec)} {self.kind} {self.name!r}"
+
+
 @dataclass(frozen=True)
 class _InProcessHook:
     name: str
-    handler: EventHookHandler
+    handler: object
     events: tuple[str, ...]
 
 
@@ -94,27 +166,79 @@ def _subscribes(events: tuple[str, ...], event_type: str) -> bool:
     return not events or ALL_EVENTS in events or event_type in events
 
 
-def _is_handler(target: object) -> bool:
-    return callable(getattr(target, _HANDLER_METHOD, None)) or callable(target)
+def _has_method(target: object, method: str) -> bool:
+    return callable(getattr(target, method, None))
 
 
-def _import_target(reference: str) -> object:
-    """Import ``"<module>:<attribute.path>"`` and return the attribute."""
-    module, _, attribute = reference.partition(":")
-    target: object = importlib.import_module(module)
-    for part in attribute.split("."):
-        target = getattr(target, part)
-    return target
+def _is_handler(target: object, method: str) -> bool:
+    return _has_method(target, method) or callable(target)
 
 
 def _call(handler: object, event: PluginEvent) -> None:
-    method = getattr(handler, _HANDLER_METHOD, None)
+    method = getattr(handler, _EVENT_METHOD, None)
     if callable(method):
         method(event)
     elif callable(handler):
         handler(event)
     else:
-        msg = f"Hook target {handler!r} is neither callable nor has an on_event method"
+        msg = f"Hook target {type(handler).__name__} is neither callable nor has an on_event method"
+        raise PluginTargetError(msg)
+
+
+def _decide(handler: object, event: BeforeEvent) -> InterceptDecision | None:
+    """Return the before-hook's decision, checked field by field.
+
+    ``InterceptDecision`` validates itself, but a subclass or ``object.__setattr__`` can get
+    around that, and a malformed decision must fail open like any other hook error.
+    """
+    method = getattr(handler, _BEFORE_METHOD, None)
+    if callable(method):
+        decision = method(event)
+    elif callable(handler):
+        decision = handler(event)
+    else:
+        msg = (
+            f"Before-hook target {type(handler).__name__} is neither callable nor has an "
+            "on_before method"
+        )
+        raise PluginTargetError(msg)
+    if decision is None:
+        return None
+    if not isinstance(decision, InterceptDecision):
+        msg = f"Before-hook returned {type(decision).__name__}, not an InterceptDecision or None"
+        raise PluginTargetError(msg)
+    if (
+        not isinstance(decision.allow, bool)
+        or not isinstance(decision.reason, str)
+        or not isinstance(decision.overrides, Mapping)
+        or not all(isinstance(key, str) for key in decision.overrides)
+    ):
+        msg = "Before-hook returned a malformed InterceptDecision"
+        raise PluginTargetError(msg)
+    return decision
+
+
+def _close_handler(handler: object, timeout: float | None) -> None:
+    close = getattr(handler, _CLOSE_METHOD)
+    try:
+        takes_timeout = "timeout" in inspect.signature(close).parameters
+    except (TypeError, ValueError):
+        takes_timeout = False
+    if takes_timeout:
+        close(timeout=timeout)
+    else:
+        close()
+
+
+def _check_registration(name: str, handler: object, events: object, method: str) -> None:
+    if not isinstance(name, str) or not name:
+        msg = f"Hook name {name!r} must be a non-empty string"
+        raise ValueError(msg)
+    if not _is_handler(handler, method):
+        msg = f"Hook {name!r} handler is neither callable nor has an {method} method"
+        raise TypeError(msg)
+    if not isinstance(events, tuple) or not all(isinstance(e, str) for e in events):
+        msg = f"Hook {name!r} events must be a tuple of event type names"
         raise TypeError(msg)
 
 
@@ -122,14 +246,17 @@ class EventBus:
     """Deliver events to plugin and in-process hooks; see the module docstring."""
 
     def __init__(self) -> None:
-        """Start with no in-process hooks and no loaded plugin hook targets."""
+        """Start with no in-process hooks and no loaded plugin targets."""
         self._lock = threading.Lock()
         self._registered: dict[str, _InProcessHook] = {}
-        self._loaded: dict[_HookKey, object] = {}
+        self._registered_before: dict[str, _InProcessHook] = {}
+        self._loaded: dict[_TargetKey, object] = {}
         # Single-flight loads: the event a load in progress sets when it finishes.
-        self._loading: dict[_HookKey, threading.Event] = {}
-        # Bumped by clear(), so a load that started before it does not refill the cache.
+        self._loading: dict[_TargetKey, threading.Event] = {}
+        # Bumped by clear() and close(), so a load that started before does not refill the cache.
         self._generation = 0
+        # The timeout of the last close(), for targets whose build it overtook.
+        self._close_timeout: float | None = DEFAULT_CLOSE_TIMEOUT
 
     def register_hook(
         self, name: str, handler: EventHookHandler, *, events: tuple[str, ...] = ()
@@ -141,15 +268,7 @@ class EventBus:
                 ``events`` is not a tuple of strings.
             ValueError: ``name`` is empty or already registered.
         """
-        if not isinstance(name, str) or not name:
-            msg = f"Hook name {name!r} must be a non-empty string"
-            raise ValueError(msg)
-        if not _is_handler(handler):
-            msg = f"Hook {name!r} handler is neither callable nor has an on_event method"
-            raise TypeError(msg)
-        if not isinstance(events, tuple) or not all(isinstance(e, str) for e in events):
-            msg = f"Hook {name!r} events must be a tuple of event type names"
-            raise TypeError(msg)
+        _check_registration(name, handler, events, _EVENT_METHOD)
         with self._lock:
             if name in self._registered:
                 msg = f"Hook {name!r} is already registered; unregister it first"
@@ -161,26 +280,88 @@ class EventBus:
         with self._lock:
             self._registered.pop(name, None)
 
+    def register_before_hook(
+        self, name: str, handler: BeforeHookHandler, *, events: tuple[str, ...] = ()
+    ) -> None:
+        """Register before-hook ``handler`` under ``name`` for the before-events in ``events``.
+
+        Raises:
+            TypeError: ``handler`` is neither callable nor has an ``on_before`` method, or
+                ``events`` is not a tuple of strings.
+            ValueError: ``name`` is empty or already registered.
+        """
+        _check_registration(name, handler, events, _BEFORE_METHOD)
+        with self._lock:
+            if name in self._registered_before:
+                msg = f"Before-hook {name!r} is already registered; unregister it first"
+                raise ValueError(msg)
+            self._registered_before[name] = _InProcessHook(
+                name=name, handler=handler, events=events
+            )
+
+    def unregister_before_hook(self, name: str) -> None:
+        """Remove the in-process before-hook ``name``, if registered."""
+        with self._lock:
+            self._registered_before.pop(name, None)
+
     def clear(self) -> None:
-        """Remove every in-process hook and forget the loaded plugin hook targets."""
+        """Remove every in-process hook and forget the loaded plugin targets."""
         with self._lock:
             self._registered.clear()
-            self._loaded.clear()
-            self._loading.clear()
-            self._generation += 1
+            self._registered_before.clear()
+            self._forget_loaded()
+
+    def close(self, timeout: float | None = DEFAULT_CLOSE_TIMEOUT) -> None:
+        """Close every loaded plugin target that has a ``close`` method, then forget them.
+
+        Each target's ``close`` is called with ``timeout`` when it takes one. A target that
+        raises is logged and the others are still closed. A target still being built when
+        this runs is closed, with the same ``timeout``, after the event it was built for.
+        In-process hooks stay registered, and the next event loads the plugin targets afresh.
+        Never raises ``Exception``.
+        """
+        with self._lock:
+            loaded = list(self._loaded.items())
+            self._close_timeout = timeout
+            self._forget_loaded()
+        closed: set[int] = set()
+        for key, handler in loaded:
+            if id(handler) in closed:
+                continue
+            closed.add(id(handler))
+            self._close_target(key, handler, timeout)
+
+    @staticmethod
+    def _close_target(key: _TargetKey, handler: object, timeout: float | None) -> None:
+        """Call the target's ``close`` if it has one; log a failure. Never raises."""
+        if not _has_method(handler, _CLOSE_METHOD):
+            return
+        try:
+            _close_handler(handler, timeout)
+        except Exception as error:
+            kind, plugin_id, name, _ = key
+            logger.warning(
+                "Closing plugin %s %s %s failed: %s", plugin_id, kind, name, describe_error(error)
+            )
+
+    def _forget_loaded(self) -> None:
+        """Drop the loaded targets; call with ``self._lock`` held."""
+        self._loaded.clear()
+        self._loading.clear()
+        self._generation += 1
 
     def emit(self, event: PluginEvent) -> EventDispatchReport:
         """Deliver ``event`` to every subscribed hook and report what failed. Never raises."""
         event_type = type(event).event_type
         errors: list[HookError] = []
         invoked = 0
-        for spec, hook in self._plugin_hooks(event_type, errors):
+        for target in self._plugin_targets(("hook", "exporter"), event_type, errors):
             invoked += 1
-            origin = f"{plugin_origin(spec)} hook {hook.name!r}"
             try:
-                _call(self._load(spec, hook), event)
+                with self._handler(target, _EVENT_METHOD) as handler:
+                    _call(handler, event)
             except Exception as error:
-                self._record(errors, hook.name, origin, error, event_type)
+                self._record(errors, target.name, target.origin, error, event_type)
         with self._lock:
             in_process = list(self._registered.values())
         for registered in in_process:
@@ -193,10 +374,47 @@ class EventBus:
                 self._record(errors, registered.name, "in-process hook", error, event_type)
         return EventDispatchReport(event_type=event_type, invoked=invoked, errors=tuple(errors))
 
-    def _plugin_hooks(
-        self, event_type: str, errors: list[HookError]
-    ) -> list[tuple[PluginSpec, HookSpec]]:
-        """Return the subscribed hooks of every plugin that loads; record the others."""
+    def run_before_hooks(self, event: BeforeEvent) -> InterceptDecision:
+        """Ask every subscribed before-hook about ``event``; see the module docstring.
+
+        Returns the first denial, or an allowing decision with the merged overrides. Never
+        raises ``Exception``.
+        """
+        event_type = type(event).event_type
+        errors: list[HookError] = []
+        overrides: dict[str, object] = {}
+        for target in self._plugin_targets(("before-hook",), event_type, errors):
+            try:
+                with self._handler(target, _BEFORE_METHOD) as handler:
+                    denial = _ask(handler, target.origin, event, overrides)
+            except Exception as error:
+                self._record(errors, target.name, target.origin, error, event_type)
+                continue
+            if denial is not None:
+                return denial
+        with self._lock:
+            in_process = list(self._registered_before.values())
+        for registered in in_process:
+            if not _subscribes(registered.events, event_type):
+                continue
+            origin = "in-process before-hook"
+            try:
+                denial = _ask(registered.handler, origin, event, overrides)
+            except Exception as error:
+                self._record(errors, registered.name, origin, error, event_type)
+                continue
+            if denial is not None:
+                return denial
+        return InterceptDecision(allow=True, overrides=overrides)
+
+    def _plugin_targets(
+        self, kinds: tuple[_TargetKind, ...], event_type: str, errors: list[HookError]
+    ) -> list[_PluginTarget]:
+        """Return the subscribed targets of every enabled plugin that loads, in order.
+
+        Targets are ordered by kind in ``kinds`` order, then by plugin id and name. Plugins that
+        fail to load are recorded in ``errors``.
+        """
         try:
             specs, load_errors = discover_plugins_with_errors()
         except Exception as error:
@@ -205,46 +423,64 @@ class EventBus:
         for failure in load_errors:
             name = f"<plugin {failure.plugin_id}>"
             self._record(errors, name, failure.origin, failure.error, event_type)
-        subscribed = [
-            (spec, hook)
+        targets = [
+            target
             for spec in specs
-            for hook in spec.hooks
-            if _subscribes(hook.events, event_type)
+            for target in _targets_of(spec)
+            if target.kind in kinds and _subscribes(target.events, event_type)
         ]
-        return sorted(subscribed, key=lambda item: (item[0].id, item[1].name))
+        return sorted(targets, key=lambda t: (kinds.index(t.kind), t.spec.id, t.name))
 
-    def _load(self, spec: PluginSpec, hook: HookSpec) -> object:
-        """Return the hook's handler, importing and building it at most once per generation.
+    @contextmanager
+    def _handler(self, target: _PluginTarget, method: str) -> Generator[object]:
+        """Yield the target's handler; close it afterwards when :meth:`close` overtook its build.
 
-        Concurrent callers for one hook wait for the first one's load instead of building the
-        target again. A load that :meth:`clear` overtook returns its handler without caching
-        it, so the next emit loads afresh.
+        Such a handler was never cached, so no later :meth:`close` would reach it.
         """
-        key: _HookKey = (spec.id, hook.name, hook.target)
+        handler, retired = self._load(target, method)
+        try:
+            yield handler
+        finally:
+            if retired:
+                with self._lock:
+                    timeout = self._close_timeout
+                self._close_target(target.key, handler, timeout)
+
+    def _load(self, target: _PluginTarget, method: str) -> tuple[object, bool]:
+        """Return the target's handler, imported and built at most once per generation.
+
+        Concurrent callers for one target wait for the first one's load instead of building it
+        again. A load that :meth:`clear` or :meth:`close` overtook returns its handler without
+        caching it, so the next event loads afresh, and reports it as retired: the caller
+        closes it once it has used it.
+        """
+        key = target.key
         while True:
             with self._lock:
                 if key in self._loaded:
-                    return self._loaded[key]
+                    return self._loaded[key], False
                 pending = self._loading.get(key)
                 if pending is None:
                     pending = threading.Event()
                     self._loading[key] = pending
                     generation = self._generation
                     break
-            # Another caller is loading this hook; retry once it finishes, and load it
+            # Another caller is loading this target; retry once it finishes, and load it
             # ourselves if that load failed or clear() discarded it.
             pending.wait()
         try:
-            target = _import_target(hook.target)
-            if isinstance(target, type):
-                target = target()
-            if not _is_handler(target):
-                msg = f"Hook target {hook.target!r} is neither callable nor has an on_event method"
-                raise TypeError(msg)
+            handler = build_target(target.spec, target.target)
+            if not _is_handler(handler, method):
+                msg = (
+                    f"{target.kind.capitalize()} target {target.target!r} is neither callable "
+                    f"nor has an {method} method"
+                )
+                raise PluginTargetError(msg)
             with self._lock:
-                if self._generation == generation:
-                    self._loaded[key] = target
-            return target
+                retired = self._generation != generation
+                if not retired:
+                    self._loaded[key] = handler
+            return handler, retired
         finally:
             with self._lock:
                 if self._loading.get(key) is pending:
@@ -257,13 +493,42 @@ class EventBus:
     ) -> None:
         errors.append(HookError(hook_name=name, origin=origin, error=error))
         logger.warning(
-            "Hook %s (%s) failed on event %s: %s",
-            name,
-            origin,
-            event_type,
-            error,
-            exc_info=error,
+            "Hook %s (%s) failed on event %s: %s", name, origin, event_type, describe_error(error)
         )
+
+
+def _ask(
+    handler: object, origin: str, event: BeforeEvent, overrides: dict[str, object]
+) -> InterceptDecision | None:
+    """Ask one before-hook; return its denial, or merge the overrides of its approval.
+
+    ``overrides`` is changed only when the hook's decision is well formed and allows the
+    action, so a hook that fails leaves the merged overrides as they were.
+
+    Raises:
+        Exception: The hook raised or returned a malformed decision.
+    """
+    decision = _decide(handler, event)
+    if decision is None:
+        return None
+    event_type = type(event).event_type
+    if not decision.allow:
+        reason = decision.reason or f"{origin} did not allow {event_type}"
+        logger.info("%s stopped %s: %s", origin, event_type, reason)
+        return InterceptDecision(allow=False, reason=reason, overrides=dict(overrides))
+    overrides.update(dict(decision.overrides))
+    return None
+
+
+def _targets_of(spec: PluginSpec) -> list[_PluginTarget]:
+    return [
+        *(_PluginTarget("hook", spec, h.name, h.target, h.events) for h in spec.hooks),
+        *(_PluginTarget("exporter", spec, e.name, e.target, e.events) for e in spec.exporters),
+        *(
+            _PluginTarget("before-hook", spec, b.name, b.target, b.events)
+            for b in spec.before_hooks
+        ),
+    ]
 
 
 _bus = EventBus()
@@ -279,6 +544,32 @@ def emit_event(event: PluginEvent) -> EventDispatchReport:
     return _bus.emit(event)
 
 
+def run_before_hooks(event: BeforeEvent) -> InterceptDecision:
+    """Ask the process-wide bus's before-hooks about ``event``. Never raises ``Exception``."""
+    return _bus.run_before_hooks(event)
+
+
+def require_allowed(event: BeforeEvent) -> InterceptDecision:
+    """Ask the before-hooks about ``event`` and return the decision when it allows the action.
+
+    Raises:
+        PluginInterceptionError: A before-hook stopped the action.
+    """
+    decision = run_before_hooks(event)
+    if not decision.allow:
+        raise PluginInterceptionError(event, decision)
+    return decision
+
+
 def clear_event_bus() -> None:
-    """Remove the process-wide bus's in-process hooks and loaded plugin hook targets."""
+    """Remove the process-wide bus's in-process hooks and loaded plugin targets."""
     _bus.clear()
+
+
+def shutdown_event_bus(timeout: float | None = DEFAULT_CLOSE_TIMEOUT) -> None:
+    """Close the process-wide bus's loaded plugin targets. Never raises ``Exception``."""
+    _bus.close(timeout)
+
+
+# Workers have no lifespan hook, so every process closes its hooks when the interpreter exits.
+atexit.register(shutdown_event_bus)

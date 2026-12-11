@@ -14,8 +14,11 @@ from typing import Final
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BackendManifest,
+    ChipScaffoldSpec,
     ConfigPreset,
     ConfigTreeSpec,
+    SeedImportSpec,
+    SessionReadoutSpec,
 )
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash_qubex_emulator import device
@@ -62,15 +65,19 @@ def flow_templates_dir() -> Path:
 MANIFEST: Final = BackendManifest(
     name="qubex_emulator",
     label="Qubex emulator",
-    session_readout_duration=True,
     source_dependencies=("qdash_qubex", "qdash_qubex_emulator"),
-    config_tree=ConfigTreeSpec(
-        root_resolver=resolve_qubex_config_dir,
-        wiring_path_resolver=qubex_wiring_path,
-        presets=(EMULATOR_PRESET,),
-    ),
     bundled_task_module="qdash_qubex_emulator.tasks",
     flow_templates_dir_resolver=flow_templates_dir,
+    inherits_tasks_from="qubex",
+    capabilities=(
+        ConfigTreeSpec(
+            root_resolver=resolve_qubex_config_dir,
+            wiring_path_resolver=qubex_wiring_path,
+        ),
+        ChipScaffoldSpec(presets=(EMULATOR_PRESET,)),
+        SeedImportSpec(),
+        SessionReadoutSpec(),
+    ),
     sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex_emulator`` backend.

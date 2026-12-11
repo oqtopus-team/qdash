@@ -2,18 +2,27 @@
 
 This module provides the ExecutionRecord class, which applies Execution state
 transitions and persists them through the repository layer.
+
+Every Execution a run owns starts and ends here, so this is where plugin hooks hear
+about it: :meth:`ExecutionRecord.start` first asks the before-hooks with an
+``execution.before_start`` event and then emits ``execution.started``, and the save that
+moves the stored execution from open to terminal emits ``execution.completed``. That save is
+atomic in the repository, so another handle to the same execution, or the finalizer closing
+it from another process, never makes it emit twice.
 """
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from qdash.common.plugins import PluginInterceptionError, emit_event, require_allowed
 from qdash.datamodel.execution import (
     ExecutionModel,
     ExecutionStatusModel,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import BeforeExecutionEvent, ExecutionCompletedEvent, ExecutionStartedEvent
 from qdash.repository import MongoExecutionRepository
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
@@ -73,9 +82,15 @@ class ExecutionRecord:
         self,
         state_manager: ExecutionStateManager,
         repository: ExecutionRepository | None = None,
+        *,
+        backend: str = "",
+        qids: Sequence[str] = (),
     ) -> None:
         self.state_manager = state_manager
         self.repository = repository or MongoExecutionRepository()
+        # Reported to plugin hooks only; neither is persisted.
+        self.backend = backend
+        self.qids = tuple(qids)
 
     @classmethod
     def create(
@@ -89,6 +104,8 @@ class ExecutionRecord:
         note: dict[str, Any] | None = None,
         project_id: str | None = None,
         repository: ExecutionRepository | None = None,
+        backend: str = "",
+        qids: Sequence[str] = (),
     ) -> "ExecutionRecord":
         """Create a new ExecutionRecord with initial state.
 
@@ -112,6 +129,10 @@ class ExecutionRecord:
             Project identifier
         repository : ExecutionRepository | None
             Custom repository (defaults to MongoDB)
+        backend : str
+            Backend the execution runs on, reported to plugin hooks
+        qids : Sequence[str]
+            Qubits and couplings the execution calibrates, reported to plugin hooks
 
         Returns
         -------
@@ -130,7 +151,7 @@ class ExecutionRecord:
             status=ExecutionStatusModel.SCHEDULED,
         )
 
-        return cls(state_manager=state_manager, repository=repository)
+        return cls(state_manager=state_manager, repository=repository, backend=backend, qids=qids)
 
     @classmethod
     def from_existing(
@@ -168,26 +189,82 @@ class ExecutionRecord:
         return self
 
     def start(self) -> "ExecutionRecord":
-        """Start the execution and persist."""
+        """Start the execution, persist, and emit ``execution.started``.
+
+        The plugin before-hooks are asked first. When one stops the execution, it is
+        persisted as failed with the hook's reason and never started.
+
+        Raises
+        ------
+        PluginInterceptionError
+            A plugin before-hook stopped the execution.
+
+        """
+        try:
+            require_allowed(
+                BeforeExecutionEvent(
+                    project_id=self.project_id,
+                    chip_id=self.chip_id,
+                    execution_id=self.execution_id,
+                    username=self.username,
+                    backend=self.backend,
+                    name=self.name,
+                    qids=self.qids,
+                )
+            )
+        except PluginInterceptionError as error:
+            self.fail(str(error))
+            raise
         self.state_manager.start()
-        return self.save()
+        self.save()
+        emit_event(
+            ExecutionStartedEvent(
+                project_id=self.project_id,
+                chip_id=self.chip_id,
+                execution_id=self.execution_id,
+                username=self.username,
+                backend=self.backend,
+            )
+        )
+        return self
 
     def complete(self) -> "ExecutionRecord":
-        """Complete the execution and persist."""
-        self.state_manager.complete()
-        return self.save()
+        """Complete the execution, persist, and emit ``execution.completed``."""
+        return self._finish(self.state_manager.complete)
 
     def fail(self, error_message: str = "") -> "ExecutionRecord":
-        """Fail the execution and persist, preserving an existing message if none is given."""
+        """Fail the execution and persist, preserving an existing message if none is given.
+
+        Emits ``execution.completed`` with status ``failed``.
+        """
         if error_message:
             self.state_manager.message = error_message
-        self.state_manager.fail()
-        return self.save()
+        return self._finish(self.state_manager.fail)
 
     def cancel(self) -> "ExecutionRecord":
-        """Cancel the execution and persist."""
-        self.state_manager.cancel()
-        return self.save()
+        """Cancel the execution, persist, and emit ``execution.completed``."""
+        return self._finish(self.state_manager.cancel)
+
+    def _finish(self, transition: Callable[[], object]) -> "ExecutionRecord":
+        """Apply a terminal ``transition`` and persist it.
+
+        Only the save that ends the stored execution emits ``execution.completed``, so an
+        execution closed twice, by this record, another handle, or the finalizer, is reported
+        once.
+        """
+        transition()
+        if self.repository.save_finished(self.state_manager.to_datamodel()):
+            emit_event(
+                ExecutionCompletedEvent(
+                    project_id=self.project_id,
+                    chip_id=self.chip_id,
+                    execution_id=self.execution_id,
+                    username=self.username,
+                    backend=self.backend,
+                    status=self.status.value,
+                )
+            )
+        return self
 
     def reload(self) -> "ExecutionRecord":
         """Reload state from repository, preserving in-memory calib_data."""
