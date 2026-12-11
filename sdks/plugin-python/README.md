@@ -235,3 +235,31 @@ backends:
       One Qubit:
         - CheckT1
 ```
+
+## Check conformance
+
+`qdash.plugin_sdk.testing` checks a plugin against the contracts QDash relies on, with no test
+framework required: each helper raises an `AssertionError` that names the broken contract.
+`run_plugin_conformance` checks the `PluginSpec`, imports the entry point module in a fresh
+interpreter to confirm it loads no QDash server module or heavy library, drives each backend
+through `connect()` and `disconnect()`, and runs every task the backend's task modules register:
+
+```python
+from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
+
+from my_lab.backend import MyBackend
+from my_lab.plugin import PLUGIN
+
+
+def test_plugin_conforms() -> None:
+    with isolated_task_registry("my_lab"):
+        run_plugin_conformance(
+            PLUGIN,
+            entry_point="my_lab.plugin:PLUGIN",
+            backend_factories={"my_backend": lambda: MyBackend({})},
+            extra_forbidden_prefixes=("my_control_sdk",),
+        )
+```
+
+`examples/minimal-backend-plugin/` in the QDash repository is a complete plugin that passes these
+checks; copy it to start a new one.

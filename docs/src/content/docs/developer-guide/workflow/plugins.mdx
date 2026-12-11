@@ -19,6 +19,11 @@ hardware runtime in `backend/` and the task classes in `tasks/`, grouped by cate
 `tasks/one_qubit_coarse/`. `tasks/registry.py` imports every category, so importing the `tasks`
 package registers all of them. The examples on this page follow its layout.
 
+To start a new plugin, copy `examples/minimal-backend-plugin/`. It is a standalone package, outside
+the QDash workspace, whose `minimal_lab` backend drives an in-memory mock controller and whose two
+tasks and conformance test import only the standard library and `qdash.plugin_sdk`. Its
+`README.md` lists what to rename and where your control software's client goes.
+
 `plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that QDash
 installs through its optional `qubex` extra; core QDash runs without it and never imports it. It
 provides the `qubex` backend, its manifest, and the Qubex tasks through a `qdash.plugins` entry
@@ -959,3 +964,40 @@ Two tests guard the boundaries that keep the plugin loadable:
 The Develop section of `plugins/qdash-qibocal-emulator/README.md` shows how to run these
 suites from the QDash development environment. The SDK's contract and
 isolation tests are in `sdks/plugin-python/tests/` and run with `task test-plugin-sdk`.
+
+### Check the plugin with the conformance kit
+
+`qdash.plugin_sdk.testing` checks a plugin against the contracts QDash relies on when it loads and
+runs it. It ships with the SDK and needs no test framework: each helper raises an `AssertionError`
+that names the broken contract. `run_plugin_conformance` runs every check that applies to a spec:
+
+```python title="tests/test_conformance.py"
+from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
+
+from my_lab.backend import MyBackend
+from my_lab.plugin import PLUGIN
+
+
+def test_plugin_conforms() -> None:
+    with isolated_task_registry("my_lab"):
+        run_plugin_conformance(
+            PLUGIN,
+            entry_point="my_lab.plugin:PLUGIN",
+            backend_factories={"my_backend": lambda: MyBackend({})},
+            extra_forbidden_prefixes=("my_control_sdk",),
+        )
+```
+
+| Helper | Checks |
+| --- | --- |
+| `assert_valid_plugin_spec` | The spec's constructor checks, and an `sdk_api_version` on the spec and its manifests that the installed SDK honors. `check_references=True` also imports every target and task module |
+| `assert_plugin_entry_point_isolation` | Importing the entry point module in a fresh interpreter loads no QDash server module, no `prefect`, `fastapi`, `pymongo`, `plotly`, or `matplotlib`, and none of `extra_forbidden_prefixes`; a failure names the line that imported each one |
+| `assert_manifest_conforms` | The manifest's name and version, and that each resolver it sets returns a file or directory QDash can use |
+| `assert_backend_conforms` | `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
+| `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration; with a connected backend, one run through `preprocess`, `run`, and `postprocess` in executor order, without a `validation_error`, and with only figures QDash can save: Plotly figures, `FigureArtifact`s, Plotly JSON mappings, PNG `bytes`, or objects with `savefig()` |
+
+Importing task modules registers their tasks in `BaseTask.registry`, as QDash does.
+`isolated_task_registry(...)` restores the registry on exit and forgets the named packages'
+modules imported inside it, so the next test registers them again.
+`tests/infra/test_minimal_backend_plugin_example.py` runs the kit on the starter example and on
+the plugins in this repository.
