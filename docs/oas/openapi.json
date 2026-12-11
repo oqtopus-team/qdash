@@ -13663,6 +13663,120 @@
         ]
       }
     },
+    "/plugins/agent-tools": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List plugin agent tools",
+        "description": "Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.",
+        "operationId": "listPluginAgentTools",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPluginAgentToolsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/plugins/agent-tools/{plugin_id}/{tool_name}/invoke": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Invoke a plugin agent tool",
+        "description": "Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.",
+        "operationId": "invokePluginAgentTool",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plugin_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "ID of the plugin that contributes the tool",
+              "title": "Plugin Id"
+            },
+            "description": "ID of the plugin that contributes the tool"
+          },
+          {
+            "name": "tool_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Name of the tool within the plugin",
+              "title": "Tool Name"
+            },
+            "description": "Name of the tool within the plugin"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvokePluginAgentToolRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvokePluginAgentToolResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/flows": {
       "post": {
         "tags": [
@@ -39288,6 +39402,43 @@
         "title": "InputParameterModel",
         "description": "Input parameter class."
       },
+      "InvokePluginAgentToolRequest": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Arguments",
+            "description": "JSON object checked against the tool's input_schema"
+          }
+        },
+        "type": "object",
+        "title": "InvokePluginAgentToolRequest",
+        "description": "The arguments to run a plugin agent tool with."
+      },
+      "InvokePluginAgentToolResponse": {
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "title": "Plugin Id"
+          },
+          "tool_name": {
+            "type": "string",
+            "title": "Tool Name"
+          },
+          "result": {
+            "title": "Result",
+            "description": "The tool's JSON-serializable result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plugin_id",
+          "tool_name",
+          "result"
+        ],
+        "title": "InvokePluginAgentToolResponse",
+        "description": "The JSON result of a plugin agent tool."
+      },
       "JsonValue": {},
       "KnowledgeDraftResponse": {
         "properties": {
@@ -40488,6 +40639,23 @@
         ],
         "title": "ListNotificationsResponse",
         "description": "Paginated notifications for the current user."
+      },
+      "ListPluginAgentToolsResponse": {
+        "properties": {
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/PluginAgentToolInfo"
+            },
+            "type": "array",
+            "title": "Tools"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "title": "ListPluginAgentToolsResponse",
+        "description": "The agent tools of the enabled plugins, in plugin ID order."
       },
       "ListPluginsResponse": {
         "properties": {
@@ -45106,6 +45274,46 @@
         ],
         "title": "PipelineStepTypeInfo",
         "description": "One step type an agent may use."
+      },
+      "PluginAgentToolInfo": {
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "title": "Plugin Id",
+            "description": "ID of the plugin that contributes the tool"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Tool name, unique within the plugin"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "What the tool does, for the agent"
+          },
+          "input_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input Schema",
+            "description": "JSON Schema object describing the tool's arguments"
+          },
+          "read_only": {
+            "type": "boolean",
+            "title": "Read Only",
+            "description": "False when the tool changes state"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plugin_id",
+          "name",
+          "description",
+          "input_schema",
+          "read_only"
+        ],
+        "title": "PluginAgentToolInfo",
+        "description": "An agent tool an enabled plugin contributes."
       },
       "PluginInfo": {
         "properties": {

@@ -6,11 +6,18 @@ from json.decoder import JSONDecodeError
 from ..core.api_error import ApiError
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.http_response import AsyncHttpResponse, HttpResponse
+from ..core.jsonable_encoder import quote_path_param
 from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
+from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.invoke_plugin_agent_tool_response import InvokePluginAgentToolResponse
+from ..types.list_plugin_agent_tools_response import ListPluginAgentToolsResponse
 from ..types.list_plugins_response import ListPluginsResponse
 from pydantic import ValidationError
+
+# this is used as the default value for optional parameters
+OMIT = typing.cast(typing.Any, ...)
 
 
 class RawPluginsClient:
@@ -57,6 +64,118 @@ class RawPluginsClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def list_plugin_agent_tools(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ListPluginAgentToolsResponse]:
+        """
+        Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ListPluginAgentToolsResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "plugins/agent-tools",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListPluginAgentToolsResponse,
+                    parse_obj_as(
+                        type_=ListPluginAgentToolsResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def invoke_plugin_agent_tool(
+        self,
+        plugin_id: str,
+        tool_name: str,
+        *,
+        arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[InvokePluginAgentToolResponse]:
+        """
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+
+        Parameters
+        ----------
+        plugin_id : str
+            ID of the plugin that contributes the tool
+
+        tool_name : str
+            Name of the tool within the plugin
+
+        arguments : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON object checked against the tool's input_schema
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[InvokePluginAgentToolResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"plugins/agent-tools/{quote_path_param(plugin_id)}/{quote_path_param(tool_name)}/invoke",
+            method="POST",
+            json={
+                "arguments": arguments,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    InvokePluginAgentToolResponse,
+                    parse_obj_as(
+                        type_=InvokePluginAgentToolResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
 
 class AsyncRawPluginsClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -93,6 +212,118 @@ class AsyncRawPluginsClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def list_plugin_agent_tools(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ListPluginAgentToolsResponse]:
+        """
+        Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ListPluginAgentToolsResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "plugins/agent-tools",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListPluginAgentToolsResponse,
+                    parse_obj_as(
+                        type_=ListPluginAgentToolsResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def invoke_plugin_agent_tool(
+        self,
+        plugin_id: str,
+        tool_name: str,
+        *,
+        arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[InvokePluginAgentToolResponse]:
+        """
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+
+        Parameters
+        ----------
+        plugin_id : str
+            ID of the plugin that contributes the tool
+
+        tool_name : str
+            Name of the tool within the plugin
+
+        arguments : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON object checked against the tool's input_schema
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[InvokePluginAgentToolResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"plugins/agent-tools/{quote_path_param(plugin_id)}/{quote_path_param(tool_name)}/invoke",
+            method="POST",
+            json={
+                "arguments": arguments,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    InvokePluginAgentToolResponse,
+                    parse_obj_as(
+                        type_=InvokePluginAgentToolResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)

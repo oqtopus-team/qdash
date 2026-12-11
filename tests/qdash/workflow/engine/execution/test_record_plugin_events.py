@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -185,3 +186,60 @@ def test_a_denied_execution_is_failed_and_never_started(events: list[PluginEvent
     assert "fridge warming up" in repository.stored_model.message
     assert repository.stored_model.start_at is None
     assert events == [_completed("failed")]
+
+
+def test_before_hook_note_and_tags_overrides_are_merged(
+    events: list[PluginEvent], caplog: pytest.LogCaptureFixture
+) -> None:
+    get_event_bus().register_before_hook(
+        "first",
+        lambda _: InterceptDecision(overrides={"note": {"fridge": "A"}, "tags": ["gated"]}),
+    )
+    get_event_bus().register_before_hook(
+        "second",
+        lambda _: InterceptDecision(
+            overrides={
+                "note": {"fridge": "B", "stage_results": {}, "ticket": 42},
+                "tags": ("daily", "lab"),
+                "priority": "high",
+            }
+        ),
+    )
+    repository = MockExecutionRepository()
+    record = ExecutionRecord.create(
+        username="alice",
+        execution_id="exec-001",
+        calib_data_path="/tmp/calib",
+        chip_id="chip-1",
+        tags=["daily"],
+        repository=repository,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.workflow.engine.execution.record"):
+        record.start()
+
+    assert repository.stored_model is not None
+    # The later hook wins on a shared key, so "first"'s tags are replaced.
+    assert repository.stored_model.tags == ["daily", "lab"]
+    assert repository.stored_model.note == {"fridge": "B", "ticket": 42}
+    assert "'priority'" in caplog.text
+    assert "'stage_results'" in caplog.text
+
+
+def test_malformed_execution_overrides_are_ignored(
+    events: list[PluginEvent], caplog: pytest.LogCaptureFixture
+) -> None:
+    get_event_bus().register_before_hook(
+        "gate", lambda _: InterceptDecision(overrides={"note": ["x"], "tags": [1, 2]})
+    )
+    repository = MockExecutionRepository()
+    record = _record(repository)
+
+    with caplog.at_level(logging.WARNING, logger="qdash.workflow.engine.execution.record"):
+        record.start()
+
+    assert record.status == ExecutionStatusModel.RUNNING
+    assert record.tags == []
+    assert record.note.extra == {}
+    assert "override 'note'" in caplog.text
+    assert "override 'tags'" in caplog.text

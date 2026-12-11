@@ -74,6 +74,22 @@ export class QDashConnectionCore {
     return (await responseBody(response)) as T;
   }
 
+  /** The agent tools the enabled QDash plugins contribute, with their input schemas. */
+  listPluginAgentTools(): Promise<QDashApi.ListPluginAgentToolsResponse> {
+    return this.read((o) => this.api.plugins.listPluginAgentTools(o));
+  }
+
+  /** Run one plugin agent tool with `args`; QDash checks them against the tool's input schema. */
+  invokePluginAgentTool(
+    pluginId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<QDashApi.InvokePluginAgentToolResponse> {
+    return this.send((o) =>
+      this.api.plugins.invokePluginAgentTool({ plugin_id: pluginId, tool_name: toolName, arguments: args }, o),
+    );
+  }
+
   /** The user QDash authenticated for this connection's credentials. */
   getCurrentUser(): Promise<QDashApi.User> {
     return this.read((o) => this.api.auth.getCurrentUser(o));

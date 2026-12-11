@@ -294,6 +294,7 @@ from .impact_response import ImpactResponse
 from .input_parameter_model import InputParameterModel
 from .input_parameter_model_value import InputParameterModelValue
 from .input_parameter_model_value_zero_item import InputParameterModelValueZeroItem
+from .invoke_plugin_agent_tool_response import InvokePluginAgentToolResponse
 from .json_value import JsonValue
 from .knowledge_draft_response import KnowledgeDraftResponse
 from .knowledge_example_response import KnowledgeExampleResponse
@@ -337,6 +338,7 @@ from .list_metric_scripts_response import ListMetricScriptsResponse
 from .list_mux_response import ListMuxResponse
 from .list_note_events_response import ListNoteEventsResponse
 from .list_notifications_response import ListNotificationsResponse
+from .list_plugin_agent_tools_response import ListPluginAgentToolsResponse
 from .list_plugins_response import ListPluginsResponse
 from .list_qubits_response import ListQubitsResponse
 from .list_source_roots_response import ListSourceRootsResponse
@@ -459,6 +461,7 @@ from .pipeline_step_progress import PipelineStepProgress
 from .pipeline_step_type_info import PipelineStepTypeInfo
 from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
+from .plugin_agent_tool_info import PluginAgentToolInfo
 from .plugin_info import PluginInfo
 from .plugin_issue import PluginIssue
 from .plugin_issue_severity import PluginIssueSeverity
@@ -925,6 +928,7 @@ __all__ = [
     "InputParameterModel",
     "InputParameterModelValue",
     "InputParameterModelValueZeroItem",
+    "InvokePluginAgentToolResponse",
     "JsonValue",
     "KnowledgeDraftResponse",
     "KnowledgeExampleResponse",
@@ -968,6 +972,7 @@ __all__ = [
     "ListMuxResponse",
     "ListNoteEventsResponse",
     "ListNotificationsResponse",
+    "ListPluginAgentToolsResponse",
     "ListPluginsResponse",
     "ListQubitsResponse",
     "ListSourceRootsResponse",
@@ -1078,6 +1083,7 @@ __all__ = [
     "PipelineStepTypeInfo",
     "PipelineStepTypeInfoKind",
     "PipelineTargets",
+    "PluginAgentToolInfo",
     "PluginInfo",
     "PluginIssue",
     "PluginIssueSeverity",

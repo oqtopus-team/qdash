@@ -12,8 +12,8 @@ it from another process, never makes it emit twice.
 """
 
 import logging
-from collections.abc import Callable, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, Final
 
 from qdash.common.plugins import PluginInterceptionError, emit_event, require_allowed
 from qdash.datamodel.execution import (
@@ -26,7 +26,7 @@ from qdash.plugin_sdk import BeforeExecutionEvent, ExecutionCompletedEvent, Exec
 from qdash.repository import MongoExecutionRepository
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
-from qdash.workflow.engine.execution.models import ExecutionNote
+from qdash.workflow.engine.execution.models import KNOWN_NOTE_FIELDS, ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,
 )
@@ -34,6 +34,9 @@ from qdash.workflow.engine.execution.state_manager import (
 initialize_repository()
 
 logger = logging.getLogger(__name__)
+
+EXECUTION_OVERRIDE_KEYS: Final = ("note", "tags")
+"""The before-hook ``overrides`` keys :meth:`ExecutionRecord.start` applies."""
 
 
 class ExecutionRecord:
@@ -192,7 +195,10 @@ class ExecutionRecord:
         """Start the execution, persist, and emit ``execution.started``.
 
         The plugin before-hooks are asked first. When one stops the execution, it is
-        persisted as failed with the hook's reason and never started.
+        persisted as failed with the hook's reason and never started. The ``overrides`` of
+        the hooks that allowed it are applied before it starts: ``"note"`` (a mapping merged
+        into the execution note) and ``"tags"`` (strings added to the execution tags). Any
+        other key, or a value of the wrong type, is logged and ignored.
 
         Raises
         ------
@@ -201,7 +207,7 @@ class ExecutionRecord:
 
         """
         try:
-            require_allowed(
+            decision = require_allowed(
                 BeforeExecutionEvent(
                     project_id=self.project_id,
                     chip_id=self.chip_id,
@@ -215,6 +221,7 @@ class ExecutionRecord:
         except PluginInterceptionError as error:
             self.fail(str(error))
             raise
+        self._apply_overrides(decision.overrides)
         self.state_manager.start()
         self.save()
         emit_event(
@@ -227,6 +234,55 @@ class ExecutionRecord:
             )
         )
         return self
+
+    def _apply_overrides(self, overrides: Mapping[str, object]) -> None:
+        """Apply a before-hook decision's ``overrides``; log and skip what does not apply."""
+        for key, value in overrides.items():
+            if key == "note":
+                self._merge_note_override(value)
+            elif key == "tags":
+                self._merge_tags_override(value)
+            else:
+                logger.warning(
+                    "Ignoring unsupported plugin before-hook override %r for execution %s; "
+                    "supported keys are %s",
+                    key,
+                    self.execution_id,
+                    ", ".join(repr(k) for k in EXECUTION_OVERRIDE_KEYS),
+                )
+
+    def _merge_note_override(self, value: object) -> None:
+        if not isinstance(value, Mapping) or not all(isinstance(k, str) for k in value):
+            logger.warning(
+                "Ignoring plugin before-hook override 'note' for execution %s: expected a "
+                "mapping with str keys, got %s",
+                self.execution_id,
+                type(value).__name__,
+            )
+            return
+        for key, entry in value.items():
+            if key in KNOWN_NOTE_FIELDS:
+                logger.warning(
+                    "Ignoring plugin before-hook note %r for execution %s: QDash owns it",
+                    key,
+                    self.execution_id,
+                )
+                continue
+            self.state_manager.note.extra[key] = entry
+
+    def _merge_tags_override(self, value: object) -> None:
+        if not isinstance(value, (list, tuple)) or not all(isinstance(t, str) for t in value):
+            logger.warning(
+                "Ignoring plugin before-hook override 'tags' for execution %s: expected a list "
+                "of strings, got %s",
+                self.execution_id,
+                type(value).__name__,
+            )
+            return
+        tags = self.state_manager.tags
+        for tag in value:
+            if tag not in tags:
+                tags.append(tag)
 
     def complete(self) -> "ExecutionRecord":
         """Complete the execution, persist, and emit ``execution.completed``."""

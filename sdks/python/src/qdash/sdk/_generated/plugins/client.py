@@ -4,8 +4,13 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.invoke_plugin_agent_tool_response import InvokePluginAgentToolResponse
+from ..types.list_plugin_agent_tools_response import ListPluginAgentToolsResponse
 from ..types.list_plugins_response import ListPluginsResponse
 from .raw_client import AsyncRawPluginsClient, RawPluginsClient
+
+# this is used as the default value for optional parameters
+OMIT = typing.cast(typing.Any, ...)
 
 
 class PluginsClient:
@@ -49,6 +54,85 @@ class PluginsClient:
         client.plugins.list_plugins()
         """
         _response = self._raw_client.list_plugins(request_options=request_options)
+        return _response.data
+
+    def list_plugin_agent_tools(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListPluginAgentToolsResponse:
+        """
+        Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListPluginAgentToolsResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.plugins.list_plugin_agent_tools()
+        """
+        _response = self._raw_client.list_plugin_agent_tools(request_options=request_options)
+        return _response.data
+
+    def invoke_plugin_agent_tool(
+        self,
+        plugin_id: str,
+        tool_name: str,
+        *,
+        arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> InvokePluginAgentToolResponse:
+        """
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+
+        Parameters
+        ----------
+        plugin_id : str
+            ID of the plugin that contributes the tool
+
+        tool_name : str
+            Name of the tool within the plugin
+
+        arguments : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON object checked against the tool's input_schema
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        InvokePluginAgentToolResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.plugins.invoke_plugin_agent_tool(
+            plugin_id="plugin_id",
+            tool_name="tool_name",
+        )
+        """
+        _response = self._raw_client.invoke_plugin_agent_tool(
+            plugin_id, tool_name, arguments=arguments, request_options=request_options
+        )
         return _response.data
 
 
@@ -101,4 +185,99 @@ class AsyncPluginsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.list_plugins(request_options=request_options)
+        return _response.data
+
+    async def list_plugin_agent_tools(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListPluginAgentToolsResponse:
+        """
+        Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListPluginAgentToolsResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.plugins.list_plugin_agent_tools()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_plugin_agent_tools(request_options=request_options)
+        return _response.data
+
+    async def invoke_plugin_agent_tool(
+        self,
+        plugin_id: str,
+        tool_name: str,
+        *,
+        arguments: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> InvokePluginAgentToolResponse:
+        """
+        Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+
+        Parameters
+        ----------
+        plugin_id : str
+            ID of the plugin that contributes the tool
+
+        tool_name : str
+            Name of the tool within the plugin
+
+        arguments : typing.Optional[typing.Dict[str, typing.Any]]
+            JSON object checked against the tool's input_schema
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        InvokePluginAgentToolResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.plugins.invoke_plugin_agent_tool(
+                plugin_id="plugin_id",
+                tool_name="tool_name",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.invoke_plugin_agent_tool(
+            plugin_id, tool_name, arguments=arguments, request_options=request_options
+        )
         return _response.data

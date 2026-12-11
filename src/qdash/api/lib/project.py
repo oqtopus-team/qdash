@@ -10,6 +10,7 @@ from qdash.api.lib.auth import get_current_active_user
 from qdash.api.lib.auth_cache import cached_membership_role, cached_project
 from qdash.api.schemas.auth import User
 from qdash.datamodel.project import ProjectPermission, ProjectRole, role_has_permission
+from qdash.datamodel.user import SystemRole
 from qdash.repository.project import MongoProjectRepository
 from qdash.repository.project_membership import MongoProjectMembershipRepository
 
@@ -177,6 +178,35 @@ def get_project_context_editor(
     project_id = _resolve_project_id(user, project_id_header)
     project, role = _check_permission(project_id, user, required_permission=ProjectPermission.WRITE)
     return ProjectContext(project_id=project_id, project=project, user=user, role=role)
+
+
+MUTATING_PLUGIN_TOOL_FORBIDDEN = (
+    "Plugin agent tools that change state need editor permission on a project named with "
+    "the X-Project-Id header, or system admin privileges"
+)
+
+
+def authorize_plugin_agent_tool(
+    user: User, project_id_header: str | None, *, read_only: bool
+) -> ProjectContext | None:
+    """Check that ``user`` may run a plugin agent tool and return the project it runs in.
+
+    A read-only tool needs viewer access to the project the ``X-Project-Id`` header names,
+    and runs without a project when the header is absent. A tool that changes state needs
+    editor access to the named project, or, without the header, system admin privileges.
+
+    Raises:
+        HTTPException: 404 for an unknown project, 403 when the user lacks the permission.
+    """
+    if project_id_header is not None and project_id_header != "":
+        permission = ProjectPermission.READ if read_only else ProjectPermission.WRITE
+        project, role = _check_permission(project_id_header, user, permission)
+        return ProjectContext(project_id=project_id_header, project=project, user=user, role=role)
+    if not read_only and user.system_role != SystemRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=MUTATING_PLUGIN_TOOL_FORBIDDEN
+        )
+    return None
 
 
 # --- Path-based dependencies for /projects/{project_id} endpoints ---

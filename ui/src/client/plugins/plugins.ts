@@ -6,21 +6,29 @@
  * OpenAPI spec version: 0.0.1
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
+  HTTPValidationError,
+  InvokePluginAgentToolRequest,
+  InvokePluginAgentToolResponse,
+  ListPluginAgentToolsResponse,
   ListPluginsResponse
 } from '../../schemas';
 
@@ -133,3 +141,169 @@ export function useListPlugins<TData = Awaited<ReturnType<typeof listPlugins>>, 
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+/**
+ * Return the agent tools that enabled qdash.plugins plugins contribute, with their input schema and whether they only read. A tool whose target cannot load is left out.
+ * @summary List plugin agent tools
+ */
+export const listPluginAgentTools = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ListPluginAgentToolsResponse>(
+      {url: `/plugins/agent-tools`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getListPluginAgentToolsQueryKey = () => {
+    return [
+    `/plugins/agent-tools`
+    ] as const;
+    }
+
+
+export const getListPluginAgentToolsQueryOptions = <TData = Awaited<ReturnType<typeof listPluginAgentTools>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPluginAgentToolsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPluginAgentTools>>> = ({ signal }) => listPluginAgentTools(requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPluginAgentToolsQueryResult = NonNullable<Awaited<ReturnType<typeof listPluginAgentTools>>>
+export type ListPluginAgentToolsQueryError = unknown
+
+
+export function useListPluginAgentTools<TData = Awaited<ReturnType<typeof listPluginAgentTools>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPluginAgentTools>>,
+          TError,
+          Awaited<ReturnType<typeof listPluginAgentTools>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPluginAgentTools<TData = Awaited<ReturnType<typeof listPluginAgentTools>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPluginAgentTools>>,
+          TError,
+          Awaited<ReturnType<typeof listPluginAgentTools>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPluginAgentTools<TData = Awaited<ReturnType<typeof listPluginAgentTools>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List plugin agent tools
+ */
+
+export function useListPluginAgentTools<TData = Awaited<ReturnType<typeof listPluginAgentTools>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPluginAgentTools>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPluginAgentToolsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Run one plugin agent tool with a JSON object of arguments, checked against its input schema. The optional X-Project-Id header names the project the tool runs in. A read-only tool needs viewer access to that project, or no project. A tool that changes state (read_only false) needs editor access to the project, or, without the header, system admin privileges; otherwise the request is rejected with 403.
+ * @summary Invoke a plugin agent tool
+ */
+export const invokePluginAgentTool = (
+    pluginId: string,
+    toolName: string,
+    invokePluginAgentToolRequest: InvokePluginAgentToolRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<InvokePluginAgentToolResponse>(
+      {url: `/plugins/agent-tools/${pluginId}/${toolName}/invoke`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: invokePluginAgentToolRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getInvokePluginAgentToolMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invokePluginAgentTool>>, TError,{pluginId: string;toolName: string;data: InvokePluginAgentToolRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof invokePluginAgentTool>>, TError,{pluginId: string;toolName: string;data: InvokePluginAgentToolRequest}, TContext> => {
+
+const mutationKey = ['invokePluginAgentTool'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof invokePluginAgentTool>>, {pluginId: string;toolName: string;data: InvokePluginAgentToolRequest}> = (props) => {
+          const {pluginId,toolName,data} = props ?? {};
+
+          return  invokePluginAgentTool(pluginId,toolName,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type InvokePluginAgentToolMutationResult = NonNullable<Awaited<ReturnType<typeof invokePluginAgentTool>>>
+    export type InvokePluginAgentToolMutationBody = InvokePluginAgentToolRequest
+    export type InvokePluginAgentToolMutationError = HTTPValidationError
+
+    /**
+ * @summary Invoke a plugin agent tool
+ */
+export const useInvokePluginAgentTool = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof invokePluginAgentTool>>, TError,{pluginId: string;toolName: string;data: InvokePluginAgentToolRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof invokePluginAgentTool>>,
+        TError,
+        {pluginId: string;toolName: string;data: InvokePluginAgentToolRequest},
+        TContext
+      > => {
+      return useMutation(getInvokePluginAgentToolMutationOptions(options), queryClient);
+    }

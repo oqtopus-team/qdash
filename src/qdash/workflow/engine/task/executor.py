@@ -20,6 +20,7 @@ from qdash.common.plugins import emit_event, require_allowed
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.plugin_sdk import (
     BeforeTaskEvent,
+    InterceptDecision,
     PostProcessResult,
     PreProcessResult,
     RunResult,
@@ -32,6 +33,7 @@ from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
 from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
 from qdash.workflow.engine.task.progress_reporting import capture_task_progress
 from qdash.workflow.engine.task.result_processor import (
@@ -192,7 +194,8 @@ class TaskExecutor:
 
         try:
             self._start_task(task_name, task_type, qid)
-            self._require_task_allowed(task_name, qid)
+            decision = self._require_task_allowed(task_name, qid)
+            apply_task_overrides(task, decision.overrides)
             self._require_mux_mapping(task, execution_record)
 
             execution_record, initial_run_parameters = self._prepare_inputs(
@@ -268,9 +271,11 @@ class TaskExecutor:
             for qid in qids:
                 self._start_task(task_name, task_type, qid)
                 started_qids.append(qid)
-            # A plugin before-hook that stops one qid stops the whole batch.
-            for qid in qids:
-                self._require_task_allowed(task_name, qid)
+            # A plugin before-hook that stops one qid stops the whole batch. The run is
+            # shared, so each qid's overrides apply to it, later qids winning.
+            decisions = [self._require_task_allowed(task_name, qid) for qid in qids]
+            for decision in decisions:
+                apply_task_overrides(task, decision.overrides, batch=True)
 
             # Reject the whole batch before any hardware work so every qid is
             # recorded as failed once and nothing is saved.
@@ -465,11 +470,12 @@ class TaskExecutor:
         self.state_manager.ensure_task_exists(task_name, task_type, qid)
         self.state_manager.start_task(task_name, task_type, qid)
 
-    def _require_task_allowed(self, task_name: str, qid: str) -> None:
+    def _require_task_allowed(self, task_name: str, qid: str) -> InterceptDecision:
         """Ask the plugin before-hooks whether the task may run for ``qid``.
 
+        Returns the allowing decision, whose ``overrides`` the caller applies to the task.
         Fail-open like the before-hooks themselves: a run whose backend or record cannot
-        describe itself logs a warning and runs the task without asking.
+        describe itself logs a warning and runs the task without asking or overrides.
 
         Raises:
             PluginInterceptionError: A before-hook stopped the task; the caller records it
@@ -479,8 +485,8 @@ class TaskExecutor:
             project_id, chip_id, backend = self._event_scope()
         except Exception as e:
             logger.warning("Cannot describe task %s for plugin before-hooks: %s", task_name, e)
-            return
-        require_allowed(
+            return InterceptDecision(allow=True)
+        return require_allowed(
             BeforeTaskEvent(
                 project_id=project_id,
                 chip_id=chip_id,

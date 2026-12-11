@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import keyword
 import re
-from dataclasses import dataclass
-from typing import Final
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, Final
 
 from qdash.plugin_sdk.compatibility import parse_semver
 from qdash.plugin_sdk.manifest import BackendManifest
@@ -75,6 +77,18 @@ def _check_events(owner: str, events: object) -> None:
             raise ValueError(msg)
 
 
+def _freeze(value: object) -> object:
+    """Return a deep, read-only copy of JSON-like ``value``.
+
+    Mappings become ``MappingProxyType`` and lists and tuples become tuples, recursively.
+    """
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    return value
+
+
 def _check_unique(plugin_id: str, kind: str, names: list[str]) -> None:
     seen: set[str] = set()
     for name in names:
@@ -91,7 +105,9 @@ class BackendSpec:
     Attributes:
         name: Backend name, a lowercase identifier such as ``"my_lab"``.
         adapter: ``"<module>:<attribute>"`` of a ``BaseBackend`` subclass or a factory that
-            returns one, imported only when the worker builds the backend.
+            returns one, imported only when the worker builds the backend. It is called with
+            the session config, plus ``mux_mapping=`` and ``plugin_config=`` (the plugin's
+            validated ``plugins.yaml`` config) when it declares those keyword parameters.
         manifest: The backend's API-side behavior. ``None`` makes the backend database-only.
         task_modules: Dotted module paths whose import registers the backend's calibration
             tasks, loaded as the backend's own tasks.
@@ -145,7 +161,9 @@ class SchedulerSpec:
     Attributes:
         name: Scheduler plugin name, such as ``"my-lab-1q"``.
         target: ``"<module>:<attribute>"`` of a scheduler plugin instance, or of a class or
-            factory that builds one without arguments.
+            factory that builds one. A class or factory that takes a ``config`` parameter
+            receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
+            without arguments.
     """
 
     name: str
@@ -304,28 +322,53 @@ class ApiRouteSpec:
 class AgentToolSpec:
     """A tool a plugin offers to the QDash agent.
 
+    QDash lists the tool at ``GET /plugins/agent-tools`` and runs it at
+    ``POST /plugins/agent-tools/{plugin_id}/{name}/invoke``; see
+    :mod:`qdash.plugin_sdk.agent_tools` for the target contract.
+
     Attributes:
         name: Tool name, unique within the plugin, such as ``"lookup-fridge"``.
-        target: ``"<module>:<attribute>"`` of the tool implementation.
+        target: ``"<module>:<attribute>"`` of the tool: a callable taking
+            ``(arguments, context)`` or ``(arguments)``, an object with a
+            ``run(arguments, context)`` method, or a class building one (see ``HookSpec``).
         description: Sentence telling the agent what the tool does.
+        read_only: Whether the tool only reads. A tool that changes state sets ``False``,
+            so the agent can ask the user before invoking it.
+        input_schema: JSON Schema object describing the tool's ``arguments``. ``None`` uses
+            the target's own ``input_schema``, or accepts any object. Stored as a deep,
+            read-only copy (mappings as ``MappingProxyType``, lists as tuples), so neither the
+            caller's object nor the stored one can change a registered spec, and left out of
+            the spec's hash.
     """
 
     name: str
     target: str
     description: str = ""
+    read_only: bool = True
+    input_schema: Mapping[str, Any] | None = field(default=None, hash=False)
 
     def __post_init__(self) -> None:
-        """Reject a malformed name, target, or description.
+        """Reject a malformed name, target, description, flag, or input schema.
 
         Raises:
             ValueError: The name or target is malformed.
-            TypeError: ``description`` is not a string.
+            TypeError: ``description``, ``read_only``, or ``input_schema`` has the wrong type.
         """
         _check_pattern("agent tool name", self.name, _SLUG_PATTERN, "lookup-fridge")
         _check_reference(f"Agent tool {self.name!r} target", self.target)
         if not isinstance(self.description, str):
             msg = f"Agent tool {self.name!r} description must be a string"
             raise TypeError(msg)
+        if not isinstance(self.read_only, bool):
+            msg = f"Agent tool {self.name!r} read_only must be a bool"
+            raise TypeError(msg)
+        if self.input_schema is not None:
+            if not isinstance(self.input_schema, Mapping) or not all(
+                isinstance(key, str) for key in self.input_schema
+            ):
+                msg = f"Agent tool {self.name!r} input_schema must be a mapping with str keys"
+                raise TypeError(msg)
+            object.__setattr__(self, "input_schema", _freeze(self.input_schema))
 
 
 @dataclass(frozen=True)
@@ -382,7 +425,8 @@ class PluginSpec:
         agent_tools: Agent tools the plugin adds; names must be unique.
         exporters: Event exporters the plugin adds; names must be unique.
         config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
-            ``config`` mapping is validated into before a hook or exporter class receives it:
+            ``config`` mapping is validated into before a hook, exporter, scheduler, or agent
+            tool target taking ``config``, or a backend taking ``plugin_config``, receives it:
             a Pydantic model, a dataclass, or a callable taking the mapping. ``None`` passes
             the mapping as a ``dict``.
     """
@@ -411,9 +455,9 @@ class PluginSpec:
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
         """
         _check_pattern("plugin id", self.id, _SLUG_PATTERN, "my-lab")
-        for field, value in (("name", self.name), ("version", self.version)):
+        for attribute, value in (("name", self.name), ("version", self.version)):
             if not isinstance(value, str) or not value.strip():
-                msg = f"Plugin {self.id!r} {field} must be a non-empty string"
+                msg = f"Plugin {self.id!r} {attribute} must be a non-empty string"
                 raise ValueError(msg)
         if not isinstance(self.description, str):
             msg = f"Plugin {self.id!r} description must be a string"

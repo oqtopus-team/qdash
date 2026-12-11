@@ -12,7 +12,9 @@ from ``qdash.plugin_sdk``. Plugins come from these sources in increasing precede
    scheduler of the same name.
 
 A ``SchedulerSpec`` target names a plugin instance, a class that builds one without
-arguments, or such a factory. Listing the plugins imports no target module; a module is
+arguments, or such a factory. A class or factory that takes a ``config`` parameter by keyword
+receives the plugin's ``plugins.yaml`` ``config``, validated into its ``config_schema`` (see
+``qdash.common.plugins.targets``). Listing the plugins imports no target module; a module is
 imported only when its plugin is requested.
 """
 
@@ -26,7 +28,8 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final, cast
 
-from qdash.common.plugins import iter_scheduler_specs, plugin_origin
+from qdash.common.plugins import PluginConfigError, iter_scheduler_specs, plugin_origin
+from qdash.common.plugins.targets import call_with_config
 from qdash.plugin_sdk import (
     OneQubitScheduleInput,
     OneQubitSchedulerPlugin,
@@ -44,6 +47,8 @@ from qdash.workflow.backends.registry import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+
+    from qdash.plugin_sdk import PluginSpec
 
 SchedulerPlugin = OneQubitSchedulerPlugin | TwoQubitSchedulerPlugin
 """A plugin that plans 1-qubit or 2-qubit rounds."""
@@ -78,6 +83,8 @@ class _PluginSource:
     name: str
     origin: str
     load: Callable[[], object]
+    plugin: PluginSpec | None = None
+    """The ``qdash.plugins`` plugin that contributes the scheduler, whose config it gets."""
 
 
 def validate_scheduler_plugin_name(name: str) -> str:
@@ -103,16 +110,26 @@ def _is_plugin(target: object) -> bool:
     )
 
 
-def validate_scheduler_plugin(name: str, target: object) -> SchedulerPlugin:
+def validate_scheduler_plugin(
+    name: str, target: object, *, plugin_spec: PluginSpec | None = None
+) -> SchedulerPlugin:
     """Return the plugin ``target`` stands for, building it when it is a class or factory.
 
+    With ``plugin_spec``, a class or factory taking a ``config`` parameter by keyword is
+    built with that plugin's validated ``plugins.yaml`` config.
+
     Raises:
-        SchedulerRegistrationError: ``target`` is not a plugin and builds none.
+        SchedulerRegistrationError: ``target`` is not a plugin and builds none, or the
+            plugin's config is rejected by its ``config_schema``.
     """
     plugin = target
     if not _is_plugin(plugin) and callable(plugin):
         try:
-            plugin = plugin()
+            plugin = plugin() if plugin_spec is None else call_with_config(plugin_spec, plugin)
+        except PluginConfigError as e:
+            # The config error quotes no config value; drop the chain so nothing else does.
+            msg = f"Scheduler plugin {name!r} cannot be built: {e}"
+            raise SchedulerRegistrationError(msg) from None
         except TypeError as e:
             msg = f"Scheduler plugin {name!r} target {target!r} cannot be built without arguments"
             raise SchedulerRegistrationError(msg) from e
@@ -170,7 +187,7 @@ def _spec_sources() -> dict[str, _PluginSource]:
             raise SchedulerRegistrationError(msg)
         module, _, attribute = scheduler.target.partition(":")
         target = AdapterSpec(module=module, attribute=attribute)
-        sources[name] = _PluginSource(name=name, origin=origin, load=target.load)
+        sources[name] = _PluginSource(name=name, origin=origin, load=target.load, plugin=plugin)
     return sources
 
 
@@ -210,13 +227,14 @@ def _load_plugin(name: str) -> tuple[SchedulerPlugin, str]:
         msg = f"Unknown scheduler plugin {name!r}. Available scheduler plugins: {available}."
         raise ValueError(msg)
     try:
-        return validate_scheduler_plugin(name, source.load()), source.origin
+        plugin = validate_scheduler_plugin(name, source.load(), plugin_spec=source.plugin)
     except ImportError as e:
         msg = f"Scheduler plugin {name!r} could not be imported from {source.origin}"
         raise ImportError(msg) from e
     except (SchedulerRegistrationError, BackendRegistrationError) as e:
         msg = f"{e} (from {source.origin})"
         raise SchedulerRegistrationError(msg) from e
+    return plugin, source.origin
 
 
 def get_scheduler_plugin(name: str) -> SchedulerPlugin:
