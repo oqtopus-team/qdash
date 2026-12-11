@@ -1,5 +1,7 @@
 """Reading and validating the Slack settings."""
 
+import logging
+
 import pytest
 
 from qdash_slack.config import (
@@ -193,3 +195,44 @@ def test_plugin_config_sets_the_agent_channel() -> None:
 
     assert config.channel_for("agent.session") == "C-experts"
     assert config.channel_for("forum.post.created") == "C01"
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        "SLACK_BOT_TOKEN",
+        "SLACK_CHANNEL_ID",
+        "SLACK_WEBHOOK_URL",
+        "SLACK_AGENT_CHANNEL_ID",
+        "SLACK_FORUM_CHANNEL_ID",
+    ],
+)
+def test_only_legacy_variables_warn_that_slack_is_disabled(
+    legacy: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.config"):
+        config = SlackPluginConfig.from_env({legacy: "legacy-secret-value"})
+        SlackPluginConfig.from_plugin_config({}, {legacy: "legacy-secret-value"})
+
+    assert not config.is_enabled
+    warnings = [record.getMessage() for record in caplog.records]
+    assert len(warnings) == 2
+    assert all(legacy in message and "QDASH_SLACK_" in message for message in warnings)
+    assert "legacy-secret-value" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "environ",
+    [
+        {},
+        {"SLACK_BOT_TOKEN": "  "},
+        {"SLACK_BOT_TOKEN": "old", "QDASH_SLACK_WEBHOOK_URL": "https://hooks.slack.com/x"},
+    ],
+)
+def test_no_legacy_warning_without_legacy_values_or_when_enabled(
+    environ: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.config"):
+        SlackPluginConfig.from_env(environ)
+
+    assert caplog.records == []

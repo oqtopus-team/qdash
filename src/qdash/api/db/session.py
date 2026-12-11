@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 from fastapi import FastAPI
 from pymongo import MongoClient
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
 from qdash.api.lib.auth_cache import clear_auth_caches
 from qdash.api.middleware.timing import RequestDbTimingListener
@@ -175,7 +177,12 @@ def create_initial_admin() -> None:
         system_role=SystemRole.ADMIN,
         system_info=SystemInfoModel(),
     )
-    user.insert()
+    try:
+        user.insert()
+    except DuplicateKeyError:
+        # Another API worker booting on the same empty database created it first.
+        logger.debug("Initial admin user '%s' was created by another worker", admin_username)
+        return
     logger.info("Created initial admin user: %s", admin_username)
 
     # Create default project for admin
@@ -201,19 +208,24 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     from qdash.api.logging_config import setup_logging
     from qdash.api.services.agent_intervention import run_intervention_sweeper
-    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
+    from qdash.api.services.calibration_session_lifecycle import (
+        SHUTDOWN_WAIT_SECONDS,
+        run_lifecycle_sweeper,
+    )
 
     setup_logging()
     init_db()
     create_initial_admin()
-    sweeper = run_intervention_sweeper()
+    stop_sweeping = threading.Event()
+    sweeper = run_intervention_sweeper(stop=stop_sweeping)
     # Closes automatic calibration sessions whose work ended, including after a crash.
     lifecycle_sweeper = run_lifecycle_sweeper()
     try:
         yield
     finally:
+        stop_sweeping.set()
         sweeper.cancel()
         lifecycle_sweeper.cancel()
-        # Lets a sweep in progress stop (bounded) before its database connection closes.
-        await asyncio.wait({lifecycle_sweeper})
+        # Lets the sweeps in progress stop (bounded) before their database connection closes.
+        await asyncio.wait({sweeper, lifecycle_sweeper}, timeout=SHUTDOWN_WAIT_SECONDS + 1)
         close_db()

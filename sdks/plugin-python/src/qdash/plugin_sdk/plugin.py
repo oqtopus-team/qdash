@@ -263,22 +263,31 @@ class BeforeHookSpec:
             ``on_before(event)`` method, or of a class building one (see ``HookSpec``).
         events: Names of the before-events the hook receives, such as
             ``"execution.before_start"``; empty receives every before-event.
+        fail_closed: Stop the action when the hook cannot decide: its target fails to
+            import or build, its config does not validate, it raises, or it returns
+            something other than an ``InterceptDecision`` or ``None``. The default,
+            ``False``, lets the action go ahead in those cases (fail-open). Set it for a
+            safety gate, such as an interlock, whose silence must not mean "allowed".
     """
 
     name: str
     target: str
     events: tuple[str, ...] = ()
+    fail_closed: bool = False
 
     def __post_init__(self) -> None:
-        """Reject a malformed name, target, or event list.
+        """Reject a malformed name, target, event list, or ``fail_closed`` flag.
 
         Raises:
             ValueError: A value is malformed.
-            TypeError: ``events`` is not a tuple.
+            TypeError: ``events`` is not a tuple or ``fail_closed`` is not a bool.
         """
         _check_pattern("before-hook name", self.name, _SLUG_PATTERN, "gate-runs")
         _check_reference(f"Before-hook {self.name!r} target", self.target)
         _check_events(f"Before-hook {self.name!r}", self.events)
+        if not isinstance(self.fail_closed, bool):
+            msg = f"Before-hook {self.name!r} fail_closed must be a bool"
+            raise TypeError(msg)
 
 
 @dataclass(frozen=True)
@@ -421,7 +430,7 @@ class PluginSpec:
         schedulers: Scheduler plugins the plugin adds; names must be unique.
         hooks: After-hooks the plugin adds; names must be unique.
         before_hooks: Before-hooks the plugin adds; names must be unique.
-        routes: API route groups the plugin adds; names must be unique.
+        routes: API route groups the plugin adds; names and prefixes must be unique.
         agent_tools: Agent tools the plugin adds; names must be unique.
         exporters: Event exporters the plugin adds; names must be unique.
         config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
@@ -495,5 +504,7 @@ class PluginSpec:
         _check_unique(self.id, "hook", [hook.name for hook in self.hooks])
         _check_unique(self.id, "before-hook", [hook.name for hook in self.before_hooks])
         _check_unique(self.id, "route", [route.name for route in self.routes])
+        # Two route groups under one prefix would shadow each other's paths.
+        _check_unique(self.id, "route prefix", [route.prefix or "/" for route in self.routes])
         _check_unique(self.id, "agent tool", [tool.name for tool in self.agent_tools])
         _check_unique(self.id, "exporter", [exporter.name for exporter in self.exporters])

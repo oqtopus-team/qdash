@@ -63,6 +63,7 @@ for _slack_plugin_setting in (
     "QDASH_SLACK_WEBHOOK_URL",
     "QDASH_SLACK_BOT_TOKEN",
     "QDASH_SLACK_CHANNEL_ID",
+    "QDASH_SLACK_AGENT_CHANNEL_ID",
     "QDASH_SLACK_EVENTS",
     "QDASH_SLACK_TIMEOUT_SECONDS",
 ):
@@ -124,7 +125,7 @@ def init_db() -> Generator[Database[Any], None, None]:
 
     """
     import qdash.api.db.session as db_session
-    from qdash.api.db.session import set_test_client
+    from qdash.api.db.session import close_db, set_test_client
 
     # Reset global database reference before setting up test database
     db_session._database = None
@@ -141,7 +142,9 @@ def init_db() -> Generator[Database[Any], None, None]:
     # Clean up: drop all collections after each test
     for collection_name in db.list_collection_names():
         db.drop_collection(collection_name)
-    client.close()
+    # Closes the client and drops the module's references to it, so no later test on this
+    # worker reaches a closed in-memory database through them.
+    close_db()
 
 
 @pytest.fixture

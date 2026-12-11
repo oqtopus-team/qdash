@@ -623,3 +623,20 @@ def test_an_approved_write_runs_without_require_read_only(
     )
 
     assert response.status_code == 200, response.text
+
+
+def test_a_plugin_with_the_reserved_id_gets_no_routes(
+    plugin_package: Any, user: UserDocument, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app_with_plugins(
+        _plugin("agent-tools", ApiRouteSpec(name="api", target=f"{PACKAGE}.routes:router"))
+    )
+    client = TestClient(app)
+
+    assert client.get("/plugins/agent-tools/ping", headers=HEADERS).status_code == 404
+    assert client.get("/plugins/agent-tools", headers=HEADERS).status_code == 200
+    assert "plugin id 'agent-tools' is reserved" in caplog.text
+    issues = client.get("/plugins", headers=HEADERS).json()["issues"]
+    assert [issue["code"] for issue in issues if issue["code"] == "reserved_plugin_id"] == [
+        "reserved_plugin_id"
+    ]

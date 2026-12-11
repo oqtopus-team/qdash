@@ -6,7 +6,8 @@ and left out of the OpenAPI document so the generated clients do not depend on w
 plugins are installed. A target is a FastAPI ``APIRouter`` or a callable returning one; the
 callable receives the plugin's ``plugins.yaml`` config when it takes a ``config`` parameter.
 
-Mounting is fail-open: a plugin whose router cannot be imported or built is logged and
+A plugin whose id is reserved for core routes, such as ``agent-tools``, gets no routes, so it
+can never shadow ``/plugins/agent-tools``. Mounting is fail-open: a plugin whose router cannot be imported or built is logged and
 skipped, so one broken plugin never stops the API from starting. The log describes the
 failure with :func:`~qdash.common.plugins.errors.describe_error`, never with its message or
 traceback, which may quote a secret from the plugin's config.
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Final
 
 from fastapi.routing import APIRouter
 
-from qdash.common.plugins import iter_route_specs, plugin_origin
+from qdash.common.plugins import RESERVED_PLUGIN_IDS, iter_route_specs, plugin_origin
 from qdash.common.plugins.errors import PluginTargetError, describe_error
 from qdash.common.plugins.targets import call_with_config, import_target
 
@@ -74,6 +75,16 @@ def mount_plugin_routes(app: FastAPI, dependencies: Sequence[Depends]) -> list[s
     mounted: list[str] = []
     for spec, route in routes:
         prefix = plugin_route_prefix(spec, route)
+        if spec.id in RESERVED_PLUGIN_IDS:
+            logger.error(
+                "Skipping route %r of the %s: plugin id %r is reserved for core API routes "
+                "under %s",
+                route.name,
+                plugin_origin(spec),
+                spec.id,
+                PLUGIN_ROUTES_PREFIX,
+            )
+            continue
         try:
             router = _load_router(spec, route)
             app.include_router(

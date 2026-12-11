@@ -58,7 +58,9 @@ def _run_versioned_migration(
         }
 
     lock = database["migration_lock"]
-    started_at = datetime.now(UTC)
+    # BSON stores milliseconds; truncate so the release below matches the stored lease exactly.
+    now = datetime.now(UTC)
+    started_at = now.replace(microsecond=now.microsecond // 1000 * 1000)
     try:
         lock.find_one_and_update(
             {
@@ -114,7 +116,9 @@ def _run_versioned_migration(
     else:
         return {"migration_id": migration_id, "already_completed": False, "stats": stats}
     finally:
-        lock.delete_one({"_id": migration_id})
+        # Release only our own lease: a run that outlived MIGRATION_LOCK_LEASE may have been
+        # taken over, and the new owner's refreshed lock must stay.
+        lock.delete_one({"_id": migration_id, "acquired_at": started_at})
 
 
 DATABASE_MIGRATIONS: tuple[tuple[str, DatabaseMigration], ...] = (

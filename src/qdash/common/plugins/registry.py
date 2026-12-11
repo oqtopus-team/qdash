@@ -13,8 +13,9 @@ specs from here: backends (``qdash.workflow.backends.registry``), manifests
 (``qdash.common.plugins.events``), and API routes (``qdash.api.app.plugin_routes``).
 
 A plugin that ``plugins.yaml`` disables (``plugins: {<id>: {enabled: false}}``) is left out of
-every lookup unless the caller passes ``include_disabled=True``, as diagnostics do; its entry
-point is then not loaded at all.
+every lookup unless the caller passes ``include_disabled=True``; without it, the entry point is
+not loaded at all. Diagnostics describe a disabled plugin with :func:`discover_disabled_plugins`,
+which never loads its entry point, so disabling a broken plugin stops its module from running.
 
 Loading a spec imports only the module that defines it; the targets it names are imported by
 their subsystems when used. Loaded entry points are cached until
@@ -85,6 +86,11 @@ logger = logging.getLogger(__name__)
 
 _reported_load_errors: set[tuple[str, str]] = set()
 """The ``(plugin id, error)`` pairs already logged, so a broken plugin warns once."""
+
+
+RESERVED_PLUGIN_IDS: Final = frozenset({"agent-tools"})
+"""Plugin ids that would shadow core API paths under ``/plugins``, such as
+``/plugins/agent-tools``. The API mounts no routes for them and diagnostics report them."""
 
 
 class PluginRegistrationError(PluginError, ValueError):
@@ -286,6 +292,52 @@ def discover_plugins_with_errors(
             errors.append(PluginLoadError(plugin_id, _claims_origin(plugin_id), error))
     specs = tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
     return specs, tuple(errors)
+
+
+@dataclass(frozen=True)
+class DisabledPluginClaim:
+    """An installed plugin ``plugins.yaml`` disables, described without loading its spec.
+
+    ``name`` and ``version`` are those of the distribution that declares the entry point,
+    or the plugin id and an empty string when the distribution is unknown.
+    """
+
+    plugin_id: str
+    origin: str
+    name: str
+    version: str
+
+
+def _claim_description(plugin_id: str) -> DisabledPluginClaim:
+    claimants = _entry_point_claims()[plugin_id]
+    dist = claimants[0].dist if len(claimants) == 1 else None
+    return DisabledPluginClaim(
+        plugin_id=plugin_id,
+        origin=_claims_origin(plugin_id),
+        name=dist.name if dist is not None else plugin_id,
+        version=dist.version if dist is not None else "",
+    )
+
+
+def discover_disabled_plugins() -> tuple[tuple[PluginSpec, ...], tuple[DisabledPluginClaim, ...]]:
+    """Return the plugins ``plugins.yaml`` disables, without loading any entry point.
+
+    In-process registrations are returned as specs, since they are loaded already. An entry
+    point is described from its metadata only, so a disabled plugin's module is never
+    imported. Both are sorted by plugin id.
+    """
+    registered = _registered_snapshot()
+    specs = tuple(
+        registered[plugin_id]
+        for plugin_id in sorted(registered)
+        if not is_plugin_enabled(plugin_id)
+    )
+    claims = tuple(
+        _claim_description(plugin_id)
+        for plugin_id in sorted(_entry_point_claims())
+        if plugin_id not in registered and not is_plugin_enabled(plugin_id)
+    )
+    return specs, claims
 
 
 def plugin_source(plugin_id: str) -> str:

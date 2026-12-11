@@ -19,7 +19,7 @@ tasks:
   restart-api:
     dir: "{{.USER_WORKING_DIR}}"
     cmds:
-      - echo "tRestarting API service..."
+      - echo "Restarting API service..."
       - docker compose restart api
     desc: Restart the API service
 
@@ -853,36 +853,20 @@ tasks:
     cmds:
       - bun run build
 
-  check-lock-api:
-    cmds:
-      - uv lock --check
-    desc: Check server dependency lock
-
-  check-lock-workflow:
-    cmds:
-      - uv lock --check
-    desc: Check workflow dependency lock
-
-  check-lock-dev:
-    cmds:
-      - uv lock --check
-    desc: Check dev dependency lock
-
   check-locks:
+    # One uv.lock covers the API, workflow, and dev dependencies of the workspace.
     cmds:
-      - task check-lock-api
-      - task check-lock-workflow
-      - task check-lock-dev
+      - uv lock --check
     desc: Check dependency locks
 
   build-api:
     cmds:
-      - task check-lock-api
+      - task: check-locks
       - docker compose build --no-cache api
 
   build-workflow:
     cmds:
-      - task check-lock-workflow
+      - task: check-locks
       - docker compose build --no-cache user-flow-worker
 
   deploy-local:
@@ -902,6 +886,9 @@ tasks:
     desc: Deploy the application locally with the Qubex emulator backend
 
   deploy-local-emulator-down:
+    env:
+      # The same Compose project as deploy-local-emulator, so this stops that stack.
+      ENV: dev-fake
     cmds:
       - docker compose down
     desc: Stop the local Qubex emulator Docker Compose stack

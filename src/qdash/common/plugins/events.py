@@ -32,7 +32,9 @@ Everything is fail-open: an exception from loading a plugin, importing or buildi
 or calling it is logged, :meth:`EventBus.emit` records it in the returned
 :class:`EventDispatchReport`, and the remaining hooks still run. A before-hook that fails, or
 returns anything but a well-formed ``InterceptDecision`` or ``None``, counts as allowing the
-action. Logs describe a failure with :func:`~qdash.common.plugins.errors.describe_error`, never
+action, unless its ``BeforeHookSpec`` sets ``fail_closed``: then the failure stops the action
+with a reason that describes the error without quoting it. A target whose ``close`` returns
+``False`` (it did not finish within its timeout) is logged as a warning. Logs describe a failure with :func:`~qdash.common.plugins.errors.describe_error`, never
 with its message or traceback, which may quote a secret from the plugin's config. A plugin whose entry point fails to load is recorded as a hook
 named ``<plugin ID>``. Neither :meth:`EventBus.emit` nor :meth:`EventBus.run_before_hooks`
 raises ``Exception``, so a hook cannot fail the calibration task or API request it observes.
@@ -145,6 +147,7 @@ class _PluginTarget:
     name: str
     target: str
     events: tuple[str, ...]
+    fail_closed: bool = False
 
     @property
     def key(self) -> _TargetKey:
@@ -218,16 +221,16 @@ def _decide(handler: object, event: BeforeEvent) -> InterceptDecision | None:
     return decision
 
 
-def _close_handler(handler: object, timeout: float | None) -> None:
+def _close_handler(handler: object, timeout: float | None) -> object:
+    """Call the handler's ``close`` and return what it returned (``False`` means unfinished)."""
     close = getattr(handler, _CLOSE_METHOD)
     try:
         takes_timeout = "timeout" in inspect.signature(close).parameters
     except (TypeError, ValueError):
         takes_timeout = False
     if takes_timeout:
-        close(timeout=timeout)
-    else:
-        close()
+        return close(timeout=timeout)
+    return close()
 
 
 def _check_registration(name: str, handler: object, events: object, method: str) -> None:
@@ -336,12 +339,23 @@ class EventBus:
         """Call the target's ``close`` if it has one; log a failure. Never raises."""
         if not _has_method(handler, _CLOSE_METHOD):
             return
+        kind, plugin_id, name, target = key
         try:
-            _close_handler(handler, timeout)
+            closed = _close_handler(handler, timeout)
         except Exception as error:
-            kind, plugin_id, name, _ = key
             logger.warning(
                 "Closing plugin %s %s %s failed: %s", plugin_id, kind, name, describe_error(error)
+            )
+            return
+        if closed is False:
+            logger.warning(
+                "Plugin %s %s %s (%s) did not finish closing within %s seconds; work it had "
+                "not finished, such as queued notifications, may be lost",
+                plugin_id,
+                kind,
+                name,
+                target,
+                timeout,
             )
 
     def _forget_loaded(self) -> None:
@@ -389,6 +403,8 @@ class EventBus:
                     denial = _ask(handler, target.origin, event, overrides)
             except Exception as error:
                 self._record(errors, target.name, target.origin, error, event_type)
+                if target.fail_closed:
+                    return _fail_closed_denial(target, error, event_type, overrides)
                 continue
             if denial is not None:
                 return denial
@@ -520,12 +536,27 @@ def _ask(
     return None
 
 
+def _fail_closed_denial(
+    target: _PluginTarget, error: Exception, event_type: str, overrides: dict[str, object]
+) -> InterceptDecision:
+    """The denial of a fail-closed before-hook that could not decide.
+
+    The reason describes the error with :func:`describe_error`, so it never quotes the
+    hook's message, which may carry a secret from its config.
+    """
+    reason = (
+        f"{target.origin} could not decide {event_type} and is fail-closed: {describe_error(error)}"
+    )
+    logger.warning("%s stopped %s: %s", target.origin, event_type, reason)
+    return InterceptDecision(allow=False, reason=reason, overrides=dict(overrides))
+
+
 def _targets_of(spec: PluginSpec) -> list[_PluginTarget]:
     return [
         *(_PluginTarget("hook", spec, h.name, h.target, h.events) for h in spec.hooks),
         *(_PluginTarget("exporter", spec, e.name, e.target, e.events) for e in spec.exporters),
         *(
-            _PluginTarget("before-hook", spec, b.name, b.target, b.events)
+            _PluginTarget("before-hook", spec, b.name, b.target, b.events, b.fail_closed)
             for b in spec.before_hooks
         ),
     ]

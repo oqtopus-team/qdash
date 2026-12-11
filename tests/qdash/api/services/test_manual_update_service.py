@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,7 +23,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.provenance import ActivityDocument, ParameterVersionDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -669,3 +670,81 @@ def test_coupling_update_and_rollback_use_coupling_label(manual_backend, history
     assert coupling is not None
     assert coupling.data["zx90_gate_fidelity"]["value"] == expected
     assert YAML().load(path.read_text())["data"] == {"Q04-Q05": expected}
+
+
+@pytest.mark.parametrize("failure", ["yaml", "database"])
+def test_a_failed_edit_records_no_parameter_version(manual_backend, failure):
+    service, _path = manual_backend
+    target = (
+        patch(
+            "qdash_qubex.config.params_updater.YamlParamsUpdater._update_yaml",
+            side_effect=OSError("write failed"),
+        )
+        if failure == "yaml"
+        else patch.object(
+            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+        )
+    )
+    with (
+        target,
+        patch.object(service._param_version_repo, "create_version") as create_version,
+        patch.object(service._relation_repo, "create_relation") as create_relation,
+        pytest.raises((OSError, RuntimeError)),
+    ):
+        service.update_parameters(_request(), "project", "tester")
+
+    create_version.assert_not_called()
+    create_relation.assert_not_called()
+    assert ParameterVersionDocument.find_one({"qid": "4"}).run() is None
+
+
+def test_a_committed_edit_becomes_the_current_parameter_version(manual_backend):
+    service, _path = manual_backend
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    version = ParameterVersionDocument.find_one(
+        {"qid": "4", "parameter_name": "readout_frequency", "task_id": result.task_id}
+    ).run()
+    assert version is not None
+    assert version.valid_until is None
+
+
+@pytest.mark.parametrize("failing", ["create_version", "create_relation"])
+def test_a_provenance_failure_keeps_the_committed_edit(
+    manual_backend, tmp_path, monkeypatch, caplog, failing
+):
+    service, path = manual_backend
+    png_path = tmp_path / "correction.png"
+    json_path = tmp_path / "correction.json"
+    png_path.touch()
+    json_path.touch()
+    monkeypatch.setattr(
+        service,
+        "_save_correction_figure",
+        lambda *_args, **_kwargs: (
+            [str(png_path)],
+            [str(json_path)],
+        ),
+    )
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+    repo = service._relation_repo if failing == "create_relation" else service._param_version_repo
+    monkeypatch.setattr(repo, failing, Mock(side_effect=RuntimeError("provenance down")))
+
+    with caplog.at_level(logging.ERROR, logger="qdash.api.services.manual_update_service"):
+        result = service.update_parameters(_request(), "project", "tester")
+
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert "Q04: 10.123" in path.read_text()
+    task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
+    assert task_result is not None
+    assert task_result.status != "failed"
+    assert task_result.figure_path == [str(png_path)]
+    activity = ActivityDocument.find_one({"activity_id": result.provenance_activity_id}).run()
+    assert activity is not None
+    assert activity.status == "completed"
+    assert png_path.exists()
+    assert json_path.exists()
+    assert [event.source for event in events] == ["manual_edit"]
+    assert "recording its provenance failed" in caplog.text

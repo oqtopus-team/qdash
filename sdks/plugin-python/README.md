@@ -21,6 +21,20 @@ Import everything from `qdash.plugin_sdk`. A plugin must not import `qdash.commo
 contract. NumPy is optional: `RunParameterModel.get_value()` imports it only for the
 `np.linspace`, `np.logspace`, and `np.arange` value types.
 
+## Trust and contract stability
+
+The `qdash.plugin_sdk` package is a dependency and contract boundary, not a security boundary. A
+plugin runs in-process in the QDash API and worker, with full access to Python, the environment
+variables that hold QDash's secrets, the filesystem, and QDash's database and Prefect
+credentials. Install only plugins you trust. QDash redacts the messages of plugin errors it logs
+with `describe_error` to prevent accidental leaks of configured secrets; this is not sandboxing.
+
+`PLUGIN_SDK_API_VERSION` follows Semantic Versioning, and the public contract is
+`qdash.plugin_sdk.__all__`. Changes in `1.x` are additive. A name or behavior to be removed
+emits a `DeprecationWarning` for at least one minor release first and is removed only in `2.0`.
+See [Plugins](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/#trust-and-security-model)
+for details.
+
 ## Implement a backend
 
 Subclass `BaseBackend` and implement the connection methods. QDash creates the backend with its

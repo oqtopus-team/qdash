@@ -29,17 +29,20 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
     calibration through ``get_qubit_calibration_data`` and
     ``get_coupling_calibration_data`` from ``prepare_for_execution`` on.
     """
-    session_config = build_session_config(config, task_manager_id)
+    # create_backend merges the plugins.yaml options under the run's own, once.
+    session_config = _base_session_config(config, task_manager_id)
+    if config.backend_options:
+        session_config["backend_options"] = dict(config.backend_options)
     backend = create_backend(
         backend=config.backend_name,
         config=session_config,
         mux_mapping=config.mux_mapping,
     )
 
-    project_id = config.project_id
-    if project_id is not None and project_id and config.chip_id:
+    # An empty project id is as unset as None: no provider can be scoped to it.
+    if bool(config.project_id) and config.chip_id:
         backend.bind_calibration_data_provider(
-            MongoCalibrationDataProvider(project_id=project_id, chip_id=config.chip_id)
+            MongoCalibrationDataProvider(project_id=config.project_id, chip_id=config.chip_id)
         )
     backend.prepare_for_execution(config, task_manager_id)
     return backend
@@ -52,6 +55,15 @@ def build_session_config(config: "CalibConfig", task_manager_id: str) -> Backend
     in ``config/app/plugins.yaml``; keys in ``config.backend_options`` override
     them. The key is omitted when the merged options are empty.
     """
+    session_config = _base_session_config(config, task_manager_id)
+    backend_options = merge_backend_options(config.backend_name, config.backend_options)
+    if backend_options:
+        session_config["backend_options"] = backend_options
+    return session_config
+
+
+def _base_session_config(config: "CalibConfig", task_manager_id: str) -> BackendSessionConfig:
+    """The session config of an execution, without ``backend_options``."""
     note_path = f"{config.calib_data_path}/calib_note/{task_manager_id}.json"
     task_type = TaskTypes.COUPLING if any("-" in qid for qid in config.qids) else TaskTypes.QUBIT
 
@@ -69,9 +81,6 @@ def build_session_config(config: "CalibConfig", task_manager_id: str) -> Backend
         session_config["muxes"] = config.muxes
     if config.configuration_mode is not None:
         session_config["configuration_mode"] = config.configuration_mode
-    backend_options = merge_backend_options(config.backend_name, config.backend_options)
-    if backend_options:
-        session_config["backend_options"] = backend_options
     return session_config
 
 

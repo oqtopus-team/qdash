@@ -11,6 +11,7 @@ import {
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
+import { gracefulShutdown, shutdownGraceMs } from "./server/shutdown.ts";
 import { handleAbortChat, handleBranch, handleDeleteSession } from "./server/store-routes.ts";
 import type { ServerContext, StoreHold } from "./server/stores.ts";
 import { SharedRuntime } from "./runtime.ts";
@@ -59,8 +60,8 @@ function authorized(req: IncomingMessage): boolean {
 
 /** Report liveness and load: running chat turns and planner-less evaluations. */
 function sendHealth(res: ServerResponse): void {
-  sendJson(res, 200, {
-    status: "ok",
+  sendJson(res, shutdown.draining ? 503 : 200, {
+    status: shutdown.draining ? "draining" : "ok",
     running: [...stores.values()].filter((hold) => hold.kind === "chat").length,
     evaluating: ctx.load.evaluating,
   });
@@ -181,6 +182,24 @@ function handleRouteError(res: ServerResponse, error: unknown, route: string): v
     sendJson(res, error.status, { error: error.message });
   } else {
     sendJson(res, 500, { error: "internal server error" });
+  }
+}
+
+// On SIGTERM (container stop) or SIGINT, stop accepting requests and let open
+// stores close and running evaluations finish before exiting, within
+// AGENT_RUNTIME_SHUTDOWN_GRACE_MS.
+const shutdown = gracefulShutdown({
+  server,
+  holds: stores,
+  load: ctx.load,
+  graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
+  exit: (code) => process.exit(code),
+});
+// Only the process started from this file owns the signals; a test that imports
+// the server keeps its runner's own handling.
+if (import.meta.main) {
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.on(signal, () => void shutdown.shutdown(signal));
   }
 }
 
