@@ -6,9 +6,10 @@ adds to QDash, each as its own spec: backends with their adapters, manifests and
 (:class:`BackendSpec`), task modules for other backends (:class:`TaskSpec`), scheduler plugins
 (:class:`SchedulerSpec`), after-hooks (:class:`HookSpec`), before-hooks
 (:class:`BeforeHookSpec`), API routes (:class:`ApiRouteSpec`), agent tools
-(:class:`AgentToolSpec`), and event exporters (:class:`ExporterSpec`). Their targets are
-``"<module>:<attribute>"`` strings that QDash imports only when it uses them, so loading a
-spec imports nothing but the module that defines it.
+(:class:`AgentToolSpec`), event exporters (:class:`ExporterSpec`), and task knowledge
+(:class:`KnowledgeSpec`). Their targets are ``"<module>:<attribute>"`` strings (or, for
+knowledge, a package path) that QDash imports only when it uses them, so loading a spec
+imports nothing but the module that defines it.
 
 Every value is checked when it is constructed, so a malformed spec fails where the plugin
 defines it rather than when QDash first uses one of its specs.
@@ -33,6 +34,7 @@ __all__ = [
     "BeforeHookSpec",
     "ExporterSpec",
     "HookSpec",
+    "KnowledgeSpec",
     "PluginSpec",
     "SchedulerSpec",
     "TaskSpec",
@@ -45,6 +47,10 @@ _ROUTE_PREFIX_PATTERN: Final = re.compile(r"^(?:/[A-Za-z0-9._~-]+)+$")
 
 def _is_dotted_identifier(path: str) -> bool:
     return all(part.isidentifier() and not keyword.iskeyword(part) for part in path.split("."))
+
+
+def _is_package_path(value: object) -> bool:
+    return isinstance(value, str) and _is_dotted_identifier(value)
 
 
 def _check_pattern(kind: str, value: object, pattern: re.Pattern[str], example: str) -> None:
@@ -410,6 +416,60 @@ class ExporterSpec:
 
 
 @dataclass(frozen=True)
+class KnowledgeSpec:
+    """Task knowledge a plugin ships: task backgrounds, labeled examples, and their figures.
+
+    A knowledge plugin can be data only: a package holding a ``task-knowledge.json`` or a
+    directory of Markdown task directories, with no hardware dependency. QDash reads it when it
+    first looks task knowledge up, never when it loads the spec.
+
+    Attributes:
+        name: Knowledge set name, unique within the plugin, such as ``"qubex-tasks"``.
+        root: Where the knowledge lives, in one of two forms. A dotted package path, such as
+            ``"my_lab_knowledge.data"``, names the package's directory. A
+            ``"<module>:<attribute>"`` reference names a ``pathlib.Path`` or ``str``, or a
+            callable returning one (or ``None`` for nothing), without arguments. The path is a
+            ``task-knowledge.json`` file or a directory: one holding ``task-knowledge.json``,
+            or one of ``<category>/<TaskName>/task.md`` (or ``<TaskName>/task.md``) task
+            directories with ``examples/*.md`` and their figures.
+        backend: Backend the knowledge describes, such as ``"qubex"``, so two backends'
+            tasks of one name never collide. ``None`` applies to every backend.
+        priority: Layer order: for one task, an entry of a higher priority replaces one of a
+            lower priority. Base knowledge keeps ``0``; a site or lab override uses a higher
+            value, such as ``100``. Local ``config/task-knowledge`` always wins.
+    """
+
+    name: str
+    root: str
+    backend: str | None = None
+    priority: int = 0
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name, root, backend, or priority.
+
+        Raises:
+            ValueError: The name, root, or backend is malformed.
+            TypeError: ``priority`` is not an int.
+        """
+        _check_pattern("knowledge name", self.name, _SLUG_PATTERN, "qubex-tasks")
+        if not _is_package_path(self.root):
+            try:
+                _check_reference(f"Knowledge {self.name!r} root", self.root)
+            except ValueError:
+                msg = (
+                    f"Knowledge {self.name!r} root {self.root!r} is malformed: expected a "
+                    "dotted package path, such as 'my_lab_knowledge.data', or "
+                    "'<module.path>:<attribute>', such as 'my_lab_knowledge:KNOWLEDGE_DIR'"
+                )
+                raise ValueError(msg) from None
+        if self.backend is not None:
+            _check_pattern("knowledge backend name", self.backend, _BACKEND_NAME_PATTERN, "qubex")
+        if not isinstance(self.priority, int) or isinstance(self.priority, bool):
+            msg = f"Knowledge {self.name!r} priority must be an int"
+            raise TypeError(msg)
+
+
+@dataclass(frozen=True)
 class PluginSpec:
     """What one plugin contributes to QDash.
 
@@ -433,6 +493,7 @@ class PluginSpec:
         routes: API route groups the plugin adds; names and prefixes must be unique.
         agent_tools: Agent tools the plugin adds; names must be unique.
         exporters: Event exporters the plugin adds; names must be unique.
+        knowledge: Task knowledge sets the plugin ships; names must be unique.
         config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
             ``config`` mapping is validated into before a hook, exporter, scheduler, or agent
             tool target taking ``config``, or a backend taking ``plugin_config``, receives it:
@@ -453,6 +514,7 @@ class PluginSpec:
     routes: tuple[ApiRouteSpec, ...] = ()
     agent_tools: tuple[AgentToolSpec, ...] = ()
     exporters: tuple[ExporterSpec, ...] = ()
+    knowledge: tuple[KnowledgeSpec, ...] = ()
     config_schema: str | None = None
 
     def __post_init__(self) -> None:
@@ -483,6 +545,7 @@ class PluginSpec:
             ("route", self.routes, ApiRouteSpec),
             ("agent tool", self.agent_tools, AgentToolSpec),
             ("exporter", self.exporters, ExporterSpec),
+            ("knowledge set", self.knowledge, KnowledgeSpec),
         )
         for kind, items, item_type in spec_lists:
             if not isinstance(items, tuple) or not all(isinstance(i, item_type) for i in items):
@@ -508,3 +571,4 @@ class PluginSpec:
         _check_unique(self.id, "route", [route.name for route in self.routes])
         _check_unique(self.id, "agent tool", [tool.name for tool in self.agent_tools])
         _check_unique(self.id, "exporter", [exporter.name for exporter in self.exporters])
+        _check_unique(self.id, "knowledge set", [knowledge.name for knowledge in self.knowledge])

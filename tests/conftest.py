@@ -190,3 +190,21 @@ def test_client(init_db):
     from qdash.api.main import app
 
     return TestClient(app)
+
+
+@pytest.fixture
+def isolated_config_caches() -> Generator[None, None, None]:
+    """Clear the plugins.yaml and task-knowledge caches around a test that moves the config dir.
+
+    A task-knowledge lookup reads ``plugins.yaml`` to find the enabled knowledge plugins, and
+    ``load_plugins_config`` caches what it read. Under a patched config directory that would
+    leave the temporary configuration cached for every later test in the worker.
+    """
+    from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
+    from qdash.datamodel.task_knowledge import clear_task_knowledge_cache
+
+    clear_plugins_config_cache()
+    clear_task_knowledge_cache()
+    yield
+    clear_plugins_config_cache()
+    clear_task_knowledge_cache()

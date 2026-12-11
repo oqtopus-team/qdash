@@ -20,7 +20,9 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def config_dir(
+    isolated_config_caches: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     """A config root whose task-knowledge checkout holds only the generator."""
     repo = tmp_path / "config" / "task-knowledge"
     repo.mkdir(parents=True)
@@ -176,8 +178,30 @@ def test_size_limits_apply_to_the_zip_and_what_it_expands_to(
         store.create("proj-1", data, filename="big.zip", uploaded_by="alice")
 
 
-def test_a_missing_generator_is_a_503(store: kds.KnowledgeDraftStore, config_dir: Path) -> None:
+def test_without_a_generator_the_built_in_reader_parses_the_draft(
+    store: kds.KnowledgeDraftStore, config_dir: Path
+) -> None:
     (config_dir / "generate.py").unlink()
+    files = {
+        "CheckRabi/task.md": INDEX,
+        "CheckRabi/examples/short.md": (
+            "# Short decay\n\n- outcome: suboptimal\n\n![fit](short.png)\n\nThe decay is too fast.\n"
+        ),
+        "CheckRabi/examples/short.png": PNG,
+    }
+
+    draft = store.create("proj-1", make_zip(files), filename="rabi.zip", uploaded_by="alice")
+
+    assert draft.task_name == "CheckRabi"
+    assert [e.figures[0].path for e in draft.knowledge.examples] == ["examples/short.png"]
+    assert draft.knowledge.load_figure("examples/short.png") == (PNG, "image/png")
+
+
+def test_a_broken_generator_is_a_503(store: kds.KnowledgeDraftStore, config_dir: Path) -> None:
+    (config_dir / "generate.py").write_text(
+        "def parse_task_dir(task_dir, category=''):\n    return {'schema_version': 2}\n",
+        encoding="utf-8",
+    )
 
     with pytest.raises(HTTPException) as exc_info:
         store.create("proj-1", make_zip(RABI), filename="rabi.zip", uploaded_by="alice")

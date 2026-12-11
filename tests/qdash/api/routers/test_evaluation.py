@@ -1502,7 +1502,7 @@ def test_example_setting_reaches_runtime_and_records_are_persisted(
 
 
 @pytest.fixture
-def drafts(tmp_path, monkeypatch):
+def drafts(isolated_config_caches, tmp_path, monkeypatch):
     """A draft store under tmp_path, parsing with a stand-in knowledge generator."""
     repo = tmp_path / "config" / "task-knowledge"
     repo.mkdir(parents=True)
