@@ -455,9 +455,9 @@ class FlowService:
             approved_plan=approved_plan,
         )
 
-    async def approved_plan_deployment(self) -> UUID:
+    async def approved_plan_deployment(self, backend_name: str | None = None) -> UUID:
         """The pipeline deployment, refused with 503 unless it accepts an approved plan."""
-        return await self._system_flows.approved_plan_deployment()
+        return await self._system_flows.approved_plan_deployment(backend_name)
 
     async def execute_agent_candidate_apply(
         self,

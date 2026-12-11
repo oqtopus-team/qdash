@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from qdash.common.config import plugins as plugins_config
-from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.loader import ConfigLoader, PluginsConfigError
 from qdash.common.config.plugins import PluginsConfig, clear_cache, load_plugins_config
 
 if TYPE_CHECKING:
@@ -179,3 +179,58 @@ def test_default_backend_is_empty_without_any_backend(
     write_plugins_yaml("backends: {}\n")
 
     assert plugins_config.get_default_backend() == ""
+
+
+def test_work_pool_defaults_to_none(write_plugins_yaml: WritePluginsYaml) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    description: no pool\n")
+
+    assert plugins_config.load_plugins_config().backends["lab"].work_pool is None
+    assert plugins_config.get_backend_work_pool("lab") == "user-flows-pool"
+
+
+def test_backend_work_pool_is_read_from_plugins_yaml(
+    write_plugins_yaml: WritePluginsYaml,
+) -> None:
+    write_plugins_yaml(
+        "default_backend: lab\n"
+        "backends:\n"
+        "  lab:\n"
+        "    work_pool: lab_pool-1\n"
+        "  sim:\n"
+        "    description: default pool\n"
+    )
+
+    assert plugins_config.get_backend_work_pool("lab") == "lab_pool-1"
+    assert plugins_config.get_backend_work_pool("sim") == "user-flows-pool"
+
+
+def test_backend_work_pool_defaults_to_the_default_backend(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    write_plugins_yaml("default_backend: lab\nbackends:\n  lab:\n    work_pool: lab-pool\n")
+
+    assert plugins_config.get_backend_work_pool() == "lab-pool"
+    assert plugins_config.get_backend_work_pool("") == "lab-pool"
+
+
+def test_unknown_backend_uses_the_given_default_pool(
+    write_plugins_yaml: WritePluginsYaml,
+) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    work_pool: lab-pool\n")
+
+    assert plugins_config.get_backend_work_pool("missing") == "user-flows-pool"
+    assert plugins_config.get_backend_work_pool("missing", default="other") == "other"
+
+
+@pytest.mark.parametrize("work_pool", ["", " lab-pool", "Lab-Pool", "lab pool", "-lab", "a" * 64])
+def test_invalid_work_pool_is_rejected_without_quoting_it(
+    write_plugins_yaml: WritePluginsYaml, work_pool: str
+) -> None:
+    write_plugins_yaml(f'backends:\n  lab:\n    work_pool: "{work_pool}"\n')
+
+    with pytest.raises(PluginsConfigError, match=r"backends\.lab\.work_pool: value_error") as info:
+        plugins_config.load_plugins_config()
+
+    if work_pool.strip():
+        assert work_pool.strip() not in str(info.value)

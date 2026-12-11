@@ -59,9 +59,19 @@ plugins: {}
 # `backend_options` in its session config. A run's own `backend_options`
 # override them key by key (top-level keys only).
 #
+# Optional `work_pool` names the Prefect work pool that runs the backend's
+# single-task and calibration pipeline runs, and the saved flows when it is the
+# default backend (lowercase letters, digits, `-` and `_`). Omit it to keep
+# the default `user-flows-pool` that the main worker serves. A custom pool
+# needs its own worker, started with
+# `QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=<pool>`, which can run in a
+# separate virtual environment or container with the backend's dependencies.
+# Changing it does not move saved flows already registered; save them again.
+#
 #   my_backend:
 #     description: "Lab backend"
 #     adapter: "my_lab.backend:MyBackend"
+#     work_pool: "my-lab-pool"
 #     options:
 #       rack: "B"
 #       shots_cap: 1024

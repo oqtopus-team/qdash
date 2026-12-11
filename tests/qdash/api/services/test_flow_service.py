@@ -262,6 +262,26 @@ def _service(
 
 
 @pytest.mark.asyncio
+async def test_save_flow_registers_on_the_default_backends_work_pool(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A saved flow names no backend, so it runs on the default backend's pool."""
+    monkeypatch.setattr(flow_library_module, "format_source_for_save", lambda code: code)
+    monkeypatch.setattr(flow_library_module, "get_backend_work_pool", lambda: "lab-pool")
+    deployment = _StubDeploymentClient()
+    service = _service(tmp_path, deployment=deployment)
+
+    await service.save_flow(
+        SaveFlowRequest(name="my_flow", code=FLOW_CODE, chip_id="chip-1"),
+        "operator",
+        "project-1",
+    )
+
+    assert deployment.calls[0]["work_pool_name"] == "lab-pool"
+
+
+@pytest.mark.asyncio
 async def test_save_flow_stores_the_source_and_registers_the_deployment(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

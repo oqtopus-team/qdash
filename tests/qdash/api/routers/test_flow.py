@@ -790,6 +790,7 @@ class _RecordingDeploymentClient(PrefectDeploymentClient):
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
+        work_pool_name: str | None = None,
     ) -> str:
         """Record the registration."""
         self.calls.append(
@@ -799,6 +800,7 @@ class _RecordingDeploymentClient(PrefectDeploymentClient):
                 "flow_function_name": flow_function_name,
                 "deployment_name": deployment_name,
                 "old_deployment_id": old_deployment_id,
+                "work_pool_name": work_pool_name,
             }
         )
         return f"deployment-{len(self.calls)}"

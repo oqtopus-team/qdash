@@ -26,6 +26,7 @@ from qdash.common.user_flows import (
     user_flow_entrypoint,
     user_flow_pull_steps,
 )
+from qdash.common.work_pools import DEFAULT_WORK_POOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,12 +36,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("uvicorn.app")
 
-WORK_POOL_NAME = "user-flows-pool"
+WORK_POOL_NAME = DEFAULT_WORK_POOL
 DEFAULT_REGISTRATION_TIMEOUT_SECONDS = 30.0
 
 
 class PrefectDeploymentClient:
-    """Register saved flows as Prefect deployments on the user flow work pool."""
+    """Register saved flows as Prefect deployments on a work pool, ``user-flows-pool`` by default."""
 
     def __init__(
         self,
@@ -61,6 +62,7 @@ class PrefectDeploymentClient:
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
+        work_pool_name: str | None = None,
     ) -> str:
         """Register one saved flow and return its Prefect deployment ID.
 
@@ -77,6 +79,8 @@ class PrefectDeploymentClient:
             deployment_name: Name of the deployment to create.
             old_deployment_id: A deployment this one replaces. Its schedules and parameters
                 are carried over and it is deleted (best effort) before the new one is made.
+            work_pool_name: The work pool whose worker runs the flow, created when missing;
+                ``None`` means ``user-flows-pool``.
 
         Raises:
             DeploymentRegistrationError: The flow name is not a safe file name, the source
@@ -92,8 +96,14 @@ class PrefectDeploymentClient:
         except FlowInspectionError as exc:
             raise DeploymentRegistrationError(f"{exc} (flow '{flow_name}')") from exc
         old_uuid = _old_deployment_uuid(old_deployment_id)
+        pool = work_pool_name or WORK_POOL_NAME
         entrypoint = user_flow_entrypoint(flow_name, flow_function_name)
-        logger.info("Registering deployment '%s' (entrypoint %s)", deployment_name, entrypoint)
+        logger.info(
+            "Registering deployment '%s' (entrypoint %s, work pool %s)",
+            deployment_name,
+            entrypoint,
+            pool,
+        )
         # Set once the creating request is sent; a failure after it may still have created it.
         creation_sent = False
         try:
@@ -102,13 +112,13 @@ class PrefectDeploymentClient:
                 parameters: dict[str, Any] = {}
                 if old_uuid is not None:
                     schedules, parameters = await _replace_old_deployment(client, old_uuid)
-                await _ensure_work_pool(client)
+                await _ensure_work_pool(client, pool)
                 flow_id = await client.create_flow_from_name(signature.flow_name)
                 creation_sent = True
                 deployment_id = await client.create_deployment(
                     flow_id=flow_id,
                     name=deployment_name,
-                    work_pool_name=WORK_POOL_NAME,
+                    work_pool_name=pool,
                     entrypoint=entrypoint,
                     path=None,
                     pull_steps=user_flow_pull_steps(project_id, flow_name),
@@ -145,10 +155,10 @@ def _old_deployment_uuid(old_deployment_id: str | None) -> uuid.UUID | None:
         ) from exc
 
 
-async def _ensure_work_pool(client: PrefectClient) -> None:
-    """Create the user flow work pool unless it exists; a concurrent creation is fine."""
+async def _ensure_work_pool(client: PrefectClient, work_pool_name: str = WORK_POOL_NAME) -> None:
+    """Create a process work pool unless it exists; a concurrent creation is fine."""
     try:
-        await client.read_work_pool(WORK_POOL_NAME)
+        await client.read_work_pool(work_pool_name)
     except ObjectNotFound:
         pass
     else:
@@ -156,15 +166,15 @@ async def _ensure_work_pool(client: PrefectClient) -> None:
     try:
         await client.create_work_pool(
             WorkPoolCreate(
-                name=WORK_POOL_NAME,
+                name=work_pool_name,
                 type="process",
                 description="Work pool for user-defined flows",
             )
         )
     except ObjectAlreadyExists:
-        logger.info("Work pool '%s' was created by another process", WORK_POOL_NAME)
+        logger.info("Work pool '%s' was created by another process", work_pool_name)
         return
-    logger.info("Created work pool '%s'", WORK_POOL_NAME)
+    logger.info("Created work pool '%s'", work_pool_name)
 
 
 def preserved_schedule(schedule: DeploymentSchedule) -> DeploymentScheduleCreate:

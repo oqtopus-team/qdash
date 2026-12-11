@@ -7,9 +7,10 @@ import os
 from functools import lru_cache
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from qdash.common.config.loader import ConfigLoader, PluginsConfigError
+from qdash.common.work_pools import DEFAULT_WORK_POOL, is_valid_work_pool_name
 
 
 class BackendDefinition(BaseModel):
@@ -27,6 +28,21 @@ class BackendDefinition(BaseModel):
     # Dotted module paths imported to register this backend's calibration tasks; the
     # workflow task loader validates and imports them when the backend first runs.
     task_modules: list[str] = Field(default_factory=list)
+
+    # Prefect work pool the backend's runs go to; ``None`` keeps the default
+    # ``user-flows-pool``. A worker started for the pool must be running.
+    work_pool: str | None = None
+
+    @field_validator("work_pool")
+    @classmethod
+    def _check_work_pool(cls, value: str | None) -> str | None:
+        if value is not None and not is_valid_work_pool_name(value):
+            msg = (
+                "work_pool must be 1-63 lowercase letters, digits, hyphens or underscores, "
+                "starting with a letter or digit"
+            )
+            raise ValueError(msg)
+        return value
 
 
 class PluginEntryConfig(BaseModel):
@@ -104,6 +120,19 @@ def get_backend_options(backend: str) -> dict[str, Any]:
     if backend_def is None:
         return {}
     return copy.deepcopy(backend_def.options)
+
+
+def get_backend_work_pool(backend: str | None = None, *, default: str = DEFAULT_WORK_POOL) -> str:
+    """The Prefect work pool that runs ``backend``.
+
+    ``backend`` defaults to :func:`get_default_backend`. Returns ``default`` for an unknown
+    backend or one that sets no ``work_pool``.
+    """
+    name = backend or get_default_backend()
+    backend_def = load_plugins_config().backends.get(name)
+    if backend_def is None or backend_def.work_pool is None:
+        return default
+    return backend_def.work_pool
 
 
 def is_plugin_enabled(plugin_id: str) -> bool:
