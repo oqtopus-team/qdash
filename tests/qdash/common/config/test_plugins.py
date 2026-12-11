@@ -176,6 +176,7 @@ def test_default_backend_is_empty_without_any_backend(
     write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
     write_plugins_yaml("backends: {}\n")
 
     assert plugins_config.get_default_backend() == ""
@@ -234,3 +235,106 @@ def test_invalid_work_pool_is_rejected_without_quoting_it(
 
     if work_pool.strip():
         assert work_pool.strip() not in str(info.value)
+
+
+def test_default_backend_falls_back_to_a_plugin_backend(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: ["my_lab"])
+    write_plugins_yaml("backends: {}\n")
+
+    assert plugins_config.get_default_backend() == "my_lab"
+
+
+def test_available_backends_add_plugin_backends_after_configured_ones(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        plugins_config, "_plugin_backend_names", lambda: ["my_lab", "second", "my_lab"]
+    )
+    write_plugins_yaml("backends:\n  second: {}\n  first: {}\n")
+
+    assert plugins_config.get_available_backends() == ["second", "first", "my_lab"]
+
+
+EXPLICIT_TASKS_YAML = """
+backends:
+  lab:
+    tasks:
+      One Qubit:
+        - CheckRabi
+        - CheckT1
+      CW:
+        - CheckResonatorSpectroscopy
+    disabled_tasks:
+      - CheckT1
+      - NotListed
+"""
+
+
+def test_explicit_task_list_is_kept_without_disabled_tasks(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
+    write_plugins_yaml(EXPLICIT_TASKS_YAML)
+
+    assert plugins_config.has_task_allowlist("lab")
+    assert plugins_config.get_tasks("lab") == ["CheckRabi", "CheckResonatorSpectroscopy"]
+    assert plugins_config.get_task_groups("lab") == {
+        "One Qubit": ["CheckRabi"],
+        "CW": ["CheckResonatorSpectroscopy"],
+    }
+    # Discovered tasks never widen an explicit list.
+    assert plugins_config.resolve_tasks("lab", ["CheckRamsey", "CheckRabi"]) == [
+        "CheckRabi",
+        "CheckResonatorSpectroscopy",
+    ]
+    assert plugins_config.is_task_available("CheckRabi", "lab")
+    assert not plugins_config.is_task_available("CheckT1", "lab")
+    assert not plugins_config.is_task_available("CheckRamsey", "lab")
+    assert plugins_config.get_task_category("CheckRabi", "lab", "qubit") == "One Qubit"
+    assert plugins_config.get_task_category("CheckT1", "lab", "qubit") is None
+
+
+def test_explicit_task_list_without_disabled_tasks_is_unchanged(
+    write_plugins_yaml: WritePluginsYaml,
+) -> None:
+    write_plugins_yaml("backends:\n  lab:\n    tasks:\n      G:\n        - B\n        - A\n")
+
+    assert plugins_config.get_tasks("lab") == ["B", "A"]
+    assert plugins_config.get_disabled_tasks("lab") == []
+
+
+def test_backend_without_a_task_list_exposes_discovered_tasks(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
+    write_plugins_yaml("backends:\n  lab:\n    tasks: {}\n    disabled_tasks: [CheckT1]\n")
+
+    assert not plugins_config.has_task_allowlist("lab")
+    assert plugins_config.get_tasks("lab") == []
+    assert plugins_config.resolve_tasks("lab", ["CheckT1", "CheckRabi", "CheckRabi", "Zz"]) == [
+        "CheckRabi",
+        "Zz",
+    ]
+    assert plugins_config.resolve_task_groups(
+        "lab", [("Zz", "coupling"), ("CheckT1", "qubit"), ("CheckRabi", "qubit"), ("X", None)]
+    ) == {"coupling": ["Zz"], "other": ["X"], "qubit": ["CheckRabi"]}
+    assert plugins_config.is_task_available("CheckRabi", "lab")
+    assert not plugins_config.is_task_available("CheckT1", "lab")
+    assert plugins_config.get_task_category("CheckRabi", "lab", "qubit") == "qubit"
+    assert plugins_config.get_task_category("CheckT1", "lab", "qubit") is None
+
+
+def test_plugin_backend_without_a_plugins_yaml_entry_exposes_its_tasks(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: ["my_lab"])
+    write_plugins_yaml("backends:\n  configured: {}\n")
+
+    assert plugins_config.resolve_tasks("my_lab", ["CheckRabi"]) == ["CheckRabi"]
+    assert plugins_config.is_task_available("CheckRabi", "my_lab")
+    # A backend nobody configures or provides exposes nothing.
+    assert plugins_config.resolve_tasks("unknown", ["CheckRabi"]) == []
+    assert not plugins_config.is_task_available("CheckRabi", "unknown")

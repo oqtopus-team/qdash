@@ -35,8 +35,9 @@ member.
 
 The package also depends on `kaleido>=1.0.0`: qibocal 0.2.7 brings `plotly` 7, whose static image
 export (`fig.write_image`, used when QDash saves a task's figure as PNG) needs kaleido 1, which in
-turn drives a local Chrome or Chromium. Without a browser, PNG export fails; install one with
-`kaleido_get_chrome` or your system package manager.
+turn drives a local Chrome or Chromium. Without a browser, PNG export fails and QDash saves only
+the figure's JSON; install one with `kaleido_get_chrome` or your system package manager to get
+PNG files.
 
 qibocal 0.2.7 requires `plotly>=7`, and the QDash lock pins `plotly` 5, so this command upgrades
 `plotly` in that environment, and the next `uv sync` removes the plugin again. qibocal 0.2.6,

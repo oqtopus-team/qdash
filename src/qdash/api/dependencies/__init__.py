@@ -668,8 +668,12 @@ def get_calibration_pipeline_service() -> "CalibrationPipelineService":
         )
         return dict(results[0].run_parameters) if results else None
 
+    def backend_tasks(backend: str) -> list[str]:
+        return get_task_file_service().enabled_task_names(backend)
+
     return CalibrationPipelineService(
         task_definition_repository=get_task_definition_repository(),
+        backend_tasks=backend_tasks,
         task_catalog=task_catalog,
         qubit_data=qubit_data,
         source_run_parameters=source_run_parameters,

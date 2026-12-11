@@ -282,6 +282,18 @@ def test_doctor_warns_about_unprovided_and_unconfigured_backends(
     assert "'orphan'" in report["issues"][1]["message"]
 
 
+def test_doctor_accepts_a_default_backend_only_a_plugin_provides(
+    setup: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The installed lab-one plugin provides lab_one; plugins.yaml need not list it.
+    setup.write_plugins_yaml("default_backend: lab_one\nbackends: {}\n")
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 0
+    assert _codes(report) == []
+
+
 def test_doctor_reports_an_unreadable_plugins_yaml(
     setup: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

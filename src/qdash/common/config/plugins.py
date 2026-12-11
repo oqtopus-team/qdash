@@ -5,19 +5,29 @@ from __future__ import annotations
 import copy
 import os
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from qdash.common.config.loader import ConfigLoader, PluginsConfigError
 from qdash.common.work_pools import DEFAULT_WORK_POOL, is_valid_work_pool_name
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
 
 class BackendDefinition(BaseModel):
-    """Definition of a single backend."""
+    """Definition of a single backend.
+
+    ``tasks`` is an optional allowlist grouped by display category. When it lists any task,
+    the backend exposes exactly those tasks, in that order. When it is empty or omitted, the
+    backend exposes every task its task sources define, grouped by task type. Either way,
+    ``disabled_tasks`` hides the tasks it names.
+    """
 
     description: str = ""
     tasks: dict[str, list[str]] = Field(default_factory=dict)
+    disabled_tasks: list[str] = Field(default_factory=list)
     # "<module>:<attribute>" of a BaseBackend subclass or factory; the workflow
     # backend registry validates and imports it. Built-in backends omit it.
     adapter: str | None = None
@@ -95,19 +105,90 @@ def load_plugins_config() -> PluginsConfig:
         raise PluginsConfigError(msg) from None
 
 
+def has_task_allowlist(backend: str) -> bool:
+    """Whether ``plugins.yaml`` lists the tasks of ``backend`` explicitly.
+
+    A backend without a list, or with an empty one, exposes every task it defines (see
+    :func:`resolve_tasks`).
+    """
+    backend_def = load_plugins_config().backends.get(backend)
+    return backend_def is not None and any(backend_def.tasks.values())
+
+
+def get_disabled_tasks(backend: str) -> list[str]:
+    """Get the task names ``plugins.yaml`` hides for a backend."""
+    backend_def = load_plugins_config().backends.get(backend)
+    return list(backend_def.disabled_tasks) if backend_def is not None else []
+
+
 def get_tasks(backend: str) -> list[str]:
-    """Get list of tasks for a backend."""
-    config = load_plugins_config()
-    backend_def = config.backends.get(backend)
-    if backend_def is None:
-        return []
-    return [task for tasks in backend_def.tasks.values() for task in tasks]
+    """Get the tasks ``plugins.yaml`` lists for a backend, without its ``disabled_tasks``.
+
+    Empty for a backend without an explicit list, which exposes the tasks it defines; use
+    :func:`resolve_tasks` to resolve those.
+    """
+    return [task for tasks in get_task_groups(backend).values() for task in tasks]
 
 
 def get_task_groups(backend: str) -> dict[str, list[str]]:
-    """Get task groups for a backend in configured display order."""
+    """Get the configured task groups of a backend in display order, without disabled tasks."""
     backend_def = load_plugins_config().backends.get(backend)
-    return backend_def.tasks if backend_def is not None else {}
+    if backend_def is None:
+        return {}
+    disabled = set(backend_def.disabled_tasks)
+    return {
+        category: [task for task in tasks if task not in disabled]
+        for category, tasks in backend_def.tasks.items()
+    }
+
+
+def resolve_tasks(backend: str, discovered: Iterable[str]) -> list[str]:
+    """Get the tasks a backend exposes, given the task names its sources define.
+
+    With an explicit ``tasks`` list, the result is that list minus ``disabled_tasks``
+    and ``discovered`` is ignored. Otherwise it is ``discovered`` minus ``disabled_tasks``,
+    in the given order without duplicates. A backend that is neither configured in
+    ``plugins.yaml`` nor provided by an enabled plugin exposes no task.
+    """
+    if has_task_allowlist(backend):
+        return get_tasks(backend)
+    if backend not in get_available_backends():
+        return []
+    disabled = set(get_disabled_tasks(backend))
+    return [task for task in dict.fromkeys(discovered) if task not in disabled]
+
+
+def resolve_inherited_tasks(backend: str, lender_tasks: Iterable[str]) -> list[str]:
+    """Get the task names ``backend`` borrows from the backend it inherits tasks from.
+
+    ``lender_tasks`` are the tasks the lender itself defines. With an explicit ``tasks``
+    list, the borrowed names are that list minus ``disabled_tasks``, as before; the caller
+    reports a listed task the lender lacks. Otherwise every lender task is borrowed minus
+    ``disabled_tasks``. Either way the caller skips the tasks ``backend`` defines itself.
+    The API catalog, catalog generation, and the worker's task loader share this rule.
+    """
+    if has_task_allowlist(backend):
+        return get_tasks(backend)
+    disabled = set(get_disabled_tasks(backend))
+    return [task for task in dict.fromkeys(lender_tasks) if task not in disabled]
+
+
+def resolve_task_groups(
+    backend: str, discovered: Iterable[tuple[str, str | None]]
+) -> dict[str, list[str]]:
+    """Get the task groups of a backend, given ``(task name, task type)`` pairs it defines.
+
+    With an explicit ``tasks`` list, the configured groups are returned. Otherwise each
+    exposed task is grouped under its task type (``"other"`` when it declares none), groups
+    and tasks in name order.
+    """
+    if has_task_allowlist(backend):
+        return get_task_groups(backend)
+    types = dict(discovered)
+    groups: dict[str, list[str]] = {}
+    for task in sorted(resolve_tasks(backend, types)):
+        groups.setdefault(types[task] or "other", []).append(task)
+    return dict(sorted(groups.items()))
 
 
 def get_backend_options(backend: str) -> dict[str, Any]:
@@ -154,16 +235,32 @@ def get_plugin_config(plugin_id: str) -> dict[str, Any]:
 
 
 def get_available_backends() -> list[str]:
-    """Get list of available backend names."""
-    return list(load_plugins_config().backends.keys())
+    """Get the names of the available backends.
+
+    The backends configured in ``plugins.yaml`` come first, in configured order, followed
+    by the backends of enabled ``qdash.plugins`` plugins that ``plugins.yaml`` does not
+    configure, in plugin id order. An installed plugin's backend is therefore available
+    without a ``plugins.yaml`` entry.
+    """
+    names = list(load_plugins_config().backends)
+    names.extend(name for name in dict.fromkeys(_plugin_backend_names()) if name not in names)
+    return names
+
+
+def _plugin_backend_names() -> list[str]:
+    """The backend names of the enabled ``qdash.plugins`` plugins, in plugin id order."""
+    # Imported here: the plugin registry reads this module to skip disabled plugins.
+    from qdash.common.plugins import iter_backend_specs
+
+    return [backend_spec.name for _spec, backend_spec in iter_backend_specs()]
 
 
 def get_default_backend() -> str:
     """Get the default backend name.
 
     Resolution order: the ``DEFAULT_BACKEND`` environment variable, then
-    ``default_backend`` in ``plugins.yaml``, then the first backend listed in
-    ``plugins.yaml``. Returns an empty string when none of them is set.
+    ``default_backend`` in ``plugins.yaml``, then the first available backend (see
+    :func:`get_available_backends`). Returns an empty string when none of them is set.
     """
     env_backend = os.environ.get("DEFAULT_BACKEND", "")
     if env_backend:
@@ -171,20 +268,37 @@ def get_default_backend() -> str:
     config = load_plugins_config()
     if config.default_backend:
         return config.default_backend
-    return next(iter(config.backends), "")
+    if config.backends:
+        return next(iter(config.backends))
+    return next(iter(get_available_backends()), "")
 
 
 def is_task_available(task_name: str, backend: str) -> bool:
-    """Check if a task is available for a backend."""
-    return task_name in get_tasks(backend)
+    """Check whether ``plugins.yaml`` lets ``backend`` expose ``task_name``.
+
+    With an explicit ``tasks`` list, the task must be listed and not disabled. Otherwise any
+    task of an available backend that ``disabled_tasks`` does not name is allowed; the
+    caller still has to confirm that the backend defines the task.
+    """
+    if has_task_allowlist(backend):
+        return task_name in get_tasks(backend)
+    return task_name not in get_disabled_tasks(backend) and backend in get_available_backends()
 
 
-def get_task_category(task_name: str, backend: str) -> str | None:
-    """Get the category for a task."""
-    for category, tasks in get_task_groups(backend).items():
-        if task_name in tasks:
-            return category
-    return None
+def get_task_category(task_name: str, backend: str, task_type: str | None = None) -> str | None:
+    """Get the display category of a task.
+
+    With an explicit ``tasks`` list, the group that lists the task, or None. Otherwise the
+    task's ``task_type`` (``"other"`` when it has none) when the task is exposed, else None.
+    """
+    if has_task_allowlist(backend):
+        for category, tasks in get_task_groups(backend).items():
+            if task_name in tasks:
+                return category
+        return None
+    if not is_task_available(task_name, backend):
+        return None
+    return task_type or "other"
 
 
 def clear_cache() -> None:

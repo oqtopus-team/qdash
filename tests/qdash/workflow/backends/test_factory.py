@@ -224,20 +224,18 @@ def test_backend_session_config_keys_resolve_at_runtime() -> None:
         set(hints)
         == BackendSessionConfig.__required_keys__ | BackendSessionConfig.__optional_keys__
     )
+    assert BackendSessionConfig.__required_keys__ == {"chip_id"}
     assert BackendSessionConfig.__optional_keys__ == {
-        "muxes",
-        "configuration_mode",
-        "backend_options",
-    }
-    assert BackendSessionConfig.__required_keys__ == {
         "task_type",
         "username",
         "qids",
         "note_path",
-        "chip_id",
         "classifier_dir",
         "project_id",
         "readout_duration",
+        "muxes",
+        "configuration_mode",
+        "backend_options",
     }
 
 

@@ -5,8 +5,11 @@
 # the tasks each backend exposes. It replaces config/app/backend.yaml: loading
 # the configuration fails with a rename hint while only backend.yaml exists.
 #
-# Tasks not listed here may appear in the task catalog, but cannot be run
-# from the UI or workflows, even if the code exists in the codebase.
+# A backend with a `tasks` list exposes only the listed tasks; tasks not listed
+# may appear in the task catalog, but cannot be run from the UI. A backend
+# without a `tasks` list, including an installed plugin's backend that has no
+# entry here, exposes every task it defines. `disabled_tasks` hides tasks
+# either way.
 #
 # Use this to:
 #   - Control which tasks are exposed to users per backend
@@ -82,6 +85,8 @@ plugins: {}
 #     tasks:
 #       One Qubit:
 #         - CheckRabi
+#     disabled_tasks:
+#       - CheckExperimental
 backends:
   # ---------------------------------------------------------------------------
   # Qubex Backend (Production - Real Quantum Hardware)

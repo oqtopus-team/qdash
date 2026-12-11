@@ -28,6 +28,8 @@ BLOCKED = (
     "netCDF4",
     "numpy",
     "pendulum",
+    "kaleido",
+    "matplotlib",
     "pint",
     "plotly",
     "prefect",
@@ -98,7 +100,14 @@ class Task(sdk.BaseTask):
 
 
 task = Task()
-result = sdk.PostProcessResult(output_parameters=task.output_parameters, figures=[object()])
+artifact = sdk.set_figure_role(
+    sdk.FigureArtifact(png_bytes=sdk.PNG_SIGNATURE + b"data", plotly_json={"data": []}),
+    "marked",
+)
+result = sdk.PostProcessResult(
+    output_parameters=task.output_parameters,
+    figures=[object(), artifact, {"data": [], "layout": {}}, sdk.PNG_SIGNATURE],
+)
 try:
     sdk.RunParameterModel(value_type="np.linspace", value=(0, 1, 3)).get_value()
     linspace = "evaluated"
@@ -123,6 +132,7 @@ print(json.dumps({
     "delays": list(task.run_parameters["delays"].get_value()),
     "converted": sdk.convert_unit(25.5, "us", "ns"),
     "figures": len(result.figures),
+    "figure_role": sdk.figure_role_suffix(artifact),
     "linspace": linspace,
     "raw_data": raw_data,
     "qid": sdk.resolve_qid("3-4", "target"),
@@ -178,7 +188,8 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "registered": ["IsolatedTask"],
         "delays": [0, 5],
         "converted": 25500.0,
-        "figures": 1,
+        "figures": 4,
+        "figure_role": "marked",
         "linspace": "needs numpy",
         "raw_data": "needs numpy",
         "qid": "4",

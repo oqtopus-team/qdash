@@ -765,6 +765,8 @@ tasks:
       - cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests
       # qdash-slack is type checked against the plugin SDK alone.
       - cd plugins/qdash-slack && uv run --project ../.. ty check src tests
+      # The starter plugin example, outside the workspace, with its own ty settings.
+      - cd examples/minimal-backend-plugin && uv run --project ../.. ty check src tests
 
   ci-test:
     desc: Run all tests with coverage

@@ -22,6 +22,7 @@ from qdash.api.services import calibration_pipeline_service, source_access_servi
 from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
 from qdash.api.services.catalog_task_run import run_catalog_task
 from qdash.api.services.chip import ChipConfigSetup
+from qdash.api.services.manual_round_checks import load_chip_round_model
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.common.mux_mapping import MuxMapping
@@ -203,5 +204,59 @@ async def test_catalog_run_does_not_impose_a_session_readout_duration() -> None:
 
 def test_source_access_inspects_no_qubex_packages(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("QDASH_SOURCE_DEPENDENCIES", raising=False)
+    monkeypatch.setattr(source_access_service, "get_available_backends", lambda: [BACKEND])
 
     assert source_access_service._configured_dependencies() == ()
+
+
+def test_source_access_collects_every_available_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default backend's packages come first, then those of the other backends."""
+    monkeypatch.delenv("QDASH_SOURCE_DEPENDENCIES", raising=False)
+    monkeypatch.setattr(source_access_service, "get_available_backends", lambda: ["qubex", BACKEND])
+
+    dependencies = source_access_service._configured_dependencies()
+
+    assert dependencies == ("qdash_qubex", "qubex", "qubecalib")
+
+
+def test_source_access_skips_a_failing_default_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("QDASH_SOURCE_DEPENDENCIES", raising=False)
+    monkeypatch.setenv("DEFAULT_BACKEND", "broken")
+    monkeypatch.setattr(
+        source_access_service, "get_available_backends", lambda: ["broken", "qubex"]
+    )
+    real = source_access_service.get_backend_manifest
+
+    def manifest(backend: str | None = None) -> Any:
+        if backend == "broken":
+            raise ValueError("incompatible manifest")
+        return real(backend)
+
+    monkeypatch.setattr(source_access_service, "get_backend_manifest", manifest)
+
+    assert source_access_service._configured_dependencies() == (
+        "qdash_qubex",
+        "qubex",
+        "qubecalib",
+    )
+
+
+def test_services_resolve_a_named_backend_instead_of_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With qubex the default, a database-only second backend gets its own manifest."""
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+    tree = tmp_path / "qubex-config"
+    (tree / "chip-1").mkdir(parents=True)
+    (tree / "chip-1" / "wiring.yaml").write_text("chip-1: []\n")
+    monkeypatch.setenv("CONFIG_PATH", str(tree))
+    mapping = MuxMapping.from_groups({0: ["0", "1", "2", "3"]}, known_qids=["0", "1", "2", "3"])
+
+    default = load_chip_round_model("project", "chip-1", None, lambda: mapping)
+    lab = load_chip_round_model("project", "chip-1", None, lambda: mapping, backend=BACKEND)
+
+    assert default.wiring_applicable
+    assert not lab.wiring_applicable
+    with pytest.raises(ValueError, match=f"'{BACKEND}' backend has no parameter files"):
+        SeedImportService(backend=BACKEND)._seed_import_spec()
+    assert SeedImportService(backend="qubex")._seed_import_spec() is not None

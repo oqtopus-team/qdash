@@ -12,6 +12,8 @@ from qdash.common.mux_mapping import MuxMappingError
 from qdash.dbmodel.chip import ChipDocument
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
+
 
 @pytest.fixture
 def bundled_topologies(monkeypatch: pytest.MonkeyPatch):

@@ -41,7 +41,6 @@ from qdash.api.services.manual_round_checks import (
 from qdash.common.config.plugins import (
     get_available_backends,
     get_default_backend,
-    get_tasks,
 )
 from qdash.common.manual_rounds import mux_target_qids
 from qdash.common.mux_mapping import (
@@ -115,8 +114,19 @@ def _describe_ids(ids: list[int]) -> str:
     return shown if len(ids) <= 16 else f"{shown}, ..."
 
 
-def _default_chip_round_model(project_id: str, chip_id: str) -> ChipRoundModel:
-    return load_chip_round_model(project_id, chip_id, MongoChipRepository().get_coupling_ids)
+def _default_chip_round_model(
+    project_id: str, chip_id: str, backend: str | None = None
+) -> ChipRoundModel:
+    return load_chip_round_model(
+        project_id, chip_id, MongoChipRepository().get_coupling_ids, backend=backend
+    )
+
+
+def _enabled_task_names(backend: str) -> list[str]:
+    """The tasks ``backend`` exposes: its ``plugins.yaml`` list, or every task it defines."""
+    from qdash.api.services.task_file_service import TaskFileService
+
+    return TaskFileService().enabled_task_names(backend)
 
 
 class CalibrationPipelineService:
@@ -128,7 +138,7 @@ class CalibrationPipelineService:
         *,
         default_backend: Callable[[], str] = get_default_backend,
         available_backends: Callable[[], list[str]] = get_available_backends,
-        backend_tasks: Callable[[str], list[str]] = get_tasks,
+        backend_tasks: Callable[[str], list[str]] = _enabled_task_names,
         task_catalog: Callable[[str], Mapping[str, TaskInfo]] | None = None,
         qubit_data: Callable[[str, str, str], Mapping[str, Any]] | None = None,
         source_run_parameters: Callable[[str, str], Mapping[str, Any] | None] | None = None,
@@ -150,7 +160,8 @@ class CalibrationPipelineService:
                 on that task result, or None when the task is unknown.
             chip_round_model: (project_id, chip_id) -> the wiring and coupling IDs
                 that manual rounds are checked against. Defaults to reading the
-                chip's wiring.yaml and its coupling documents.
+                chip's wiring.yaml, from the configuration tree of the backend being
+                validated, and its coupling documents.
         """
         self._task_definitions = task_definition_repository
         self._default_backend = default_backend
@@ -159,7 +170,14 @@ class CalibrationPipelineService:
         self._task_catalog = task_catalog
         self._qubit_data = qubit_data
         self._source_run_parameters = source_run_parameters
-        self._chip_round_model = chip_round_model or _default_chip_round_model
+        self._custom_chip_round_model = chip_round_model
+
+    def _chip_round_model(
+        self, project_id: str, chip_id: str, backend: str | None = None
+    ) -> ChipRoundModel:
+        if self._custom_chip_round_model is not None:
+            return self._custom_chip_round_model(project_id, chip_id)
+        return _default_chip_round_model(project_id, chip_id, backend)
 
     # ------------------------------------------------------------------ catalog
 
@@ -275,7 +293,9 @@ class CalibrationPipelineService:
             self._validate_backend_mux_layout(project_id, chip_id, backend, problems)
             self._validate_tasks(project_id, backend, parsed, problems)
         self._validate_task_parameters(parsed, problems)
-        round_warnings = self._validate_manual_rounds(project_id, chip_id, parsed, problems)
+        round_warnings = self._validate_manual_rounds(
+            project_id, chip_id, parsed, problems, backend=backend
+        )
         if not backend_problem:
             self._preflight(project_id, chip_id, backend, parsed, target_qids, problems)
 
@@ -303,7 +323,11 @@ class CalibrationPipelineService:
         )
 
     def initial_target_qids(
-        self, project_id: str, chip_id: str, spec: CalibrationPipelineSpec
+        self,
+        project_id: str,
+        chip_id: str,
+        spec: CalibrationPipelineSpec,
+        backend: str | None = None,
     ) -> tuple[list[str] | None, PipelineProblem | None]:
         """The qubits a run of ``spec`` starts from, as the worker resolves its targets.
 
@@ -320,7 +344,7 @@ class CalibrationPipelineService:
             return list(targets.qids), None
         if targets.pairs is not None and len(targets.pairs) > 0:
             return targets.pair_qids(), None
-        model = self._chip_round_model(project_id, chip_id)
+        model = self._chip_round_model(project_id, chip_id, backend)
         if model.mapping_error is not None:
             return None, _problem("targets.mux_ids", model.mapping_error)
         if model.wiring is None:
@@ -369,6 +393,8 @@ class CalibrationPipelineService:
         chip_id: str,
         spec: CalibrationPipelineSpec,
         problems: list[PipelineProblem],
+        *,
+        backend: str | None = None,
     ) -> list[PipelineProblem]:
         """Check manual rounds as the worker does before any target runs.
 
@@ -383,7 +409,7 @@ class CalibrationPipelineService:
         ]
         if not manual:
             return []
-        model = self._chip_round_model(project_id, chip_id)
+        model = self._chip_round_model(project_id, chip_id, backend)
         targets = spec.targets
         initial: list[str] | None
         if targets.qids is not None and len(targets.qids) > 0:

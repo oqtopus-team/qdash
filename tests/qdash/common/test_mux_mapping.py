@@ -15,6 +15,8 @@ from qdash.common.mux_mapping import (
     resolve_topology_mux_mapping,
 )
 
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
+
 
 def _topology(**overrides: Any) -> dict[str, Any]:
     """2x4 layout: MUX 7 = left 2x2 block (permuted slots), MUX 2 = right block."""

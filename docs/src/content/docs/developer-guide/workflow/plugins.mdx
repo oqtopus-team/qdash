@@ -19,6 +19,11 @@ hardware runtime in `backend/` and the task classes in `tasks/`, grouped by cate
 `tasks/one_qubit_coarse/`. `tasks/registry.py` imports every category, so importing the `tasks`
 package registers all of them. The examples on this page follow its layout.
 
+To start a new plugin, copy `examples/minimal-backend-plugin/`. It is a standalone package, outside
+the QDash workspace, whose `minimal_lab` backend drives an in-memory mock controller and whose two
+tasks and conformance test import only the standard library and `qdash.plugin_sdk`. Its
+`README.md` lists what to rename and where your control software's client goes.
+
 `plugins/qdash-qubex/` is the default plugin, a member of the QDash `uv` workspace that QDash
 installs through its optional `qubex` extra; core QDash runs without it and never imports it. It
 provides the `qubex` backend, its manifest, and the Qubex tasks through a `qdash.plugins` entry
@@ -56,7 +61,8 @@ flowchart LR
   `bundled_task_catalog_resolver`, and an external plugin's tasks by parsing their source with
   the static task catalog. Neither path imports the tasks, so the API process needs the plugin
   package on its import path but not the task dependencies.
-- `plugins.yaml` decides which backends exist and which of their tasks the API catalog enables.
+- A backend exists when `plugins.yaml` configures it or an enabled plugin provides it. A
+  backend without a `tasks` list in `plugins.yaml` exposes every task its sources define.
 
 The loader order, the override rules, and the catalog's failure handling are in
 [Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
@@ -193,15 +199,17 @@ is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior;
 
 ## Implement the backend
 
-Subclass `BaseBackend`, set `name` to the backend name, and implement the five abstract members:
+Subclass `BaseBackend`, set `name` to the backend name, and implement the two abstract members
+`connect()` and `get_instance()`. Override the other members when the backend has a session to
+release or a version to report:
 
-| Member | Contract |
-| --- | --- |
-| `connect()` | Open the session to the hardware or simulator; calling it twice keeps one session |
-| `disconnect()` | Release the session without opening one |
-| `is_connected` | Property; whether a live session exists |
-| `version()` | Version string of the software stack behind the backend |
-| `get_instance()` | The session object tasks drive; connect on demand |
+| Member | Contract | Default |
+| --- | --- | --- |
+| `connect()` | Open the session to the hardware or simulator; calling it twice keeps one session | Abstract |
+| `get_instance()` | The session object tasks drive; connect on demand | Abstract |
+| `disconnect()` | Release the session without opening one | Does nothing |
+| `is_connected` | Property; whether a live session exists. QDash does not read it | `False` |
+| `version()` | Version string of the software stack behind the backend | `"unknown"` |
 
 ```python
 from collections.abc import Mapping
@@ -239,7 +247,10 @@ class MyBackend(BaseBackend):
 ```
 
 QDash calls the backend with the session config, a mapping with the keys of
-`BackendSessionConfig`. Read backend settings only from `config.get("backend_options")`: QDash
+`BackendSessionConfig`. Only `chip_id` is a required key, so a unit test can build a backend
+from `{"chip_id": "my-chip"}`. A calibration execution always adds `task_type`, `username`,
+`qids`, `note_path`, `classifier_dir`, `project_id`, and `readout_duration`, and adds `muxes`,
+`configuration_mode`, and `backend_options` only when it sets them. Read backend settings only from `config.get("backend_options")`: QDash
 fills it with the backend's `options` from `plugins.yaml`, overridden key by key by the run's
 own `backend_options`, and omits the key when both are empty. Validate the options in the
 constructor and reject unknown keys, as `QibocalEmulatorOptions.from_mapping` in
@@ -391,14 +402,28 @@ code; they are not part of `qdash.plugin_sdk`.
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
-completed. `figures` accepts any object, but QDash saves only Plotly figures.
+completed.
+
+`figures` accepts these types, and QDash saves each one in the `fig` directory of the
+calibration run:
+
+| Figure | Saved files |
+| --- | --- |
+| Plotly `Figure` or `FigureWidget` | JSON, and PNG when Kaleido and a Chrome or Chromium browser can render it. If PNG export fails, QDash logs a warning, keeps the JSON, and the task continues |
+| `FigureArtifact(png_bytes=..., plotly_json=..., role=...)` | The PNG bytes and the Plotly JSON it carries; give at least one |
+| A Plotly figure as a JSON mapping (`{"data": [...], "layout": {...}}`) | JSON |
+| PNG `bytes` | PNG |
+| An object with a `savefig` method, such as a Matplotlib figure | PNG |
+
+`FigureArtifact` and Plotly JSON mappings let a plugin produce figures without Plotly or an
+image renderer in its environment. Any other object fails the task with a `TypeError`.
 
 The SDK also provides the helpers the built-in Qubex tasks use:
 
 | Helper | Use |
 | --- | --- |
 | `run_logger(fallback)` | Returns the Prefect run logger inside a flow or task run, so messages reach the Prefect UI, and `fallback` outside a run or when Prefect is not installed |
-| `set_figure_role(fig, role)` | Tags a Plotly figure as `"raw"` or `"marked"`; QDash adds the role to the saved figure's file name |
+| `set_figure_role(fig, role)` | Tags a figure as `"raw"` or `"marked"`; QDash adds the role to the saved figure's file name. It updates a Plotly figure in place and returns a tagged copy of a `FigureArtifact` or a Plotly JSON mapping |
 | `frequency_edge_warning(frequency, low, high, range_name=...)` | Returns a `TaskWarning` when a frequency in GHz lies within 5 MHz of the searched range's bounds, else `None`; add it to `warnings` |
 
 A stored value can be in another unit than the declaration, such as `5000` `MHz` for a `GHz`
@@ -504,15 +529,22 @@ backends:
     tasks:
       One Qubit:
         - CheckT1
+    disabled_tasks:
+      - CheckExperimental
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used |
+| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used, else the first backend an enabled plugin provides |
 | `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
 | `task_modules` | Dotted module paths imported to register tasks, after the backend's own plugin task modules and before `TaskSpec` modules; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
-| `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+| `tasks` | Optional allowlist of task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. When it is empty or omitted, every task the backend's sources define is enabled and grouped by its `task_type`. A backend whose manifest sets `inherits_tasks_from` borrows the listed tasks it does not define, or every task of the other backend that it does not define when it has no list. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+| `disabled_tasks` | Task names to hide, whether `tasks` lists them or they are exposed automatically |
+
+An installed plugin's backend needs no `backends` entry: it is available to runs, and all of its
+tasks are enabled. Add an entry only to set `options`, restrict the tasks with `tasks`, or hide
+some with `disabled_tasks`.
 
 ### Enable and configure a plugin
 
@@ -613,10 +645,11 @@ The other manifest fields apply to every backend:
 | --- | --- |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | Returns a directory of flow templates the backend contributes, or `None`. The directory holds a `templates.json` index in the core format and the template files it names. The API lists these templates beside the core ones and skips, with a warning, an entry whose `backend` is not the manifest's `name`, a `filename` outside the directory, a template ID already in use, and an index it cannot parse. A core template keeps its ID |
+| `topologies_dir_resolver` | Returns a directory of chip topology templates the backend contributes, or `None`. Each `*.yaml` or `*.yml` file holds one topology in the format of `config/domain/topologies/`, including `muxes: {}` for a chip without MUX, and its `id` must equal the file name without the suffix. The topology list and lookup include these templates while the plugin is enabled. A core topology keeps its ID over a plugin one, and the first plugin by plugin ID keeps an ID two plugins declare. QDash logs and skips a file it cannot parse or validate, a file whose `id` differs from its name, and a resolver that raises or returns a missing directory. `POST /admin/config/reload` reads the templates again |
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
 | `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |
-| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
+| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator`. With a `plugins.yaml` `tasks` list, it borrows the listed tasks; without one, every task the other backend defines. Either way `disabled_tasks` is left out. The task catalog lists the other backend's declaration of each borrowed task, one level deep; a listed task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
 The manifest also exposes `config_tree`, `chip_setup`, `seed_import`, `parameter_yaml_sync`,
 `mux_layout`, `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read
@@ -1068,3 +1101,40 @@ Two tests guard the boundaries that keep the plugin loadable:
 The Develop section of `plugins/qdash-qibocal-emulator/README.md` shows how to run these
 suites from the QDash development environment. The SDK's contract and
 isolation tests are in `sdks/plugin-python/tests/` and run with `task test-plugin-sdk`.
+
+### Check the plugin with the conformance kit
+
+`qdash.plugin_sdk.testing` checks a plugin against the contracts QDash relies on when it loads and
+runs it. It ships with the SDK and needs no test framework: each helper raises an `AssertionError`
+that names the broken contract. `run_plugin_conformance` runs every check that applies to a spec:
+
+```python title="tests/test_conformance.py"
+from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
+
+from my_lab.backend import MyBackend
+from my_lab.plugin import PLUGIN
+
+
+def test_plugin_conforms() -> None:
+    with isolated_task_registry("my_lab"):
+        run_plugin_conformance(
+            PLUGIN,
+            entry_point="my_lab.plugin:PLUGIN",
+            backend_factories={"my_backend": lambda: MyBackend({})},
+            extra_forbidden_prefixes=("my_control_sdk",),
+        )
+```
+
+| Helper | Checks |
+| --- | --- |
+| `assert_valid_plugin_spec` | The spec's constructor checks, and an `sdk_api_version` on the spec and its manifests that the installed SDK honors. `check_references=True` also imports every target and task module |
+| `assert_plugin_entry_point_isolation` | Importing the entry point module in a fresh interpreter loads no QDash server module, no `prefect`, `fastapi`, `pymongo`, `plotly`, or `matplotlib`, and none of `extra_forbidden_prefixes`; a failure names the line that imported each one |
+| `assert_manifest_conforms` | The manifest's name and version, and that each resolver it sets returns a file or directory QDash can use |
+| `assert_backend_conforms` | `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
+| `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration; with a connected backend, one run through `preprocess`, `run`, and `postprocess` in executor order, without a `validation_error`, and with only figures QDash can save: Plotly figures, `FigureArtifact`s, Plotly JSON mappings, PNG `bytes`, or objects with `savefig()` |
+
+Importing task modules registers their tasks in `BaseTask.registry`, as QDash does.
+`isolated_task_registry(...)` restores the registry on exit and forgets the named packages'
+modules imported inside it, so the next test registers them again.
+`tests/infra/test_minimal_backend_plugin_example.py` runs the kit on the starter example and on
+the plugins in this repository.

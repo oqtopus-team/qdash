@@ -74,11 +74,11 @@ def _validated_reexecution_overrides(
             status_code=400,
             detail=f"Invalid parameter overrides: unknown keys {sorted(unknown_keys)}",
         )
-    task, _ = resolve_catalog_task(task_file_service, task_name, None)
+    task, backend = resolve_catalog_task(task_file_service, task_name, None)
     input_overrides = dict(parameter_overrides.get("input") or {})
     run_overrides = dict(parameter_overrides.get("run") or {})
     declares_readout_duration = "readout_duration" in task.run_parameters
-    session_scoped = get_backend_manifest().session_readout_duration
+    session_scoped = get_backend_manifest(backend).session_readout_duration
     if not session_scoped:
         validate_overrides(task, input_overrides, run_overrides)
         return {"input": input_overrides, "run": run_overrides}
@@ -680,9 +680,11 @@ async def re_execute_task_result(
             detail="You can only re-execute your own task results",
         )
 
+    # Task results record no backend, so a re-execution names none and the worker runs it
+    # on the default backend; the manifest is that backend's.
     readout_duration = (
         _reexecution_readout_duration(doc, parameter_overrides)
-        if get_backend_manifest().session_readout_duration
+        if get_backend_manifest(None).session_readout_duration
         else None
     )
     # Reads and parses the task definition from disk, so keep it off the event loop.
