@@ -63,6 +63,7 @@ def test_a_report_lists_disabled_plugins_and_every_extension_point(
         "agent_tools": ("tool",),
         "exporters": ("export",),
         "knowledge": (),
+        "topologies": (),
     }
     listing = format_plugin_list(report)
     assert "off-lab 1.0.0 (off-lab), SDK API" in listing

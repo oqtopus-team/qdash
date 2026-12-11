@@ -269,7 +269,17 @@ def test_list_plugins_reports_the_installed_plugins(
     plugins = {plugin["id"]: plugin for plugin in body["plugins"]}
     assert plugins["my-lab"]["enabled"] is True
     assert plugins["my-lab"]["routes"] == ["api"]
+    assert plugins["my-lab"]["knowledge"] == []
+    assert plugins["my-lab"]["topologies"] == []
     assert plugins["off-lab"]["enabled"] is False
+    # The default backend can come from the environment, so it is not pinned here.
+    assert body["config"] | {"default_backend": ""} == {
+        "default_backend": "",
+        "configured_backends": [],
+        "backend_work_pools": {},
+        "default_work_pool": "user-flows-pool",
+        "load_error": None,
+    }
 
 
 @pytest.mark.parametrize(

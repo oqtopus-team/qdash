@@ -41,5 +41,14 @@ class PluginInfo(UniversalBaseModel):
     routes: typing.List[str]
     agent_tools: typing.List[str]
     exporters: typing.List[str]
+    knowledge: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Task-knowledge sources it contributes
+    """
+
+    topologies: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Chip topology IDs its backend manifests ship; empty when disabled
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

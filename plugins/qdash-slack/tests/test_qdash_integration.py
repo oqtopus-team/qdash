@@ -168,6 +168,7 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "agent_tools": [],
             "exporters": [],
             "knowledge": [],
+            "topologies": [],
         }
     ]
     assert "qdash-slack" in slack[0]["origin"]

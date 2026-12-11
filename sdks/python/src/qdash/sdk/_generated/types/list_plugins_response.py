@@ -6,6 +6,7 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .plugin_info import PluginInfo
 from .plugin_issue import PluginIssue
+from .plugins_config_info import PluginsConfigInfo
 
 
 class ListPluginsResponse(UniversalBaseModel):
@@ -23,6 +24,7 @@ class ListPluginsResponse(UniversalBaseModel):
     Whether no issue is an error
     """
 
+    config: PluginsConfigInfo
     plugins: typing.List[PluginInfo]
     issues: typing.List[PluginIssue]
 

@@ -7,6 +7,7 @@
  */
 import type { PluginInfo } from './pluginInfo';
 import type { PluginIssue } from './pluginIssue';
+import type { PluginsConfigInfo } from './pluginsConfigInfo';
 
 /**
  * The installed plugins and the problems QDash would hit loading them.
@@ -16,6 +17,7 @@ export interface ListPluginsResponse {
   sdk_api_version: string;
   /** Whether no issue is an error */
   ok: boolean;
+  config: PluginsConfigInfo;
   plugins: PluginInfo[];
   issues: PluginIssue[];
 }

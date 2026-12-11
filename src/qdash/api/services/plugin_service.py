@@ -18,6 +18,7 @@ from qdash.api.schemas.plugins import (
     PluginAgentToolInfo,
     PluginInfo,
     PluginIssue,
+    PluginsConfigInfo,
 )
 from qdash.common.plugins import (
     AgentToolArgumentsError,
@@ -46,6 +47,7 @@ def list_plugins() -> ListPluginsResponse:
     return ListPluginsResponse(
         sdk_api_version=report.sdk_api_version,
         ok=report.ok,
+        config=PluginsConfigInfo.model_validate(report.config.to_dict()),
         plugins=[PluginInfo.model_validate(plugin.to_dict()) for plugin in report.plugins],
         issues=[PluginIssue.model_validate(issue.to_dict()) for issue in report.issues],
     )

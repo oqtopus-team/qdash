@@ -40675,6 +40675,9 @@
             "title": "Ok",
             "description": "Whether no issue is an error"
           },
+          "config": {
+            "$ref": "#/components/schemas/PluginsConfigInfo"
+          },
           "plugins": {
             "items": {
               "$ref": "#/components/schemas/PluginInfo"
@@ -40694,6 +40697,7 @@
         "required": [
           "sdk_api_version",
           "ok",
+          "config",
           "plugins",
           "issues"
         ],
@@ -45406,6 +45410,22 @@
             },
             "type": "array",
             "title": "Exporters"
+          },
+          "knowledge": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Knowledge",
+            "description": "Task-knowledge sources it contributes"
+          },
+          "topologies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Topologies",
+            "description": "Chip topology IDs its backend manifests ship; empty when disabled"
           }
         },
         "type": "object",
@@ -45462,6 +45482,57 @@
         ],
         "title": "PluginIssue",
         "description": "One problem the plugin diagnostics found; an ``error`` makes the setup unhealthy."
+      },
+      "PluginsConfigInfo": {
+        "properties": {
+          "default_backend": {
+            "type": "string",
+            "title": "Default Backend",
+            "description": "Backend used when a request names none"
+          },
+          "configured_backends": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Configured Backends",
+            "description": "Backends configured under backends"
+          },
+          "backend_work_pools": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Backend Work Pools",
+            "description": "Prefect work pool that runs each configured backend"
+          },
+          "default_work_pool": {
+            "type": "string",
+            "title": "Default Work Pool",
+            "description": "Work pool of every backend that does not set work_pool"
+          },
+          "load_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Load Error",
+            "description": "Why plugins.yaml could not be loaded; null when it loaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_backend",
+          "configured_backends",
+          "backend_work_pools",
+          "default_work_pool"
+        ],
+        "title": "PluginsConfigInfo",
+        "description": "What config/app/plugins.yaml configures, or why it could not be read."
       },
       "Position": {
         "properties": {

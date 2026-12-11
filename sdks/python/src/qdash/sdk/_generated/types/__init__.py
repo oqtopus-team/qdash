@@ -465,6 +465,7 @@ from .plugin_agent_tool_info import PluginAgentToolInfo
 from .plugin_info import PluginInfo
 from .plugin_issue import PluginIssue
 from .plugin_issue_severity import PluginIssueSeverity
+from .plugins_config_info import PluginsConfigInfo
 from .position import Position
 from .project_list_item import ProjectListItem
 from .project_response import ProjectResponse
@@ -1087,6 +1088,7 @@ __all__ = [
     "PluginInfo",
     "PluginIssue",
     "PluginIssueSeverity",
+    "PluginsConfigInfo",
     "Position",
     "ProjectListItem",
     "ProjectResponse",

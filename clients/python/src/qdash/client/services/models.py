@@ -5288,6 +5288,14 @@ class PluginInfo(BaseModel):
     routes: Annotated[list[str], Field(title="Routes")]
     agent_tools: Annotated[list[str], Field(title="Agent Tools")]
     exporters: Annotated[list[str], Field(title="Exporters")]
+    knowledge: Annotated[list[str] | None, Field(title="Knowledge")] = None
+    """
+    Task-knowledge sources it contributes
+    """
+    topologies: Annotated[list[str] | None, Field(title="Topologies")] = None
+    """
+    Chip topology IDs its backend manifests ship; empty when disabled
+    """
 
 
 class Severity(StrEnum):
@@ -5309,6 +5317,33 @@ class PluginIssue(BaseModel):
     source: Annotated[str, Field(title="Source")] = ""
     """
     Where the problem comes from
+    """
+
+
+class PluginsConfigInfo(BaseModel):
+    """
+    What config/app/plugins.yaml configures, or why it could not be read.
+    """
+
+    default_backend: Annotated[str, Field(title="Default Backend")]
+    """
+    Backend used when a request names none
+    """
+    configured_backends: Annotated[list[str], Field(title="Configured Backends")]
+    """
+    Backends configured under backends
+    """
+    backend_work_pools: Annotated[dict[str, str], Field(title="Backend Work Pools")]
+    """
+    Prefect work pool that runs each configured backend
+    """
+    default_work_pool: Annotated[str, Field(title="Default Work Pool")]
+    """
+    Work pool of every backend that does not set work_pool
+    """
+    load_error: Annotated[str | None, Field(title="Load Error")] = None
+    """
+    Why plugins.yaml could not be loaded; null when it loaded
     """
 
 
@@ -10542,6 +10577,7 @@ class ListPluginsResponse(BaseModel):
     """
     Whether no issue is an error
     """
+    config: PluginsConfigInfo
     plugins: Annotated[list[PluginInfo], Field(title="Plugins")]
     issues: Annotated[list[PluginIssue], Field(title="Issues")]
 

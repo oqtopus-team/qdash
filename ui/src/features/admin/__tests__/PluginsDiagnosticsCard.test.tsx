@@ -88,7 +88,24 @@ const getStatusTool: PluginAgentToolInfo = {
 };
 
 function report(overrides: Partial<ListPluginsResponse> = {}): ListPluginsResponse {
-  return { sdk_api_version: "1", ok: true, plugins: [], issues: [], ...overrides };
+  return {
+    sdk_api_version: "1",
+    ok: true,
+    config: {
+      default_backend: "qubex",
+      configured_backends: ["qubex"],
+      backend_work_pools: { qubex: "user-flows-pool" },
+      default_work_pool: "user-flows-pool",
+      load_error: null,
+    },
+    plugins: [],
+    issues: [],
+    ...overrides,
+  };
+}
+
+function section(name: string): HTMLElement {
+  return screen.getByRole("heading", { name }).parentElement as HTMLElement;
 }
 
 describe("PluginsDiagnosticsCard", () => {
@@ -224,6 +241,111 @@ describe("PluginsDiagnosticsCard", () => {
 
     expect(within(slack).getByText("Disabled")).toBeTruthy();
     expect(within(slack).getByText("Contributes nothing")).toBeTruthy();
+    await expectNoA11yViolations();
+  });
+
+  it("lists the knowledge and topologies a plugin contributes", async () => {
+    mocks.report = report({
+      plugins: [
+        plugin({
+          backends: ["qubex"],
+          knowledge: ["qubex-tasks"],
+          topologies: ["heavy-hex-64", "square-lattice-16"],
+        }),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const qubex = screen.getByRole("heading", { name: "Qubex" }).closest("li") as HTMLElement;
+    expect(within(qubex).getByText("Knowledge")).toBeTruthy();
+    expect(within(qubex).getByText("qubex-tasks")).toBeTruthy();
+    expect(within(qubex).getByText("Topologies")).toBeTruthy();
+    expect(within(qubex).getByText("heavy-hex-64")).toBeTruthy();
+    expect(within(qubex).getByText("square-lattice-16")).toBeTruthy();
+    await expectNoA11yViolations();
+  });
+
+  it("omits knowledge and topologies an older response leaves out", () => {
+    const { knowledge: _knowledge, topologies: _topologies, ...legacy } = plugin({});
+    mocks.report = report({ plugins: [legacy] });
+    render(<PluginsDiagnosticsCard />);
+
+    expect(screen.getByText("Contributes nothing")).toBeTruthy();
+    expect(screen.queryByText("Knowledge")).toBeNull();
+    expect(screen.queryByText("Topologies")).toBeNull();
+  });
+
+  it("shows the default backend and the work pool of each configured backend", async () => {
+    mocks.report = report({
+      config: {
+        default_backend: "qubex",
+        configured_backends: ["qubex", "fast_lab"],
+        backend_work_pools: { qubex: "user-flows-pool", fast_lab: "fast-lab-pool" },
+        default_work_pool: "user-flows-pool",
+        load_error: null,
+      },
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const config = section("Deployment configuration");
+    expect(within(config).getByText("Default backend")).toBeTruthy();
+    expect(within(config).getByText("Backends (2)")).toBeTruthy();
+    const [qubex, fastLab] = within(config).getAllByRole("listitem");
+    expect(within(qubex).getByText("qubex")).toBeTruthy();
+    expect(within(qubex).getByText("Default")).toBeTruthy();
+    expect(within(qubex).getByText("user-flows-pool").className).toContain("badge-ghost");
+    expect(within(qubex).getByText("Default work pool")).toBeTruthy();
+    expect(within(fastLab).getByText("fast_lab")).toBeTruthy();
+    expect(within(fastLab).queryByText("Default")).toBeNull();
+    expect(within(fastLab).getByText("fast-lab-pool").className).toContain("badge-info");
+    expect(within(fastLab).getByText("Custom work pool")).toBeTruthy();
+    await expectNoA11yViolations();
+  });
+
+  it("shows an empty deployment configuration", () => {
+    mocks.report = report({
+      config: {
+        default_backend: "",
+        configured_backends: [],
+        backend_work_pools: {},
+        default_work_pool: "user-flows-pool",
+        load_error: null,
+      },
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const config = section("Deployment configuration");
+    expect(within(config).getByText("Not set")).toBeTruthy();
+    expect(within(config).getByText("None configured")).toBeTruthy();
+    expect(within(config).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("explains why plugins.yaml could not be loaded", async () => {
+    mocks.report = report({
+      ok: false,
+      config: {
+        default_backend: "",
+        configured_backends: [],
+        backend_work_pools: {},
+        default_work_pool: "user-flows-pool",
+        load_error: "ValueError at plugins.py:42 (message withheld)",
+      },
+      issues: [
+        {
+          severity: "error",
+          code: "plugins_config_error",
+          source: "plugins.yaml",
+          message: "config/app/plugins.yaml cannot be loaded",
+        },
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const config = section("Deployment configuration");
+    expect(within(config).getByText("plugins.yaml cannot be loaded")).toBeTruthy();
+    expect(within(config).getByText("ValueError at plugins.py:42 (message withheld)")).toBeTruthy();
+    expect(within(config).queryByText("Default backend")).toBeNull();
+    expect(screen.getByText("Issues found (1 error)")).toBeTruthy();
     await expectNoA11yViolations();
   });
 

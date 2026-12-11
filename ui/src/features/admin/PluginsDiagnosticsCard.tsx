@@ -1,7 +1,7 @@
 import { CircleX, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { useListPluginAgentTools, useListPlugins } from "@/client/plugins/plugins";
-import type { PluginAgentToolInfo, PluginInfo, PluginIssue } from "@/schemas";
+import type { PluginAgentToolInfo, PluginInfo, PluginIssue, PluginsConfigInfo } from "@/schemas";
 
 type ContributionKey = keyof Pick<
   PluginInfo,
@@ -13,6 +13,8 @@ type ContributionKey = keyof Pick<
   | "routes"
   | "agent_tools"
   | "exporters"
+  | "knowledge"
+  | "topologies"
 >;
 
 const CONTRIBUTIONS: { key: ContributionKey; label: string }[] = [
@@ -24,6 +26,8 @@ const CONTRIBUTIONS: { key: ContributionKey; label: string }[] = [
   { key: "routes", label: "Routes" },
   { key: "agent_tools", label: "Agent tools" },
   { key: "exporters", label: "Exporters" },
+  { key: "knowledge", label: "Knowledge" },
+  { key: "topologies", label: "Topologies" },
 ];
 
 function plural(count: number, noun: string): string {
@@ -101,6 +105,7 @@ export function PluginsDiagnosticsCard() {
               </div>
             ) : null}
             {report.issues.length > 0 ? <IssueList issues={report.issues} /> : null}
+            <DeploymentConfig config={report.config} />
             <PluginList plugins={report.plugins} />
           </>
         )}
@@ -156,6 +161,78 @@ function IssueList({ issues }: { issues: PluginIssue[] }) {
   );
 }
 
+function DeploymentConfig({ config }: { config: PluginsConfigInfo }) {
+  return (
+    <div>
+      <h3 className="text-sm font-medium">Deployment configuration</h3>
+      <p className="text-xs text-base-content/60">
+        Backends config/app/plugins.yaml configures and the Prefect work pool that runs each
+      </p>
+      {config.load_error ? (
+        <div className="alert alert-error alert-soft mt-2 items-start">
+          <CircleX aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <div className="min-w-0 text-sm">
+            <p className="font-medium">plugins.yaml cannot be loaded</p>
+            <p className="mt-1 break-words">{config.load_error}</p>
+          </div>
+        </div>
+      ) : (
+        <dl className="mt-2 grid gap-x-4 gap-y-2 rounded-box border border-base-300 p-4 text-sm sm:grid-cols-[max-content_1fr]">
+          <div className="contents">
+            <dt className="text-xs text-base-content/60 sm:pt-0.5">Default backend</dt>
+            <dd>
+              {config.default_backend ? (
+                <span className="badge badge-ghost badge-sm font-mono">
+                  {config.default_backend}
+                </span>
+              ) : (
+                <span className="text-xs text-base-content/60">Not set</span>
+              )}
+            </dd>
+          </div>
+          <div className="contents">
+            <dt className="text-xs text-base-content/60 sm:pt-0.5">
+              Backends ({config.configured_backends.length})
+            </dt>
+            <dd>
+              {config.configured_backends.length === 0 ? (
+                <span className="text-xs text-base-content/60">None configured</span>
+              ) : (
+                <ul className="space-y-1.5">
+                  {config.configured_backends.map((backend) => (
+                    <BackendPoolItem key={backend} backend={backend} config={config} />
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function BackendPoolItem({ backend, config }: { backend: string; config: PluginsConfigInfo }) {
+  const pool = config.backend_work_pools[backend] ?? config.default_work_pool;
+  const isCustom = pool !== config.default_work_pool;
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <span className="font-mono break-all">{backend}</span>
+      {backend === config.default_backend ? (
+        <span className="badge badge-outline badge-sm">Default</span>
+      ) : null}
+      <span
+        className={`badge badge-sm font-mono ${isCustom ? "badge-soft badge-info" : "badge-ghost"}`}
+      >
+        {pool}
+      </span>
+      <span className="text-xs text-base-content/60">
+        {isCustom ? "Custom work pool" : "Default work pool"}
+      </span>
+    </li>
+  );
+}
+
 function PluginList({ plugins }: { plugins: PluginInfo[] }) {
   return (
     <div>
@@ -176,7 +253,12 @@ function PluginList({ plugins }: { plugins: PluginInfo[] }) {
 }
 
 function PluginItem({ plugin }: { plugin: PluginInfo }) {
-  const contributions = CONTRIBUTIONS.filter(({ key }) => plugin[key].length > 0);
+  // knowledge and topologies have server defaults, so the generated schema marks them optional.
+  const contributions = CONTRIBUTIONS.map(({ key, label }) => ({
+    key,
+    label,
+    names: plugin[key] ?? [],
+  })).filter(({ names }) => names.length > 0);
   return (
     <li className="rounded-box border border-base-300 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -203,11 +285,11 @@ function PluginItem({ plugin }: { plugin: PluginInfo }) {
         <p className="mt-3 text-xs text-base-content/60">Contributes nothing</p>
       ) : (
         <dl className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-          {contributions.map(({ key, label }) => (
+          {contributions.map(({ key, label, names }) => (
             <div key={key} className="contents">
               <dt className="text-xs text-base-content/60 sm:pt-0.5">{label}</dt>
               <dd className="flex flex-wrap gap-1">
-                {plugin[key].map((name) => (
+                {names.map((name) => (
                   <span key={name} className="badge badge-ghost badge-sm font-mono">
                     {name}
                   </span>
