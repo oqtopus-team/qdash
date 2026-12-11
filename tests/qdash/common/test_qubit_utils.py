@@ -1,8 +1,8 @@
-"""Tests for qdash.common.domain.qubit module."""
+"""Tests for the qubit label helpers of ``qdash.plugin_sdk``."""
 
 import pytest
 
-from qdash.common.domain.qubit import qid_to_label
+from qdash.plugin_sdk import qid_to_label
 
 
 class TestQidToLabel:

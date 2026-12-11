@@ -7,7 +7,7 @@ import pytest
 from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.workflow import sweep
 from qdash.workflow.service.calibration_flow import session_name_of
-from qdash.workflow.templates import qubit_health_check
+from qdash_qubex.templates import qubit_health_check
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.task_call_helpers import settings
 

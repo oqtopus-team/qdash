@@ -9,7 +9,7 @@ import pytest
 from filelock import FileLock
 from ruamel.yaml import YAML
 
-from qdash.common.config.params_updater import ParamsApplyRecord
+from qdash.plugin_sdk import ParamsApplyRecord
 from qdash_qubex.config.params_updater import YamlParamsUpdater
 
 ORIGINAL = "# preserve me\ndata:\n  Q04: 4.0 # measured\n  Q05: null\n"

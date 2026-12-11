@@ -196,7 +196,7 @@ function chipSteps(input: CoachmarkPlanInput): CoachmarkStep[] {
             {
               id: "chip:config",
               kind: "info",
-              title: "Set up the Qubex configuration",
+              title: "Set up the backend configuration",
               description:
                 "When a configuration tree is mounted, QDash can create a directory named after the chip ID. Copy the wiring from an existing system or start from a template for the chosen backend. Clear the checkbox to create only the chip record.",
               targets: [COACHMARK_TARGETS.chipConfig],

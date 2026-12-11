@@ -21,8 +21,8 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-bringupv2_module = importlib.import_module("qdash.workflow.templates.bringupv2")
-bringup_module = importlib.import_module("qdash.workflow.templates.bringup")
+bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
+bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
 
 FakeCalibService = fake_session_class()
 

@@ -22,7 +22,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names, settings
 
-fast_full_module = importlib.import_module("qdash.workflow.templates.fast_full_calibration")
+fast_full_module = importlib.import_module("qdash_qubex.templates.fast_full_calibration")
 
 
 FakeCalibService = fake_session_class()

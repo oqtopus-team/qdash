@@ -691,7 +691,7 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
     """Each check finishes a round before starting the next round."""
     import importlib
 
-    template = importlib.import_module(f"qdash.workflow.templates.{template_name}")
+    template = importlib.import_module(f"qdash_qubex.templates.{template_name}")
     captured: dict[str, Any] = {}
 
     fake = install_fake_session(monkeypatch, template)

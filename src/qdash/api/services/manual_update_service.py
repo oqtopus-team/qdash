@@ -30,11 +30,10 @@ from qdash.api.schemas.calibration import (
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.config.plugins import get_default_backend
-from qdash.common.domain.qubit import qid_to_label
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.plugin_sdk import ParametersUpdatedEvent
+from qdash.plugin_sdk import ParametersUpdatedEvent, qid_to_label
 from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository

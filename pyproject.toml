@@ -134,7 +134,6 @@ extend-immutable-calls = [
 "clients/python/src/qdash/client/services/models.py" = ["TC003", "S105", "ERA001", "N815"]  # Generated file; keep source untouched
 "src/qdash/api/lib/topology_config.py" = ["S112"]  # Skip invalid config files
 "src/qdash/api/metric_runtime/templates/*.py" = ["ANN"]  # User-script templates import only qdash_metrics
-"src/qdash/workflow/templates/**" = ["ERA001"]  # User-facing templates ship commented-out overrides to uncomment
 "clients/python/src/qdash/client/services/agent_cli.py" = ["T201"]  # CLI output
 "sdks/python/src/qdash/sdk/_cli.py" = ["T201"]  # CLI output
 "sdks/python/examples/**" = ["T201", "ERA001"]  # Example scripts; opt-in cells ship commented out

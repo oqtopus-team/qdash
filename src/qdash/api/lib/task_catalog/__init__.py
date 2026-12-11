@@ -66,6 +66,7 @@ from qdash.api.lib.task_catalog.plugins import (
     plugin_backends,
     plugin_task_sources,
     resolve_module_source,
+    task_inheritance,
 )
 
 __all__ = [
@@ -102,4 +103,5 @@ __all__ = [
     "render_task_catalog",
     "resolve_module_source",
     "task_constant_collector",
+    "task_inheritance",
 ]

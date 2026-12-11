@@ -429,8 +429,15 @@ def test_first_party_templates_do_not_forward_the_run_name() -> None:
     from pathlib import Path
 
     import qdash.workflow
+    from qdash_qubex.manifest import FLOW_TEMPLATES_DIR as QUBEX_TEMPLATES
+    from qdash_qubex_emulator.manifest import FLOW_TEMPLATES_DIR as EMULATOR_TEMPLATES
 
-    templates = sorted((Path(qdash.workflow.__file__).parent / "templates").glob("*.py"))
+    core_templates = Path(qdash.workflow.__file__).parent / "templates"
+    templates = sorted(
+        path
+        for directory in (core_templates, QUBEX_TEMPLATES, EMULATOR_TEMPLATES)
+        for path in directory.glob("*.py")
+    )
     checked = 0
     for path in templates:
         tree = ast.parse(path.read_text())

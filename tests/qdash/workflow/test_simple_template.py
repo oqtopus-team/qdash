@@ -19,7 +19,7 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, settings
 if TYPE_CHECKING:
     from qdash.calibration import TaskCall as TaskCallDefinition
 
-simple_module = importlib.import_module("qdash.workflow.templates.simple")
+simple_module = importlib.import_module("qdash_qubex.templates.simple")
 
 
 FakeCalibService = fake_session_class()

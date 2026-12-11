@@ -26,8 +26,8 @@ from qdash.api.schemas.device_topology import (
     QubitLifetime,
 )
 from qdash.common.config.topology import load_topology
-from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
+from qdash.plugin_sdk import qid_to_label
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
