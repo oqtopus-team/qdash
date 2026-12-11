@@ -39,6 +39,12 @@ conversions:
 
 - `Unit` in `sdks/plugin-python/src/qdash/plugin_sdk/units.py` lists every stored label;
   `parse_unit()` also accepts `us` and `µs` as `μs`.
+- A parameter spec, a `ParameterDef`, and a metric in `metrics.yaml` may also declare a custom
+  unit label that `Unit` does not list, such as `mV`, `dBm`, or `MHz/V`.
+  `normalize_unit_label()` turns every spelling of a canonical unit into its `Unit` member,
+  keeps any other label as a string, and rejects a miscased frequency or time unit such as
+  `KHz`, and labels with non-printable characters or more than 32 characters. QDash stores and displays a custom label but never converts it, so
+  `resolve_metric_storage_unit()` returns `None` for it.
 - `convert_unit()` in `src/qdash/common/units/convert.py` converts through one shared `pint` registry. It raises
   `ValueError` across dimensions, and `dB` converts only to itself.
 - `metrics.py` provides the metric helpers `resolve_metric_storage_unit()`,

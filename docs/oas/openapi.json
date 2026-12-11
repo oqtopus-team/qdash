@@ -42005,7 +42005,16 @@
             "title": "Title"
           },
           "unit": {
-            "$ref": "#/components/schemas/Unit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unit"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Unit",
+            "description": "A canonical unit, or a custom label such as 'dBm'. Only frequency and time units are converted between stored records; other labels are displayed as is."
           },
           "scale": {
             "type": "number",

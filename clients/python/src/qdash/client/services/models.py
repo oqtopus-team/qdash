@@ -12587,7 +12587,10 @@ class MetricMetadata(BaseModel):
     """
 
     title: Annotated[str, Field(title="Title")]
-    unit: Unit
+    unit: Annotated[Unit | str, Field(title="Unit")]
+    """
+    A canonical unit, or a custom label such as 'dBm'. Only frequency and time units are converted between stored records; other labels are displayed as is.
+    """
     scale: Annotated[float, Field(title="Scale")]
     description: Annotated[str | None, Field(title="Description")] = None
     evaluation: EvaluationConfig

@@ -7,7 +7,8 @@ import type * as QDashApi from "../index.js";
  */
 export interface MetricMetadata {
     title: string;
-    unit: QDashApi.Unit;
+    /** A canonical unit, or a custom label such as 'dBm'. Only frequency and time units are converted between stored records; other labels are displayed as is. */
+    unit: QDashApi.MetricMetadataUnit;
     scale: number;
     description?: (string | null) | undefined;
     evaluation: QDashApi.EvaluationConfig;

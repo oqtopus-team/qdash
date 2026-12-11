@@ -148,7 +148,18 @@ def test_the_core_fields_are_backend_agnostic() -> None:
         "capabilities",
         "sdk_api_version",
         "topologies_dir_resolver",
+        "metrics_path_resolver",
     ]
+
+
+def test_a_manifest_resolves_the_metrics_file_it_contributes() -> None:
+    metrics_file = ROOT / "metrics.yaml"
+    positional = BackendManifest("lab", "Lab", (), None, None, None, None, (), None, None)
+    contributing = BackendManifest(name="lab", metrics_path_resolver=lambda: metrics_file)
+
+    assert positional.metrics_path_resolver is None
+    assert positional.resolve_metrics_path() is None
+    assert contributing.resolve_metrics_path() == metrics_file
 
 
 def test_a_manifest_reads_its_behaviors_from_its_capabilities() -> None:

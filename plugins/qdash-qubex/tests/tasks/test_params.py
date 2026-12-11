@@ -50,7 +50,7 @@ def test_every_qubex_task_declares_registry_units() -> None:
     assert len(QUBEX_TASKS) > 50
     mismatches: list[str] = []
     for task_name, task in QUBEX_TASKS:
-        declared: list[tuple[str, str, Unit, str]] = [
+        declared: list[tuple[str, str, Unit | str, str]] = [
             (key, key, spec.unit, spec.value_type) for key, spec in task.output_spec.items()
         ]
         declared += [
@@ -99,7 +99,7 @@ def test_metrics_display_qubex_outputs_in_their_storage_unit() -> None:
         elif display == Unit.percent:
             assert (storage, scale) in {(Unit.au, 100), (Unit.none, 100)}, name
         else:
-            assert (display, scale) == (storage.value, 1), name
+            assert (display, scale) == (str(storage), 1), name
     assert checked > 30
 
 

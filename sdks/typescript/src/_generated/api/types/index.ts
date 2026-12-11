@@ -362,6 +362,7 @@ export * from "./MetricInfoTarget.js";
 export * from "./MetricLegend.js";
 export * from "./MetricLegendKind.js";
 export * from "./MetricMetadata.js";
+export * from "./MetricMetadataUnit.js";
 export * from "./MetricParameterInfo.js";
 export * from "./MetricParameterInfoDefault.js";
 export * from "./MetricParameterInfoKind.js";

@@ -13,7 +13,7 @@ from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from qdash.plugin_sdk.units import Unit
+from qdash.plugin_sdk.units import Unit, UnitLabel
 
 # Task type definitions
 TaskType = Literal["qubit", "coupling", "global", "system", "mux"]
@@ -99,9 +99,13 @@ class TaskDocumentation(BaseModel):
 
 
 class ParameterSpec(BaseModel):
-    """Common metadata declared for a task parameter."""
+    """Common metadata declared for a task parameter.
 
-    unit: Unit = Unit.none
+    ``unit`` is a :class:`~qdash.plugin_sdk.units.Unit` or a custom unit label such as
+    ``"mV"``; see :func:`~qdash.plugin_sdk.units.normalize_unit_label`.
+    """
+
+    unit: UnitLabel = Unit.none
     value_type: str = "float"
     description: str = ""
     ui_group: str = ""

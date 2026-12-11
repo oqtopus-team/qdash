@@ -383,6 +383,7 @@ from .metric_info_target import MetricInfoTarget
 from .metric_legend import MetricLegend
 from .metric_legend_kind import MetricLegendKind
 from .metric_metadata import MetricMetadata
+from .metric_metadata_unit import MetricMetadataUnit
 from .metric_parameter_info import MetricParameterInfo
 from .metric_parameter_info_default import MetricParameterInfoDefault
 from .metric_parameter_info_kind import MetricParameterInfoKind
@@ -1010,6 +1011,7 @@ __all__ = [
     "MetricLegend",
     "MetricLegendKind",
     "MetricMetadata",
+    "MetricMetadataUnit",
     "MetricParameterInfo",
     "MetricParameterInfoDefault",
     "MetricParameterInfoKind",

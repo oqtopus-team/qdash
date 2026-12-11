@@ -8,7 +8,8 @@ module with ``from <package> import <module> [as <alias>]`` can then reference
 
 ``collect_parameter_namespaces`` returns, for each alias, the definitions its module
 declares. A definition is read only when every argument of its ``ParameterDef`` call
-is a literal, except ``unit``, which must be ``Unit.<MEMBER>``. Modules are located
+is a literal, and ``unit`` is ``Unit.<MEMBER>`` or a unit label string literal, such as
+``"mV"``, that ``normalize_unit_label`` accepts. Modules are located
 and parsed through ``ConstantCollector``, so the same import roots and confinement
 apply and nothing is imported or executed.
 """
@@ -18,7 +19,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING, Final
 
-from qdash.plugin_sdk import Unit
+from qdash.plugin_sdk import Unit, normalize_unit_label
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -92,10 +93,10 @@ def _parameter_def(node: ast.Call) -> dict[str, object] | None:
             return None
         arguments[keyword.arg] = keyword.value
     unit_node = arguments.pop("unit", None)
-    unit = unit_member(unit_node) if isinstance(unit_node, ast.Attribute) else None
+    unit = None if unit_node is None else unit_label(unit_node)
     if unit is None:
         return None
-    definition: dict[str, object] = {"unit": unit.value}
+    definition: dict[str, object] = {"unit": unit}
     for field_name, value_node in arguments.items():
         try:
             value = ast.literal_eval(value_node)
@@ -114,3 +115,20 @@ def unit_member(node: ast.Attribute) -> Unit | None:
     if not isinstance(node.value, ast.Name) or node.value.id != Unit.__name__:
         return None
     return Unit.__members__.get(node.attr)
+
+
+def unit_label(node: ast.expr) -> str | None:
+    """Return the unit string a ``Unit.<MEMBER>`` or unit label literal publishes, if any.
+
+    A literal is normalized as the SDK normalizes it at run time, so ``"us"`` publishes
+    ``"μs"``; a literal the SDK rejects gives ``None``.
+    """
+    if isinstance(node, ast.Attribute):
+        member = unit_member(node)
+        return None if member is None else member.value
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return None
+    try:
+        return str(normalize_unit_label(node.value))
+    except ValueError:
+        return None

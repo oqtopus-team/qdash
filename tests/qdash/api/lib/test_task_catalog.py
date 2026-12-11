@@ -417,6 +417,26 @@ def test_extract_parameter_metadata_reads_unit_members_and_drops_unknown_ones() 
     }
 
 
+def test_extract_parameter_metadata_normalizes_unit_labels() -> None:
+    node = _expr(
+        """{
+            "alias": OutputParameterSpec(unit="us"),
+            "custom": OutputParameterSpec(unit=" dBm "),
+            "constant": RunParameterSpec(unit=POWER_UNIT),
+            "control": OutputParameterSpec(unit="m\\nV", description="kept"),
+            "number": OutputParameterSpec(unit=3, description="kept"),
+        }"""
+    )
+
+    assert extract_parameter_metadata(node, {"POWER_UNIT": "mW"}) == {
+        "alias": {"unit": "μs"},
+        "custom": {"unit": "dBm"},
+        "constant": {"unit": "mW"},
+        "control": {"description": "kept"},
+        "number": {"description": "kept"},
+    }
+
+
 def test_extract_parameter_metadata_evaluates_defaults_and_drops_unreadable_values() -> None:
     node = _expr(
         """{
@@ -728,7 +748,10 @@ capture_word = ParameterDef(
     name="capture_word", unit=Unit.word, description="Word", value_type="int"
 )
 dynamic = ParameterDef(name=NAME, unit=Unit.ns, description="Skipped")
-unitless = ParameterDef(name="unitless", unit="ns", description="Skipped")
+literal_unit = ParameterDef(name="literal_unit", unit="us", description="Alias")
+flux_bias = ParameterDef(name="flux_bias", unit="mV", description="Custom")
+bad_unit = ParameterDef(name="bad_unit", unit="m\\nV", description="Skipped")
+computed_unit = ParameterDef(name="computed_unit", unit=UNIT, description="Skipped")
 """
 
 REGISTRY_TASK_SOURCE = """
@@ -784,6 +807,8 @@ def test_registry_definitions_are_read_statically(tmp_path: Path) -> None:
             "description": "Word",
             "value_type": "int",
         },
+        "literal_unit": {"name": "literal_unit", "unit": "μs", "description": "Alias"},
+        "flux_bias": {"name": "flux_bias", "unit": "mV", "description": "Custom"},
     }
 
 
