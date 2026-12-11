@@ -360,7 +360,11 @@ class ExecutionCoordinator:
 def _resource_scope(
     project_id: str, chip_id: str, parameters: Mapping[str, Any], *, workflow: bool
 ) -> ExecutionResourceScope:
-    """The hardware a run claims: the whole chip for a workflow, else its targets' scope."""
+    """The hardware a run claims: the whole chip for a workflow, else its targets' scope.
+
+    The wiring comes from the configuration tree of the run's ``backend_name`` parameter,
+    or of the default backend when the run names none.
+    """
     if workflow:
         return resolve_workflow_resource_scope(chip_id)
     normalized_chip_id = chip_id.strip()
@@ -376,9 +380,15 @@ def _resource_scope(
     return resolve_execution_resource_scope(
         chip_id,
         parameters,
-        wiring_path=get_backend_manifest().wiring_path(normalized_chip_id),
+        wiring_path=get_backend_manifest(_run_backend(parameters)).wiring_path(normalized_chip_id),
         mux_mapping=mux_mapping,
     )
+
+
+def _run_backend(parameters: Mapping[str, Any]) -> str | None:
+    """The backend a run's parameters name, or None for the default backend."""
+    backend = parameters.get("backend_name")
+    return backend if isinstance(backend, str) and backend else None
 
 
 def _flow_run_url(public_url: str, flow_run_id: str) -> str:

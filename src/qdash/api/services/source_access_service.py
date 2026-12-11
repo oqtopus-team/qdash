@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, cast
 
 from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.common.config.plugins import get_available_backends, get_default_backend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -195,11 +196,31 @@ def _dependency_root(module: str) -> SourceRoot | None:
     )
 
 
+def _backend_source_dependencies() -> tuple[str, ...]:
+    """The ``source_dependencies`` of every available backend, the default backend's first.
+
+    A deployment that runs several backends exposes each one's packages. A backend whose
+    manifest cannot be loaded, the default one included, is logged and skipped.
+    """
+    default = get_default_backend()
+    backends = [default] if default else []
+    backends += [backend for backend in get_available_backends() if backend != default]
+    names: dict[str, None] = {}
+    for backend in backends:
+        try:
+            dependencies = get_backend_manifest(backend).source_dependencies
+        except ValueError as exc:
+            logger.warning("Skipping source dependencies of backend %s: %s", backend, exc)
+            continue
+        names.update(dict.fromkeys(dependencies))
+    return tuple(names)
+
+
 def _configured_dependencies() -> tuple[str, ...]:
-    """Dependencies to expose: ``QDASH_SOURCE_DEPENDENCIES``, else the backend's own."""
+    """Dependencies to expose: ``QDASH_SOURCE_DEPENDENCIES``, else the backends' own."""
     raw = os.getenv("QDASH_SOURCE_DEPENDENCIES")
     if raw is None:
-        return get_backend_manifest().source_dependencies
+        return _backend_source_dependencies()
     return tuple(name.strip() for name in raw.split(",") if name.strip().isidentifier())
 
 

@@ -294,6 +294,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         write_backend_yaml=write_backend_yaml,
         write_module=write_module,
         extra_root=extra_root,
+        plugin_root=plugin_root,
     )
     clear_cache()
     clear_plugin_registry_cache()
@@ -877,3 +878,92 @@ def test_plugin_backend_adapter_and_task_modules_run_without_qubex(tmp_path: Pat
         "raw": {"instance": "lab-instrument", "qid": "0"},
         "loaded": [],
     }
+
+
+def _write_task_package(plugin_env: types.SimpleNamespace, package: str, *sources: str) -> Path:
+    """Write ``package`` whose ``__init__`` imports a ``tasks`` module holding ``sources``."""
+    plugin_env.write_module(f"{package}.tasks", "\n".join(sources))
+    path = Path(plugin_env.plugin_root).joinpath(*package.split("."))
+    (path / "__init__.py").write_text("from . import tasks  # noqa: F401\n")
+    return path
+
+
+def _lab_backends(plugin_env: types.SimpleNamespace, disabled: list[str]) -> tuple[Path, Path]:
+    """``lab_hw`` defines HwA, HwB, and Shared; ``lab_sim`` inherits from it, defines
+    SimOnly and its own Shared, and ``plugins.yaml`` lists no task for either."""
+    hw = _write_task_package(
+        plugin_env,
+        f"{_PLUGIN_PREFIX}.hw",
+        _task_source("HwA", "HwA", "lab_hw", "hw"),
+        _task_source("HwB", "HwB", "lab_hw", "hw"),
+        _task_source("HwShared", "Shared", "lab_hw", "hw"),
+    )
+    sim = _write_task_package(
+        plugin_env,
+        f"{_PLUGIN_PREFIX}.sim",
+        _task_source("SimOnly", "SimOnly", "lab_sim", "sim"),
+        _task_source("SimShared", "Shared", "lab_sim", "sim"),
+    )
+    register_plugin(
+        PluginSpec(
+            id="lab",
+            name="lab",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name="lab_hw",
+                    adapter="qdash.plugin_sdk:BaseBackend",
+                    task_modules=(f"{_PLUGIN_PREFIX}.hw",),
+                ),
+                BackendSpec(
+                    name="lab_sim",
+                    adapter="qdash.plugin_sdk:BaseBackend",
+                    manifest=BackendManifest(name="lab_sim", inherits_tasks_from="lab_hw"),
+                    task_modules=(f"{_PLUGIN_PREFIX}.sim",),
+                ),
+            ),
+        )
+    )
+    plugin_env.write_backend_yaml(
+        f"backends:\n  lab_sim:\n    disabled_tasks: {json.dumps(disabled)}\n"
+        if disabled
+        else "backends: {}\n"
+    )
+    return hw, sim
+
+
+@pytest.mark.parametrize(
+    ("disabled", "expected"),
+    [
+        ([], {"HwA": "hw", "HwB": "hw", "Shared": "sim", "SimOnly": "sim"}),
+        (["HwB"], {"HwA": "hw", "Shared": "sim", "SimOnly": "sim"}),
+    ],
+)
+def test_opt_out_inheritance_agrees_across_worker_catalog_and_api(
+    plugin_env: types.SimpleNamespace,
+    tmp_path: Path,
+    disabled: list[str],
+    expected: dict[str, str],
+) -> None:
+    """Without a task list, a borrower inherits every lender task it lacks, minus disabled."""
+    from qdash.api.lib.task_catalog import build_task_catalog
+    from qdash.api.services.task_file_service import TaskFileService
+
+    hw, sim = _lab_backends(plugin_env, disabled)
+
+    ensure_backend_tasks_loaded("lab_sim")
+    worker = {name: _origin("lab_sim", name) for name in BaseTask.registry["lab_sim"]}
+
+    empty = tmp_path / "base"
+    empty.mkdir()
+    catalog = build_task_catalog(empty, packages={"lab_hw": hw, "lab_sim": sim})
+    catalog_names = sorted(str(task["name"]) for task in catalog["backends"]["lab_sim"])
+
+    service = TaskFileService(calibtasks_base_path=empty, extra_paths=[])
+    api = sorted(task.name for task in service.list_task_info("lab_sim", enabled_only=True).tasks)
+
+    assert worker == expected
+    assert catalog_names == sorted(expected)
+    assert api == sorted(expected)
+    assert sorted(service.enabled_task_names("lab_sim")) == sorted(expected)

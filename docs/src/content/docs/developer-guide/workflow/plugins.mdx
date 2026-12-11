@@ -56,7 +56,8 @@ flowchart LR
   `bundled_task_catalog_resolver`, and an external plugin's tasks by parsing their source with
   the static task catalog. Neither path imports the tasks, so the API process needs the plugin
   package on its import path but not the task dependencies.
-- `plugins.yaml` decides which backends exist and which of their tasks the API catalog enables.
+- A backend exists when `plugins.yaml` configures it or an enabled plugin provides it. A
+  backend without a `tasks` list in `plugins.yaml` exposes every task its sources define.
 
 The loader order, the override rules, and the catalog's failure handling are in
 [Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
@@ -504,15 +505,22 @@ backends:
     tasks:
       One Qubit:
         - CheckT1
+    disabled_tasks:
+      - CheckExperimental
 ```
 
 | Key | Meaning |
 | --- | --- |
-| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used |
+| `default_backend` | Backend a run uses when it names none; the `DEFAULT_BACKEND` environment variable overrides it. When both are unset, the first backend under `backends` is used, else the first backend an enabled plugin provides |
 | `adapter` | `<module.path>:<AttributeName>` of the `BaseBackend` subclass or a factory that returns one |
 | `task_modules` | Dotted module paths imported to register tasks, after the backend's own plugin task modules and before `TaskSpec` modules; use it where the package metadata is not installed |
 | `options` | Deployment-level defaults passed to the backend as `backend_options` |
-| `tasks` | Task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+| `tasks` | Optional allowlist of task names, grouped for the UI, that the API task catalog marks enabled and that catalog task runs accept. When it is empty or omitted, every task the backend's sources define is enabled and grouped by its `task_type`. A backend whose manifest sets `inherits_tasks_from` borrows the listed tasks it does not define, or every task of the other backend that it does not define when it has no list. A Python flow resolves tasks from `BaseTask.registry` and does not check this list |
+| `disabled_tasks` | Task names to hide, whether `tasks` lists them or they are exposed automatically |
+
+An installed plugin's backend needs no `backends` entry: it is available to runs, and all of its
+tasks are enabled. Add an entry only to set `options`, restrict the tasks with `tasks`, or hide
+some with `disabled_tasks`.
 
 ### Enable and configure a plugin
 
@@ -616,7 +624,7 @@ The other manifest fields apply to every backend:
 | `sdk_api_version` | The plugin contract version the manifest was built against, as a literal such as `"1.0.0"`; see [Pin the SDK contract version](#pin-the-sdk-contract-version) |
 | `bundled_task_module` | Dotted path of a task package that ships with the QDash workspace, such as `qdash_qubex.tasks`. `scripts/generate_task_catalog.py` parses it into the plugin's catalog file, and the API reads that file instead of parsing the module again. Set it together with `bundled_task_catalog_resolver`; leave both unset in an external plugin, whose task sources the API reads |
 | `bundled_task_catalog_resolver` | Returns the path of the plugin's generated task catalog JSON, such as `qdash_qubex/task_catalog.json`. The API merges every bundled catalog and skips, with a warning, a file it cannot read or one that lists another backend |
-| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when `plugins.yaml` lists a task it does not define, such as `qubex` for `qubex_emulator`. The task catalog lists the other backend's declaration of each such task, one level deep; a configured task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
+| `inherits_tasks_from` | Name of another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator`. With a `plugins.yaml` `tasks` list, it borrows the listed tasks; without one, every task the other backend defines. Either way `disabled_tasks` is left out. The task catalog lists the other backend's declaration of each borrowed task, one level deep; a listed task neither backend defines fails catalog generation. The worker's task loader routes the same tasks to the other backend's classes. A value that is not a lowercase backend name, including an empty one, or the manifest's own `name` fails when the manifest is constructed |
 
 The manifest also exposes `config_tree`, `chip_setup`, `seed_import`, `parameter_yaml_sync`,
 `mux_layout`, `session_readout_duration`, `config_presets`, and `mux_layout_requirement`, read
