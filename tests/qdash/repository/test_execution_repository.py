@@ -189,6 +189,43 @@ def test_updates_are_scoped_to_the_project(repository: MongoExecutionRepository)
     assert mine["note"]["seen"] == "mine"
 
 
+def test_a_scoped_upsert_inserts_into_the_scoped_project(
+    repository: MongoExecutionRepository,
+) -> None:
+    initial = _model()
+    initial.project_id = None
+
+    repository.update_with_optimistic_lock(
+        "exec-1",
+        lambda model: setattr(model, "message", "first"),
+        initial_model=initial,
+        project_id=PROJECT_ID,
+    )
+    updated = repository.update_with_optimistic_lock(
+        "exec-1",
+        lambda model: setattr(model, "message", model.message + "+second"),
+        project_id=PROJECT_ID,
+    )
+
+    assert updated.message == "first+second"
+    [stored] = list(_collection().find({"execution_id": "exec-1"}))
+    assert stored["project_id"] == PROJECT_ID
+
+
+def test_a_scoped_update_rejects_an_initial_model_from_another_project(
+    repository: MongoExecutionRepository,
+) -> None:
+    with pytest.raises(ValueError, match="initial model belongs to 'other-project'"):
+        repository.update_with_optimistic_lock(
+            "exec-1",
+            lambda model: None,
+            initial_model=_model(project_id="other-project"),
+            project_id=PROJECT_ID,
+        )
+
+    assert _collection().count_documents({"execution_id": "exec-1"}) == 0
+
+
 def test_find_by_id_is_scoped_to_the_project_when_given(
     repository: MongoExecutionRepository,
 ) -> None:

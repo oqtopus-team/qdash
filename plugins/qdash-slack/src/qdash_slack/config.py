@@ -64,14 +64,16 @@ AGENT_EVENTS: Final = frozenset({"agent.intervention", "agent.session"})
 
 DEFAULT_TIMEOUT_SECONDS: Final = 5.0
 
-LEGACY_ENV_NAMES: Final = (
-    "SLACK_BOT_TOKEN",
-    "SLACK_CHANNEL_ID",
-    "SLACK_WEBHOOK_URL",
-    "SLACK_AGENT_CHANNEL_ID",
-    "SLACK_FORUM_CHANNEL_ID",
-)
-"""Variables QDash read before the Slack plugin, which reads ``QDASH_SLACK_*`` instead."""
+LEGACY_ENV_RENAMES: Final = {
+    "SLACK_BOT_TOKEN": BOT_AUTH_ENV,
+    "SLACK_CHANNEL_ID": CHANNEL_ID_ENV,
+    "SLACK_WEBHOOK_URL": WEBHOOK_URL_ENV,
+    "SLACK_AGENT_CHANNEL_ID": AGENT_CHANNEL_ID_ENV,
+}
+"""Variables QDash read before the Slack plugin, mapped to the ``QDASH_SLACK_*`` replacement."""
+
+LEGACY_FORUM_CHANNEL_ENV: Final = "SLACK_FORUM_CHANNEL_ID"
+"""A pre-plugin variable with no replacement: Forum events post to the main channel."""
 
 _PLUGIN_CONFIG_KEYS: Final = frozenset(
     {"webhook_url", "bot_token", "channel_id", "agent_channel_id", "events", "timeout_seconds"}
@@ -141,13 +143,24 @@ def _warn_if_only_legacy_env(config: SlackPluginConfig, env: Mapping[str, str]) 
     """
     if config.is_enabled:
         return
-    legacy = [name for name in LEGACY_ENV_NAMES if env.get(name, "").strip()]
-    if legacy:
+    renamed = [
+        f"{name} (now {replacement})"
+        for name, replacement in LEGACY_ENV_RENAMES.items()
+        if env.get(name, "").strip()
+    ]
+    hints: list[str] = []
+    if renamed:
+        hints.append(f"Rename {', '.join(renamed)}.")
+    if env.get(LEGACY_FORUM_CHANNEL_ENV, "").strip():
+        hints.append(
+            f"{LEGACY_FORUM_CHANNEL_ENV} has no QDASH_SLACK_* replacement; Forum events post to "
+            "the main channel."
+        )
+    if hints:
         logger.warning(
-            "Slack notifications are disabled: %s %s set, but the qdash-slack plugin reads "
-            "the QDASH_SLACK_* variables (such as %s, or %s with %s). Rename them to enable it.",
-            ", ".join(legacy),
-            "is" if len(legacy) == 1 else "are",
+            "Slack notifications are disabled: the qdash-slack plugin reads only the "
+            "QDASH_SLACK_* variables. %s To enable it, set %s, or %s with %s.",
+            " ".join(hints),
             WEBHOOK_URL_ENV,
             BOT_AUTH_ENV,
             CHANNEL_ID_ENV,

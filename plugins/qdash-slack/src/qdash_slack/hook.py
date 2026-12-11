@@ -32,6 +32,8 @@ from qdash_slack.config import SlackPluginConfig, parse_webhook_url
 from qdash_slack.formatter import format_event_payload
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.plugin_sdk import PluginEvent
 
 __all__ = [
@@ -58,7 +60,7 @@ RETRY_BASE_DELAY_SECONDS: Final = 1.0
 """Backoff before the first retry; it doubles for each later one."""
 
 MAX_RETRY_DELAY_SECONDS: Final = 30.0
-"""Longest backoff, including one Slack asks for with ``Retry-After``."""
+"""Longest generated backoff; a longer ``Retry-After`` from Slack is honored as given."""
 
 PRIORITY_EVENT: Final = "agent.intervention"
 """The event that takes the place of an older message when the queue is full."""
@@ -94,7 +96,8 @@ def _parse_retry_after(
     """Seconds from a ``Retry-After`` header value, or ``None`` when it is not valid.
 
     The value is either a number of seconds or an RFC 7231 HTTP-date; a date in the past
-    means no wait. The result is capped at :data:`MAX_RETRY_DELAY_SECONDS`.
+    means no wait. The result is not capped: Slack's requested wait is honored, and closing
+    the hook still cuts it short.
     """
     if value is None:
         return None
@@ -108,7 +111,13 @@ def _parse_retry_after(
     else:
         if not 0 <= seconds < float("inf"):
             return None
-    return min(seconds, MAX_RETRY_DELAY_SECONDS)
+    return seconds
+
+
+def _header(headers: Mapping[str, Any], name: str) -> object:
+    """Return header ``name`` from ``headers``, matching the name case-insensitively."""
+    wanted = name.lower()
+    return next((value for key, value in headers.items() if key.lower() == wanted), None)
 
 
 def _seconds_until_http_date(text: str, now: datetime) -> float | None:
@@ -182,7 +191,7 @@ def post_to_bot(token: str, channel: str, payload: dict[str, Any], *, timeout: f
         raise SlackDeliveryError(
             msg,
             retryable=_is_transient_status(status),
-            retry_after=_parse_retry_after(error.response.headers.get("Retry-After")),
+            retry_after=_parse_retry_after(_header(error.response.headers, "Retry-After")),
         ) from None
     except OSError as error:
         msg = f"Slack chat.postMessage request failed: {type(error).__name__}"
@@ -371,10 +380,9 @@ class SlackEventHook:
             except SlackDeliveryError as error:
                 if not error.retryable or attempt >= self._max_retries:
                     raise
-                delay = self._retry_base_delay * 2**attempt
+                delay = min(self._retry_base_delay * 2**attempt, MAX_RETRY_DELAY_SECONDS)
                 if error.retry_after is not None:
                     delay = max(delay, error.retry_after)
-                delay = min(delay, MAX_RETRY_DELAY_SECONDS)
                 attempt += 1
                 logger.info(
                     "Slack plugin retries %s in %.1f seconds (%d/%d): %s",

@@ -246,10 +246,19 @@ class MongoExecutionRepository:
         ------
         OptimisticLockError
             Every attempt lost to a concurrent modification.
+        ValueError
+            ``project_id`` and ``initial_model.project_id`` name different projects.
 
         """
-        if project_id is None and initial_model is not None:
-            project_id = initial_model.project_id
+        if initial_model is not None:
+            if project_id is None:
+                project_id = initial_model.project_id
+            elif initial_model.project_id not in (None, project_id):
+                msg = (
+                    f"Execution {execution_id} is scoped to project {project_id!r}, but its "
+                    f"initial model belongs to {initial_model.project_id!r}"
+                )
+                raise ValueError(msg)
         scope = self._scope(execution_id, project_id)
         collection = self._collection()
 
@@ -313,7 +322,8 @@ class MongoExecutionRepository:
             scope,
             {
                 "$setOnInsert": {
-                    "project_id": initial_model.project_id,
+                    # A scoped update must insert into its scope, or later reads miss the row.
+                    "project_id": scope.get("project_id", initial_model.project_id),
                     "username": initial_model.username,
                     "name": initial_model.name,
                     "execution_id": execution_id,

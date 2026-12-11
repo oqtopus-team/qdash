@@ -83,16 +83,17 @@ QDash calls the hook's `close`, which waits up to 5 seconds for queued messages 
 logs a warning with the number of messages left unsent if it runs out of time.
 
 A post that fails transiently (HTTP 429 or 5xx, or a network error) is retried up to 2 times,
-after 1 and then 2 seconds, or after the `Retry-After` delay Slack asks for (at most 30
-seconds). Other failures, such as HTTP 403 or 404, are not retried. Closing the hook cuts a
+after 1 and then 2 seconds, or after the longer `Retry-After` delay Slack asks for. Other failures, such as HTTP 403 or 404, are not retried. Closing the hook cuts a
 retry wait short and gives up on that message. A post that still fails is logged by the
 plugin's `qdash_slack.hook` logger, without the webhook URL or token, and never stops the task
 or request that emitted the event: QDash keeps the record of every event, and Slack only points
 to it.
 
 The plugin reads only the `QDASH_SLACK_*` variables. If Slack is not configured but a variable
-from before the plugin, such as `SLACK_BOT_TOKEN` or `SLACK_WEBHOOK_URL`, is set, the plugin
-logs a warning naming it; rename it to its `QDASH_SLACK_*` form to enable posting.
+from before the plugin is set, the plugin logs a warning naming it. Rename `SLACK_BOT_TOKEN`,
+`SLACK_CHANNEL_ID`, `SLACK_WEBHOOK_URL`, and `SLACK_AGENT_CHANNEL_ID` to their `QDASH_SLACK_*`
+forms. `SLACK_FORUM_CHANNEL_ID` has no replacement: Forum events post to the main channel, so
+set `QDASH_SLACK_WEBHOOK_URL`, or `QDASH_SLACK_BOT_TOKEN` with `QDASH_SLACK_CHANNEL_ID`.
 
 Check that QDash sees the plugin:
 

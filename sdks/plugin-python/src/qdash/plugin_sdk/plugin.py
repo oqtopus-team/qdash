@@ -503,8 +503,8 @@ class PluginSpec:
         )
         _check_unique(self.id, "hook", [hook.name for hook in self.hooks])
         _check_unique(self.id, "before-hook", [hook.name for hook in self.before_hooks])
+        # Route groups may share a prefix when their paths differ; the API checks the mounted
+        # (method, path) pairs for collisions, which a prefix alone cannot reveal.
         _check_unique(self.id, "route", [route.name for route in self.routes])
-        # Two route groups under one prefix would shadow each other's paths.
-        _check_unique(self.id, "route prefix", [route.prefix or "/" for route in self.routes])
         _check_unique(self.id, "agent tool", [tool.name for tool in self.agent_tools])
         _check_unique(self.id, "exporter", [exporter.name for exporter in self.exporters])

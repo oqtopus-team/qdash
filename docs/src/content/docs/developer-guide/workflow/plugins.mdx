@@ -75,10 +75,13 @@ It keeps a plugin buildable and testable without the QDash server, and
 server modules, but nothing stops a plugin's code from importing them or doing anything else at
 run time.
 
-When a plugin raises, QDash logs and reports the error through `describe_error`, which keeps
-the exception type and the line that raised it and withholds the message, because the message
-may quote a secret from the plugin's config. This redaction prevents accidental leaks in logs
-and API responses; it does not sandbox or restrict the plugin.
+When a plugin raises, QDash logs and reports the error through `describe_error`. For a general
+exception, it keeps the exception type and the line that raised it and withholds the message,
+because the message may quote a secret from the plugin's config. QDash's own `PluginError`,
+`PluginCompatibilityError`, and `PluginsConfigError` keep their messages, which QDash writes
+without config values, and a `ModuleNotFoundError` keeps the name of the missing module. This
+redaction prevents accidental leaks in logs and API responses; it does not sandbox or restrict
+the plugin.
 
 ## Depend on the plugin SDK
 
@@ -700,7 +703,8 @@ still run. Hand slow work, such as an HTTP request, to a thread or queue. A hook
 process exits, so it can flush queued work.
 
 The message of an exception a plugin raises can quote its config, such as a webhook URL, so QDash
-never logs or reports it. Logs, `doctor`, and `GET /api/plugins` describe the failure by its type
+never logs or reports it; only QDash's own plugin errors and the module name of a
+`ModuleNotFoundError` are shown as raised. Logs, `doctor`, and `GET /api/plugins` describe the failure by its type
 and the file, line, and function that raised it, such as
 `RuntimeError at hook.py:42 in post (message withheld)`. A config that `config_schema` rejects is
 reported by the settings it names, without their values. To see a message, reproduce the failure

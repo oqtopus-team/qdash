@@ -69,6 +69,55 @@ def make_router(config):
     return built
 
 
+read_router = APIRouter()
+
+
+@read_router.get("/read")
+def read():
+    return {"read": True}
+
+
+write_router = APIRouter()
+
+
+@write_router.post("/write")
+def write():
+    return {"written": True}
+
+
+clashing_router = APIRouter()
+
+
+@clashing_router.get("/read")
+def clashing_read():
+    return {"clash": True}
+
+
+@clashing_router.get("/other")
+def clashing_other():
+    return {"clash": True}
+
+
+def _nested(name):
+    inner = APIRouter(prefix="/data")
+
+    @inner.get("/read")
+    def nested_read():
+        return {"nested": name}
+
+    @inner.websocket("/stream")
+    async def nested_stream(websocket):
+        await websocket.close()
+
+    outer = APIRouter()
+    outer.include_router(inner, prefix="/v1")
+    return outer
+
+
+nested_first = _nested("first")
+nested_second = _nested("second")
+
+
 def not_a_router():
     return "nope"
 
@@ -300,6 +349,45 @@ def test_a_broken_or_disabled_plugin_route_is_skipped(
     assert "Skipping route 'leaky'" in caplog.text
     assert "RuntimeError at routes.py" in caplog.text
     assert "C42" not in caplog.text
+
+
+def test_route_groups_sharing_a_prefix_mount_unless_a_method_and_path_collide(
+    plugin_package: Any, user: UserDocument, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app_with_plugins(
+        _plugin(
+            "my-lab",
+            ApiRouteSpec(name="read", target=f"{PACKAGE}.routes:read_router"),
+            ApiRouteSpec(name="write", target=f"{PACKAGE}.routes:write_router"),
+            ApiRouteSpec(name="clash", target=f"{PACKAGE}.routes:clashing_router"),
+        )
+    )
+    client = TestClient(app)
+
+    assert client.get("/plugins/my-lab/read", headers=HEADERS).json() == {"read": True}
+    assert client.post("/plugins/my-lab/write", headers=HEADERS).json() == {"written": True}
+    # The colliding group is skipped as a whole, so none of its paths are served.
+    assert client.get("/plugins/my-lab/other", headers=HEADERS).status_code == 404
+    assert "Skipping route 'clash'" in caplog.text
+    assert "GET /plugins/my-lab/read is already served" in caplog.text
+
+
+def test_a_collision_inside_nested_routers_is_rejected(
+    plugin_package: Any, user: UserDocument, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app_with_plugins(
+        _plugin(
+            "my-lab",
+            ApiRouteSpec(name="first", target=f"{PACKAGE}.routes:nested_first"),
+            ApiRouteSpec(name="second", target=f"{PACKAGE}.routes:nested_second"),
+        )
+    )
+    client = TestClient(app)
+
+    response = client.get("/plugins/my-lab/v1/data/read", headers=HEADERS)
+    assert response.json() == {"nested": "first"}
+    assert "Skipping route 'second'" in caplog.text
+    assert "GET /plugins/my-lab/v1/data/read is already served" in caplog.text
 
 
 def test_the_app_lifespan_closes_the_plugin_hooks(

@@ -26,8 +26,11 @@ contract. NumPy is optional: `RunParameterModel.get_value()` imports it only for
 The `qdash.plugin_sdk` package is a dependency and contract boundary, not a security boundary. A
 plugin runs in-process in the QDash API and worker, with full access to Python, the environment
 variables that hold QDash's secrets, the filesystem, and QDash's database and Prefect
-credentials. Install only plugins you trust. QDash redacts the messages of plugin errors it logs
-with `describe_error` to prevent accidental leaks of configured secrets; this is not sandboxing.
+credentials. Install only plugins you trust. QDash logs plugin errors with `describe_error`,
+which withholds the message of a general exception to prevent accidental leaks of configured
+secrets; QDash's own `PluginError`, `PluginCompatibilityError`, and `PluginsConfigError` keep
+their messages, and a `ModuleNotFoundError` keeps the missing module's name. This is not
+sandboxing.
 
 `PLUGIN_SDK_API_VERSION` follows Semantic Versioning, and the public contract is
 `qdash.plugin_sdk.__all__`. Changes in `1.x` are additive. A name or behavior to be removed

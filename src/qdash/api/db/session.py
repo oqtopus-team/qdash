@@ -208,10 +208,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     from qdash.api.logging_config import setup_logging
     from qdash.api.services.agent_intervention import run_intervention_sweeper
-    from qdash.api.services.calibration_session_lifecycle import (
-        SHUTDOWN_WAIT_SECONDS,
-        run_lifecycle_sweeper,
-    )
+    from qdash.api.services.agent_intervention.sweeper import SHUTDOWN_WAIT_SECONDS
+    from qdash.api.services.calibration_session_lifecycle import run_lifecycle_sweeper
 
     setup_logging()
     init_db()
@@ -226,6 +224,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         stop_sweeping.set()
         sweeper.cancel()
         lifecycle_sweeper.cancel()
-        # Lets the sweeps in progress stop (bounded) before their database connection closes.
-        await asyncio.wait({sweeper, lifecycle_sweeper}, timeout=SHUTDOWN_WAIT_SECONDS + 1)
+        # The intervention sweep gets a bounded wait. The lifecycle sweeper bounds its own wait
+        # and then records the failure of a cancelled triage claim, so it is awaited to the end:
+        # closing the database first would lose that write.
+        await asyncio.gather(
+            asyncio.wait({sweeper}, timeout=SHUTDOWN_WAIT_SECONDS + 1),
+            asyncio.wait({lifecycle_sweeper}),
+        )
         close_db()

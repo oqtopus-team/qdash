@@ -748,3 +748,42 @@ def test_a_provenance_failure_keeps_the_committed_edit(
     assert json_path.exists()
     assert [event.source for event in events] == ["manual_edit"]
     assert "recording its provenance failed" in caplog.text
+
+
+def test_an_activity_completion_failure_keeps_the_committed_edit(
+    manual_backend, tmp_path, monkeypatch, caplog
+):
+    service, path = manual_backend
+    png_path = tmp_path / "correction.png"
+    json_path = tmp_path / "correction.json"
+    png_path.touch()
+    json_path.touch()
+    monkeypatch.setattr(
+        service,
+        "_save_correction_figure",
+        lambda *_args, **_kwargs: ([str(png_path)], [str(json_path)]),
+    )
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+    original_save = ActivityDocument.save
+
+    def save(self: ActivityDocument, *args: Any, **kwargs: Any) -> Any:
+        if self.status == "completed":
+            raise RuntimeError("activity store down")
+        return original_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(ActivityDocument, "save", save)
+
+    with caplog.at_level(logging.ERROR, logger="qdash.api.services.manual_update_service"):
+        result = service.update_parameters(_request(), "project", "tester")
+
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert "Q04: 10.123" in path.read_text()
+    task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
+    assert task_result is not None
+    assert task_result.status == "completed"
+    assert task_result.figure_path == [str(png_path)]
+    assert png_path.exists()
+    assert json_path.exists()
+    assert [event.source for event in events] == ["manual_edit"]
+    assert "marking its activity completed failed" in caplog.text

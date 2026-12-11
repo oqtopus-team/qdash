@@ -253,13 +253,21 @@ def _discover(
             specs, errors = discover_plugins_with_errors(include_disabled=True)
             return specs, (), (), errors
         specs, errors = discover_plugins_with_errors()
-        disabled_specs, disabled_claims = discover_disabled_plugins()
     except Exception as error:
         message = f"qdash.plugins plugins cannot be listed: {describe_error(error)}"
         issues.append(
             DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
         )
         return (), (), (), ()
+    # A failure to list the disabled plugins must not hide the enabled ones already found.
+    try:
+        disabled_specs, disabled_claims = discover_disabled_plugins()
+    except Exception as error:
+        message = f"Disabled qdash.plugins plugins cannot be listed: {describe_error(error)}"
+        issues.append(
+            DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
+        )
+        return specs, (), (), errors
     return specs, disabled_specs, disabled_claims, errors
 
 

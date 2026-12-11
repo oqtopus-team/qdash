@@ -30,6 +30,7 @@ from qdash.api.schemas.calibration import (
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.config.plugins import get_default_backend
+from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
@@ -166,31 +167,6 @@ class ManualUpdateService:
             # through the database write so a failed commit can restore the original files.
             with self._backend_update(request, project_id, output_parameters):
                 self._persist_calibration_values(request, project_id, username, output_parameters)
-
-            # Only a committed edit becomes the current parameter version: creating a version
-            # invalidates the previous one, so a failed edit must never reach provenance. The
-            # values are committed by now, so a provenance failure must not fail the edit.
-            try:
-                self._record_provenance(
-                    request,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                    task_id=task_id,
-                    activity_id=activity.activity_id,
-                    source_task_id=source_doc.task_id,
-                )
-            except Exception:
-                logger.exception(
-                    "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
-                    "and database, but recording its provenance failed",
-                    task_id,
-                    request.chip_id,
-                    request.qid,
-                )
-
-            activity.status = "completed"
-            activity.ended_at = now()
-            activity.save()
         except Exception as exc:
             try:
                 activity.status = "failed"
@@ -207,6 +183,45 @@ class ManualUpdateService:
             finally:
                 self._remove_correction_artifacts(figure_paths, json_figure_paths)
             raise
+
+        # The values are committed by now, so a storage failure below must neither fail the edit
+        # nor reach the cleanup above, which would mark it failed and delete its figures. Only
+        # application errors, which these writes do not raise, pass through. Only a committed
+        # edit becomes the current parameter version: creating a version invalidates the
+        # previous one, so a failed edit must never reach provenance.
+        try:
+            self._record_provenance(
+                request,
+                project_id=project_id,
+                execution_id=execution_id,
+                task_id=task_id,
+                activity_id=activity.activity_id,
+                source_task_id=source_doc.task_id,
+            )
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but recording its provenance failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
+        try:
+            activity.status = "completed"
+            activity.ended_at = now()
+            activity.save()
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but marking its activity completed failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
 
         logger.info(
             "Manual parameter update: chip=%s, qid=%s, params=%s, user=%s",

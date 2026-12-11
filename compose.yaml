@@ -206,6 +206,9 @@ services:
     # Per-turn pi-qdash credential profiles are transient, including on crashes.
     tmpfs:
       - /tmp
+    # Keep above AGENT_RUNTIME_SHUTDOWN_GRACE_MS (default 10s) plus the 2s force-exit margin,
+    # or Compose kills the runtime before running turns and stores finish draining.
+    stop_grace_period: ${AGENT_RUNTIME_STOP_GRACE_PERIOD:-15s}
     environment:
       - PORT=${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}

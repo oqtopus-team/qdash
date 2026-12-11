@@ -7,7 +7,8 @@ plugins are installed. A target is a FastAPI ``APIRouter`` or a callable returni
 callable receives the plugin's ``plugins.yaml`` config when it takes a ``config`` parameter.
 
 A plugin whose id is reserved for core routes, such as ``agent-tools``, gets no routes, so it
-can never shadow ``/plugins/agent-tools``. Mounting is fail-open: a plugin whose router cannot be imported or built is logged and
+can never shadow ``/plugins/agent-tools``. Route groups may share a prefix; a group that would
+serve a method and path another plugin route group already serves is skipped. Mounting is fail-open: a plugin whose router cannot be imported or built is logged and
 skipped, so one broken plugin never stops the API from starting. The log describes the
 failure with :func:`~qdash.common.plugins.errors.describe_error`, never with its message or
 traceback, which may quote a secret from the plugin's config.
@@ -18,7 +19,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Final
 
-from fastapi.routing import APIRouter
+from fastapi.routing import APIRouter, _IncludedRouter
+from starlette.routing import Route, WebSocketRoute
 
 from qdash.common.plugins import RESERVED_PLUGIN_IDS, iter_route_specs, plugin_origin
 from qdash.common.plugins.errors import PluginTargetError, describe_error
@@ -63,6 +65,24 @@ def _load_router(spec: PluginSpec, route: ApiRouteSpec) -> APIRouter:
     return target
 
 
+def _route_keys(router: APIRouter, prefix: str) -> set[tuple[str, str]]:
+    """Return the ``(method, full path)`` pairs ``router`` serves when mounted under ``prefix``.
+
+    FastAPI keeps a router added with ``include_router`` as one ``_IncludedRouter`` entry
+    instead of copying its routes, so nested routers are walked with their include prefix.
+    """
+    keys: set[tuple[str, str]] = set()
+    for route in router.routes:
+        if isinstance(route, _IncludedRouter):
+            nested_prefix = prefix + route.include_context.prefix
+            keys |= _route_keys(route.original_router, nested_prefix)
+        elif isinstance(route, Route):
+            keys.update((method, prefix + route.path) for method in route.methods or ())
+        elif isinstance(route, WebSocketRoute):
+            keys.add(("WEBSOCKET", prefix + route.path))
+    return keys
+
+
 def mount_plugin_routes(app: FastAPI, dependencies: Sequence[Depends]) -> list[str]:
     """Mount every enabled plugin's route groups on ``app``; return the mounted prefixes."""
     try:
@@ -73,6 +93,7 @@ def mount_plugin_routes(app: FastAPI, dependencies: Sequence[Depends]) -> list[s
         )
         return []
     mounted: list[str] = []
+    served: set[tuple[str, str]] = set()
     for spec, route in routes:
         prefix = plugin_route_prefix(spec, route)
         if spec.id in RESERVED_PLUGIN_IDS:
@@ -87,6 +108,19 @@ def mount_plugin_routes(app: FastAPI, dependencies: Sequence[Depends]) -> list[s
             continue
         try:
             router = _load_router(spec, route)
+            keys = _route_keys(router, prefix)
+            collisions = keys & served
+            if collisions:
+                method, path = min(collisions)
+                logger.error(
+                    "Skipping route %r of the %s: %s %s is already served by another plugin "
+                    "route group",
+                    route.name,
+                    plugin_origin(spec),
+                    method,
+                    path,
+                )
+                continue
             app.include_router(
                 router,
                 prefix=prefix,
@@ -102,5 +136,6 @@ def mount_plugin_routes(app: FastAPI, dependencies: Sequence[Depends]) -> list[s
                 describe_error(error),
             )
             continue
+        served.update(keys)
         mounted.append(prefix)
     return mounted

@@ -105,12 +105,17 @@ def test_a_cancelled_sweeper_waits_for_its_step_in_progress(
         task = run_intervention_sweeper(interval_seconds=0.01, stop=stop)
         await asyncio.wait_for(started.wait(), timeout=2.0)
         task.cancel()
-        asyncio.get_running_loop().call_later(0.05, release.set)
+        await asyncio.sleep(0.05)
+        # The cancelled task is still waiting for the step it started.
+        assert not task.done()
+        release.set()
         await asyncio.wait({task}, timeout=2.0)
         assert task.done()
+        # Checked here, before asyncio.run drains the executor and would let the step finish.
+        assert "pauses-done" in steps.calls
 
     asyncio.run(run())
 
-    # The step finished before the task ended, and the loop ran nothing after it.
+    # The loop ran nothing after the step in progress.
     assert steps.calls == ["pauses", "pauses-done"]
     assert stop.is_set()

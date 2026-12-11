@@ -619,8 +619,48 @@ def test_backoff_doubles_and_honors_retry_after(monkeypatch: pytest.MonkeyPatch)
     hook.on_event(FAILED)
 
     assert hook.flush(timeout=5)
-    # 1s, then max(2s, Retry-After 7s), then 4s raised to Retry-After but capped at 30s.
-    assert waits == [1.0, 7.0, 30.0]
+    # 1s, then max(2s, Retry-After 7s), then 4s raised to the full Retry-After Slack sent.
+    assert waits == [1.0, 7.0, 999.0]
+
+
+def test_generated_backoff_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+
+    def down(payload: dict[str, Any]) -> None:
+        raise SlackDeliveryError("HTTP 503", retryable=True)
+
+    hook = SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK),
+        sender=down,
+        background=True,
+        max_retries=2,
+        retry_base_delay=20.0,
+    )
+
+    def no_sleep(delay: float) -> bool:
+        waits.append(delay)
+        return False
+
+    monkeypatch.setattr(hook, "_wait_before_retry", no_sleep)
+    hook.on_event(FAILED)
+
+    assert hook.flush(timeout=5)
+    assert waits == [20.0, hook_module.MAX_RETRY_DELAY_SECONDS]
+
+
+def test_closing_cuts_a_long_retry_after_short() -> None:
+    attempts: list[int] = []
+
+    def rate_limited(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        raise SlackDeliveryError("HTTP 429", retryable=True, retry_after=120.0)
+
+    hook = _retrying_hook(rate_limited, retry_base_delay=0.01)
+    hook.on_event(FAILED)
+    assert not hook.flush(timeout=0.1)
+
+    assert hook.close(timeout=2)
+    assert attempts == [1]
 
 
 def test_closing_interrupts_a_backoff_and_gives_up_the_message() -> None:
@@ -674,6 +714,22 @@ def test_bot_rate_limit_is_retryable(
 
     assert raised.value.retryable
     assert raised.value.retry_after == 3.0
+
+
+def test_bot_server_error_reads_a_lowercase_retry_after(
+    slack_sdk: type[FakeWebClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(self: FakeWebClient, **kwargs: Any) -> None:
+        raise FakeApiError(FakeSlackResponse({"error": "unavailable"}, 503, {"retry-after": "4"}))
+
+    monkeypatch.setattr(FakeWebClient, "_post", unavailable)
+    config = SlackPluginConfig(bot_token="xoxb-secret", channel_id="C1")
+
+    with pytest.raises(SlackDeliveryError) as raised:
+        SlackEventHook(config, background=False).on_event(FAILED)
+
+    assert raised.value.retryable
+    assert raised.value.retry_after == 4.0
 
 
 def _blocked_hook() -> tuple[SlackEventHook, list[str], threading.Event]:
@@ -750,11 +806,11 @@ _NOW = datetime(2026, 12, 11, 12, 0, 0, tzinfo=UTC)
     ("header", "expected"),
     [
         ("Fri, 11 Dec 2026 12:00:12 GMT", 12.0),
-        ("Fri, 11 Dec 2026 13:00:00 GMT", hook_module.MAX_RETRY_DELAY_SECONDS),
+        ("Fri, 11 Dec 2026 13:00:00 GMT", 3600.0),
         ("Fri, 11 Dec 2026 11:59:00 GMT", 0.0),
         ("Fri, 11 Dec 2026 12:00:05 -0000", 5.0),
         ("12", 12.0),
-        ("120", hook_module.MAX_RETRY_DELAY_SECONDS),
+        ("120", 120.0),
         ("-1", None),
         ("nan", None),
         ("inf", None),

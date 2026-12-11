@@ -216,13 +216,24 @@ def test_before_hook_fail_closed_must_be_a_bool() -> None:
         BeforeHookSpec(name="gate", target="lab.gate:Gate", fail_closed="yes")  # ty: ignore[invalid-argument-type]
 
 
-@pytest.mark.parametrize(("first", "second"), [("/reports", "/reports"), ("", "")])
-def test_a_spec_rejects_route_groups_sharing_a_prefix(first: str, second: str) -> None:
-    with pytest.raises(ValueError, match=r"route prefix .* more than once"):
+@pytest.mark.parametrize("prefix", ["", "/reports"])
+def test_route_groups_may_share_a_prefix_under_distinct_names(prefix: str) -> None:
+    spec = _spec(
+        routes=(
+            ApiRouteSpec(name="read", target="lab.api:read", prefix=prefix),
+            ApiRouteSpec(name="write", target="lab.api:write", prefix=prefix),
+        )
+    )
+
+    assert [route.name for route in spec.routes] == ["read", "write"]
+
+
+def test_a_spec_rejects_route_groups_sharing_a_name() -> None:
+    with pytest.raises(ValueError, match=r"route .* more than once"):
         _spec(
             routes=(
-                ApiRouteSpec(name="one", target="lab.api:one", prefix=first),
-                ApiRouteSpec(name="two", target="lab.api:two", prefix=second),
+                ApiRouteSpec(name="api", target="lab.api:one"),
+                ApiRouteSpec(name="api", target="lab.api:two", prefix="/v2"),
             )
         )
 

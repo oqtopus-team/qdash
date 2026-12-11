@@ -198,17 +198,16 @@ def test_plugin_config_sets_the_agent_channel() -> None:
 
 
 @pytest.mark.parametrize(
-    "legacy",
+    ("legacy", "replacement"),
     [
-        "SLACK_BOT_TOKEN",
-        "SLACK_CHANNEL_ID",
-        "SLACK_WEBHOOK_URL",
-        "SLACK_AGENT_CHANNEL_ID",
-        "SLACK_FORUM_CHANNEL_ID",
+        ("SLACK_BOT_TOKEN", "QDASH_SLACK_BOT_TOKEN"),
+        ("SLACK_CHANNEL_ID", "QDASH_SLACK_CHANNEL_ID"),
+        ("SLACK_WEBHOOK_URL", "QDASH_SLACK_WEBHOOK_URL"),
+        ("SLACK_AGENT_CHANNEL_ID", "QDASH_SLACK_AGENT_CHANNEL_ID"),
     ],
 )
 def test_only_legacy_variables_warn_that_slack_is_disabled(
-    legacy: str, caplog: pytest.LogCaptureFixture
+    legacy: str, replacement: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="qdash_slack.config"):
         config = SlackPluginConfig.from_env({legacy: "legacy-secret-value"})
@@ -217,7 +216,22 @@ def test_only_legacy_variables_warn_that_slack_is_disabled(
     assert not config.is_enabled
     warnings = [record.getMessage() for record in caplog.records]
     assert len(warnings) == 2
-    assert all(legacy in message and "QDASH_SLACK_" in message for message in warnings)
+    assert all(f"{legacy} (now {replacement})" in message for message in warnings)
+    assert "legacy-secret-value" not in caplog.text
+
+
+def test_the_legacy_forum_channel_is_not_offered_a_rename(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.config"):
+        SlackPluginConfig.from_env({"SLACK_FORUM_CHANNEL_ID": "legacy-secret-value"})
+
+    [message] = [record.getMessage() for record in caplog.records]
+    assert "SLACK_FORUM_CHANNEL_ID has no QDASH_SLACK_* replacement" in message
+    assert "QDASH_SLACK_FORUM_CHANNEL_ID" not in message
+    assert "set QDASH_SLACK_WEBHOOK_URL, or QDASH_SLACK_BOT_TOKEN with QDASH_SLACK_CHANNEL_ID" in (
+        message
+    )
     assert "legacy-secret-value" not in caplog.text
 
 

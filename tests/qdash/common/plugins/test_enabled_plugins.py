@@ -176,3 +176,24 @@ def test_diagnostics_report_a_disabled_entry_point_without_importing_it(
     assert plugins["off-registered"].hooks == ("hook",)
     assert plugins["on-lab"].enabled is True
     assert not [issue for issue in report.issues if issue.code == "plugin_load_error"]
+
+
+def test_diagnostics_keep_the_enabled_plugins_when_disabled_ones_cannot_be_listed(
+    plugin_env: PluginEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_env.plugins_yaml("plugins: {off-lab: {enabled: false}}\n")
+    register_plugin(_spec("on-lab"))
+
+    def broken_metadata() -> None:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "secret-metadata")
+
+    monkeypatch.setattr(
+        "qdash.common.plugins.diagnostics.discover_disabled_plugins", broken_metadata
+    )
+
+    report = collect_plugin_diagnostics()
+
+    assert [plugin.id for plugin in report.plugins] == ["on-lab"]
+    [issue] = [issue for issue in report.issues if issue.code == "plugin_load_error"]
+    assert "Disabled qdash.plugins plugins cannot be listed" in issue.message
+    assert "secret-metadata" not in issue.message
