@@ -296,6 +296,19 @@ def test_a_plugin_manifest_with_an_incompatible_sdk_api_version_is_rejected(
     assert PLUGIN_SDK_API_VERSION in str(info.value)
 
 
+def test_an_incompatible_manifest_of_another_backend_does_not_break_a_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = BackendManifest("other_lab", sdk_api_version=_bumped(major=1))
+    _publish(monkeypatch, _LAB, broken)
+
+    assert get_backend_manifest("my_lab") is _LAB
+    with pytest.raises(PluginCompatibilityError, match="other_lab"):
+        get_backend_manifest("other_lab")
+    with pytest.raises(PluginCompatibilityError, match="other_lab"):
+        list_registered_backend_manifests()
+
+
 @pytest.mark.parametrize("version", [None, PLUGIN_SDK_API_VERSION])
 def test_a_plugin_manifest_with_a_compatible_or_missing_sdk_api_version_is_accepted(
     monkeypatch: pytest.MonkeyPatch, version: str | None

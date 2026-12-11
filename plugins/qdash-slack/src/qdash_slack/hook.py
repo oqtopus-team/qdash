@@ -157,6 +157,9 @@ class SlackEventHook:
             return
         payload = format_event_payload(event)
         if not self._background:
+            with self._cond:
+                if self._closed:
+                    return
             self._send(payload)
             return
         with self._cond:
@@ -172,10 +175,16 @@ class SlackEventHook:
             self._queue.append((event_type, payload))
             self._cond.notify()
             if self._worker is None:
-                self._worker = threading.Thread(
-                    target=self._run, name=SENDER_THREAD_NAME, daemon=True
-                )
-                self._worker.start()
+                worker = threading.Thread(target=self._run, name=SENDER_THREAD_NAME, daemon=True)
+                # Kept only once started, so a failed start() leaves no unstarted thread
+                # for close() to join, and no message that flush() would wait on forever;
+                # the next event tries again.
+                try:
+                    worker.start()
+                except BaseException:
+                    self._queue.pop()
+                    raise
+                self._worker = worker
 
     def flush(self, timeout: float | None = None) -> bool:
         """Wait until every queued message is posted or has failed.

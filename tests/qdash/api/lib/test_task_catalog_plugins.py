@@ -6,7 +6,7 @@ import importlib
 import logging
 import sys
 import textwrap
-from importlib.metadata import EntryPoints
+from importlib.metadata import EntryPoint, EntryPoints
 from typing import TYPE_CHECKING
 
 import pytest
@@ -270,6 +270,25 @@ def test_a_broken_plugin_is_skipped_without_failing_discovery(
     assert backends == {"lab"}
     assert [source.module for source in sources] == [f"{PREFIX}_ok"]
     assert "Cannot load qdash.plugins plugins" in caplog.text
+
+
+def test_a_broken_entry_point_keeps_a_healthy_task_plugin(
+    plugin_env: PluginEnv, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    plugin_env.write(f"{PREFIX}_ok.py")
+    broken = EntryPoint(name="broken", value="missing_package.plugin:P", group="qdash.plugins")
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints((broken,)))
+    clear_plugin_registry_cache()
+    plugin_env.task_plugin("lab", f"{PREFIX}_ok")
+
+    with caplog.at_level(logging.WARNING):
+        sources = plugin_task_sources("lab")
+
+    assert [(source.module, source.source) for source in sources] == [
+        (f"{PREFIX}_ok", TASK_SPEC_SOURCE)
+    ]
+    assert plugin_backends() == {"lab"}
+    assert "Skipping plugin 'broken'" in caplog.text
 
 
 def test_tasks_declared_with_the_plugin_sdk_are_read_statically(plugin_env: PluginEnv) -> None:

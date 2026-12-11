@@ -65,6 +65,15 @@ os.environ["SLACK_FORUM_NOTIFICATION"] = "false"
 os.environ["SLACK_FORUM_CHANNEL_ID"] = ""
 os.environ["SLACK_AGENT_NOTIFICATION"] = "false"
 os.environ["SLACK_AGENT_CHANNEL_ID"] = ""
+# The qdash-slack plugin's settings: a developer's real webhook or bot must not reach tests.
+for _slack_plugin_setting in (
+    "QDASH_SLACK_WEBHOOK_URL",
+    "QDASH_SLACK_BOT_TOKEN",
+    "QDASH_SLACK_CHANNEL_ID",
+    "QDASH_SLACK_EVENTS",
+    "QDASH_SLACK_TIMEOUT_SECONDS",
+):
+    os.environ.pop(_slack_plugin_setting, None)
 os.environ.setdefault("POSTGRES_DATA_PATH", "/tmp/postgres")
 os.environ.setdefault("MONGO_DATA_PATH", "/tmp/mongo")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")

@@ -19,6 +19,7 @@ it depends on nothing but the plugin SDK.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections import defaultdict
 from dataclasses import dataclass
@@ -59,6 +60,11 @@ PLUGIN_ENTRY_POINT_GROUP: Final[str] = "qdash.plugins"
 _registered: dict[str, PluginSpec] = {}
 # Guards _registered so registration and discovery may run on different threads.
 _registry_lock = threading.Lock()
+
+logger = logging.getLogger(__name__)
+
+_reported_load_errors: set[tuple[str, str]] = set()
+"""The ``(plugin id, error)`` pairs already logged, so a broken plugin warns once."""
 
 
 class PluginRegistrationError(ValueError):
@@ -175,6 +181,7 @@ def clear_plugin_registry_cache() -> None:
     """Forget registrations and loaded entry points, so the next lookup rediscovers them."""
     with _registry_lock:
         _registered.clear()
+        _reported_load_errors.clear()
     _entry_point_claims.cache_clear()
     _entry_point_plugin.cache_clear()
 
@@ -262,21 +269,45 @@ def get_plugin(plugin_id: str) -> PluginSpec | None:
     return _entry_point_plugin(plugin_id)
 
 
+def _loadable_plugins() -> tuple[PluginSpec, ...]:
+    """Return the specs that load; log each plugin that does not, once.
+
+    The subsystem registries read specs through this, so one broken plugin does not hide
+    the others. :func:`discover_plugins` stays strict for explicit checks.
+    """
+    specs, errors = discover_plugins_with_errors()
+    for error in errors:
+        key = (error.plugin_id, f"{type(error.error).__name__}: {error.error}")
+        with _registry_lock:
+            if key in _reported_load_errors:
+                continue
+            _reported_load_errors.add(key)
+        logger.warning(
+            "%s",
+            f"Skipping plugin {error.plugin_id!r} from the {error.origin}: {key[1]}",
+        )
+    return specs
+
+
 def iter_backend_specs() -> tuple[tuple[PluginSpec, BackendSpec], ...]:
-    """Return each backend spec with its plugin, in plugin id order."""
-    return tuple((spec, backend) for spec in discover_plugins() for backend in spec.backends)
+    """Return each backend spec with its plugin, in plugin id order.
+
+    A plugin that cannot be loaded is logged and skipped, here and in the other
+    ``iter_*_specs`` functions.
+    """
+    return tuple((spec, backend) for spec in _loadable_plugins() for backend in spec.backends)
 
 
 def iter_task_specs() -> tuple[tuple[PluginSpec, TaskSpec], ...]:
     """Return each task spec for another backend with its plugin, in plugin id order."""
-    return tuple((spec, tasks) for spec in discover_plugins() for tasks in spec.tasks)
+    return tuple((spec, tasks) for spec in _loadable_plugins() for tasks in spec.tasks)
 
 
 def iter_scheduler_specs() -> tuple[tuple[PluginSpec, SchedulerSpec], ...]:
     """Return each scheduler spec with its plugin, in plugin id order."""
-    return tuple((spec, scheduler) for spec in discover_plugins() for scheduler in spec.schedulers)
+    return tuple((spec, scheduler) for spec in _loadable_plugins() for scheduler in spec.schedulers)
 
 
 def iter_hook_specs() -> tuple[tuple[PluginSpec, HookSpec], ...]:
     """Return each hook spec with its plugin, in plugin id order."""
-    return tuple((spec, hook) for spec in discover_plugins() for hook in spec.hooks)
+    return tuple((spec, hook) for spec in _loadable_plugins() for hook in spec.hooks)

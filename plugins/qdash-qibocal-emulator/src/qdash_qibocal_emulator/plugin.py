@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec
 
 __all__ = ["PLUGIN"]
 
@@ -17,7 +17,8 @@ PLUGIN: Final = PluginSpec(
     id="qibocal_emulator",
     name="QDash Qibocal emulator backend",
     version="0.0.1",
-    sdk_api_version=PLUGIN_SDK_API_VERSION,
+    # A standalone plugin pins the contract it was built against, as its backend does.
+    sdk_api_version="1.0.0",
     description="Runs Qibocal protocols on a Qibolab emulator (experimental).",
     backends=(
         BackendSpec(

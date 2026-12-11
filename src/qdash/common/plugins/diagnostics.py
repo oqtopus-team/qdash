@@ -26,7 +26,9 @@ import dataclasses
 import importlib.machinery
 import importlib.util
 import keyword
+import re
 import zipfile
+import zipimport
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,9 +46,11 @@ from qdash.common.plugins.registry import (
 )
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    PluginCompatibilityError,
     PluginSpec,
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
+    check_sdk_api_compatibility,
 )
 
 if TYPE_CHECKING:
@@ -67,6 +71,20 @@ _BUILTIN_SCHEDULERS: Final = frozenset(
 )
 
 _MODULE_SUFFIXES: Final = tuple(importlib.machinery.all_suffixes())
+"""Source, bytecode, and extension suffixes of a module or a package's ``__init__``."""
+
+_ZIP_SUFFIXES: Final = (".py", ".pyc")
+"""Suffixes ``zipimport`` loads; it cannot load extension modules."""
+
+_FILE_LOADERS: Final = (
+    importlib.machinery.SourceFileLoader,
+    importlib.machinery.SourcelessFileLoader,
+    importlib.machinery.ExtensionFileLoader,
+    importlib.machinery.NamespaceLoader,
+)
+
+_BACKEND_NAME_PATTERN: Final = re.compile(r"[a-z][a-z0-9_]*")
+"""The backend names the worker's registry (``qdash.workflow.backends.registry``) accepts."""
 
 Severity = Literal["error", "warning"]
 
@@ -241,6 +259,17 @@ def _check_consistency(
                 DiagnosticIssue("warning", "backend_provider_missing", message, "plugins.yaml")
             )
 
+    for name, definition in definitions.items():
+        if definition.adapter is not None and _BACKEND_NAME_PATTERN.fullmatch(name) is None:
+            message = (
+                f"Backend {name!r} in config/app/plugins.yaml has an adapter, but its name is "
+                "not a lowercase identifier such as 'my_backend', so the worker rejects it"
+            )
+            issues.append(DiagnosticIssue("error", "invalid_backend_name", message, "plugins.yaml"))
+
+    if config.load_error is not None:
+        # Without plugins.yaml, every task spec would look like it names an unknown backend.
+        return
     for spec in specs:
         for tasks in spec.tasks:
             if tasks.backend not in backends and tasks.backend not in definitions:
@@ -250,6 +279,27 @@ def _check_consistency(
                     "plugin provides and config/app/plugins.yaml does not configure"
                 )
                 issues.append(DiagnosticIssue("warning", "task_backend_missing", message, origin))
+
+
+def _check_manifest_versions(issues: list[DiagnosticIssue], specs: tuple[PluginSpec, ...]) -> None:
+    """Report each manifest whose own ``sdk_api_version`` this QDash cannot honor.
+
+    A plugin spec can be compatible while a manifest it publishes pins a newer contract;
+    the API then refuses that manifest, so ``doctor`` reports it and checks the rest.
+    """
+    for spec in specs:
+        origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
+        for backend in spec.backends:
+            manifest = backend.manifest
+            if manifest is None:
+                continue
+            try:
+                check_sdk_api_compatibility(
+                    manifest.sdk_api_version, plugin_name=f"{backend.name} ({origin})"
+                )
+            except PluginCompatibilityError as error:
+                source = f"{origin} backend {backend.name!r} manifest"
+                issues.append(DiagnosticIssue("error", "incompatible_manifest", str(error), source))
 
 
 def _module_refs(
@@ -306,44 +356,132 @@ def _referenced_module(ref: _ModuleRef) -> str | None:
 
 
 class _Unknown(Exception):
-    """A search location is neither a directory nor a zip archive, so nothing is decided."""
-
-
-def _zip_location(location: str) -> tuple[zipfile.ZipFile, str] | None:
-    """Open the zip archive holding ``location`` and return it with the path inside it."""
-    path = Path(location)
-    for archive in (path, *path.parents):
-        if archive.is_file():
-            if not zipfile.is_zipfile(archive):
-                return None
-            inner = path.relative_to(archive).as_posix()
-            return zipfile.ZipFile(archive), "" if inner == "." else inner
-    return None
+    """A search location is served by a custom importer, so nothing is decided."""
 
 
 _Kind = Literal["package", "module", "namespace", "missing"]
 
 
-def _kind_in_zip(location: str, part: str) -> _Kind:
-    opened = _zip_location(location)
-    if opened is None:
-        raise _Unknown(location)
-    archive, inner = opened
-    prefix = f"{inner}/{part}" if inner else part
-    with archive:
-        names = set(archive.namelist())
-    if names & {f"{prefix}/__init__.py", f"{prefix}/__init__.pyc"}:
-        return "package"
-    if names & {f"{prefix}.py", f"{prefix}.pyc"}:
-        return "module"
-    if any(name.startswith(f"{prefix}/") for name in names):
-        return "namespace"
-    return "missing"
+@dataclass(frozen=True)
+class _ZipIndex:
+    """The entries of one zip archive, read once per diagnostics run."""
+
+    files: frozenset[str]
+    directories: frozenset[str]
+
+
+class _ModuleResolver:
+    """Find module paths without importing them, caching each zip archive's listing."""
+
+    def __init__(self) -> None:
+        self._zip_indexes: dict[Path, _ZipIndex | None] = {}
+
+    def is_resolvable(self, module: str) -> bool:
+        """Whether ``module`` can be found, importing at most its top-level package's finder.
+
+        Submodules are looked up in the package's directories and zip archives. A package a
+        custom, non-file-system importer serves is assumed to hold its submodules.
+
+        Raises:
+            Exception: ``importlib.util.find_spec`` failed in an unexpected way.
+        """
+        top_level, *rest = module.split(".")
+        try:
+            spec = importlib.util.find_spec(top_level)
+        except (ImportError, ValueError):
+            return False
+        if spec is None:
+            return False
+        if not rest:
+            return True
+        if spec.submodule_search_locations is None:
+            return False
+        on_file_system = isinstance(spec.loader, (*_FILE_LOADERS, zipimport.zipimporter))
+        locations = [str(location) for location in spec.submodule_search_locations]
+        try:
+            for depth, part in enumerate(rest):
+                child = self._child(locations, part, on_file_system=on_file_system)
+                if child is False:
+                    return False
+                if child is True:
+                    return depth == len(rest) - 1
+                locations = child
+        except (_Unknown, OSError, zipfile.BadZipFile):
+            return True
+        return True
+
+    def _child(self, locations: list[str], part: str, *, on_file_system: bool) -> list[str] | bool:
+        """Resolve submodule ``part`` across a package's locations, as the path finder does.
+
+        Returns the search locations of a package, ``True`` for a plain module, and ``False``
+        when no location holds ``part``.
+
+        Raises:
+            _Unknown: A location is neither a directory nor inside a zip archive, and the
+                package is not served from the file system.
+        """
+        portions: list[str] = []
+        for location in locations:
+            base = Path(location)
+            if base.is_dir():
+                kind = _kind_in_directory(base, part)
+            else:
+                kind = self._kind_in_zip(location, part, on_file_system=on_file_system)
+            child = f"{location}/{part}"
+            if kind == "package":
+                return [child]
+            if kind == "module":
+                return True
+            if kind == "namespace":
+                portions.append(child)
+        return portions or False
+
+    def _kind_in_zip(self, location: str, part: str, *, on_file_system: bool) -> _Kind:
+        found = self._zip_index(location)
+        if found is None:
+            # A file-system location that does not exist holds nothing.
+            if on_file_system:
+                return "missing"
+            raise _Unknown(location)
+        index, inner = found
+        prefix = f"{inner}/{part}" if inner else part
+        if any(f"{prefix}/__init__{suffix}" in index.files for suffix in _ZIP_SUFFIXES):
+            return "package"
+        if any(f"{prefix}{suffix}" in index.files for suffix in _ZIP_SUFFIXES):
+            return "module"
+        if prefix in index.directories:
+            return "namespace"
+        return "missing"
+
+    def _zip_index(self, location: str) -> tuple[_ZipIndex, str] | None:
+        """Return the listing of the zip archive holding ``location`` and the path inside it."""
+        path = Path(location)
+        for archive in (path, *path.parents):
+            if not archive.is_file():
+                continue
+            if archive not in self._zip_indexes:
+                self._zip_indexes[archive] = _read_zip_index(archive)
+            index = self._zip_indexes[archive]
+            if index is None:
+                return None
+            inner = path.relative_to(archive).as_posix()
+            return index, "" if inner == "." else inner
+        return None
+
+
+def _read_zip_index(archive: Path) -> _ZipIndex | None:
+    if not zipfile.is_zipfile(archive):
+        return None
+    with zipfile.ZipFile(archive) as opened:
+        names = opened.namelist()
+    # Only an explicit directory entry makes a namespace portion, as zipimport requires.
+    directories = frozenset(name.rstrip("/") for name in names if name.endswith("/"))
+    return _ZipIndex(files=frozenset(names), directories=directories)
 
 
 def _kind_in_directory(base: Path, part: str) -> _Kind:
     directory = base / part
-    if (directory / "__init__.py").is_file():
+    if any((directory / f"__init__{suffix}").is_file() for suffix in _MODULE_SUFFIXES):
         return "package"
     if any((base / f"{part}{suffix}").is_file() for suffix in _MODULE_SUFFIXES):
         return "module"
@@ -352,62 +490,8 @@ def _kind_in_directory(base: Path, part: str) -> _Kind:
     return "missing"
 
 
-def _child_exists(locations: list[str], part: str) -> list[str] | bool:
-    """Resolve submodule ``part`` across a package's locations, as the path finder does.
-
-    Returns the search locations of a package, ``True`` for a plain module, and ``False``
-    when no location holds ``part``. A location inside a zip archive is read from the
-    archive's listing, without importing anything from it.
-
-    Raises:
-        _Unknown: A location is neither a directory nor inside a zip archive.
-    """
-    portions: list[str] = []
-    for location in locations:
-        base = Path(location)
-        kind = _kind_in_directory(base, part) if base.is_dir() else _kind_in_zip(location, part)
-        child = f"{location}/{part}"
-        if kind == "package":
-            return [child]
-        if kind == "module":
-            return True
-        if kind == "namespace":
-            portions.append(child)
-    return portions or False
-
-
-def _module_is_resolvable(module: str) -> bool:
-    """Whether ``module`` can be found, importing at most its top-level package's finder.
-
-    A package served from a location that is neither a directory nor a zip archive, such as
-    one of a custom importer, is assumed to hold its submodules.
-    """
-    top_level, *rest = module.split(".")
-    try:
-        spec = importlib.util.find_spec(top_level)
-    except (ImportError, ValueError):
-        return False
-    if spec is None:
-        return False
-    if not rest:
-        return True
-    if spec.submodule_search_locations is None:
-        return False
-    locations = [str(location) for location in spec.submodule_search_locations]
-    try:
-        for depth, part in enumerate(rest):
-            child = _child_exists(locations, part)
-            if child is False:
-                return False
-            if child is True:
-                return depth == len(rest) - 1
-            locations = child
-    except (_Unknown, OSError, zipfile.BadZipFile):
-        return True
-    return True
-
-
 def _check_modules(issues: list[DiagnosticIssue], refs: list[_ModuleRef]) -> None:
+    resolver = _ModuleResolver()
     for ref in refs:
         module = _referenced_module(ref)
         if module is None:
@@ -416,7 +500,17 @@ def _check_modules(issues: list[DiagnosticIssue], refs: list[_ModuleRef]) -> Non
             )
             message = f"{ref.source} names {ref.value!r}, which is not {expected}"
             issues.append(DiagnosticIssue("error", "invalid_reference", message, ref.source))
-        elif not _module_is_resolvable(module):
+            continue
+        try:
+            resolvable = resolver.is_resolvable(module)
+        except Exception as error:
+            message = (
+                f"Module {module!r} named by {ref.source} cannot be checked: "
+                f"{type(error).__name__}: {error}"
+            )
+            issues.append(DiagnosticIssue("error", "module_check_error", message, ref.source))
+            continue
+        if not resolvable:
             message = f"Module {module!r} named by {ref.source} cannot be found"
             issues.append(DiagnosticIssue("error", "module_not_found", message, ref.source))
 
@@ -437,6 +531,7 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         message = f"Plugin {failure.plugin_id!r} cannot be loaded: {failure.error}"
         issues.append(DiagnosticIssue("error", "plugin_load_error", message, failure.origin))
     _check_consistency(issues, config, definitions, specs)
+    _check_manifest_versions(issues, specs)
     if check_modules:
         _check_modules(issues, _module_refs(specs, definitions))
     return PluginDiagnosticsReport(
@@ -461,7 +556,8 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
         lines.append(f"  default backend: {config.default_backend or '-'}")
         lines.append(f"  backends: {_names(config.configured_backends)}")
     lines += ["", f"{PLUGIN_ENTRY_POINT_GROUP} plugins:"]
-    if not report.plugins:
+    failures = [issue for issue in report.issues if issue.code == "plugin_load_error"]
+    if not report.plugins and not failures:
         lines.append("  (none)")
     for plugin in report.plugins:
         lines.append(
@@ -472,6 +568,9 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
         lines.append(f"    tasks for: {_names(plugin.tasks)}")
         lines.append(f"    schedulers: {_names(plugin.schedulers)}")
         lines.append(f"    hooks: {_names(plugin.hooks)}")
+    for failure in failures:
+        lines.append(f"  cannot be loaded: {failure.message}")
+        lines.append(f"    origin: {failure.source}")
     return "\n".join(lines) + "\n"
 
 

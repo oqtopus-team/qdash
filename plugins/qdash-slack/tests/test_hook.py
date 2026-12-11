@@ -5,6 +5,7 @@ import logging
 import sys
 import threading
 import types
+from collections.abc import Iterator
 from typing import Any, ClassVar
 
 import pytest
@@ -100,6 +101,22 @@ def slack_sdk(monkeypatch: pytest.MonkeyPatch) -> type[FakeWebClient]:
     monkeypatch.setattr(FakeWebClient, "instances", [])
     monkeypatch.setattr(FakeWebClient, "fail", False)
     return FakeWebClient
+
+
+@pytest.fixture(autouse=True)
+def close_created_hooks(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Close every hook a test creates, so no sender thread outlives its test."""
+    created: list[SlackEventHook] = []
+    original = SlackEventHook.__init__
+
+    def init(self: SlackEventHook, *args: Any, **kwargs: Any) -> None:
+        original(self, *args, **kwargs)
+        created.append(self)
+
+    monkeypatch.setattr(SlackEventHook, "__init__", init)
+    yield
+    for hook in created:
+        hook.close(timeout=5)
 
 
 def test_unconfigured_hook_does_nothing(connection: type[FakeConnection]) -> None:
@@ -261,7 +278,8 @@ def test_close_posts_queued_messages_then_stops_the_sender() -> None:
 
     assert hook.close(timeout=5)
     assert len(sent) == 2
-    assert not [t for t in threading.enumerate() if t.name == SENDER_THREAD_NAME and t.is_alive()]
+    assert hook._worker is not None
+    assert not hook._worker.is_alive()
 
     hook.on_event(FAILED)
 
@@ -441,3 +459,38 @@ def test_close_on_a_full_queue_never_hangs_a_concurrent_close() -> None:
     assert not worker.is_alive()
     assert len(sent) == MAX_PENDING_MESSAGES + 1
     assert hook.close(0)
+
+
+def test_foreground_hook_ignores_events_after_close() -> None:
+    sent: list[dict[str, Any]] = []
+    hook = SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK), sender=sent.append, background=False
+    )
+    hook.on_event(FAILED)
+
+    assert hook.close()
+    hook.on_event(FAILED)
+
+    assert len(sent) == 1
+
+
+def test_a_sender_thread_that_fails_to_start_is_not_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict[str, Any]] = []
+    hook = SlackEventHook(SlackPluginConfig(webhook_url=WEBHOOK), sender=sent.append)
+    real_start = threading.Thread.start
+
+    def refuse(self: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        hook.on_event(FAILED)
+
+    assert hook._worker is None
+    assert hook.flush(timeout=0)
+    monkeypatch.setattr(threading.Thread, "start", real_start)
+    hook.on_event(FAILED)
+    assert hook.close(timeout=5)
+    assert len(sent) == 1

@@ -402,8 +402,36 @@ def test_an_incompatible_entry_point_fails_discovery(
 
     with pytest.raises(PluginCompatibilityError, match=re.escape(NEWER)):
         discover_plugins()
-    with pytest.raises(PluginCompatibilityError):
-        available_backends()
+    # The subsystem registries skip the broken plugin instead of failing.
+    assert available_backends() == ()
+
+
+def test_a_broken_plugin_leaves_the_healthy_ones_usable(
+    install: Callable[..., None], caplog: pytest.LogCaptureFixture
+) -> None:
+    install(
+        _entry_point("unified-lab", PLUGIN_REF, PLUGIN_ENTRY_POINT_GROUP),
+        _entry_point("broken", "missing_package.plugin:P", PLUGIN_ENTRY_POINT_GROUP),
+    )
+    register_plugin(_extension_spec(f"{PACKAGE}.extra"))
+
+    with caplog.at_level("WARNING", logger=plugin_registry.__name__):
+        assert available_backends() == (BACKEND,)
+        assert available_scheduler_plugins()[-1] == SCHEDULER
+        assert [spec.id for spec, _ in iter_task_specs()] == ["unified-extra"]
+        assert [spec.id for spec, _ in iter_hook_specs()] == ["unified-lab"]
+        assert get_backend_manifest(BACKEND) is _plugin_spec().backends[0].manifest
+
+    assert [source.module for source in plugin_task_sources(BACKEND)] == [
+        f"{PACKAGE}.tasks",
+        f"{PACKAGE}.extra",
+    ]
+    assert BACKEND in plugin_backends()
+    warnings = [r.getMessage() for r in caplog.records if "Skipping plugin" in r.getMessage()]
+    assert len(warnings) == 1
+    assert "'broken'" in warnings[0]
+    with pytest.raises(ImportError, match="could not be loaded"):
+        discover_plugins()
 
 
 @pytest.mark.usefixtures("install")

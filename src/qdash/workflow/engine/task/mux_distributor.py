@@ -13,6 +13,7 @@ Extracted from TaskExecutor to isolate MUX distribution concerns.
 
 import logging
 import traceback
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
@@ -33,6 +34,10 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
+
+OutcomeListener = Callable[[str, str, str, "str | None"], None]
+"""Called with ``(task_name, task_type, qid, error)`` once a distributed qid completes
+(``error`` is ``None``) or fails."""
 
 
 def _reject_validation_error(validation_error: str | None) -> None:
@@ -78,6 +83,8 @@ class MuxDistributor:
         Resolves each distributed qid's own inputs. Pass the executor's resolver
         so a re-execution records the qid's snapshot inputs; None resolves them
         from stored calibration only.
+    on_outcome : OutcomeListener | None
+        Told each distributed qid's terminal outcome, such as to emit its plugin event.
     """
 
     def __init__(
@@ -90,6 +97,7 @@ class MuxDistributor:
         backend_saver: "BackendSaver",
         mux_mapping: "MuxMapping | None" = None,
         input_resolver: TaskInputResolver | None = None,
+        on_outcome: OutcomeListener | None = None,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
@@ -99,6 +107,7 @@ class MuxDistributor:
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
         self._input_resolver = input_resolver or TaskInputResolver(state_manager)
+        self._on_outcome = on_outcome
 
     def require_mapping(self, task_name: str) -> "MuxMapping":
         """The pinned MUX mapping; raises ``MuxMappingError`` if none was pinned.
@@ -254,6 +263,7 @@ class MuxDistributor:
             self._state_manager.update_task_status_to_completed(
                 task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
             )
+            self._notify(task_name, task_type, target_qid, None)
 
         except PostprocessValidationError as e:
             logger.warning(
@@ -326,3 +336,9 @@ class MuxDistributor:
             target_qid,
             truncate_stack_trace(traceback.format_exc()),
         )
+        self._notify(task_name, task_type, target_qid, str(error))
+
+    def _notify(self, task_name: str, task_type: str, qid: str, error: str | None) -> None:
+        """Report one qid's terminal outcome to the listener, if any."""
+        if self._on_outcome is not None:
+            self._on_outcome(task_name, task_type, qid, error)

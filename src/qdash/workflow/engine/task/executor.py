@@ -133,6 +133,7 @@ class TaskExecutor:
             backend_saver=self._backend_saver,
             mux_mapping=mux_mapping,
             input_resolver=self._input_resolver,
+            on_outcome=self._emit_distributed_event,
         )
 
     def execute_task(
@@ -258,6 +259,7 @@ class TaskExecutor:
             for qid in qids
         }
         started_qids: list[str] = []
+        terminal_qids: set[str] = set()
         self._reject_batch_input_overrides(task)
 
         try:
@@ -275,21 +277,26 @@ class TaskExecutor:
             self._record_batch_r2(results, run_result)
 
             if run_result is None:
-                for result in results.values():
+                for qid, result in results.items():
                     self._mark_completed(result, "No run result", "Completed without run result")
+                    terminal_qids.add(qid)
                 return execution_record, results
 
             raw_data_by_qid = self._extract_batch_raw_data(task, backend, run_result, qids)
             for qid in qids:
                 self._save_raw_data(raw_data_by_qid[qid], task_name, task_type, qid)
 
-            self._postprocess_batch(task, backend, run_result, results, execution_record)
+            self._postprocess_batch(
+                task, backend, run_result, results, execution_record, terminal_qids
+            )
             if execution_record is not None:
                 execution_record = self._update_execution(execution_record)
 
         except Exception as e:
-            for result in results.values():
-                if not result.success:
+            # A qid whose own outcome is already recorded and emitted keeps it; only the
+            # others take this batch error.
+            for qid, result in results.items():
+                if qid not in terminal_qids:
                     self._record_failure(result, e)
             if isinstance(e, (R2ValidationError, FidelityValidationError, ValueError)):
                 raise
@@ -429,8 +436,13 @@ class TaskExecutor:
         run_result: RunResult,
         results: dict[str, TaskExecutionResult],
         execution_record: "ExecutionRecord | None",
+        terminal_qids: set[str],
     ) -> None:
-        """Postprocess and persist each qid, recording validation failures per qid."""
+        """Postprocess and persist each qid, recording validation failures per qid.
+
+        Each qid whose completion or failure is recorded, and its event emitted, is added to
+        ``terminal_qids``, so a later qid's error does not record and emit it again.
+        """
         for qid, result in results.items():
             try:
                 postprocess_result = self._run_postprocess(task, backend, run_result, qid)
@@ -438,8 +450,10 @@ class TaskExecutor:
                     task, backend, run_result, postprocess_result, qid, execution_record
                 )
                 self._mark_completed(result, f"{result.task_name} is completed", "Completed")
+                terminal_qids.add(qid)
             except (R2ValidationError, FidelityValidationError, ValueError) as e:
                 self._record_failure(result, e)
+                terminal_qids.add(qid)
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
@@ -617,6 +631,13 @@ class TaskExecutor:
                 error=error,
             )
         emit_event(event)
+
+    def _emit_distributed_event(
+        self, task_name: str, task_type: str, qid: str, error: str | None
+    ) -> None:
+        """Emit the event of a qid that a MUX-level task's result was fanned out to."""
+        result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
+        self._emit_task_event(result, error=error)
 
     def _record_failure(self, result: TaskExecutionResult, error: Exception) -> None:
         """Mark one qid's task as failed and reflect the error in its result.

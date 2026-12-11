@@ -7,7 +7,7 @@ import os
 from functools import lru_cache
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from qdash.common.config.loader import ConfigLoader
 
@@ -38,14 +38,34 @@ class PluginsConfig(BaseModel):
     backends: dict[str, BackendDefinition] = Field(default_factory=dict)
 
 
+def describe_validation_error(error: ValidationError) -> str:
+    """Describe each problem by location and message, never by the offending value.
+
+    Values are expanded from environment variables and may hold a webhook URL or token,
+    so Pydantic's own text, which quotes each ``input_value``, is not used.
+    """
+    problems = [
+        f"{'.'.join(str(part) for part in item['loc']) or '<root>'}: {item['msg']} ({item['type']})"
+        for item in error.errors(include_input=False, include_url=False)
+    ]
+    return "; ".join(problems)
+
+
 @lru_cache(maxsize=1)
 def load_plugins_config() -> PluginsConfig:
-    """Load the deployment plugin configuration from ``config/app/plugins.yaml``."""
+    """Load the deployment plugin configuration from ``config/app/plugins.yaml``.
+
+    Raises:
+        ValueError: The file is not a mapping, or a setting is invalid. The message names
+            each invalid setting but none of their values.
+    """
     data = ConfigLoader.load_plugins()
     try:
         return PluginsConfig(**data)
-    except Exception as e:
-        raise ValueError(f"Invalid plugin configuration: {e}") from e
+    except ValidationError as e:
+        msg = f"Invalid plugin configuration: {describe_validation_error(e)}"
+        # The cause would quote the values; drop it.
+        raise ValueError(msg) from None
 
 
 def get_tasks(backend: str) -> list[str]:

@@ -60,10 +60,12 @@ def _check_backend_name(name: object) -> str:
     return name
 
 
-def _plugin_manifests() -> dict[str, BackendManifest]:
+def _plugin_manifests(only: str | None = None) -> dict[str, BackendManifest]:
     """Return the manifest each ``qdash.plugins`` backend spec publishes, by name.
 
-    The plugin registry caches the loaded specs, so this does not import plugins again.
+    With ``only``, the manifests of other backends are neither returned nor checked, so an
+    incompatible manifest of one backend does not break the lookup of another. The plugin
+    registry caches the loaded specs, so this does not import plugins again.
 
     Raises:
         ValueError: Two plugins publish the manifest of the same backend.
@@ -74,7 +76,7 @@ def _plugin_manifests() -> dict[str, BackendManifest]:
     origins: dict[str, str] = {}
     for spec, backend in iter_backend_specs():
         manifest = backend.manifest
-        if manifest is None:
+        if manifest is None or (only is not None and backend.name != only):
             continue
         name = backend.name
         origin = plugin_origin(spec)
@@ -133,16 +135,18 @@ def list_registered_backend_manifests() -> dict[str, BackendManifest]:
 def get_backend_manifest(backend: str | None = None) -> BackendManifest:
     """Return the manifest of ``backend``, or of the deployment's default backend.
 
-    ``qdash.plugins`` specs are loaded once per process by ``qdash.common.plugins``. A backend without a
-    manifest from any source is database-only: no configuration tree, no YAML
-    write-back, no session-wide ``readout_duration``, and no MUX layout rule.
+    ``qdash.plugins`` specs are loaded once per process by ``qdash.common.plugins``. Only the
+    manifest of ``backend`` is checked, so another backend's incompatible manifest does not
+    break this lookup. A backend without a manifest from any source is database-only: no
+    configuration tree, no YAML write-back, no session-wide ``readout_duration``, and no MUX
+    layout rule.
     """
     name = get_default_backend() if backend is None or backend == "" else backend
     with _registry_lock:
         registered = _registered.get(name)
     if registered is not None:
         return registered
-    plugin_manifest = _plugin_manifests().get(name)
+    plugin_manifest = _plugin_manifests(only=name).get(name)
     if plugin_manifest is not None:
         return plugin_manifest
     return BackendManifest(name=name)

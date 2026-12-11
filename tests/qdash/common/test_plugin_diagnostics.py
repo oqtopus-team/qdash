@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import importlib.machinery
+import importlib.util
 import json
 import sys
 import textwrap
@@ -17,6 +19,7 @@ from qdash.common.config.plugins import clear_cache as clear_plugins_config_cach
 from qdash.common.plugins import (
     clear_plugin_registry_cache,
     collect_plugin_diagnostics,
+    diagnostics,
     register_plugin,
 )
 from qdash.common.plugins import registry as plugin_registry
@@ -438,3 +441,299 @@ def test_check_modules_reads_packages_inside_a_zip_archive(
     assert "'qdash_test_zipped.absent'" in report["issues"][0]["message"]
     assert "'qdash_test_zipped.sub.absent'" in report["issues"][1]["message"]
     assert not [name for name in sys.modules if name.startswith("qdash_test_zipped")]
+
+
+@pytest.mark.usefixtures("setup")
+def test_doctor_reports_a_manifest_pinning_a_newer_contract(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    register_plugin(
+        PluginSpec(
+            id="future-lab",
+            name="Future Lab",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(
+                BackendSpec(
+                    name="future_lab",
+                    adapter="a.b:C",
+                    manifest=BackendManifest(name="future_lab", sdk_api_version="99.0.0"),
+                ),
+            ),
+        )
+    )
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert _codes(report) == [("error", "incompatible_manifest")]
+    issue = report["issues"][0]
+    assert issue["source"] == "qdash.plugins plugin 'future-lab' backend 'future_lab' manifest"
+    assert "99.0.0" in issue["message"]
+
+
+@pytest.mark.parametrize("content", ["- lab_one\n- lab_two\n", "just text\n"])
+def test_doctor_reports_a_plugins_yaml_that_is_not_a_mapping(
+    setup: Any, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    setup.write_plugins_yaml(content)
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert _codes(report) == [("error", "plugins_config_error")]
+    assert "must hold a mapping" in report["issues"][0]["message"]
+
+
+def test_a_missing_plugins_yaml_is_an_empty_setup(
+    setup: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (ConfigLoader._CONFIG_DIR / "app" / "plugins.yaml").unlink()
+    ConfigLoader.clear_cache()
+    clear_plugins_config_cache()
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 0
+    assert report["config"]["load_error"] is None
+    assert report["config"]["configured_backends"] == []
+
+
+def test_a_plugins_yaml_error_does_not_echo_setting_values(
+    setup: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QDASH_TEST_LAB_TOKEN", "xoxb-very-secret-token")
+    setup.write_plugins_yaml(
+        """
+        backends:
+          lab_one:
+            task_modules: ${QDASH_TEST_LAB_TOKEN}
+        """
+    )
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert _codes(report) == [("error", "plugins_config_error")]
+    message = report["issues"][0]["message"]
+    assert "backends.lab_one.task_modules" in message
+    assert "list_type" in message
+    assert "very-secret" not in json.dumps(report)
+    _, out = _run(capsys, "list")
+    assert "very-secret" not in out
+
+
+def test_doctor_rejects_an_adapter_backend_name_the_worker_refuses(
+    setup: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup.write_plugins_yaml(
+        """
+        default_backend: lab_one
+        backends:
+          lab_one:
+            description: Lab
+          Lab-Two:
+            adapter: "lab_two.backend:Backend"
+          Docs-Only:
+            description: No adapter, so the worker never loads it
+        """
+    )
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert ("error", "invalid_backend_name") in _codes(report)
+    invalid = [issue for issue in report["issues"] if issue["code"] == "invalid_backend_name"]
+    assert len(invalid) == 1
+    assert "'Lab-Two'" in invalid[0]["message"]
+
+
+def test_an_unreadable_plugins_yaml_suppresses_task_backend_warnings(
+    setup: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    register_plugin(_task_plugin("extra", "lab_two", f"{PACKAGE}.tasks"))
+    setup.write_plugins_yaml("backends: [not, a, mapping]\n")
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert _codes(report) == [("error", "plugins_config_error")]
+
+
+def test_list_names_the_plugins_that_failed_to_load(
+    setup: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup.install(
+        EntryPoint(name="broken", value="missing_package.plugin:P", group="qdash.plugins")
+    )
+
+    code, out = _run(capsys, "list")
+
+    assert code == 0
+    assert "(none)" not in out
+    assert "  cannot be loaded: Plugin 'broken' cannot be loaded" in out
+    assert "missing_package.plugin:P" in out
+
+
+def test_check_modules_reports_a_finder_error_and_checks_the_rest(
+    setup: Any, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_find_spec = importlib.util.find_spec
+
+    def find_spec(name: str, package: str | None = None) -> Any:
+        if name == "qdash_test_exploding":
+            raise RuntimeError("finder blew up")
+        return real_find_spec(name, package)
+
+    monkeypatch.setattr(diagnostics.importlib.util, "find_spec", find_spec)
+    setup.write_plugins_yaml(
+        f"""
+        default_backend: lab_one
+        backends:
+          lab_one:
+            task_modules:
+              - qdash_test_exploding.tasks
+              - {PACKAGE}.absent
+        """
+    )
+
+    code, report = _doctor_json(capsys, "--check-modules")
+
+    assert code == 1
+    assert _codes(report) == [("error", "module_check_error"), ("error", "module_not_found")]
+    assert "RuntimeError: finder blew up" in report["issues"][0]["message"]
+
+
+def test_check_modules_reads_each_zip_archive_once(
+    setup: Any,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = tmp_path / "zipped_once.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("qdash_test_zip_once/__init__.py", "")
+        for name in ("a", "b", "c"):
+            bundle.writestr(f"qdash_test_zip_once/{name}.py", "")
+    monkeypatch.syspath_prepend(str(archive))
+    importlib.invalidate_caches()
+    reads: list[Path] = []
+    real_read = diagnostics._read_zip_index
+
+    def counting_read(path: Path) -> Any:
+        reads.append(path)
+        return real_read(path)
+
+    monkeypatch.setattr(diagnostics, "_read_zip_index", counting_read)
+    setup.write_plugins_yaml(
+        """
+        default_backend: lab_one
+        backends:
+          lab_one:
+            task_modules:
+              - qdash_test_zip_once.a
+              - qdash_test_zip_once.b
+              - qdash_test_zip_once.c
+        """
+    )
+
+    code, _ = _doctor_json(capsys, "--check-modules")
+
+    assert code == 0
+    assert reads == [archive]
+
+
+def test_check_modules_needs_a_directory_entry_for_a_zipped_namespace_package(
+    setup: Any,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = tmp_path / "zipped_namespace.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("qdash_test_zns/__init__.py", "")
+        bundle.writestr("qdash_test_zns/explicit/", "")
+        bundle.writestr("qdash_test_zns/explicit/leaf.py", "")
+        bundle.writestr("qdash_test_zns/implicit/leaf.py", "")
+        bundle.writestr("qdash_test_zns/prefixed_sibling/leaf.py", "")
+        bundle.writestr("qdash_test_zns/prefixed_sibling/", "")
+    monkeypatch.syspath_prepend(str(archive))
+    importlib.invalidate_caches()
+    setup.write_plugins_yaml(
+        """
+        default_backend: lab_one
+        backends:
+          lab_one:
+            task_modules:
+              - qdash_test_zns.explicit.leaf
+              - qdash_test_zns.implicit.leaf
+              - qdash_test_zns.prefixed
+        """
+    )
+
+    code, report = _doctor_json(capsys, "--check-modules")
+
+    assert code == 1
+    assert [issue["code"] for issue in report["issues"]] == ["module_not_found"] * 2
+    assert "'qdash_test_zns.implicit.leaf'" in report["issues"][0]["message"]
+    assert "'qdash_test_zns.prefixed'" in report["issues"][1]["message"]
+
+
+@pytest.mark.usefixtures("setup")
+def test_check_modules_accepts_a_compiled_package_initializer(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    site = tmp_path / "site" / PACKAGE
+    for name, initializer in (
+        ("bytecode", "__init__.pyc"),
+        ("extension", f"__init__{importlib.machinery.EXTENSION_SUFFIXES[0]}"),
+    ):
+        (site / name).mkdir()
+        (site / name / initializer).write_bytes(b"")
+        (site / name / "leaf.py").write_text("", encoding="utf-8")
+    register_plugin(
+        _task_plugin("compiled", "lab_one", f"{PACKAGE}.bytecode.leaf", f"{PACKAGE}.extension.leaf")
+    )
+
+    code, report = _doctor_json(capsys, "--check-modules")
+
+    assert (code, report["issues"]) == (0, [])
+
+
+@pytest.mark.parametrize(
+    ("loader", "expected"),
+    [
+        (importlib.machinery.SourceFileLoader("qdash_test_ghost", "/x"), ["module_not_found"]),
+        (object(), []),
+    ],
+    ids=["file-system", "custom-loader"],
+)
+def test_check_modules_treats_a_vanished_location_by_its_loader(
+    setup: Any,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    loader: Any,
+    expected: list[str],
+) -> None:
+    real_find_spec = importlib.util.find_spec
+    ghost = importlib.machinery.ModuleSpec("qdash_test_ghost", loader, is_package=True)
+    ghost.submodule_search_locations = [str(tmp_path / "gone" / "qdash_test_ghost")]
+
+    def find_spec(name: str, package: str | None = None) -> Any:
+        return ghost if name == "qdash_test_ghost" else real_find_spec(name, package)
+
+    monkeypatch.setattr(diagnostics.importlib.util, "find_spec", find_spec)
+    setup.write_plugins_yaml(
+        """
+        default_backend: lab_one
+        backends:
+          lab_one:
+            task_modules:
+              - qdash_test_ghost.tasks
+        """
+    )
+
+    _, report = _doctor_json(capsys, "--check-modules")
+
+    assert [issue["code"] for issue in report["issues"]] == expected

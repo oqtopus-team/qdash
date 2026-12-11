@@ -380,7 +380,9 @@ my-lab = "my_lab.plugin:PLUGIN"
 The entry point names a `PluginSpec` or a callable that returns one without arguments. Loading
 the spec imports only the module that defines it: QDash imports an adapter, task module, or
 scheduler only when it uses that spec. `sdk_api_version` is required on a `PluginSpec`,
-and QDash refuses a spec whose version it cannot honor with `PluginCompatibilityError`.
+and QDash refuses a spec whose version it cannot honor with `PluginCompatibilityError`. A plugin
+that cannot be loaded is skipped with one logged warning, and the other plugins' backends, tasks,
+schedulers, and hooks stay available; `doctor` reports it as `plugin_load_error`.
 
 | Spec | Field | Meaning |
 | --- | --- | --- |
@@ -543,7 +545,7 @@ built-in Slack notifications are separate and work without it.
 Run the plugin diagnostics in the environment of the API or the worker, from the repository
 root or the container's working directory, so they read the same `config/app/plugins.yaml` and
 installed packages. `list` prints the plugin contract version, the backends `plugins.yaml`
-configures, and each `qdash.plugins` plugin with its specs:
+configures, each `qdash.plugins` plugin with its specs, and each plugin that cannot be loaded:
 
 ```bash
 uv run python -m qdash.common.plugins list
@@ -552,7 +554,8 @@ uv run python -m qdash.common.plugins list
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
 problem is an error. Add `--check-modules` to also check that every adapter, task module,
 scheduler, and hook module that a plugin or `plugins.yaml` names is well formed and can be found,
-without importing it:
+without importing it. A module under a package that a custom, non-file-system importer serves
+is assumed to exist:
 
 ```bash
 uv run python -m qdash.common.plugins doctor --check-modules
@@ -560,14 +563,17 @@ uv run python -m qdash.common.plugins doctor --check-modules
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
-| `plugins_config_error` | error | `config/app/plugins.yaml` cannot be loaded |
+| `plugins_config_error` | error | `config/app/plugins.yaml` is not a mapping or has an invalid setting; the message names the setting, never its value. A missing file is an empty setup |
 | `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, is not a `PluginSpec`, or pins an incompatible `sdk_api_version` |
+| `incompatible_manifest` | error | A `BackendManifest` pins an `sdk_api_version` this QDash cannot honor, so the API refuses that manifest |
+| `invalid_backend_name` | error | A `plugins.yaml` backend with an `adapter` is not a lowercase identifier such as `my_backend`, so the worker rejects it |
 | `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
 | `invalid_reference` | error | With `--check-modules`, an adapter, scheduler, or hook is not `<module.path>:<attribute>`, or a task module is not a dotted module path |
-| `module_not_found` | error | With `--check-modules`, a named module cannot be found, including a `TaskSpec` module or a submodule inside a zip archive on `sys.path` |
+| `module_not_found` | error | With `--check-modules`, a named module cannot be found, including a `TaskSpec` module or a submodule inside a zip archive on `sys.path`; a namespace package inside a zip archive needs its directory entry |
+| `module_check_error` | error | With `--check-modules`, the import system failed while looking up a module; the other modules are still checked |
 | `default_backend_unconfigured` | warning | The default backend is not configured under `backends` |
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no `qdash.plugins` plugin provides it |
-| `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure |
+| `task_backend_missing` | warning | A `TaskSpec` names a backend that no plugin provides and `plugins.yaml` does not configure; not reported while `plugins.yaml` cannot be loaded |
 
 Both commands accept `--json` for scripts and CI.
 
