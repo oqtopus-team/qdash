@@ -61,6 +61,28 @@ flowchart LR
 The loader order, the override rules, and the catalog's failure handling are in
 [Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
 
+## Trust and security model
+
+A plugin runs inside the QDash API and workflow worker processes, with the same permissions as
+QDash itself. Its code can use any Python module, read the environment variables that hold
+QDash's secrets, read and write the files the process can reach, and use the MongoDB,
+PostgreSQL, and Prefect credentials of the process. Install and enable only plugins whose code
+you trust as much as QDash's own.
+
+The `qdash.plugin_sdk` boundary is a dependency and contract boundary, not a security boundary.
+It keeps a plugin buildable and testable without the QDash server, and
+`tests/infra/test_plugin_boundary_guardrails.py` stops the workspace plugins from importing
+server modules, but nothing stops a plugin's code from importing them or doing anything else at
+run time.
+
+When a plugin raises, QDash logs and reports the error through `describe_error`. For a general
+exception, it keeps the exception type and the line that raised it and withholds the message,
+because the message may quote a secret from the plugin's config. QDash's own `PluginError`,
+`PluginCompatibilityError`, and `PluginsConfigError` keep their messages, which QDash writes
+without config values, and a `ModuleNotFoundError` keeps the name of the missing module. This
+redaction prevents accidental leaks in logs and API responses; it does not sandbox or restrict
+the plugin.
+
 ## Depend on the plugin SDK
 
 `qdash-plugin-sdk` (`sdks/plugin-python/`) installs the `qdash.plugin_sdk` package: `BaseBackend`,
@@ -155,6 +177,19 @@ plugin pinned to `1.2.0` does not load on `1.0.0`. The backend registry raises
 `BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`,
 naming the plugin and both versions. A malformed version fails when the manifest is
 constructed. A plugin that leaves `sdk_api_version` unset (`None`) skips the check.
+
+### Contract stability and deprecation
+
+`PLUGIN_SDK_API_VERSION` follows [Semantic Versioning](https://semver.org/). The public contract
+is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior; a name outside
+`__all__`, or any module under `qdash.plugin_sdk` imported directly, can change in any release.
+
+- A `1.x` release only adds to the contract, such as a new class, a new optional field, or a new
+  optional parameter, so a plugin built for `1.0.0` keeps working on every later `1.x` contract.
+- A name or behavior that is to be removed is first deprecated: it keeps working and emits a
+  `DeprecationWarning` for at least one minor contract release before it is removed.
+- Removals and other incompatible changes happen only in contract `2.0.0`, which QDash refuses
+  to load a `1.x` plugin against, as described above.
 
 ## Implement the backend
 
@@ -668,7 +703,8 @@ still run. Hand slow work, such as an HTTP request, to a thread or queue. A hook
 process exits, so it can flush queued work.
 
 The message of an exception a plugin raises can quote its config, such as a webhook URL, so QDash
-never logs or reports it. Logs, `doctor`, and `GET /api/plugins` describe the failure by its type
+never logs or reports it; only QDash's own plugin errors and the module name of a
+`ModuleNotFoundError` are shown as raised. Logs, `doctor`, and `GET /api/plugins` describe the failure by its type
 and the file, line, and function that raised it, such as
 `RuntimeError at hook.py:42 in post (message withheld)`. A config that `config_schema` rejects is
 reported by the settings it names, without their values. To see a message, reproduce the failure
@@ -707,6 +743,12 @@ as failed with the reason and never started, and a stopped task fails like any o
 emitting `task.failed`; one stopped qubit stops a whole batch. A before-hook that raises, or
 returns something other than an `InterceptDecision` or `None`, is logged and treated as allowing
 the action.
+
+For a safety gate whose failure must not let the action through, set
+`BeforeHookSpec(..., fail_closed=True)`. Then a target that cannot be imported or built, a
+plugin config that does not validate, an exception, or a malformed return value stops the
+action instead. The reason names the hook and describes the error by type, never by its
+message.
 
 QDash merges the `overrides` of the hooks that allowed the action, a later hook winning on a
 shared top-level key, and applies them before the action starts:

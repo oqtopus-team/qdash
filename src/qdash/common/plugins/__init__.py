@@ -42,6 +42,7 @@ from qdash.common.plugins.events import (
 )
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
+    RESERVED_PLUGIN_IDS,
     PluginLoadError,
     PluginRegistrationError,
     clear_plugin_registry_cache,
@@ -66,6 +67,7 @@ from qdash.common.plugins.targets import call_with_config, load_plugin_config
 __all__ = [
     "ALL_EVENTS",
     "PLUGIN_ENTRY_POINT_GROUP",
+    "RESERVED_PLUGIN_IDS",
     "AgentToolArgumentsError",
     "AgentToolError",
     "AgentToolExecutionError",

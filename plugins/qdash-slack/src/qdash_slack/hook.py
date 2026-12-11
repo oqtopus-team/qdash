@@ -3,8 +3,12 @@
 QDash runs hooks synchronously in the thread that emits the event, such as the worker thread
 running a calibration task, so the hook only formats the message there and queues it for one
 daemon thread, which posts the messages in emission order. Each Slack request is bounded by
-``timeout_seconds``. At most :data:`MAX_PENDING_MESSAGES` messages wait at a time; further ones
-are dropped with a warning while Slack is slow or unreachable. Because the sender is a daemon
+``timeout_seconds``. A post that fails transiently (HTTP 429 or 5xx, or a network error) is
+retried up to :data:`MAX_DELIVERY_RETRIES` times with exponential backoff, honoring Slack's
+``Retry-After``; closing the hook cuts a backoff short and gives up on that message. At most
+:data:`MAX_PENDING_MESSAGES` messages wait at a time; further ones are dropped with a warning
+while Slack is slow or unreachable, except that an ``agent.intervention`` alert, which asks a
+person to act, replaces the oldest other message instead. Because the sender is a daemon
 thread, messages still queued when the process exits are lost rather than delaying the exit;
 call :meth:`SlackEventHook.close` to post them first.
 
@@ -19,6 +23,8 @@ import logging
 import threading
 from collections import deque
 from collections.abc import Callable
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException, HTTPSConnection
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,9 +32,12 @@ from qdash_slack.config import SlackPluginConfig, parse_webhook_url
 from qdash_slack.formatter import format_event_payload
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.plugin_sdk import PluginEvent
 
 __all__ = [
+    "MAX_DELIVERY_RETRIES",
     "MAX_PENDING_MESSAGES",
     "SENDER_THREAD_NAME",
     "SlackDeliveryError",
@@ -44,6 +53,18 @@ MAX_PENDING_MESSAGES: Final = 100
 
 SENDER_THREAD_NAME: Final = "qdash-slack-sender"
 
+MAX_DELIVERY_RETRIES: Final = 2
+"""Retries of a message after a transient delivery failure."""
+
+RETRY_BASE_DELAY_SECONDS: Final = 1.0
+"""Backoff before the first retry; it doubles for each later one."""
+
+MAX_RETRY_DELAY_SECONDS: Final = 30.0
+"""Longest generated backoff; a longer ``Retry-After`` from Slack is honored as given."""
+
+PRIORITY_EVENT: Final = "agent.intervention"
+"""The event that takes the place of an older message when the queue is full."""
+
 Sender = Callable[[dict[str, Any]], None]
 """Posts one formatted message."""
 
@@ -51,7 +72,62 @@ _Message = tuple[str, dict[str, Any]]
 
 
 class SlackDeliveryError(RuntimeError):
-    """Slack did not accept a message."""
+    """Slack did not accept a message.
+
+    ``retryable`` marks a transient failure (rate limiting, a server error, or a network
+    error) worth posting again, and ``retry_after`` the seconds Slack asked to wait.
+    """
+
+    def __init__(
+        self, message: str, *, retryable: bool = False, retry_after: float | None = None
+    ) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+        self.retry_after = retry_after
+
+
+def _is_transient_status(status: int) -> bool:
+    return status == 429 or 500 <= status < 600
+
+
+def _parse_retry_after(
+    value: object, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)
+) -> float | None:
+    """Seconds from a ``Retry-After`` header value, or ``None`` when it is not valid.
+
+    The value is either a number of seconds or an RFC 7231 HTTP-date; a date in the past
+    means no wait. The result is not capped: Slack's requested wait is honored, and closing
+    the hook still cuts it short.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = _seconds_until_http_date(text, now())
+        if seconds is None:
+            return None
+    else:
+        if not 0 <= seconds < float("inf"):
+            return None
+    return seconds
+
+
+def _header(headers: Mapping[str, Any], name: str) -> object:
+    """Return header ``name`` from ``headers``, matching the name case-insensitively."""
+    wanted = name.lower()
+    return next((value for key, value in headers.items() if key.lower() == wanted), None)
+
+
+def _seconds_until_http_date(text: str, now: datetime) -> float | None:
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, (when - now).total_seconds())
 
 
 def post_to_webhook(url: str, payload: dict[str, Any], *, timeout: float) -> None:
@@ -79,16 +155,19 @@ def post_to_webhook(url: str, payload: dict[str, Any], *, timeout: float) -> Non
         )
         response = connection.getresponse()
         status = response.status
+        retry_after = _parse_retry_after(response.getheader("Retry-After"))
         response.read()
     except (OSError, HTTPException) as error:
         # Name the error type only: the exception text can carry the request target.
         msg = f"Slack webhook request failed: {type(error).__name__}"
-        raise SlackDeliveryError(msg) from None
+        raise SlackDeliveryError(msg, retryable=True) from None
     finally:
         connection.close()
     if not 200 <= status < 300:
         msg = f"Slack webhook answered HTTP {status}"
-        raise SlackDeliveryError(msg)
+        raise SlackDeliveryError(
+            msg, retryable=_is_transient_status(status), retry_after=retry_after
+        )
 
 
 def post_to_bot(token: str, channel: str, payload: dict[str, Any], *, timeout: float) -> None:
@@ -108,7 +187,15 @@ def post_to_bot(token: str, channel: str, payload: dict[str, Any], *, timeout: f
         client.chat_postMessage(channel=channel, text=payload["text"], blocks=payload["blocks"])
     except SlackApiError as error:
         msg = f"Slack chat.postMessage failed: {error.response.get('error', 'unknown error')}"
-        raise SlackDeliveryError(msg) from None
+        status = error.response.status_code
+        raise SlackDeliveryError(
+            msg,
+            retryable=_is_transient_status(status),
+            retry_after=_parse_retry_after(_header(error.response.headers, "Retry-After")),
+        ) from None
+    except OSError as error:
+        msg = f"Slack chat.postMessage request failed: {type(error).__name__}"
+        raise SlackDeliveryError(msg, retryable=True) from None
 
 
 class SlackEventHook:
@@ -128,8 +215,13 @@ class SlackEventHook:
         *,
         sender: Sender | None = None,
         background: bool = True,
+        max_retries: int = MAX_DELIVERY_RETRIES,
+        retry_base_delay: float = RETRY_BASE_DELAY_SECONDS,
     ) -> None:
         """Keep ``config`` (by default from the environment) and the ``sender``.
+
+        ``max_retries`` and ``retry_base_delay`` bound the retries of a transient failure in
+        the background sender.
 
         Raises:
             ValueError: The environment holds a malformed setting.
@@ -144,6 +236,8 @@ class SlackEventHook:
         self._in_flight = 0
         self._worker: threading.Thread | None = None
         self._closed = False
+        self._max_retries = max_retries
+        self._retry_base_delay = retry_base_delay
 
     def on_event(self, event: PluginEvent) -> None:
         """Post ``event`` if the plugin is configured and ``event`` is enabled.
@@ -167,7 +261,7 @@ class SlackEventHook:
         with self._cond:
             if self._closed:
                 return
-            if len(self._queue) >= MAX_PENDING_MESSAGES:
+            if len(self._queue) >= MAX_PENDING_MESSAGES and not self._make_room(event_type):
                 logger.warning(
                     "Dropping the Slack message for %s: %d messages are already waiting",
                     event_type,
@@ -187,6 +281,24 @@ class SlackEventHook:
                     self._queue.pop()
                     raise
                 self._worker = worker
+
+    def _make_room(self, event_type: str) -> bool:
+        """Evict the oldest message that is not an intervention alert for one that is.
+
+        Called with the condition held and the queue full. Returns whether there is room.
+        """
+        if event_type != PRIORITY_EVENT:
+            return False
+        for index, (queued_type, _payload) in enumerate(self._queue):
+            if queued_type != PRIORITY_EVENT:
+                del self._queue[index]
+                logger.warning(
+                    "Dropping the queued Slack message for %s to make room for %s",
+                    queued_type,
+                    event_type,
+                )
+                return True
+        return False
 
     def flush(self, timeout: float | None = None) -> bool:
         """Wait until every queued message is posted or has failed.
@@ -215,7 +327,16 @@ class SlackEventHook:
         if worker is None:
             return True
         worker.join(timeout)
-        return not worker.is_alive()
+        if worker.is_alive():
+            with self._cond:
+                unsent = len(self._queue) + self._in_flight
+            logger.warning(
+                "Slack plugin closed with %d message(s) not yet posted after waiting %s seconds",
+                unsent,
+                timeout,
+            )
+            return False
+        return True
 
     def _idle(self) -> bool:
         return not self._queue and self._in_flight == 0
@@ -238,12 +359,48 @@ class SlackEventHook:
 
     def _post_logged(self, event_type: str, payload: dict[str, Any]) -> None:
         try:
-            self._send(event_type, payload)
+            self._send_with_retries(event_type, payload)
         except SlackDeliveryError as error:
             logger.warning("Slack plugin could not post %s: %s", event_type, error)
         except Exception as error:
             # Another error's text may quote the webhook URL or token; log its type only.
             logger.warning("Slack plugin could not post %s: %s", event_type, type(error).__name__)
+
+    def _send_with_retries(self, event_type: str, payload: dict[str, Any]) -> None:
+        """Post, retrying a transient failure with backoff until closing interrupts it.
+
+        Raises:
+            SlackDeliveryError: The last attempt failed, the failure is permanent, or the
+                hook was closed during a backoff.
+        """
+        attempt = 0
+        while True:
+            try:
+                self._send(event_type, payload)
+            except SlackDeliveryError as error:
+                if not error.retryable or attempt >= self._max_retries:
+                    raise
+                delay = min(self._retry_base_delay * 2**attempt, MAX_RETRY_DELAY_SECONDS)
+                if error.retry_after is not None:
+                    delay = max(delay, error.retry_after)
+                attempt += 1
+                logger.info(
+                    "Slack plugin retries %s in %.1f seconds (%d/%d): %s",
+                    event_type,
+                    delay,
+                    attempt,
+                    self._max_retries,
+                    error,
+                )
+                if self._wait_before_retry(delay):
+                    raise
+                continue
+            return
+
+    def _wait_before_retry(self, delay: float) -> bool:
+        """Wait ``delay`` seconds unless the hook is closed first; return whether it was."""
+        with self._cond:
+            return self._cond.wait_for(lambda: self._closed, delay)
 
     def _send(self, event_type: str, payload: dict[str, Any]) -> None:
         if self._sender is not None:

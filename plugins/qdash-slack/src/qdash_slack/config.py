@@ -11,6 +11,7 @@ also be given under ``plugins: {slack: {config: ...}}`` in ``plugins.yaml``
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -31,6 +32,8 @@ __all__ = [
     "WebhookTarget",
     "parse_webhook_url",
 ]
+
+logger = logging.getLogger(__name__)
 
 WEBHOOK_URL_ENV: Final = "QDASH_SLACK_WEBHOOK_URL"
 BOT_AUTH_ENV: Final = "QDASH_SLACK_BOT_TOKEN"
@@ -60,6 +63,17 @@ AGENT_EVENTS: Final = frozenset({"agent.intervention", "agent.session"})
 """Events that go to the agent channel when one is configured."""
 
 DEFAULT_TIMEOUT_SECONDS: Final = 5.0
+
+LEGACY_ENV_RENAMES: Final = {
+    "SLACK_BOT_TOKEN": BOT_AUTH_ENV,
+    "SLACK_CHANNEL_ID": CHANNEL_ID_ENV,
+    "SLACK_WEBHOOK_URL": WEBHOOK_URL_ENV,
+    "SLACK_AGENT_CHANNEL_ID": AGENT_CHANNEL_ID_ENV,
+}
+"""Variables QDash read before the Slack plugin, mapped to the ``QDASH_SLACK_*`` replacement."""
+
+LEGACY_FORUM_CHANNEL_ENV: Final = "SLACK_FORUM_CHANNEL_ID"
+"""A pre-plugin variable with no replacement: Forum events post to the main channel."""
 
 _PLUGIN_CONFIG_KEYS: Final = frozenset(
     {"webhook_url", "bot_token", "channel_id", "agent_channel_id", "events", "timeout_seconds"}
@@ -122,6 +136,37 @@ def _parse_events(raw: str | None) -> frozenset[str]:
     return frozenset(names)
 
 
+def _warn_if_only_legacy_env(config: SlackPluginConfig, env: Mapping[str, str]) -> None:
+    """Warn when Slack is off but the environment still sets the pre-plugin variables.
+
+    Only the variable names are logged, never their values.
+    """
+    if config.is_enabled:
+        return
+    renamed = [
+        f"{name} (now {replacement})"
+        for name, replacement in LEGACY_ENV_RENAMES.items()
+        if env.get(name, "").strip()
+    ]
+    hints: list[str] = []
+    if renamed:
+        hints.append(f"Rename {', '.join(renamed)}.")
+    if env.get(LEGACY_FORUM_CHANNEL_ENV, "").strip():
+        hints.append(
+            f"{LEGACY_FORUM_CHANNEL_ENV} has no QDASH_SLACK_* replacement; Forum events post to "
+            "the main channel."
+        )
+    if hints:
+        logger.warning(
+            "Slack notifications are disabled: the qdash-slack plugin reads only the "
+            "QDASH_SLACK_* variables. %s To enable it, set %s, or %s with %s.",
+            " ".join(hints),
+            WEBHOOK_URL_ENV,
+            BOT_AUTH_ENV,
+            CHANNEL_ID_ENV,
+        )
+
+
 def _parse_timeout(raw: str | None) -> float:
     if raw is None or not raw.strip():
         return DEFAULT_TIMEOUT_SECONDS
@@ -181,7 +226,7 @@ class SlackPluginConfig:
             ValueError: A setting is malformed; see the class docstring.
         """
         env = os.environ if environ is None else environ
-        return cls(
+        config = cls(
             webhook_url=env.get(WEBHOOK_URL_ENV, "").strip(),
             bot_token=env.get(BOT_AUTH_ENV, "").strip(),
             channel_id=env.get(CHANNEL_ID_ENV, "").strip(),
@@ -189,6 +234,8 @@ class SlackPluginConfig:
             enabled_events=_parse_events(env.get(EVENTS_ENV)),
             timeout_seconds=_parse_timeout(env.get(TIMEOUT_ENV)),
         )
+        _warn_if_only_legacy_env(config, env)
+        return config
 
     @classmethod
     def from_plugin_config(
@@ -217,7 +264,7 @@ class SlackPluginConfig:
                 return ",".join(str(item) for item in value)
             return str(value)
 
-        return cls(
+        plugin_config = cls(
             webhook_url=(setting("webhook_url", WEBHOOK_URL_ENV) or "").strip(),
             bot_token=(setting("bot_token", BOT_AUTH_ENV) or "").strip(),
             channel_id=(setting("channel_id", CHANNEL_ID_ENV) or "").strip(),
@@ -225,6 +272,8 @@ class SlackPluginConfig:
             enabled_events=_parse_events(setting("events", EVENTS_ENV)),
             timeout_seconds=_parse_timeout(setting("timeout_seconds", TIMEOUT_ENV)),
         )
+        _warn_if_only_legacy_env(plugin_config, env)
+        return plugin_config
 
     @property
     def is_enabled(self) -> bool:

@@ -14,6 +14,7 @@ from qdash.common.config.plugins import (
     load_plugins_config,
 )
 from qdash.common.plugins import (
+    collect_plugin_diagnostics,
     discover_plugins,
     discover_plugins_with_errors,
     get_plugin,
@@ -145,3 +146,54 @@ def test_new_iterators_return_each_spec_with_its_plugin(plugin_env: PluginEnv) -
     assert iter_route_specs() == ((spec, spec.routes[0]),)
     assert iter_agent_tool_specs() == ((spec, spec.agent_tools[0]),)
     assert iter_exporter_specs() == ((spec, spec.exporters[0]),)
+
+
+def test_diagnostics_report_a_disabled_entry_point_without_importing_it(
+    plugin_env: PluginEnv,
+) -> None:
+    module = plugin_env.module(
+        "disabled_spec",
+        """
+        raise RuntimeError("must not be imported")
+        """,
+    )
+    plugin_env.entry_points(**{"off-lab": f"{module}:PLUGIN"})
+    plugin_env.plugins_yaml(
+        "plugins: {off-lab: {enabled: false}, off-registered: {enabled: false}}\n"
+    )
+    register_plugin(_spec("on-lab"))
+    register_plugin(_spec("off-registered"))
+
+    report = collect_plugin_diagnostics()
+
+    assert f"{PACKAGE}.disabled_spec" not in sys.modules
+    plugins = {plugin.id: plugin for plugin in report.plugins}
+    assert [plugin.id for plugin in report.plugins] == ["off-lab", "off-registered", "on-lab"]
+    assert plugins["off-lab"].enabled is False
+    assert plugins["off-lab"].sdk_api_version == ""
+    assert "disabled_spec:PLUGIN" in plugins["off-lab"].origin
+    assert plugins["off-registered"].enabled is False
+    assert plugins["off-registered"].hooks == ("hook",)
+    assert plugins["on-lab"].enabled is True
+    assert not [issue for issue in report.issues if issue.code == "plugin_load_error"]
+
+
+def test_diagnostics_keep_the_enabled_plugins_when_disabled_ones_cannot_be_listed(
+    plugin_env: PluginEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin_env.plugins_yaml("plugins: {off-lab: {enabled: false}}\n")
+    register_plugin(_spec("on-lab"))
+
+    def broken_metadata() -> None:
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "secret-metadata")
+
+    monkeypatch.setattr(
+        "qdash.common.plugins.diagnostics.discover_disabled_plugins", broken_metadata
+    )
+
+    report = collect_plugin_diagnostics()
+
+    assert [plugin.id for plugin in report.plugins] == ["on-lab"]
+    [issue] = [issue for issue in report.issues if issue.code == "plugin_load_error"]
+    assert "Disabled qdash.plugins plugins cannot be listed" in issue.message
+    assert "secret-metadata" not in issue.message

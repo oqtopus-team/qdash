@@ -1,5 +1,6 @@
 """FastAPI application factory for QDash API."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -148,8 +149,9 @@ async def app_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         async with lifespan(app):
             yield
     finally:
-        # Lets a hook such as the Slack plugin post its queued messages before exit.
-        shutdown_event_bus()
+        # Lets a hook such as the Slack plugin post its queued messages before exit. Runs off
+        # the event loop: closing waits for the hooks' worker threads.
+        await asyncio.to_thread(shutdown_event_bus)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

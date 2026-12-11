@@ -6,8 +6,9 @@ shared code does not reach up into persistence or heavy libraries, and TypeScrip
 and UI primitives do not reach into code they should not depend on.
 
 Most of them are ratchets: a per-file baseline records today's violations, and a test fails
-only when a file adds a violation past its baseline. Removing a violation never fails; lower
-or delete the file's entry in the same change so the ratchet stays tight.
+when a file adds a violation past its baseline and when a file drops below its entry (or no
+longer exists), so the entry is lowered or deleted in the same change and the ratchet stays
+tight.
 """
 
 import ast
@@ -83,12 +84,22 @@ def _iter_sources(roots: Iterable[str], suffixes: frozenset[str]) -> Iterator[Pa
 
 
 def _ratchet_violations(counts: Mapping[str, int], baseline: Mapping[str, int]) -> list[str]:
-    """Return a line for each file whose count exceeds its baseline (default zero)."""
-    return [
+    """Return a line for each file that exceeds its baseline (default zero) or drops below it.
+
+    A file below its entry, including one that no longer exists, must have the entry lowered
+    or deleted, so a removed violation cannot quietly come back.
+    """
+    grown = [
         f"{rel}: {count} (baseline {baseline.get(rel, 0)})"
         for rel, count in sorted(counts.items())
         if count > baseline.get(rel, 0)
     ]
+    stale = [
+        f"{rel}: {counts.get(rel, 0)} (baseline {allowed}; lower or delete this stale entry)"
+        for rel, allowed in sorted(baseline.items())
+        if counts.get(rel, 0) < allowed
+    ]
+    return grown + stale
 
 
 def _module_name(path: Path) -> str:
@@ -248,33 +259,8 @@ def test_workflow_core_does_not_import_concrete_backends() -> None:
     )
 
 
-# `qdash.common` is the bottom layer; persistence, schemas and heavy libraries sit above it.
-_COMMON_FORBIDDEN_IMPORTS = (
-    "qdash.dbmodel",
-    "qdash.repository",
-    "qdash.datamodel",
-    "qubex",
-    "plotly",
-)
-# Current counts of forbidden imports per file. Lower an entry when you remove an import
-# and delete it at zero; never raise one.
-_COMMON_UPWARD_IMPORT_BASELINE: dict[str, int] = {
-    "src/qdash/common/raw_data.py": 1,
-    "src/qdash/common/visualization/metrics_chart.py": 1,
-}
-
-
-def test_common_does_not_grow_upward_imports() -> None:
-    """`qdash.common` does not add imports of persistence, schema or heavy libraries."""
-    counts = _import_counts(["src/qdash/common"], _COMMON_FORBIDDEN_IMPORTS)
-    violations = _ratchet_violations(counts, _COMMON_UPWARD_IMPORT_BASELINE)
-
-    assert not violations, (
-        "`qdash.common` must stay importable without the database models, repositories, "
-        "datamodel schemas, qubex or plotly. Move the code that needs them up into the "
-        "layer that uses it, or pass the data in through a plain type or `Protocol`:\n"
-        + "\n".join(violations)
-    )
+# `qdash.common` must not import persistence, schemas or heavy libraries; that rule is enforced
+# at zero by `test_common_layer_does_not_import_upper_layers` in test_code_quality_guardrails.py.
 
 
 def test_common_does_not_import_backend_specific_code() -> None:
@@ -405,19 +391,9 @@ _PERSISTENCE_CHECKED_ROOTS = (
     "src/qdash/agent",
     "src/qdash/workflow",
 )
-# Current counts of direct `qdash.dbmodel` / `pymongo` imports per file. Lower an entry when
-# a file moves its queries into `qdash.repository` and delete it at zero; never raise one.
-_DIRECT_PERSISTENCE_IMPORT_BASELINE: dict[str, int] = {
-    "src/qdash/agent/services/data_access.py": 23,
-    "src/qdash/workflow/engine/execution/record.py": 1,
-    "src/qdash/workflow/engine/task/provenance_recorder.py": 3,
-    "src/qdash/workflow/engine/task/snapshot_loader.py": 2,
-    "src/qdash/workflow/engine/task_runner.py": 1,
-    "src/qdash/workflow/service/_internal/lifecycle.py": 2,
-    "src/qdash/workflow/service/_internal/runtime/publication.py": 2,
-    "src/qdash/workflow/service/agent_candidate_apply_flow.py": 3,
-    "src/qdash/workflow/worker/flows/push_props/create_props.py": 1,
-}
+# Current counts of direct `qdash.dbmodel` / `pymongo` imports per file. None remain; query
+# through `qdash.repository` instead of adding an entry.
+_DIRECT_PERSISTENCE_IMPORT_BASELINE: dict[str, int] = {}
 
 
 def test_direct_persistence_imports_do_not_grow() -> None:

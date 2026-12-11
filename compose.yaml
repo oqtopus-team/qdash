@@ -12,7 +12,8 @@ x-mongo-credentials: &mongo-credentials
 x-workflow-environment: &workflow-environment
   <<: *mongo-credentials
   PREFECT_API_URL: http://prefect-server:4200/api
-  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-qubex}
+  # Empty leaves the choice to default_backend in config/app/plugins.yaml.
+  DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
   # Container directories of custom calibration tasks, ':'-separated, added to the built-in
   # tasks in the API and the worker (for example /app/plugins/calibtasks, mounted below).
   CALIB_TASKS_EXTRA_PATHS: ${CALIB_TASKS_EXTRA_PATHS:-}
@@ -205,6 +206,9 @@ services:
     # Per-turn pi-qdash credential profiles are transient, including on crashes.
     tmpfs:
       - /tmp
+    # Keep above AGENT_RUNTIME_SHUTDOWN_GRACE_MS (default 10s) plus the 2s force-exit margin,
+    # or Compose kills the runtime before running turns and stores finish draining.
+    stop_grace_period: ${AGENT_RUNTIME_STOP_GRACE_PERIOD:-15s}
     environment:
       - PORT=${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}
@@ -222,6 +226,13 @@ services:
       - OPENAI_COMPATIBLE_API_KEY_EVALUATION=${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
       # CLASSIFIER_BASE_URL/CLASSIFIER_API_KEY come from .env only (no default endpoint).
       # Do not redeclare NO_PROXY here: an ambient shell value would override .env.
+    healthcheck:
+      # node:http ignores proxy settings; /health answers 503 while the runtime drains.
+      test: ["CMD", "bun", "-e", "require('node:http').get('http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}/health', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
     depends_on:
       api:
         condition: service_started

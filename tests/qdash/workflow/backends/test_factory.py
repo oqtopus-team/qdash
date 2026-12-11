@@ -367,3 +367,26 @@ def test_session_config_holds_no_calibration_reader(monkeypatch: pytest.MonkeyPa
 
     session = factory.call_args.kwargs["config"]
     assert not any(isinstance(value, MongoCalibrationDataProvider) for value in session.values())
+
+
+def test_an_execution_merges_the_deployment_options_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lookups: list[str] = []
+
+    def options(name: str) -> dict[str, object]:
+        lookups.append(name)
+        return {"rack": "B", "shots_cap": 512}
+
+    monkeypatch.setattr(BACKEND_OPTIONS, options)
+    built = MagicMock(return_value=MagicMock(name="backend"))
+    monkeypatch.setattr(BUILD_BACKEND, built)
+    config = _config("custom")
+    config.backend_options = {"shots_cap": 1024}
+
+    create_backend_for_execution(config, "manager-1")
+
+    assert lookups == ["custom"]
+    session = built.call_args.args[1]
+    assert session["backend_options"] == {"rack": "B", "shots_cap": 1024}
+    assert config.backend_options == {"shots_cap": 1024}

@@ -6,6 +6,7 @@ import sys
 import threading
 import types
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import pytest
@@ -32,8 +33,12 @@ FAILED = TaskFailedEvent(task_name="CheckT1", qid="3", error="boom")
 
 
 class FakeResponse:
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, headers: dict[str, str] | None = None) -> None:
         self.status = status
+        self.headers = headers or {}
+
+    def getheader(self, name: str) -> str | None:
+        return self.headers.get(name)
 
     def read(self) -> bytes:
         return b"ok"
@@ -42,6 +47,7 @@ class FakeResponse:
 class FakeConnection:
     instances: ClassVar[list["FakeConnection"]] = []
     status = 200
+    headers: ClassVar[dict[str, str]] = {}
     error: Exception | None = None
 
     def __init__(self, host: str, port: int | None, *, timeout: float) -> None:
@@ -56,7 +62,7 @@ class FakeConnection:
         self.requests.append((method, path, body, headers))
 
     def getresponse(self) -> FakeResponse:
-        return FakeResponse(FakeConnection.status)
+        return FakeResponse(FakeConnection.status, FakeConnection.headers)
 
     def close(self) -> None:
         self.closed = True
@@ -67,12 +73,24 @@ def connection(monkeypatch: pytest.MonkeyPatch) -> type[FakeConnection]:
     monkeypatch.setattr(FakeConnection, "instances", [])
     monkeypatch.setattr(FakeConnection, "status", 200)
     monkeypatch.setattr(FakeConnection, "error", None)
+    monkeypatch.setattr(FakeConnection, "headers", {})
     monkeypatch.setattr(hook_module, "HTTPSConnection", FakeConnection)
     return FakeConnection
 
 
+class FakeSlackResponse(dict[str, str]):
+    """The body, status, and headers of a Slack API response, like ``SlackResponse``."""
+
+    def __init__(
+        self, body: dict[str, str], status_code: int = 200, headers: dict[str, str] | None = None
+    ) -> None:
+        super().__init__(body)
+        self.status_code = status_code
+        self.headers = headers or {}
+
+
 class FakeApiError(Exception):
-    def __init__(self, response: dict[str, str]) -> None:
+    def __init__(self, response: FakeSlackResponse) -> None:
         super().__init__("api error")
         self.response = response
 
@@ -91,7 +109,7 @@ class FakeWebClient:
 
     def _post(self, **kwargs: Any) -> None:
         if FakeWebClient.fail:
-            raise FakeApiError({"error": "channel_not_found"})
+            raise FakeApiError(FakeSlackResponse({"error": "channel_not_found"}, 404))
         self.posts.append(kwargs)
 
 
@@ -512,3 +530,295 @@ def test_a_sender_thread_that_fails_to_start_is_not_kept(
     hook.on_event(FAILED)
     assert hook.close(timeout=5)
     assert len(sent) == 1
+
+
+def _retrying_hook(
+    sender: Any, *, max_retries: int = 2, retry_base_delay: float = 0.0
+) -> SlackEventHook:
+    return SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK),
+        sender=sender,
+        max_retries=max_retries,
+        retry_base_delay=retry_base_delay,
+    )
+
+
+def test_a_transient_failure_is_retried_until_it_posts() -> None:
+    attempts: list[int] = []
+
+    def flaky(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise SlackDeliveryError("Slack webhook answered HTTP 503", retryable=True)
+
+    hook = _retrying_hook(flaky)
+    hook.on_event(FAILED)
+
+    assert hook.flush(timeout=5)
+    assert len(attempts) == 3
+
+
+def test_retries_are_bounded(caplog: pytest.LogCaptureFixture) -> None:
+    attempts: list[int] = []
+
+    def down(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        raise SlackDeliveryError("Slack webhook answered HTTP 500", retryable=True)
+
+    hook = _retrying_hook(down, max_retries=2)
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.hook"):
+        hook.on_event(FAILED)
+        assert hook.flush(timeout=5)
+
+    assert len(attempts) == 3
+    assert "could not post task.failed" in caplog.text
+
+
+def test_a_permanent_failure_is_not_retried() -> None:
+    attempts: list[int] = []
+
+    def rejected(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        raise SlackDeliveryError("Slack webhook answered HTTP 403")
+
+    hook = _retrying_hook(rejected)
+    hook.on_event(FAILED)
+
+    assert hook.flush(timeout=5)
+    assert attempts == [1]
+
+
+def test_backoff_doubles_and_honors_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float | None] = []
+    errors = iter(
+        [
+            SlackDeliveryError("HTTP 500", retryable=True),
+            SlackDeliveryError("HTTP 429", retryable=True, retry_after=7.0),
+            SlackDeliveryError("HTTP 429", retryable=True, retry_after=999.0),
+        ]
+    )
+
+    def failing(payload: dict[str, Any]) -> None:
+        error = next(errors, None)
+        if error is not None:
+            raise error
+
+    hook = SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK),
+        sender=failing,
+        background=True,
+        max_retries=3,
+        retry_base_delay=1.0,
+    )
+
+    def no_sleep(delay: float) -> bool:
+        waits.append(delay)
+        return False
+
+    monkeypatch.setattr(hook, "_wait_before_retry", no_sleep)
+    hook.on_event(FAILED)
+
+    assert hook.flush(timeout=5)
+    # 1s, then max(2s, Retry-After 7s), then 4s raised to the full Retry-After Slack sent.
+    assert waits == [1.0, 7.0, 999.0]
+
+
+def test_generated_backoff_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+
+    def down(payload: dict[str, Any]) -> None:
+        raise SlackDeliveryError("HTTP 503", retryable=True)
+
+    hook = SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK),
+        sender=down,
+        background=True,
+        max_retries=2,
+        retry_base_delay=20.0,
+    )
+
+    def no_sleep(delay: float) -> bool:
+        waits.append(delay)
+        return False
+
+    monkeypatch.setattr(hook, "_wait_before_retry", no_sleep)
+    hook.on_event(FAILED)
+
+    assert hook.flush(timeout=5)
+    assert waits == [20.0, hook_module.MAX_RETRY_DELAY_SECONDS]
+
+
+def test_closing_cuts_a_long_retry_after_short() -> None:
+    attempts: list[int] = []
+
+    def rate_limited(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        raise SlackDeliveryError("HTTP 429", retryable=True, retry_after=120.0)
+
+    hook = _retrying_hook(rate_limited, retry_base_delay=0.01)
+    hook.on_event(FAILED)
+    assert not hook.flush(timeout=0.1)
+
+    assert hook.close(timeout=2)
+    assert attempts == [1]
+
+
+def test_closing_interrupts_a_backoff_and_gives_up_the_message() -> None:
+    attempts: list[int] = []
+
+    def down(payload: dict[str, Any]) -> None:
+        attempts.append(1)
+        raise SlackDeliveryError("HTTP 503", retryable=True)
+
+    hook = _retrying_hook(down, retry_base_delay=60.0)
+    hook.on_event(FAILED)
+    assert not hook.flush(timeout=0.1)
+
+    assert hook.close(timeout=2)
+    assert attempts == [1]
+
+
+def test_webhook_marks_rate_limits_and_server_errors_retryable(
+    connection: type[FakeConnection],
+) -> None:
+    connection.status = 429
+    connection.headers = {"Retry-After": "12"}
+    with pytest.raises(SlackDeliveryError) as rate_limited:
+        post_to_webhook(WEBHOOK, {"text": "x"}, timeout=1)
+    assert rate_limited.value.retryable
+    assert rate_limited.value.retry_after == 12.0
+
+    connection.status = 404
+    connection.headers = {}
+    with pytest.raises(SlackDeliveryError) as missing:
+        post_to_webhook(WEBHOOK, {"text": "x"}, timeout=1)
+    assert not missing.value.retryable
+
+    connection.error = OSError("network down")
+    with pytest.raises(SlackDeliveryError) as offline:
+        post_to_webhook(WEBHOOK, {"text": "x"}, timeout=1)
+    assert offline.value.retryable
+
+
+def test_bot_rate_limit_is_retryable(
+    slack_sdk: type[FakeWebClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def rate_limited(self: FakeWebClient, **kwargs: Any) -> None:
+        raise FakeApiError(FakeSlackResponse({"error": "ratelimited"}, 429, {"Retry-After": "3"}))
+
+    monkeypatch.setattr(FakeWebClient, "_post", rate_limited)
+    config = SlackPluginConfig(bot_token="xoxb-secret", channel_id="C1")
+
+    with pytest.raises(SlackDeliveryError) as raised:
+        SlackEventHook(config, background=False).on_event(FAILED)
+
+    assert raised.value.retryable
+    assert raised.value.retry_after == 3.0
+
+
+def test_bot_server_error_reads_a_lowercase_retry_after(
+    slack_sdk: type[FakeWebClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(self: FakeWebClient, **kwargs: Any) -> None:
+        raise FakeApiError(FakeSlackResponse({"error": "unavailable"}, 503, {"retry-after": "4"}))
+
+    monkeypatch.setattr(FakeWebClient, "_post", unavailable)
+    config = SlackPluginConfig(bot_token="xoxb-secret", channel_id="C1")
+
+    with pytest.raises(SlackDeliveryError) as raised:
+        SlackEventHook(config, background=False).on_event(FAILED)
+
+    assert raised.value.retryable
+    assert raised.value.retry_after == 4.0
+
+
+def _blocked_hook() -> tuple[SlackEventHook, list[str], threading.Event]:
+    """A hook whose sender is stuck on its first message, so later ones stay queued."""
+    release = threading.Event()
+    sent: list[str] = []
+
+    def stuck(payload: dict[str, Any]) -> None:
+        release.wait(5)
+        sent.append(payload["text"])
+
+    hook = SlackEventHook(SlackPluginConfig(webhook_url=WEBHOOK), sender=stuck)
+    hook.on_event(FAILED)
+    for _ in range(100):
+        with hook._cond:
+            if hook._in_flight:
+                break
+        release.wait(0.01)
+    return hook, sent, release
+
+
+INTERVENTION = AgentInterventionEvent(
+    project_id="p", session_id="s", intervention_id="i", action="pause"
+)
+
+
+def test_a_full_queue_makes_room_for_an_intervention_alert(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    hook, _sent, release = _blocked_hook()
+    for _ in range(MAX_PENDING_MESSAGES):
+        hook.on_event(FAILED)
+
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.hook"):
+        hook.on_event(INTERVENTION)
+        hook.on_event(FAILED)
+
+    queued = [event_type for event_type, _payload in hook._queue]
+    assert len(queued) == MAX_PENDING_MESSAGES
+    assert queued[-1] == "agent.intervention"
+    assert queued.count("task.failed") == MAX_PENDING_MESSAGES - 1
+    assert "to make room for agent.intervention" in caplog.text
+    assert "Dropping the Slack message for task.failed" in caplog.text
+    release.set()
+
+
+def test_an_intervention_alert_is_dropped_only_when_all_queued_are_alerts() -> None:
+    hook, _sent, release = _blocked_hook()
+    for _ in range(MAX_PENDING_MESSAGES):
+        hook.on_event(INTERVENTION)
+
+    hook.on_event(INTERVENTION)
+
+    assert len(hook._queue) == MAX_PENDING_MESSAGES
+    release.set()
+
+
+def test_close_timeout_warns_about_unsent_messages(caplog: pytest.LogCaptureFixture) -> None:
+    hook, _sent, release = _blocked_hook()
+    hook.on_event(FAILED)
+    hook.on_event(FAILED)
+
+    with caplog.at_level(logging.WARNING, logger="qdash_slack.hook"):
+        assert not hook.close(timeout=0.05)
+
+    assert "closed with 3 message(s) not yet posted" in caplog.text
+    release.set()
+
+
+_NOW = datetime(2026, 12, 11, 12, 0, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("Fri, 11 Dec 2026 12:00:12 GMT", 12.0),
+        ("Fri, 11 Dec 2026 13:00:00 GMT", 3600.0),
+        ("Fri, 11 Dec 2026 11:59:00 GMT", 0.0),
+        ("Fri, 11 Dec 2026 12:00:05 -0000", 5.0),
+        ("12", 12.0),
+        ("120", 120.0),
+        ("-1", None),
+        ("nan", None),
+        ("inf", None),
+        ("soon", None),
+        (None, None),
+    ],
+)
+def test_retry_after_accepts_seconds_or_an_http_date(
+    header: str | None, expected: float | None
+) -> None:
+    assert hook_module._parse_retry_after(header, now=lambda: _NOW) == expected

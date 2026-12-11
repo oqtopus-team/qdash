@@ -30,6 +30,7 @@ from qdash.api.schemas.calibration import (
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.config.plugins import get_default_backend
+from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
@@ -127,55 +128,6 @@ class ManualUpdateService:
                 request=request,
             )
 
-            # Record provenance for each parameter
-            for param_name, param_data in request.parameters.items():
-                value = param_data.get("value")
-                unit = param_data.get("unit", "")
-                if isinstance(value, float):
-                    value_type = "float"
-                elif isinstance(value, int):
-                    value_type = "int"
-                else:
-                    value_type = "str"
-                    value = str(value)
-
-                param_version = self._param_version_repo.create_version(
-                    parameter_name=param_name,
-                    qid=request.qid,
-                    value=value,
-                    execution_id=execution_id,
-                    task_id=task_id,
-                    project_id=project_id,
-                    task_name="ManualParameterEdit",
-                    chip_id=request.chip_id,
-                    unit=unit,
-                    error=0.0,
-                    value_type=value_type,
-                )
-
-                self._relation_repo.create_relation(
-                    relation_type=ProvenanceRelationType.GENERATED_BY,
-                    source_type="entity",
-                    source_id=param_version.entity_id,
-                    target_type="activity",
-                    target_id=activity.activity_id,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                )
-
-            for source_version in self._param_version_repo.get_by_task(
-                project_id=project_id, task_id=source_doc.task_id
-            ):
-                self._relation_repo.create_relation(
-                    relation_type=ProvenanceRelationType.USED,
-                    source_type="activity",
-                    source_id=activity.activity_id,
-                    target_type="entity",
-                    target_id=source_version.entity_id,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                )
-
             # Record in TaskResultHistory so metrics page picks up the new values.
             task_type = "coupling" if is_coupling else "qubit"
             task_result = TaskResultHistoryRecord(
@@ -211,10 +163,6 @@ class ManualUpdateService:
             )
             self._task_result_records.insert(task_result)
 
-            activity.status = "completed"
-            activity.ended_at = now()
-            activity.save()
-
             # Persist audit records before applying calibration values. Keep YAML locks held
             # through the database write so a failed commit can restore the original files.
             with self._backend_update(request, project_id, output_parameters):
@@ -235,6 +183,45 @@ class ManualUpdateService:
             finally:
                 self._remove_correction_artifacts(figure_paths, json_figure_paths)
             raise
+
+        # The values are committed by now, so a storage failure below must neither fail the edit
+        # nor reach the cleanup above, which would mark it failed and delete its figures. Only
+        # application errors, which these writes do not raise, pass through. Only a committed
+        # edit becomes the current parameter version: creating a version invalidates the
+        # previous one, so a failed edit must never reach provenance.
+        try:
+            self._record_provenance(
+                request,
+                project_id=project_id,
+                execution_id=execution_id,
+                task_id=task_id,
+                activity_id=activity.activity_id,
+                source_task_id=source_doc.task_id,
+            )
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but recording its provenance failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
+        try:
+            activity.status = "completed"
+            activity.ended_at = now()
+            activity.save()
+        except (AppError, HTTPException):
+            raise
+        except Exception:
+            logger.exception(
+                "Manual parameter edit %s for chip=%s, qid=%s was committed to the backend "
+                "and database, but marking its activity completed failed",
+                task_id,
+                request.chip_id,
+                request.qid,
+            )
 
         logger.info(
             "Manual parameter update: chip=%s, qid=%s, params=%s, user=%s",
@@ -261,6 +248,65 @@ class ManualUpdateService:
             provenance_activity_id=activity.activity_id,
             github_sync=CalibrationGitHubService().sync(task_result),
         )
+
+    def _record_provenance(
+        self,
+        request: ManualParameterUpdateRequest,
+        *,
+        project_id: str,
+        execution_id: str,
+        task_id: str,
+        activity_id: str,
+        source_task_id: str,
+    ) -> None:
+        """Record the edited values as new parameter versions generated by ``activity_id``."""
+        for param_name, param_data in request.parameters.items():
+            value = param_data.get("value")
+            unit = param_data.get("unit", "")
+            if isinstance(value, float):
+                value_type = "float"
+            elif isinstance(value, int):
+                value_type = "int"
+            else:
+                value_type = "str"
+                value = str(value)
+
+            param_version = self._param_version_repo.create_version(
+                parameter_name=param_name,
+                qid=request.qid,
+                value=value,
+                execution_id=execution_id,
+                task_id=task_id,
+                project_id=project_id,
+                task_name="ManualParameterEdit",
+                chip_id=request.chip_id,
+                unit=unit,
+                error=0.0,
+                value_type=value_type,
+            )
+
+            self._relation_repo.create_relation(
+                relation_type=ProvenanceRelationType.GENERATED_BY,
+                source_type="entity",
+                source_id=param_version.entity_id,
+                target_type="activity",
+                target_id=activity_id,
+                project_id=project_id,
+                execution_id=execution_id,
+            )
+
+        for source_version in self._param_version_repo.get_by_task(
+            project_id=project_id, task_id=source_task_id
+        ):
+            self._relation_repo.create_relation(
+                relation_type=ProvenanceRelationType.USED,
+                source_type="activity",
+                source_id=activity_id,
+                target_type="entity",
+                target_id=source_version.entity_id,
+                project_id=project_id,
+                execution_id=execution_id,
+            )
 
     def delete_parameter(
         self,

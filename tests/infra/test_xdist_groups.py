@@ -32,6 +32,9 @@ TEST_ROOTS = (
     ROOT / "clients/python/tests",
     ROOT / "sdks/python/tests",
     ROOT / "sdks/plugin-python/tests",
+    ROOT / "plugins/qdash-qubex/tests",
+    ROOT / "plugins/qdash-qubex-emulator/tests",
+    ROOT / "plugins/qdash-slack/tests",
 )
 # A session fixture is built once per worker under any distribution mode.
 SHARED_SCOPES = {"module", "class", "package"}

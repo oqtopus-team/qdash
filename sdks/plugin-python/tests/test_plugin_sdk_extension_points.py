@@ -204,3 +204,46 @@ def test_a_registered_agent_tool_schema_cannot_be_mutated() -> None:
 def test_an_agent_tool_rejects_a_malformed_flag_or_schema(keywords: dict[str, object]) -> None:
     with pytest.raises(TypeError):
         AgentToolSpec(name="lookup", target="lab.tools:lookup", **keywords)  # ty: ignore[invalid-argument-type]
+
+
+def test_a_before_hook_is_fail_open_unless_it_opts_in() -> None:
+    assert BeforeHookSpec(name="gate", target="lab.gate:Gate").fail_closed is False
+    assert BeforeHookSpec(name="gate", target="lab.gate:Gate", fail_closed=True).fail_closed
+
+
+def test_before_hook_fail_closed_must_be_a_bool() -> None:
+    with pytest.raises(TypeError, match="fail_closed"):
+        BeforeHookSpec(name="gate", target="lab.gate:Gate", fail_closed="yes")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize("prefix", ["", "/reports"])
+def test_route_groups_may_share_a_prefix_under_distinct_names(prefix: str) -> None:
+    spec = _spec(
+        routes=(
+            ApiRouteSpec(name="read", target="lab.api:read", prefix=prefix),
+            ApiRouteSpec(name="write", target="lab.api:write", prefix=prefix),
+        )
+    )
+
+    assert [route.name for route in spec.routes] == ["read", "write"]
+
+
+def test_a_spec_rejects_route_groups_sharing_a_name() -> None:
+    with pytest.raises(ValueError, match=r"route .* more than once"):
+        _spec(
+            routes=(
+                ApiRouteSpec(name="api", target="lab.api:one"),
+                ApiRouteSpec(name="api", target="lab.api:two", prefix="/v2"),
+            )
+        )
+
+
+def test_route_groups_with_distinct_prefixes_are_accepted() -> None:
+    spec = _spec(
+        routes=(
+            ApiRouteSpec(name="root", target="lab.api:root"),
+            ApiRouteSpec(name="reports", target="lab.api:reports", prefix="/reports"),
+        )
+    )
+
+    assert [route.prefix for route in spec.routes] == ["", "/reports"]

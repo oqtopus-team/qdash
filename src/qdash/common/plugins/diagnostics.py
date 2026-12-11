@@ -40,12 +40,15 @@ from qdash.common.config.plugins import (
     BackendDefinition,
     PluginsConfig,
     get_default_backend,
-    is_plugin_enabled,
     load_plugins_config,
 )
 from qdash.common.plugins.errors import describe_error
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
+    RESERVED_PLUGIN_IDS,
+    DisabledPluginClaim,
+    PluginLoadError,
+    discover_disabled_plugins,
     discover_plugins_with_errors,
     plugin_source,
 )
@@ -220,6 +223,54 @@ def _summarize_plugin(spec: PluginSpec, *, enabled: bool) -> PluginSummary:
     )
 
 
+def _summarize_disabled_claim(claim: DisabledPluginClaim) -> PluginSummary:
+    """Describe a disabled entry point from its metadata; its SDK version is unknown."""
+    return PluginSummary(
+        id=claim.plugin_id,
+        name=claim.name,
+        version=claim.version,
+        sdk_api_version="",
+        origin=claim.origin,
+        enabled=False,
+    )
+
+
+def _discover(
+    plugins_config: PluginsConfig | None, issues: list[DiagnosticIssue]
+) -> tuple[
+    tuple[PluginSpec, ...],
+    tuple[PluginSpec, ...],
+    tuple[DisabledPluginClaim, ...],
+    tuple[PluginLoadError, ...],
+]:
+    """Return the enabled specs, disabled specs, disabled entry points, and load errors.
+
+    A disabled entry point is never loaded. Without a readable ``plugins.yaml`` every plugin
+    counts as enabled, as the registry would treat it.
+    """
+    try:
+        if plugins_config is None:
+            specs, errors = discover_plugins_with_errors(include_disabled=True)
+            return specs, (), (), errors
+        specs, errors = discover_plugins_with_errors()
+    except Exception as error:
+        message = f"qdash.plugins plugins cannot be listed: {describe_error(error)}"
+        issues.append(
+            DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
+        )
+        return (), (), (), ()
+    # A failure to list the disabled plugins must not hide the enabled ones already found.
+    try:
+        disabled_specs, disabled_claims = discover_disabled_plugins()
+    except Exception as error:
+        message = f"Disabled qdash.plugins plugins cannot be listed: {describe_error(error)}"
+        issues.append(
+            DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
+        )
+        return specs, (), (), errors
+    return specs, disabled_specs, disabled_claims, errors
+
+
 def _check_plugin_entries(
     issues: list[DiagnosticIssue], config: PluginsConfig, known_ids: set[str]
 ) -> None:
@@ -267,6 +318,12 @@ def _check_consistency(
     schedulers: defaultdict[str, list[str]] = defaultdict(list)
     for spec in specs:
         origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
+        if spec.id in RESERVED_PLUGIN_IDS:
+            message = (
+                f"Plugin id {spec.id!r} is reserved for core API routes under /plugins; "
+                "rename the plugin. Its routes are not mounted"
+            )
+            issues.append(DiagnosticIssue("error", "reserved_plugin_id", message, origin))
         for backend in spec.backends:
             backends[backend.name].append(origin)
             if backend.manifest is not None:
@@ -561,22 +618,16 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
     definitions: dict[str, BackendDefinition] = (
         plugins_config.backends if plugins_config is not None else {}
     )
-    try:
-        all_specs, load_errors = discover_plugins_with_errors(include_disabled=True)
-    except Exception as error:
-        all_specs, load_errors = (), ()
-        message = f"qdash.plugins plugins cannot be listed: {describe_error(error)}"
-        issues.append(
-            DiagnosticIssue("error", "plugin_load_error", message, PLUGIN_ENTRY_POINT_GROUP)
-        )
+    specs, disabled_specs, disabled_claims, load_errors = _discover(plugins_config, issues)
     for failure in load_errors:
         message = f"Plugin {failure.plugin_id!r} cannot be loaded: {describe_error(failure.error)}"
         issues.append(DiagnosticIssue("error", "plugin_load_error", message, failure.origin))
-    # Without plugins.yaml every plugin counts as enabled, as the registry would treat it.
-    enabled = {spec.id: plugins_config is None or is_plugin_enabled(spec.id) for spec in all_specs}
-    specs = tuple(spec for spec in all_specs if enabled[spec.id])
     if plugins_config is not None:
-        known_ids = {spec.id for spec in all_specs} | {f.plugin_id for f in load_errors}
+        known_ids = (
+            {spec.id for spec in (*specs, *disabled_specs)}
+            | {claim.plugin_id for claim in disabled_claims}
+            | {f.plugin_id for f in load_errors}
+        )
         _check_plugin_entries(issues, plugins_config, known_ids)
     _check_consistency(issues, config, definitions, specs)
     _check_manifest_versions(issues, specs)
@@ -585,7 +636,16 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
     return PluginDiagnosticsReport(
         sdk_api_version=PLUGIN_SDK_API_VERSION,
         config=config,
-        plugins=tuple(_summarize_plugin(spec, enabled=enabled[spec.id]) for spec in all_specs),
+        plugins=tuple(
+            sorted(
+                (
+                    *(_summarize_plugin(spec, enabled=True) for spec in specs),
+                    *(_summarize_plugin(spec, enabled=False) for spec in disabled_specs),
+                    *(_summarize_disabled_claim(claim) for claim in disabled_claims),
+                ),
+                key=lambda plugin: plugin.id,
+            )
+        ),
         issues=tuple(issues),
     )
 
