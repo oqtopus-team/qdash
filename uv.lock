@@ -3541,6 +3541,11 @@ dev = [
     { name = "ruff" },
     { name = "ty" },
 ]
+typecheck = [
+    { name = "netcdf4" },
+    { name = "numpy" },
+    { name = "prefect" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -3553,6 +3558,11 @@ dev = [
     { name = "pytest", specifier = "==9.0.3" },
     { name = "ruff", specifier = "==0.15.14" },
     { name = "ty", specifier = "==1.0.0" },
+]
+typecheck = [
+    { name = "netcdf4", specifier = ">=1.7.4" },
+    { name = "numpy", specifier = ">=1.26.0" },
+    { name = "prefect", specifier = "==3.9.6" },
 ]
 
 [[package]]

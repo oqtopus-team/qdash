@@ -16,10 +16,19 @@ dependencies = [
 ]
 
 [dependency-groups]
+# Tests and the API check run with only the runtime dependencies above, so they prove the
+# SDK works without the server's libraries.
 dev = [
     "ty==1.0.0",
     "pytest==9.0.3",
     "ruff==0.15.14",
+]
+# The optional libraries the SDK imports lazily, for type checking only; the constraints
+# match src/qdash/workflow/pyproject.toml.
+typecheck = [
+    "numpy>=1.26.0",
+    "netcdf4>=1.7.4",
+    "prefect==3.9.6",
 ]
 
 [build-system]
