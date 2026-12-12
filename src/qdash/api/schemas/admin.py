@@ -77,7 +77,18 @@ class UserDetailResponse(BaseModel):
 class ConfigReloadResponse(BaseModel):
     """Response model for config cache reload."""
 
-    cleared: list[str] = Field(default_factory=list)
+    cleared: list[str] = Field(
+        default_factory=list,
+        description="Configuration files whose cached contents the API reads again",
+    )
+    restart_required: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Configuration files a reload does not apply; restart the API and the workflow "
+            "workers after changing them"
+        ),
+    )
+    message: str = Field(default="", description="What the reload applied and what it did not")
 
 
 # --- Member Management ---

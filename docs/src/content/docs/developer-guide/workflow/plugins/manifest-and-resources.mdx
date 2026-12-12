@@ -134,7 +134,9 @@ plugins:
     enabled: false
 ```
 
-QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it. A
+QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it.
+The API and the workflow workers read `plugins.yaml` once per process, and
+`POST /api/admin/config/reload` does not apply it, so restart both after changing it. A
 hook, before-hook, exporter, scheduler, agent tool, or route factory whose constructor takes a
 `config` parameter receives the plugin's `config`, validated into `config_schema` when the plugin
 declares one; `${NAME}` in a value reads an environment variable. A backend adapter receives the
