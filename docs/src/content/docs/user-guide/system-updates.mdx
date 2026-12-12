@@ -21,9 +21,24 @@ Updating to the release that renames the Agent workspace service from `agent-exe
 once to stop the old container, then remove the old `agent-exec-workspace` and
 `agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
 
+## Update a CLI Installation
+
+Update the CLI first, then the installation:
+
+```bash
+qdash self-update
+qdash upgrade ~/qdash
+```
+
+`upgrade` backs up MongoDB, sets `QDASH_VERSION` to the latest GitHub release (or `--to X.Y.Z`),
+replaces `compose.yaml` with the template bundled in the installed CLI, pulls the images, restarts
+the services, and waits for the API. An older CLI writes its older `compose.yaml` for the new
+images, so run `self-update` before moving to a newer release. When a step fails, `upgrade`
+prints the rollback steps. The next two sections cover a source checkout instead.
+
 ## Select a Version
 
-Run from the repository root:
+In a source checkout, run from the repository root:
 
 ```bash
 git fetch origin --tags

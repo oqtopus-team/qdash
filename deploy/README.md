@@ -3,14 +3,11 @@
 This directory runs QDash from published container images, without a repository checkout or
 a local build. The repository-root `compose.yaml` remains the development stack.
 
-> [!WARNING]
-> **Under construction.** This bundle is not ready for production or general use yet: the
-> prebuilt `ghcr.io/oqtopus-team/qdash-*` container images are not published yet. Continue
-> to use the repository-root `compose.yaml` until image publishing is enabled.
-
 ## Start QDash
 
-Copy `compose.yaml` and `.env.example` to a directory on the host, then create `.env`:
+The [`qdash` CLI](../cli/README.md) writes these two files with generated passwords, checks the
+host, and starts the stack: `qdash init ~/qdash`, then `qdash up ~/qdash`. To set them up by
+hand, copy `compose.yaml` and `.env.example` to a directory on the host, then create `.env`:
 
 ```bash
 cp .env.example .env
@@ -70,8 +67,16 @@ The images include the default QDash configuration. Operators supply the rest:
   keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
   `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in `.env`
   to use another directory, and restart the services after a change.
-- **QuEL hardware credentials.** Uncomment the `quelware-client` mount in
-  `user-flow-worker`.
+- **QuEL hardware credentials.** Mount the `quelware-client` directory into
+  `user-flow-worker` from `compose.override.yaml`, which Docker Compose reads next to
+  `compose.yaml` and an upgrade keeps:
+
+  ```yaml
+  services:
+    user-flow-worker:
+      volumes:
+        - ~/.config/quelware-client:/root/.config/quelware-client:ro
+  ```
 
 ## Switch Between Source and Prebuilt Images in a Checkout
 
