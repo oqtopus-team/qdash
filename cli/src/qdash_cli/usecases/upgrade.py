@@ -104,7 +104,7 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         mongo_version=config.mongo_version,
         backup=backup,
         pull_display=project.describe(project.compose("pull")),
-        up_display=project.describe(project.compose("up", "-d")),
+        up_display=project.describe(project.compose("up", "-d", "--remove-orphans")),
         wait=options.wait,
         target_discovered=options.to is None,
         compose_updated=current_compose != compose_template(),

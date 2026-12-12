@@ -26,8 +26,10 @@ if TYPE_CHECKING:
 def start(
     runtime: RuntimeContext, project: Project, events: Events, *, wait: bool, timeout: float
 ) -> UpResult:
-    """Run ``docker compose up -d`` and optionally wait for the API health check."""
-    code = runtime.runner.run_interactive(project.compose("up", "-d"), cwd=project.root)
+    """Run ``docker compose up -d --remove-orphans`` and optionally wait for the API health check."""
+    code = runtime.runner.run_interactive(
+        project.compose("up", "-d", "--remove-orphans"), cwd=project.root
+    )
     if code != 0:
         # user-flow-worker waits for a healthy API, so a failed migration fails `up -d`
         # itself before any polling; the API log explains it.

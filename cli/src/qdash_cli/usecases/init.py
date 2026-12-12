@@ -36,6 +36,8 @@ from qdash_cli.infra.project import Project
 from qdash_cli.infra.templates import compose_template, env_template
 from qdash_cli.usecases.migrate import CONFIG_DIR, Migration, read_migration
 
+COMPOSE_OVERRIDE = "compose.override.yaml"
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -303,6 +305,21 @@ def _prepare_migration(
         )
     _check_name_is_free(runtime, project, migration.env_name, warnings, migration.source)
     _check_config_destinations(project, [relative for _, relative in migration.config_files])
+    files_to_write = [project.compose_path, project.env_path]
+    if migration.compose_override is not None:
+        override_path = project.root / COMPOSE_OVERRIDE
+        # Writing follows a link, even a dangling one exists() misses, out of the directory.
+        if override_path.is_symlink() or override_path.is_dir():
+            kind = "a symbolic link" if override_path.is_symlink() else "a directory"
+            raise CliError(
+                f"{override_path} is {kind}; remove it before init --from writes {COMPOSE_OVERRIDE}"
+            )
+        if override_path.exists() and not options.force:
+            raise CliError(
+                f"{COMPOSE_OVERRIDE} already exists in {project.root}; init --from would write "
+                "the checkout's host mounts there, so merge them by hand or pass --force"
+            )
+        files_to_write.append(override_path)
     plan = InitPlan(
         directory=project.root,
         env_name=migration.env_name,
@@ -314,7 +331,7 @@ def _prepare_migration(
         qdash_version=options.qdash_version,
         profiles=migration.profiles,
         admin_username=migration.values.get(EnvKey.QDASH_ADMIN_USERNAME, options.admin_username),
-        files_to_write=(project.compose_path, project.env_path),
+        files_to_write=tuple(files_to_write),
         directories_to_create=(project.root / CONFIG_DIR,),
         preserved_keys=tuple(sorted(migration.values)),
         warnings=tuple(warnings),
@@ -411,6 +428,10 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
             target = project.root / CONFIG_DIR / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_file, target)
+        if migration.compose_override is not None:
+            (project.root / COMPOSE_OVERRIDE).write_text(
+                migration.compose_override, encoding="utf-8"
+            )
 
     return InitResult(
         directory=project.root,
@@ -433,4 +454,9 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
         source=plan.source,
         linked_paths=plan.linked_paths,
         config_files=plan.config_files,
+        compose_override_path=(
+            project.root / COMPOSE_OVERRIDE
+            if migration is not None and migration.compose_override is not None
+            else None
+        ),
     )

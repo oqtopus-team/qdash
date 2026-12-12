@@ -5,6 +5,7 @@ import shlex
 import shutil
 
 import pytest
+import yaml
 from conftest import compose_ls
 
 from qdash_cli.domain.env import parse_env, resolve_env
@@ -193,13 +194,51 @@ def test_init_from_warns_without_git(harness, checkout, tmp_path):
     assert not any((target / "config").iterdir())
 
 
-def test_init_from_warns_when_the_agent_needs_a_profile(harness, checkout, tmp_path):
+def test_init_from_enables_the_profiles_the_checkout_ran_without(harness, checkout, tmp_path):
     _write(checkout / ".env", SOURCE_ENV + "ANTHROPIC_API_KEY=key\n")
     _git_status(harness, checkout, "")
+    target = tmp_path / "site"
 
-    assert harness("init", "--from", str(checkout), str(tmp_path / "site")) == 0
+    assert harness("init", "--from", str(checkout), str(target)) == 0
 
-    assert "--profile agent" in harness.err
+    assert _env(target)["COMPOSE_PROFILES"] == "agent,tunnel"
+    assert "enabled --profile agent" in harness.err
+    assert "enabled --profile tunnel" in harness.err
+
+
+def test_init_from_adds_auto_profiles_to_those_of_the_checkout(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "COMPOSE_PROFILES=tunnel,site\nOPENAI_API_KEY=k\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), "--json", str(target)) == 0
+
+    assert _env(target)["COMPOSE_PROFILES"] == "tunnel,site,agent"
+    assert json.loads(harness.out)["profiles"] == ["agent", "tunnel"]
+
+
+def test_init_from_enables_no_profile_without_their_settings(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace("TUNNEL_TOKEN=tunnel-secret\n", ""))
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert not _env(target).get("COMPOSE_PROFILES")
+    assert "enabled --profile" not in harness.err
+
+
+def test_init_from_profile_option_disables_auto_profiles(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "ANTHROPIC_API_KEY=key\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    argv = ["init", "--from", str(checkout), "--profile", "tunnel", str(target)]
+    assert harness(*argv) == 0
+
+    assert _env(target)["COMPOSE_PROFILES"] == "tunnel"
+    assert "enabled --profile" not in harness.err
+    assert "pass --profile agent to keep it" in harness.err
 
 
 def test_init_from_takes_over_the_checkout_project_name(harness, checkout, tmp_path):
@@ -537,3 +576,300 @@ def test_init_from_writes_a_literal_with_quotes_and_dollars_compose_reads_back(
     written = resolve_env((target / ".env").read_text(), harness.runtime.environ)
     assert written["SITE_NOTE"] == "/review/o'neil/$SITE_ROOT/data"
     assert written["SITE_PRICE"] == "$5"
+
+
+def test_init_from_translates_the_fake_backend(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('"qubex_emulator"', "fake"))
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex_emulator"
+    assert "'fake'" in harness.err
+
+
+def test_init_from_translates_a_fake_backend_of_plugins_yaml(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('DEFAULT_BACKEND="qubex_emulator"\n', ""))
+    _write(checkout / "config" / "app" / "plugins.yaml", "default_backend: fake\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex_emulator"
+
+
+def test_init_from_backend_option_skips_the_fake_translation(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('"qubex_emulator"', "fake"))
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    argv = ["init", "--from", str(checkout), "--backend", "qubex_emulator", str(target)]
+    assert harness(*argv) == 0
+
+    assert "'fake'" not in harness.err
+
+
+def test_init_from_renames_legacy_slack_settings(harness, checkout, tmp_path):
+    source_env = SOURCE_ENV + (
+        "SLACK_BOT_TOKEN=xoxb-legacy\n"
+        "SLACK_CHANNEL_ID=C-legacy\n"
+        "QDASH_SLACK_CHANNEL_ID=C-current\n"
+        "SLACK_AGENT_CHANNEL_ID=C-agent-legacy\n"
+        "QDASH_SLACK_AGENT_CHANNEL_ID=\n"
+        "SLACK_WEBHOOK_URL=\n"
+        "SLACK_FORUM_CHANNEL_ID=C-forum\n"
+        "SLACK_AGENT_NOTIFICATION=\n"
+    )
+    _write(checkout / ".env", source_env)
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    env = _env(target)
+    assert env["QDASH_SLACK_BOT_TOKEN"] == "xoxb-legacy"
+    # The checkout's setting under the new name wins over the legacy one.
+    assert env["QDASH_SLACK_CHANNEL_ID"] == "C-current"
+    # Declared empty is a choice too: the legacy channel is not revived.
+    assert not env.get("QDASH_SLACK_AGENT_CHANNEL_ID")
+    assert "C-agent-legacy" not in (target / ".env").read_text()
+    assert not env.get("QDASH_SLACK_WEBHOOK_URL")
+    assert not any(key.startswith("SLACK_") for key in env)
+    assert "SLACK_BOT_TOKEN to QDASH_SLACK_BOT_TOKEN" in harness.err
+    assert "SLACK_CHANNEL_ID to" not in harness.err
+    assert "SLACK_AGENT_CHANNEL_ID to" not in harness.err
+    assert "dropped SLACK_FORUM_CHANNEL_ID:" in harness.err
+    assert "SLACK_AGENT_NOTIFICATION" not in harness.err
+    assert "xoxb-legacy" not in harness.err
+
+
+def test_init_from_copies_a_legacy_backend_yaml_as_plugins_yaml(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('DEFAULT_BACKEND="qubex_emulator"\n', ""))
+    _write(checkout / "config" / "app" / "backend.yaml", "default_backend: qubex_emulator\n")
+    _git_status(harness, checkout, "?? config/app/backend.yaml\0")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    plugins = target / "config/app/plugins.yaml"
+    assert plugins.read_text() == "default_backend: qubex_emulator\n"
+    assert not (target / "config/app/backend.yaml").exists()
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex_emulator"
+    assert "copied as config/app/plugins.yaml" in harness.err
+
+
+def test_init_from_keeps_plugins_yaml_over_a_legacy_backend_yaml(harness, checkout, tmp_path):
+    _write(checkout / "config.local" / "app" / "backend.yaml", "old: true\n")
+    _write(checkout / "config.local" / "app" / "plugins.yaml", "new: true\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert (target / "config/app/plugins.yaml").read_text() == "new: true\n"
+    assert "copied as config/app/plugins.yaml" not in harness.err
+
+
+def _override(directory):
+    return yaml.safe_load((directory / "compose.override.yaml").read_text())
+
+
+def _bind(source, target, *, exists=True):
+    mount = {"type": "bind", "source": str(source), "target": target, "read_only": True}
+    if exists:
+        mount["bind"] = {"create_host_path": False}
+    return mount
+
+
+QUEL_TARGET = "/root/.config/quelware-client"
+FLOWS_TARGET = "/app/qdash/workflow/user_flows"
+
+
+def test_init_from_writes_no_override_without_host_mounts(harness, checkout, tmp_path):
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert not (target / "compose.override.yaml").exists()
+
+
+def test_init_from_mounts_quelware_credentials_for_qubex(harness, checkout, tmp_path):
+    home = tmp_path / "home"
+    (home / ".config" / "quelware-client").mkdir(parents=True)
+    harness.runtime.environ = {"HOME": str(home)}
+    _write(checkout / ".env", SOURCE_ENV.replace('"qubex_emulator"', "qubex"))
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    mount = _bind(home / ".config/quelware-client", QUEL_TARGET)
+    assert _override(target) == {"services": {"user-flow-worker": {"volumes": [mount]}}}
+    assert (target / "compose.override.yaml").read_text().startswith("# Written by")
+    assert f"Created {target / 'compose.override.yaml'}" in harness.out
+
+
+def test_init_from_skips_missing_default_quelware_credentials(harness, checkout, tmp_path):
+    harness.runtime.environ = {"HOME": str(tmp_path / "home")}
+    _write(checkout / ".env", SOURCE_ENV.replace('"qubex_emulator"', "qubex"))
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert not (target / "compose.override.yaml").exists()
+
+
+def test_init_from_mounts_a_configured_quelware_path(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=./quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    volumes = _override(target)["services"]["user-flow-worker"]["volumes"]
+    # A missing path is left for Compose to create, as the checkout's compose.yaml did.
+    assert volumes == [_bind(checkout / "quel", QUEL_TARGET, exists=False)]
+    assert "QUELWARE_CLIENT_PATH" not in _env(target)
+
+
+def test_init_from_mounts_legacy_user_flows_into_the_api(harness, checkout, tmp_path):
+    flows = checkout / "src/qdash/workflow/user_flows"
+    _write(flows / "__init__.py", "")
+    _write(flows / "project-1" / "my_flow.py", "flow = 1\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    mount = _bind(flows, FLOWS_TARGET)
+    assert _override(target) == {"services": {"api": {"volumes": [mount]}}}
+    assert "imports the saved flows into MongoDB" in harness.err
+
+
+def test_init_from_ignores_user_flows_with_only_package_markers(harness, checkout, tmp_path):
+    _write(checkout / "src/qdash/workflow/user_flows/__init__.py", "")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert not (target / "compose.override.yaml").exists()
+
+
+def test_init_from_dry_run_lists_the_override_and_writes_nothing(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=/srv/quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    argv = ["init", "--from", str(checkout), "--dry-run", "--json", str(target)]
+    assert harness(*argv) == 0
+
+    plan = json.loads(harness.out)
+    assert str(target / "compose.override.yaml") in plan["files_to_write"]
+    assert "tunnel-secret" not in harness.out
+    assert not target.exists()
+
+
+def test_init_from_refuses_to_overwrite_a_compose_override(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=/srv/quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    _write(target / "compose.override.yaml", "services: {}\n")
+
+    assert harness("init", "--from", str(checkout), str(target)) == 1
+
+    assert "compose.override.yaml already exists" in harness.err
+    assert (target / "compose.override.yaml").read_text() == "services: {}\n"
+    assert not (target / ".env").exists()
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 0
+
+    volumes = _override(target)["services"]["user-flow-worker"]["volumes"]
+    assert volumes == [_bind("/srv/quel", QUEL_TARGET, exists=False)]
+
+
+def test_init_from_renames_backend_yaml_per_configuration_layer(harness, checkout, tmp_path):
+    _write(checkout / "config" / "app" / "plugins.yaml", "layer: config\n")
+    _write(checkout / "config.local" / "app" / "backend.yaml", "layer: override\n")
+    _git_status(harness, checkout, " M config/app/plugins.yaml\0")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    # The override layer's legacy file is renamed on its own and still wins.
+    assert (target / "config/app/plugins.yaml").read_text() == "layer: override\n"
+    assert not (target / "config/app/backend.yaml").exists()
+    assert "copied as config/app/plugins.yaml" in harness.err
+    assert "merge the two by hand" in harness.err
+
+
+def test_init_from_writes_mount_paths_with_colons_and_dollars_literally(
+    harness, checkout, tmp_path
+):
+    quel = tmp_path / "quel:$HOME"
+    quel.mkdir()
+    _write(checkout / ".env", SOURCE_ENV + f"QUELWARE_CLIENT_PATH='{quel}'\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    volume = _override(target)["services"]["user-flow-worker"]["volumes"][0]
+    assert volume == _bind(str(quel).replace("$", "$$"), QUEL_TARGET)
+    # Compose reads $$ back as a literal $.
+    assert volume["source"].replace("$$", "$") == str(quel)
+
+
+@pytest.mark.parametrize("dangling", [True, False], ids=["dangling", "existing"])
+def test_init_from_refuses_a_compose_override_symlink(harness, checkout, tmp_path, dangling):
+    outside = tmp_path / "outside.yaml"
+    if not dangling:
+        outside.write_text("keep: me\n")
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=/srv/quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    target.mkdir()
+    (target / "compose.override.yaml").symlink_to(outside)
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 1
+
+    assert "symbolic link" in harness.err
+    assert outside.exists() is not dangling
+    if not dangling:
+        assert outside.read_text() == "keep: me\n"
+    assert not (target / ".env").exists()
+
+
+def test_init_from_refuses_a_compose_override_directory(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=/srv/quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    (target / "compose.override.yaml").mkdir(parents=True)
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 1
+
+    assert "is a directory" in harness.err
+    assert not (target / ".env").exists()
+
+
+def test_init_from_skips_a_backend_yaml_next_to_an_unchanged_plugins_yaml(
+    harness, checkout, tmp_path
+):
+    _write(checkout / ".env", SOURCE_ENV.replace('DEFAULT_BACKEND="qubex_emulator"\n', ""))
+    _write(checkout / "config" / "app" / "plugins.yaml", "default_backend: qubex\n")
+    _write(checkout / "config" / "app" / "backend.yaml", "default_backend: fake\n")
+    _git_status(harness, checkout, "?? config/app/backend.yaml\0")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    # The loader ignored backend.yaml next to plugins.yaml, so it stays ignored.
+    assert not (target / "config/app/plugins.yaml").exists()
+    assert not (target / "config/app/backend.yaml").exists()
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex"
+    assert "skipped" in harness.err
+    assert "copied as config/app/plugins.yaml" not in harness.err

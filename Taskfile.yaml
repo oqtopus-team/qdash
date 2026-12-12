@@ -898,14 +898,14 @@ tasks:
   deploy-local:
     cmds:
       - task: knowledge-pull
-      - docker compose up -d --build
+      - docker compose up -d --build --remove-orphans
     desc: Deploy the application with Docker Compose in dev mode
 
   deploy-image:
     cmds:
       # The repository root is the project directory, so this stack reads the same .env and
       # host data directories as deploy-local; with ENV set in .env both share one project.
-      - docker compose --project-directory . -f deploy/compose.yaml up -d
+      - docker compose --project-directory . -f deploy/compose.yaml up -d --remove-orphans
     desc: Deploy the prebuilt images of deploy/compose.yaml with this checkout's .env and data
 
   deploy-local-emulator:
@@ -915,7 +915,7 @@ tasks:
       ENV: dev-fake
     cmds:
       - task: knowledge-pull
-      - docker compose up -d --build
+      - docker compose up -d --build --remove-orphans
     desc: Deploy the application locally with the Qubex emulator backend
 
   deploy-local-emulator-down:
@@ -937,7 +937,7 @@ tasks:
       - task: knowledge-pull
       - |
         COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}tunnel" \
-          docker compose up -d --build
+          docker compose up -d --build --remove-orphans
       - sleep 3
       - docker compose restart api
     desc: Deploy the application with Docker Compose

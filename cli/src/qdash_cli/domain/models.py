@@ -280,6 +280,8 @@ class InitResult(_Frozen):
     source: Path | None = None
     linked_paths: dict[str, Path] = Field(default_factory=dict)
     config_files: tuple[str, ...] = ()
+    # Host mounts of the checkout written for Docker Compose (init --from).
+    compose_override_path: Path | None = None
 
 
 class DoctorCheck(_Frozen):

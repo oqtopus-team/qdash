@@ -119,6 +119,8 @@ class Renderer:
             self.warning(warning)
         self.line(f"Created {result.compose_path}")
         self.line(f"Created {result.env_path} (mode 600)")
+        if result.compose_override_path is not None:
+            self.line(f"Created {result.compose_override_path}")
         self.line(f"Created data directories: {', '.join(result.data_dirs)}")
         self.line()
         self.line(f"Compose project (ENV): {result.env_name}")

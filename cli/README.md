@@ -51,7 +51,7 @@ Every command takes the installation directory as `DIR` (default: the current di
 | --- | --- |
 | `qdash init [DIR]` | Write `compose.yaml` and `.env` (mode 600) and create data directories (`--from REPO_DIR` takes over a source checkout) |
 | `qdash doctor [DIR]` | Validate Docker, Docker Compose, files, `.env` settings, and configuration overrides (`--strict` fails on warnings) |
-| `qdash up [DIR]` | Start services with `docker compose up -d` and wait for `/api/health` |
+| `qdash up [DIR]` | Start services with `docker compose up -d --remove-orphans` and wait for `/api/health` |
 | `qdash down [DIR]` | Stop services with `docker compose down` (`--volumes` removes named volumes, keeping bind-mounted data) |
 | `qdash status [DIR]` | Show container status (`docker compose ps`; `--json` outputs service, state, health, and ports) |
 | `qdash ls` | List QDash installations on this host (`--json` outputs an array; alias: `qdash list`) |
@@ -138,6 +138,24 @@ It copies the files the checkout added or changed under `config/` (found with `g
 `config/caddy/` and `config/qubex-config/` are skipped) and the files of the checkout's
 `config.local/` into `DIR/config/`. Without git, it warns and leaves that copy to you.
 `--from` never prompts, and `--dry-run` shows the plan.
+
+It also carries over settings from older checkouts, and warns about each change:
+
+- Without `--backend`, `DEFAULT_BACKEND=fake` (or `default_backend: fake` in `plugins.yaml`)
+  becomes `qubex_emulator`.
+- `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `SLACK_WEBHOOK_URL`, and `SLACK_AGENT_CHANNEL_ID` become
+  their `QDASH_SLACK_*` names, unless the checkout already sets the new name. The obsolete
+  `SLACK_FORUM_*` and `SLACK_AGENT_NOTIFICATION` settings are dropped.
+- Without `--profile`, the `agent` profile is added when an AI setting such as
+  `ANTHROPIC_API_KEY` is set, and the `tunnel` profile when `TUNNEL_TOKEN` is set, because the
+  checkout's `compose.yaml` ran those services without a profile.
+- A legacy `config/app/backend.yaml` is copied as `config/app/plugins.yaml` when no
+  `plugins.yaml` is copied.
+- `DIR/compose.override.yaml` mounts the `quelware-client` credentials into `user-flow-worker`
+  (for `qubex`, or when `QUELWARE_CLIENT_PATH` is set), and a checkout's saved
+  `src/qdash/workflow/user_flows/` read-only into `api`, which imports those flows into MongoDB on
+  the first `qdash up`; remove that mount afterward. An existing `compose.override.yaml` is
+  replaced only with `--force`.
 
 To switch back, run `qdash down DIR` and then `docker compose up -d --build` in the checkout. Both
 stacks use the same data, but a checkout older than the image release may not read a database

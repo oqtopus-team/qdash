@@ -9,7 +9,7 @@ def test_up_starts_and_waits_for_health(harness, installed):
     harness.runtime.http_ok = lambda url: urls.append(url) or len(urls) >= 3
     assert harness("up", str(installed)) == 0
     assert harness.runner.raw_argvs() == [
-        ["docker", "compose", "-p", "site", "up", "-d"],
+        ["docker", "compose", "-p", "site", "up", "-d", "--remove-orphans"],
         ["docker", "compose", "-p", "site", "port", "caddy", "80"],
     ]
     assert harness.runner.calls[0].cwd == installed

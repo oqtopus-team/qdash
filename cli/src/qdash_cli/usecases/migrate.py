@@ -70,6 +70,34 @@ SOURCE_TREE_KEYS = frozenset({"CALIB_TASKS_PATH", "CALIBTASKS_PATH", "KNOWLEDGE_
 SKIPPED_CONFIG_DIRS = frozenset({"caddy", "qubex-config"})
 # Where the services read default_backend when DEFAULT_BACKEND is unset.
 PLUGINS_CONFIG = "app/plugins.yaml"
+# The name plugins.yaml had before; the services read it only when plugins.yaml is absent.
+LEGACY_PLUGINS_CONFIG = "app/backend.yaml"
+# The backend the qubex emulator replaced.
+LEGACY_FAKE_BACKEND = "fake"
+# Slack settings of the built-in integration, renamed for the qdash-slack plugin.
+LEGACY_SLACK_KEYS = (
+    ("SLACK_BOT_TOKEN", "QDASH_SLACK_BOT_TOKEN"),
+    ("SLACK_CHANNEL_ID", "QDASH_SLACK_CHANNEL_ID"),
+    ("SLACK_WEBHOOK_URL", "QDASH_SLACK_WEBHOOK_URL"),
+    ("SLACK_AGENT_CHANNEL_ID", "QDASH_SLACK_AGENT_CHANNEL_ID"),
+)
+# Slack settings qdash-slack has no counterpart for.
+OBSOLETE_SLACK_KEYS = (
+    "SLACK_FORUM_CHANNEL_ID",
+    "SLACK_FORUM_NOTIFICATION",
+    "SLACK_AGENT_NOTIFICATION",
+)
+# Resolved into compose.override.yaml instead of the new .env.
+QUELWARE_CLIENT_PATH = "QUELWARE_CLIENT_PATH"
+QUELWARE_CLIENT_DEFAULT = ".config/quelware-client"
+QUELWARE_CLIENT_TARGET = "/root/.config/quelware-client"
+# Where flows saved before they moved into MongoDB are, and where the API looks for them.
+LEGACY_USER_FLOWS_DIR = "src/qdash/workflow/user_flows"
+LEGACY_USER_FLOWS_TARGET = "/app/qdash/workflow/user_flows"
+COMPOSE_OVERRIDE_HEADER = (
+    "# Written by `qdash init --from`: host directories the checkout's compose.yaml mounted.\n"
+    "# Docker Compose reads this file next to compose.yaml; edit or remove it as needed.\n"
+)
 
 
 @dataclass(frozen=True)
@@ -89,6 +117,8 @@ class Migration:
     # Files to copy: (source file, path relative to the new config/), later ones win.
     config_files: tuple[tuple[Path, str], ...]
     warnings: tuple[str, ...]
+    # Text of compose.override.yaml, when the checkout used host mounts the template lacks.
+    compose_override: str | None = None
 
 
 def _absolute(source: Path, value: str) -> Path:
@@ -139,12 +169,32 @@ def _ui_port(options: InitOptions, env: Mapping[str, str]) -> int:
     return port
 
 
-def _profiles(options: InitOptions, env: Mapping[str, str]) -> tuple[tuple[Profile, ...], str]:
-    """Return the known profiles and the COMPOSE_PROFILES value to write."""
+def _profiles(
+    options: InitOptions, env: Mapping[str, str], warnings: list[str]
+) -> tuple[tuple[Profile, ...], str]:
+    """Return the known profiles and the COMPOSE_PROFILES value to write.
+
+    Without ``--profile``, the profiles the checkout's compose.yaml needed none for are
+    enabled: the Agent when AI settings are set, and the tunnel when TUNNEL_TOKEN is.
+    """
     if options.profiles:
         chosen = tuple(sorted(set(options.profiles)))
+        if Profile.AGENT not in chosen and any(env.get(key) for key in AI_SETTINGS):
+            warnings.append(
+                "the checkout's compose.yaml runs the Agent without a profile; pass "
+                "--profile agent to keep it, as the prebuilt-image stack needs that profile"
+            )
         return chosen, ",".join(chosen)
     names = compose_profiles(env)
+    if Profile.AGENT not in names and any(env.get(key) for key in AI_SETTINGS):
+        names.append(Profile.AGENT)
+        warnings.append(
+            "enabled --profile agent, because the checkout sets AI settings and its "
+            "compose.yaml ran the Agent without a profile"
+        )
+    if Profile.TUNNEL not in names and env.get(EnvKey.TUNNEL_TOKEN, ""):
+        names.append(Profile.TUNNEL)
+        warnings.append("enabled --profile tunnel, because the checkout sets TUNNEL_TOKEN")
     known = tuple(sorted({Profile(name) for name in names if name in tuple(Profile)}))
     return known, ",".join(names)
 
@@ -224,7 +274,132 @@ def _backend(
     if not value:
         # The repository's config/app/plugins.yaml defaults to qubex too.
         return Backend.QUBEX
+    if value == LEGACY_FAKE_BACKEND:
+        warnings.append(
+            f"the checkout's backend is {LEGACY_FAKE_BACKEND!r}, which the qubex emulator "
+            f"replaced; DEFAULT_BACKEND is {Backend.QUBEX_EMULATOR}"
+        )
+        return Backend.QUBEX_EMULATOR
     return Backend(value) if value in tuple(Backend) else value
+
+
+def _translate_slack(
+    env: Mapping[str, str],
+    values: dict[str, str],
+    quotes: dict[str, str | None],
+    source_quotes: Mapping[str, str | None],
+    warnings: list[str],
+) -> None:
+    """Rename the built-in Slack settings to the qdash-slack plugin's, in place."""
+    renamed: list[str] = []
+    for old, new in LEGACY_SLACK_KEYS:
+        values.pop(old, None)
+        quotes.pop(old, None)
+        value = env.get(old, "")
+        # A setting the checkout declares under the new name wins, even an empty one.
+        if not value or new in env:
+            continue
+        values[new] = value
+        quotes[new] = literal_quote(value) or source_quotes.get(old)
+        renamed.append(f"{old} to {new}")
+    if renamed:
+        warnings.append(f"renamed the checkout's Slack settings: {', '.join(renamed)}")
+    dropped: list[str] = []
+    for key in OBSOLETE_SLACK_KEYS:
+        values.pop(key, None)
+        quotes.pop(key, None)
+        if env.get(key, ""):
+            dropped.append(key)
+    if dropped:
+        warnings.append(
+            f"dropped {', '.join(dropped)}: qdash-slack posts forum events to the main "
+            "channel; filter what it posts with QDASH_SLACK_EVENTS"
+        )
+
+
+def _rename_legacy_plugins_config(
+    files: list[tuple[Path, str]], layer: Path, warnings: list[str]
+) -> list[tuple[Path, str]]:
+    """Copy one layer's legacy ``app/backend.yaml`` as ``app/plugins.yaml``.
+
+    The services read each configuration layer on its own: they ignore ``backend.yaml``
+    next to a ``plugins.yaml`` and refuse a layer that has only the legacy name. So the
+    rename is decided per layer, from the files on disk rather than the changed ones.
+    """
+    if not any(relative == LEGACY_PLUGINS_CONFIG for _, relative in files):
+        return files
+    if (layer / PLUGINS_CONFIG).exists():
+        warnings.append(
+            f"skipped {layer / LEGACY_PLUGINS_CONFIG}: {layer / PLUGINS_CONFIG} exists, so "
+            "the checkout never read it"
+        )
+        return [(path, relative) for path, relative in files if relative != LEGACY_PLUGINS_CONFIG]
+    warnings.append(
+        f"{layer / LEGACY_PLUGINS_CONFIG} was copied as config/{PLUGINS_CONFIG}, its current "
+        f"name; review it if it has a {LEGACY_FAKE_BACKEND}: section"
+    )
+    return [
+        (path, PLUGINS_CONFIG if relative == LEGACY_PLUGINS_CONFIG else relative)
+        for path, relative in files
+    ]
+
+
+def _has_legacy_flows(directory: Path) -> bool:
+    """Whether ``directory`` holds a saved flow source, not only package markers."""
+    if not directory.is_dir():
+        return False
+    return any(path.name != "__init__.py" for path in directory.rglob("*.py"))
+
+
+def _read_only_bind(source: Path, target: str) -> dict[str, object]:
+    """A long-form read-only bind mount that keeps the host path literal.
+
+    Compose interpolates ``$`` in the file, so a literal one is written as ``$$``. Compose
+    hands a plain bind to Docker as ``source:target:ro``, which a ``:`` in the path breaks;
+    ``create_host_path: false`` makes it use the mount API instead. That option fails
+    when the path is missing, so a missing path keeps the default and is created.
+    """
+    mount: dict[str, object] = {
+        "type": "bind",
+        "source": str(source).replace("$", "$$"),
+        "target": target,
+        "read_only": True,
+    }
+    if source.is_dir():
+        mount["bind"] = {"create_host_path": False}
+    return mount
+
+
+def _compose_override(
+    source: Path,
+    backend: Backend | str,
+    env: Mapping[str, str],
+    runtime: RuntimeContext,
+    warnings: list[str],
+) -> str | None:
+    """Return compose.override.yaml for host mounts the image template leaves out, or None."""
+    services: dict[str, dict[str, list[dict[str, object]]]] = {}
+    configured = bool(env.get(QUELWARE_CLIENT_PATH))
+    if backend == Backend.QUBEX or configured:
+        # The checkout's compose.yaml defaulted to ${HOME}/.config/quelware-client.
+        home = runtime.environ.get("HOME") or "~"
+        default = f"{home}/{QUELWARE_CLIENT_DEFAULT}"
+        value = _compose_value(QUELWARE_CLIENT_PATH, env, runtime.environ) or default
+        quelware = _absolute(source, value)
+        if configured or quelware.is_dir():
+            services["user-flow-worker"] = {
+                "volumes": [_read_only_bind(quelware, QUELWARE_CLIENT_TARGET)]
+            }
+    legacy_flows = source / LEGACY_USER_FLOWS_DIR
+    if _has_legacy_flows(legacy_flows):
+        services["api"] = {"volumes": [_read_only_bind(legacy_flows, LEGACY_USER_FLOWS_TARGET)]}
+        warnings.append(
+            f"compose.override.yaml mounts {legacy_flows} read-only into api, which imports "
+            "the saved flows into MongoDB on the first `qdash up`; remove that mount afterward"
+        )
+    if not services:
+        return None
+    return COMPOSE_OVERRIDE_HEADER + yaml.safe_dump({"services": services}, sort_keys=False)
 
 
 def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
@@ -244,11 +419,14 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
     for key, value in env.items():
         if not value or key in DECIDED_KEYS or key in SOURCE_TREE_KEYS:
             continue
+        if key == QUELWARE_CLIENT_PATH:
+            continue
         values[key] = value
         # A resolved value is literal; only one holding $ needs other quotes than before.
         quotes[key] = literal_quote(value) or source_quotes.get(key)
     for key, default in SOURCE_DATABASE_DEFAULTS:
         values.setdefault(key, default)
+    _translate_slack(env, values, quotes, source_quotes, warnings)
     if not env.get(EnvKey.QDASH_ADMIN_PASSWORD, ""):
         warnings.append(
             "the --from .env sets no QDASH_ADMIN_PASSWORD; the existing administrator keeps "
@@ -265,12 +443,14 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
         quotes[key] = literal_quote(str(path))
         linked[key] = path
 
-    files = _config_files(runtime, source, warnings)
+    files = _rename_legacy_plugins_config(
+        _config_files(runtime, source, warnings), source / CONFIG_DIR, warnings
+    )
     override = host_path(EnvKey.QDASH_CONFIG_OVERRIDE_PATH, SOURCE_OVERRIDE_PATH)
     if override.is_relative_to(source):
         # Copied: the new installation must not depend on files inside the checkout.
         changed = {relative for _, relative in files}
-        extra = _override_files(override)
+        extra = _rename_legacy_plugins_config(_override_files(override), override, warnings)
         for _, relative in extra:
             if relative in changed:
                 warnings.append(
@@ -288,14 +468,16 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
                 f"the new config/ take effect only after you merge them into {override}"
             )
 
-    plugins_files = (source / CONFIG_DIR / PLUGINS_CONFIG, override / PLUGINS_CONFIG)
+    # Later files win; a directory's backend.yaml applies only without its plugins.yaml.
+    plugins_files = tuple(
+        directory / PLUGINS_CONFIG
+        if (directory / PLUGINS_CONFIG).exists()
+        else directory / LEGACY_PLUGINS_CONFIG
+        for directory in (source / CONFIG_DIR, override)
+    )
     backend = _backend(options, env, plugins_files, warnings)
-    profiles, raw_profiles = _profiles(options, env)
-    if Profile.AGENT not in profiles and any(env.get(key) for key in AI_SETTINGS):
-        warnings.append(
-            "the checkout's compose.yaml runs the Agent without a profile; pass "
-            "--profile agent to keep it, as the prebuilt-image stack needs that profile"
-        )
+    profiles, raw_profiles = _profiles(options, env, warnings)
+    compose_override = _compose_override(source, backend, env, runtime, warnings)
     client_url = options.client_url or env.get(EnvKey.CLIENT_URL) or None
     return Migration(
         source=source,
@@ -310,4 +492,5 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
         linked_paths=linked,
         config_files=tuple(files),
         warnings=tuple(warnings),
+        compose_override=compose_override,
     )

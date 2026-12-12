@@ -17,8 +17,9 @@ If your deployment still runs an older MongoDB series, upgrade separately to Mon
 later with FCV `9.0` before QDash v1.12.0 pins MongoDB 9.0 in `compose.yaml`.
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
 Updating to the release that renames the Agent workspace service from `agent-exec` to
-`agent-sandbox` starts it with new, empty volumes. Run `docker compose up -d --remove-orphans`
-once to stop the old container, then remove the old `agent-exec-workspace` and
+`agent-sandbox` starts it with new, empty volumes. `task deploy`, `task deploy-local`,
+`qdash up`, and `qdash upgrade` pass `--remove-orphans`, which stops the old container; if you
+run `docker compose up` yourself, add `--remove-orphans`. Then remove the old `agent-exec-workspace` and
 `agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
 
 ## Update a CLI Installation
@@ -60,7 +61,8 @@ Both commands run `task knowledge-pull`, which resets local knowledge to `origin
 delete and reclone the checkout on failure. Before deploying, merge knowledge changes upstream
 or copy them outside `config/task-knowledge`.
 
-Without Go Task, use `docker compose up -d --build`,
+Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
+removed or renamed. Without Go Task, use `docker compose up -d --build --remove-orphans`,
 retaining your deployment's Compose files and profiles; this does not update knowledge or
 add the tunnel profile.
 
