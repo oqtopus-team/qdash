@@ -1,11 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FIGURE_RETRY_DELAYS_MS, TaskFigure } from "../TaskFigure";
 
-vi.mock("@/client/task/task", () => ({
-  useGetTaskResult: () => ({ data: undefined, isLoading: false, error: null }),
-}));
 vi.mock("../FigureLightbox", () => ({ FigureLightbox: () => null }));
 
 afterEach(cleanup);
@@ -17,6 +14,13 @@ describe("TaskFigure sizing", () => {
     expect(img.className).toBe("h-full w-auto");
     expect(img.parentElement?.className).toContain("shrink-0");
     expect(img.parentElement?.className).toContain("inline-flex");
+  });
+
+  it("defers loading and decoding of off-screen figures", () => {
+    render(<TaskFigure path="/fig/a.png" qid="5" hideExpandButton />);
+    const img = screen.getByRole("img");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("decoding")).toBe("async");
   });
 
   it("scales down to fit its box in both directions when fit is set", () => {
@@ -92,5 +96,17 @@ describe("TaskFigure loading", () => {
     rerender(<TaskFigure path="/fig/b.png" qid="6" hideExpandButton />);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("img").getAttribute("src")).toBe(url("/fig/b.png"));
+  });
+});
+
+describe("TaskFigure paths", () => {
+  it("reports a task without figures", () => {
+    render(<TaskFigure path={null} qid="5" />);
+    expect(screen.getByText("No figure available for this task")).toBeInTheDocument();
+  });
+
+  it("puts several figures in a strip", () => {
+    render(<TaskFigure path={["/fig/a.png", "/fig/b.png"]} qid="5" hideExpandButton />);
+    expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 });

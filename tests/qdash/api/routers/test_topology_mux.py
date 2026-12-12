@@ -73,6 +73,7 @@ def test_topology_api_returns_canonical_muxes(test_client, test_project, auth_he
     response = test_client.get("/topology/square-lattice-mux-64", headers=auth_headers)
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, max-age=300"
     data = response.json()["data"]
     assert "mux" not in data
     assert data["muxes_source"] == "muxes"
@@ -88,6 +89,7 @@ def test_topology_list_contains_only_the_public_templates(
     response = test_client.get("/topology/list", headers=auth_headers)
 
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, max-age=300"
     assert [t["id"] for t in response.json()["topologies"]] == [
         "heavy-hex-27",
         "linear-16",
@@ -220,3 +222,27 @@ def test_chip_mux_list_omits_standalone_qubits(test_client, test_project, auth_h
     assert listed.status_code == 200
     assert listed.json()["muxes"] == {}
     assert single.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/metrics/config", "/config/all"])
+def test_static_config_responses_are_cacheable_by_the_browser(
+    test_client, test_project, auth_headers, path: str
+) -> None:
+    response = test_client.get(path, headers=auth_headers)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, max-age=300"
+
+
+def test_a_missing_topology_is_not_cached(test_client, test_project, auth_headers) -> None:
+    response = test_client.get("/topology/no-such-topology", headers=auth_headers)
+
+    assert response.status_code == 404
+    assert "cache-control" not in response.headers
+
+
+def test_topology_detail_publishes_every_definition_field() -> None:
+    from qdash.api.schemas.topology import TopologyDetail
+    from qdash.common.config.topology import TopologyDefinition
+
+    assert set(TopologyDefinition.model_fields) <= set(TopologyDetail.model_fields)

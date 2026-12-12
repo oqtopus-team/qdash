@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from qdash.api.lib.task_catalog import build_task_catalog
+from qdash.api.lib.task_catalog import build_task_catalog, load_builtin_task_catalog
 from qdash.datamodel.task import TaskDocumentation
 from qdash.workflow.calibtasks.base import BaseTask
 
@@ -75,17 +75,16 @@ def test_static_parameters_match_the_runtime_declaration() -> None:
 
 # Task names used by templates, step defaults, and the pi-qdash calibration skills must carry
 # documentation in the packaged catalog that the API serves.
-CATALOG_PATH = ROOT / "src/qdash/workflow/calibtasks/task_catalog.json"
 TEMPLATE_DIR = ROOT / "src/qdash/workflow/templates"
 SKILL_DIR = ROOT / "packages/pi-qdash/skills"
 
 
 def _packaged_catalog() -> dict[str, dict[str, Any]]:
     """Packaged catalog entries keyed by task name; fake entries fill qubex gaps."""
-    backends = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))["backends"]
+    backends = load_builtin_task_catalog()["backends"]
     entries: dict[str, dict[str, Any]] = {}
     for backend in ("fake", "qubex"):
-        entries.update({task["name"]: task for task in backends[backend]})
+        entries.update({str(task["name"]): task for task in backends[backend]})
     return entries
 
 
@@ -115,13 +114,13 @@ def _used_task_names() -> set[str]:
         BRINGUP_TASKS,
         CHECK_1Q_TASKS,
         CONFIGURE_ALL_CALL,
-        CONFIGURE_CALL,
         FULL_1Q_TASKS,
         FULL_2Q_TASKS,
     )
 
     defaults = [*BRINGUP_TASKS, *CHECK_1Q_TASKS, *FULL_1Q_TASKS, *FULL_2Q_TASKS]
-    names = {call.name for call in defaults} | {CONFIGURE_CALL.name, CONFIGURE_ALL_CALL.name}
+    # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
+    names = {call.name for call in defaults} | {"Configure", CONFIGURE_ALL_CALL.name}
     for path in TEMPLATE_DIR.glob("*.py"):
         names |= _template_task_names(path.read_text(encoding="utf-8"))
     words: set[str] = set()

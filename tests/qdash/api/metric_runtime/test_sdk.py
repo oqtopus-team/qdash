@@ -36,13 +36,13 @@ def broker() -> FakeBroker:
         latest={
             "qubit": {
                 "qubit_frequency": {"0": 7.0, "1": 7.5},
-                "qubit_anharmonicity": {"0": -0.3},
+                "qubit_anharmonicity": {"0": -300.0},
                 "t1": {"0": 50.0},
                 "average_readout_fidelity": {"0": 0.97},
             },
             "coupling": {
                 "zx90_gate_fidelity": {"0-1": 0.99},
-                "qubit_qubit_coupling_strength": {"1-0": 0.008},
+                "qubit_qubit_coupling_strength": {"1-0": 8.0},
             },
         },
     )
@@ -68,13 +68,13 @@ def test_qid_and_coupling_normalization():
     assert qid("Q05") == "5"
     assert qid(5) == "5"
     assert qid("005") == "5"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid qubit ID"):
         qid("Qx")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid qubit ID"):
         qid(True)
     assert coupling_id("Q00-Q01") == "0-1"
     assert coupling_id(QubitPair("3", "2", 1)) == "3-2"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid coupling ID"):
         coupling_id("0-1-2")
 
 
@@ -82,22 +82,22 @@ def test_parameter_validation():
     integer = Parameter(default=3, min=1)
     assert integer.kind == "integer"
     assert integer.validate(4.0) == 4
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid integer parameter value"):
         integer.validate(0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid integer parameter value"):
         integer.validate(2.5)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid integer parameter value"):
         integer.validate(True)
     assert Parameter(default=True).kind == "boolean"
     choice = Parameter(default="a", choices=["a", "b"])
     assert choice.kind == "choice"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid choice parameter value"):
         choice.validate("c")
     with pytest.raises(ValueError, match="minimum exceeds maximum"):
         Parameter(default=1.0, min=2, max=1)
     with pytest.raises(ValueError, match="step"):
         Parameter(default=1.0, step=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid number parameter value"):
         Parameter(default=float("nan"))
     with pytest.raises(ValueError, match="Choices"):
         Parameter(default="a", choices=[])
@@ -132,7 +132,7 @@ def test_legend_validation_and_serialization():
         Legend.continuous([(90, "#dc2626")])
     with pytest.raises(ValueError, match="Colors"):
         Legend.categorical([("red", "bad")])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid legend"):
         Legend.categorical([])
 
 
@@ -259,4 +259,10 @@ def test_topology_queries():
     assert topology.offset("24", col=1) == "25"
     assert topology.offset("24", row=-1) is None
     with pytest.raises(ValueError, match="duplicate"):
-        sdk.Topology({"qubits": {"0": {"row": 0, "col": 0}, "1": {"row": 0, "col": 0}}})
+        sdk.Topology(
+            {
+                "qubits": {"0": {"row": 0, "col": 0}, "1": {"row": 0, "col": 0}},
+                "couplings": [],
+                "muxes": {},
+            }
+        )

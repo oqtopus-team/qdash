@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -19,6 +19,9 @@ from qdash.api.metric_runtime import executor, sdk, worker
 from qdash.api.metric_runtime.executor import RuntimeSettings
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
+
+if TYPE_CHECKING:
+    from qdash.api.metric_runtime.types import ScalarCellDict, SerializedCellDict
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.
@@ -38,16 +41,17 @@ def fixture_broker() -> FakeBroker:
         topology=grid_topology(
             list(range(24, 29)), COUPLINGS, muxes={"6": [24, 25, 26, 27], "7": [28]}
         ),
+        # Raw API units from metrics.yaml: anharmonicity and coupling strength are in MHz.
         latest={
             "qubit": {
                 "qubit_frequency": {"24": 7.0, "25": 7.5, "26": 7.7, "27": 7.2, "28": 8.0},
-                "qubit_anharmonicity": dict.fromkeys(qubits, -0.3),
+                "qubit_anharmonicity": dict.fromkeys(qubits, -300.0),
                 "resonator_frequency": dict.fromkeys(qubits, 8.3),
                 "t1": dict.fromkeys(qubits, 50.0),
                 "t2_echo": dict.fromkeys(qubits, 40.0),
             },
             "coupling": {
-                "qubit_qubit_coupling_strength": {f"{c}-{t}": 0.008 for c, t in COUPLINGS},
+                "qubit_qubit_coupling_strength": {f"{c}-{t}": 8.0 for c, t in COUPLINGS},
             },
         },
     )
@@ -66,7 +70,7 @@ def evaluate(definitions):
         target: str | sdk.QubitPair,
         broker: FakeBroker | None = None,
         params: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> ScalarCellDict:
         definition = definitions[kind]
         effective = sdk.resolve_parameters(definition.parameters, params)
         ctx = sdk.AnalysisContext(broker or fixture_broker(), "chip-1", START, END, effective)
@@ -208,7 +212,7 @@ def test_notes_deduplicated_and_preserved_when_unevaluated(evaluate):
     broker.latest["coupling"] = {}
     cell = evaluate("Type2B", Pair("24", "25", 1), broker)
     assert sum(n.startswith("Default coupling") for n in estimates(cell)) == 1
-    broker.latest["qubit"]["qubit_anharmonicity"]["24"] = 0.5
+    broker.latest["qubit"]["qubit_anharmonicity"]["24"] = 500.0
     cell = evaluate("Type2A", Pair("24", "25", 1), broker)
     assert cell["value"] is None
     assert any(n.startswith("Default coupling") for n in estimates(cell))
@@ -218,7 +222,7 @@ def test_notes_deduplicated_and_preserved_when_unevaluated(evaluate):
 def test_overflowing_drive_is_unevaluated(evaluate):
     broker = fixture_broker()
     # A vanishing measured coupling makes the estimated CR drive overflow when squared.
-    broker.latest["coupling"]["qubit_qubit_coupling_strength"]["24-25"] = 1e-197
+    broker.latest["coupling"]["qubit_qubit_coupling_strength"]["24-25"] = 1e-194
     cell = evaluate("Type2A", Pair("24", "25", 1), broker)
     assert cell["value"] is None
     assert cell["color"] == GRAY
@@ -267,7 +271,7 @@ def test_resolve_params_validates_names_and_ranges(definitions):
 def test_whole_chip_through_the_real_worker(evaluate):
     settings = RuntimeSettings(mode="local", timeout_seconds=60)
 
-    def run(kind: str) -> dict[str, dict[str, Any]]:
+    def run(kind: str) -> dict[str, SerializedCellDict]:
         outcome = executor.evaluate(
             source=TEMPLATES["collision"].source,
             metric_id=kind,
@@ -278,7 +282,9 @@ def test_whole_chip_through_the_real_worker(evaluate):
             broker=fixture_broker(),
             settings=settings,
         )
-        assert outcome.result["legend"]["kind"] == "categorical"
+        legend = outcome.result["legend"]
+        assert legend is not None
+        assert legend["kind"] == "categorical"
         return {cell["key"]: cell for cell in outcome.result["cells"]}
 
     qubits = run("Type0A")

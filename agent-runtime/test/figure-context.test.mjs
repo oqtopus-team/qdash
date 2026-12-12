@@ -11,7 +11,7 @@ import {
   requestedImageCount,
   withImages,
   latestFigures,
-} from "../src/figure-context.ts";
+} from "../src/context/figure-context.ts";
 
 test("the tool's max_images decides how many newest figures are supplied", () => {
   assert.equal(requestedImageCount({ context: "x" }), 1);
@@ -29,7 +29,9 @@ const text = (t) => ({ type: "text", text: t });
 test("only tools declaring an `images` parameter are filled", () => {
   assert.equal(acceptsImages(Type.Object({ context: Type.String() })), false);
   assert.equal(
-    acceptsImages(Type.Object({ context: Type.String(), images: Type.Optional(Type.Array(Type.Any())) })),
+    acceptsImages(
+      Type.Object({ context: Type.String(), images: Type.Optional(Type.Array(Type.Any())) }),
+    ),
     true,
   );
 });
@@ -63,7 +65,8 @@ test("malformed image blocks and non-array content are ignored", () => {
 });
 
 // A real PNG header in base64 is longer than any placeholder a model invents.
-const REAL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const REAL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 test("transcript figures replace whatever the model passed; its own bytes survive only without them", () => {
   const given = { context: "Rabi", images: [{ data: REAL, mimeType: "image/png" }] };
@@ -85,12 +88,22 @@ test("transcript figures replace whatever the model passed; its own bytes surviv
 });
 
 test("placeholders the model invents for `images` are replaced or dropped", () => {
-  for (const data of ["<image 1>", "see attached figure", "expected.png", "data:image/png;base64,"]) {
+  for (const data of [
+    "<image 1>",
+    "see attached figure",
+    "expected.png",
+    "data:image/png;base64,",
+  ]) {
     assert.equal(hasImages({ images: [{ data, mimeType: "image/png" }] }), false, data);
   }
   // One real image next to a placeholder is still not trusted as a whole.
   assert.equal(
-    hasImages({ images: [{ data: REAL, mimeType: "image/png" }, { data: "<image 2>", mimeType: "image/png" }] }),
+    hasImages({
+      images: [
+        { data: REAL, mimeType: "image/png" },
+        { data: "<image 2>", mimeType: "image/png" },
+      ],
+    }),
     false,
   );
   const placeholders = { context: "Rabi", images: [{ data: "<image 1>", mimeType: "image/png" }] };
@@ -118,9 +131,14 @@ test("the newest figures remember the task result a tool fetched them for", () =
     images: [{ type: "image", data: "png-bytes", mimeType: "image/png" }],
     taskId: "task-7",
   });
-  assert.deepEqual(latestFigures([{ model: [{ role: "user", content: [{ type: "image", data: "x", mimeType: "image/png" }] }] }]), {
-    images: [{ type: "image", data: "x", mimeType: "image/png" }],
-  });
+  assert.deepEqual(
+    latestFigures([
+      { model: [{ role: "user", content: [{ type: "image", data: "x", mimeType: "image/png" }] }] },
+    ]),
+    {
+      images: [{ type: "image", data: "x", mimeType: "image/png" }],
+    },
+  );
   assert.deepEqual(latestFigures([]), { images: [] });
 });
 
@@ -128,10 +146,20 @@ test("with a task name, a newer figure of another task is not supplied", () => {
   const rabi = { type: "image", data: "rabi", mimeType: "image/png" };
   const t1 = { type: "image", data: "t1", mimeType: "image/png" };
   const entries = [
-    { model: [{ role: "toolResult", content: [t1], details: { taskId: "b", taskName: "CheckT1" } }] },
-    { model: [{ role: "toolResult", content: [rabi], details: { taskId: "a", taskName: "CheckRabi" } }] },
+    {
+      model: [{ role: "toolResult", content: [t1], details: { taskId: "b", taskName: "CheckT1" } }],
+    },
+    {
+      model: [
+        { role: "toolResult", content: [rabi], details: { taskId: "a", taskName: "CheckRabi" } },
+      ],
+    },
   ];
-  assert.deepEqual(latestFigures(entries, 1, "CheckRabi"), { images: [rabi], taskId: "a", taskName: "CheckRabi" });
+  assert.deepEqual(latestFigures(entries, 1, "CheckRabi"), {
+    images: [rabi],
+    taskId: "a",
+    taskName: "CheckRabi",
+  });
   assert.deepEqual(latestFigures(entries, 1, "CheckRamsey"), { images: [] });
   assert.deepEqual(latestFigures(entries, 1).images, [t1]);
 });

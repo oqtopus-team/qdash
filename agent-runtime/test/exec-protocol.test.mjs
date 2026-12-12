@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ownerUid, parseHello, UID_BASE, UID_SPAN, workspaceName } from "../exec/protocol.ts";
-import { execConfigFromEnv, workspacePath } from "../src/exec-env.ts";
+import { execConfigFromEnv, workspacePath } from "../src/workspace/exec-env.ts";
 
 test("a hello is accepted only in the exact shape the relay sends", () => {
   const token = "0123456789abcdef0123456789abcdef";
@@ -28,7 +28,10 @@ test("workspace names are filename-safe, stable, and distinct for distinct ids",
   assert.match(workspaceName("../etc/passwd"), /^_+etc_passwd-[0-9a-f]{12}$/);
   assert.match(workspaceName("x".repeat(100)), /^x{32}-[0-9a-f]{12}$/);
   assert.match(workspaceName("日本語"), /^_-[0-9a-f]{12}$/);
-  assert.equal(workspacePath("/workspace", "alice", "s1"), `/workspace/${workspaceName("alice")}/${workspaceName("s1")}`);
+  assert.equal(
+    workspacePath("/workspace", "alice", "s1"),
+    `/workspace/${workspaceName("alice")}/${workspaceName("s1")}`,
+  );
 });
 
 test("owner uids are stable and stay inside the reserved range", () => {

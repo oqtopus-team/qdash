@@ -41,7 +41,7 @@ success, and is recorded as QDash's own (``close_origin`` ``automatic``, ``close
 ``SYSTEM_CLOSE_ACTOR``), with a note counting how the runs and agent sessions ended. Sessions a
 person created (``origin`` ``manual``) are never closed here.
 
-``RunDocument.flow_end_state`` is the state the latest such read found, for display: it is set
+``RunRecord.flow_end_state`` is the state the latest such read found, for display: it is set
 when Prefect reports a terminal state and cleared when Prefect reports the flow run running
 again. Sessions that already closed are never read again.
 
@@ -58,6 +58,10 @@ The same sweep then reconciles the execution lock of every locked project
 (``ExecutionService.reconcile_project_locks``) and every unsettled agent backend apply
 (``reconcile_unsettled_applies``), so a lock claim or chip apply lease whose run died without
 releasing it is freed even when no one reads it or launches on it.
+
+The sweeper loop (``run_lifecycle_sweeper``) also starts post-run Agent triages
+(``run_triage_service``): for every run whose triage is pending, in any session, once Prefect
+reports its flow run ended.
 """
 
 from __future__ import annotations
@@ -67,33 +71,37 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
-from bunnet import SortDirection
 from fastapi import HTTPException
 
 from qdash.api.services.agent_execution_links import effective_session_status
 from qdash.api.services.agent_session_gate import in_flight_operations, load_agent_session
 from qdash.api.services.calibration_session_service import CalibrationSessionService
+from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.api.services.run_ledger import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_session import (
     CalibrationAdmission,
     CalibrationChildKind,
-    CalibrationSessionCloseOrigin,
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.repository import calibration_session_children as children
+from qdash.repository.calibration_session import (
+    AutomaticClose,
+    MongoCalibrationSessionRepository,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
+
+    from qdash.repository.calibration_session import CalibrationSessionRecord
+    from qdash.repository.run_dispatch import RunRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -128,20 +136,12 @@ def read_prefect_flow_states(flow_run_ids: Sequence[str]) -> dict[str, str | Non
     IDs that are not Prefect flow run IDs are skipped; a flow run Prefect does not report (it
     was deleted, or never existed) is absent. Raises when Prefect cannot be read.
     """
-    uuids = [UUID(flow_run_id) for flow_run_id in flow_run_ids if _is_uuid(flow_run_id)]
-    if not uuids:
+    ids = [flow_run_id for flow_run_id in flow_run_ids if _is_uuid(flow_run_id)]
+    if not ids:
         return {}
-    from prefect.client.orchestration import get_client
-    from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-
-    with get_client(
-        sync_client=True, httpx_settings={"timeout": PREFECT_READ_TIMEOUT_SECONDS}
-    ) as client:
-        runs = client.read_flow_runs(
-            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=uuids)),
-            limit=len(uuids),
-        )
-    return {str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs}
+    return default_flow_run_controller().read_flow_run_states(
+        ids, timeout=PREFECT_READ_TIMEOUT_SECONDS
+    )
 
 
 def _is_uuid(value: str) -> bool:
@@ -187,10 +187,10 @@ def _counts(counter: Counter[str]) -> str:
 class _Candidate:
     """A session nothing but its flow runs keeps open, read before its children."""
 
-    doc: CalibrationSessionDocument
+    doc: CalibrationSessionRecord
     ended: _Ended
     # Dispatched runs bound to a flow run; Prefect is read for each before the close.
-    flow_runs: list[RunDocument]
+    flow_runs: list[RunRecord]
 
     @property
     def flow_run_ids(self) -> list[str]:
@@ -268,28 +268,12 @@ class CalibrationSessionLifecycle:
                 )
 
     def _sweep_sessions(self, *, limit: int, stop: threading.Event | None) -> list[LifecycleCheck]:
-        docs = cast(
-            "list[CalibrationSessionDocument]",
-            CalibrationSessionDocument.find(
-                {
-                    "status": CalibrationSessionStatus.OPEN.value,
-                    "origin": CalibrationSessionOrigin.AUTOMATIC.value,
-                }
-            )
-            .sort(
-                [
-                    ("lifecycle_checked_at", SortDirection.ASCENDING),
-                    ("created_at", SortDirection.ASCENDING),
-                ]
-            )
-            .limit(limit)
-            .run(),
-        )
+        docs = MongoCalibrationSessionRepository().list_open_automatic(limit)
         return self.reconcile(docs, stop=stop)
 
     def reconcile(
         self,
-        docs: Sequence[CalibrationSessionDocument],
+        docs: Sequence[CalibrationSessionRecord],
         *,
         stop: threading.Event | None = None,
     ) -> list[LifecycleCheck]:
@@ -357,7 +341,7 @@ class CalibrationSessionLifecycle:
     def _lock_reconciler(self) -> Callable[[str], None]:
         if self._reconcile_locks is not None:
             return self._reconcile_locks
-        from qdash.api.services.execution_service import ExecutionService
+        from qdash.api.services.execution import ExecutionService
         from qdash.repository.execution_history import MongoExecutionHistoryRepository
         from qdash.repository.execution_lock import MongoExecutionLockRepository
 
@@ -365,16 +349,14 @@ class CalibrationSessionLifecycle:
             MongoExecutionHistoryRepository(), MongoExecutionLockRepository()
         ).reconcile_project_locks
 
-    def _prepare(self, listed: CalibrationSessionDocument) -> LifecycleCheck | _Candidate:
+    def _prepare(self, listed: CalibrationSessionRecord) -> LifecycleCheck | _Candidate:
         """Read one session, then its children, and decide all but its flow runs.
 
         The session is read before its children, so a child reserved after this read changes
         ``child_count`` and makes the close in ``_decide`` match nothing.
         """
         session_id = listed.calibration_session_id
-        doc = CalibrationSessionDocument.find_one(
-            {"project_id": listed.project_id, "calibration_session_id": session_id}
-        ).run()
+        doc = MongoCalibrationSessionRepository().find(listed.project_id, session_id)
         if doc is None or not _automatic_and_open(doc):
             return LifecycleCheck(calibration_session_id=session_id)
         # The recovery every read of a session applies (see the module docstring).
@@ -457,7 +439,7 @@ class CalibrationSessionLifecycle:
         return _close(doc, ended)
 
 
-def _automatic_and_open(doc: CalibrationSessionDocument) -> bool:
+def _automatic_and_open(doc: CalibrationSessionRecord) -> bool:
     return (
         doc.origin == CalibrationSessionOrigin.AUTOMATIC
         and doc.status == CalibrationSessionStatus.OPEN
@@ -493,11 +475,11 @@ def _within_budget(
     return confirm, deferred
 
 
-def _not_checked(doc: CalibrationSessionDocument, reason: str) -> LifecycleCheck:
+def _not_checked(doc: CalibrationSessionRecord, reason: str) -> LifecycleCheck:
     return LifecycleCheck(calibration_session_id=doc.calibration_session_id, waiting_on=[reason])
 
 
-def _failed(doc: CalibrationSessionDocument) -> LifecycleCheck:
+def _failed(doc: CalibrationSessionRecord) -> LifecycleCheck:
     logger.exception("Checking automatic calibration session %s failed", doc.calibration_session_id)
     # Failed checks must yield their place, just like checks that find running work.
     # If MongoDB itself is unavailable, retain the failure without aborting other candidates.
@@ -508,16 +490,13 @@ def _failed(doc: CalibrationSessionDocument) -> LifecycleCheck:
     return _not_checked(doc, "the check failed")
 
 
-def _mark_checked(doc: CalibrationSessionDocument) -> None:
-    CalibrationSessionDocument.get_motor_collection().update_one(
-        {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id},
-        {"$set": {"lifecycle_checked_at": now()}},
+def _mark_checked(doc: CalibrationSessionRecord) -> None:
+    MongoCalibrationSessionRepository().mark_checked(
+        doc.project_id, doc.calibration_session_id, now()
     )
 
 
-def _record_flow_state(
-    run: RunDocument, end: RunFlowEndState | None, observed_at: datetime
-) -> None:
+def _record_flow_state(run: RunRecord, end: RunFlowEndState | None, observed_at: datetime) -> None:
     """Record what Prefect reported now for the run's flow run, for display.
 
     Only for the flow run the record still names. A terminal state replaces whatever was
@@ -527,53 +506,25 @@ def _record_flow_state(
     recorded = run.flow_end_state
     if end == recorded:
         return
-    update = (
-        {"flow_end_state": None, "flow_end_observed_at": None}
-        if end is None
-        else {"flow_end_state": end.value, "flow_end_observed_at": observed_at}
-    )
-    RunDocument.get_motor_collection().update_one(
-        {
-            "project_id": run.project_id,
-            "run_id": run.run_id,
-            "flow_run_id": run.flow_run_id,
-            "status": RunDispatchStatus.DISPATCHED.value,
-        },
-        {"$set": update},
-    )
+    children.record_flow_end(run, None if end is None else end.value, observed_at)
 
 
-def _close(doc: CalibrationSessionDocument, ended: _Ended) -> LifecycleCheck:
+def _close(doc: CalibrationSessionRecord, ended: _Ended) -> LifecycleCheck:
     """The conditional close, on the session as it was read before its children."""
     session_id = doc.calibration_session_id
-    timestamp = now()
-    collection = CalibrationSessionDocument.get_motor_collection()
-    scope = {"project_id": doc.project_id, "calibration_session_id": session_id}
-    result = collection.update_one(
-        {
-            **scope,
-            "status": CalibrationSessionStatus.OPEN.value,
-            "origin": CalibrationSessionOrigin.AUTOMATIC.value,
+    closed = MongoCalibrationSessionRepository().close_automatic(
+        doc.project_id,
+        session_id,
+        AutomaticClose(
+            closed_at=now(),
+            closed_by=SYSTEM_CLOSE_ACTOR,
+            closing_note=ended.note(),
             # No child was reserved, and none started or finished being started, since the
             # children were read.
-            "child_count": doc.child_count,
-            "pending_children": {"$size": 0},
-        },
-        {
-            "$set": {
-                "status": CalibrationSessionStatus.CLOSED.value,
-                "closed_at": timestamp,
-                "closed_by": SYSTEM_CLOSE_ACTOR,
-                "close_origin": CalibrationSessionCloseOrigin.AUTOMATIC.value,
-                "closing_note": ended.note(),
-                "closed_with_unknown_runs": [],
-                "closed_with_unknown_starts": [],
-                "lifecycle_checked_at": timestamp,
-                "updated_at": timestamp,
-            }
-        },
+            child_count=doc.child_count,
+        ),
     )
-    if result.modified_count == 1:
+    if closed:
         logger.info("Closed automatic calibration session %s: its work ended", session_id)
         return LifecycleCheck(calibration_session_id=session_id, closed=True)
     # A child was reserved, or the session closed, meanwhile; the next check decides.
@@ -584,26 +535,19 @@ def _close(doc: CalibrationSessionDocument, ended: _Ended) -> LifecycleCheck:
     )
 
 
-def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[RunDocument]]:
+def _children(doc: CalibrationSessionRecord) -> tuple[list[str], _Ended, list[RunRecord]]:
     """What keeps the session open other than its flow runs, and the runs to read Prefect for.
 
     Read from every child, never a page of them.
     """
     waiting: list[str] = []
     ended = _Ended()
-    flow_runs: list[RunDocument] = []
+    flow_runs: list[RunRecord] = []
     for reservation in doc.pending_children:
         kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
-    scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-    runs = cast(
-        "list[RunDocument]",
-        RunDocument.find(scope).sort([("requested_at", SortDirection.ASCENDING)]).run(),
-    )
-    agents = cast(
-        "list[AgentSessionDocument]",
-        AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)]).run(),
-    )
+    runs = children.list_session_runs(doc.project_id, doc.calibration_session_id)
+    agents = children.list_session_agents(doc.project_id, doc.calibration_session_id)
     if not runs and not agents and not waiting:
         waiting.append("nothing has been recorded in it yet")
     for run in runs:
@@ -623,7 +567,7 @@ def _children(doc: CalibrationSessionDocument) -> tuple[list[str], _Ended, list[
     return waiting, ended, flow_runs
 
 
-def _run_waiting(run: RunDocument) -> str | None:
+def _run_waiting(run: RunRecord) -> str | None:
     """Why one run keeps its session open whatever Prefect reports, if it does.
 
     None for a run that will never start and for a dispatched run bound to a flow run, whose
@@ -670,10 +614,17 @@ def _agent_waiting(project_id: str, session_id: str) -> tuple[str | None, str | 
     return None, status_now.value
 
 
+class TriageSweep(Protocol):
+    """Starts the post-run triages whose runs ended (``RunTriageService.sweep``)."""
+
+    async def sweep(self, *, stop: threading.Event | None = None) -> int: ...
+
+
 def run_lifecycle_sweeper(
     lifecycle: CalibrationSessionLifecycle | None = None,
     *,
     interval_seconds: float = SWEEP_INTERVAL_SECONDS,
+    triage: TriageSweep | None = None,
 ) -> asyncio.Task[None]:
     """Start the loop that closes automatic sessions whose work ended and releases stale locks.
 
@@ -682,9 +633,24 @@ def run_lifecycle_sweeper(
     Cancelling the task asks a sweep in progress to stop between sessions and Prefect
     requests, and waits up to ``SHUTDOWN_WAIT_SECONDS`` for it, so await the cancelled task
     before closing the database.
+
+    After each sweep the loop starts the post-run triage of every run whose flow run ended
+    (``triage``, by default ``RunTriageService``). Each triage claims its run atomically and
+    runs in its own task, so the loop never waits for an Agent turn.
     """
     checker = lifecycle or CalibrationSessionLifecycle()
     stop = threading.Event()
+
+    # One service for the loop's lifetime, so its sweeps rotate through the pending runs.
+    triage_service: list[TriageSweep] = [triage] if triage is not None else []
+
+    def triage_sweep() -> TriageSweep:
+        if not triage_service:
+            # Imported here: the triage service builds on this module.
+            from qdash.api.services.run_triage_service import RunTriageService
+
+            triage_service.append(RunTriageService())
+        return triage_service[0]
 
     async def sweep() -> None:
         while True:
@@ -700,11 +666,15 @@ def run_lifecycle_sweeper(
                 raise
             except Exception:
                 logger.exception("Automatic calibration session sweep failed")
+            try:
+                await triage_sweep().sweep(stop=stop)
+            except Exception:
+                logger.exception("Starting post-run triages failed")
 
     return asyncio.get_running_loop().create_task(sweep())
 
 
-def check_automatic_session(doc: CalibrationSessionDocument) -> None:
+def check_automatic_session(doc: CalibrationSessionRecord) -> None:
     """Check one session as a read of it does; a failure leaves it as it was."""
     if not _automatic_and_open(doc):
         return
@@ -720,6 +690,7 @@ __all__ = [
     "SYSTEM_CLOSE_ACTOR",
     "CalibrationSessionLifecycle",
     "LifecycleCheck",
+    "TriageSweep",
     "check_automatic_session",
     "read_prefect_flow_states",
     "run_lifecycle_sweeper",

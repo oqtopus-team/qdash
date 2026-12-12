@@ -2,9 +2,9 @@
 
 # QDash
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![slack](https://img.shields.io/badge/slack-OQTOPUS-pink.svg?logo=slack&style=plastic)](https://join.slack.com/t/oqtopus/shared_invite/zt-3bpjb7yc3-Vg8IYSMY1m5wV3DR~TMSnw)
-[![Documentation](https://img.shields.io/badge/docs-online-blue)](https://oqtopus-team.github.io/qdash/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat)](https://opensource.org/licenses/Apache-2.0)
+[![Slack](https://img.shields.io/badge/Slack-OQTOPUS-pink.svg?logo=slack&style=flat)](https://join.slack.com/t/oqtopus/shared_invite/zt-3bpjb7yc3-Vg8IYSMY1m5wV3DR~TMSnw)
+[![Documentation](docs/public/images/qdash-docs-badge.svg)](https://oqtopus-team.github.io/qdash/)
 
 QDash is a web platform for running qubit calibration workflows, reviewing measurement results,
 and tracking calibration parameters and their history.

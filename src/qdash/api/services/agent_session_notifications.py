@@ -16,24 +16,27 @@ error's type and Slack error code only.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from pymongo import ReturnDocument
-
-from qdash.api.services.agent_intervention_service import (
+from qdash.api.services.agent_intervention.notifications import (
     DELIVERY_LEASE,
     MAX_AUTOMATIC_DELIVERY_ATTEMPTS,
-    _delivery_backoff,
-    _short_error,
+    delivery_backoff,
+    short_error,
 )
-from qdash.api.services.agent_intervention_slack import (
+from qdash.api.services.agent_intervention.slack import (
     AgentInterventionSlackNotifier,
     post_session_event,
 )
-from qdash.api.services.agent_session_gate import expire_session_if_due
+from qdash.api.services.agent_session_gate import (
+    action_repo,
+    commit_repo,
+    expire_session_if_due,
+    intervention_repo,
+    session_repo,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
-    AgentActionDecision,
     AgentActionType,
     AgentNotificationDelivery,
     AgentNotificationStatus,
@@ -42,20 +45,16 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
     model_label,
 )
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentCandidateCommitDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
-)
-from qdash.dbmodel.project import ProjectDocument
+from qdash.repository.project import MongoProjectRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.agent_session import NotificationSlot as Slot
+
 logger = logging.getLogger(__name__)
 
-Slot = Literal["start_notification", "end_notification"]
 SLOTS: tuple[Slot, ...] = ("start_notification", "end_notification")
 OPEN_STATUSES = (AgentSessionStatus.ACTIVE.value, AgentSessionStatus.WAITING_FOR_HUMAN.value)
 
@@ -85,10 +84,6 @@ class AgentSessionNotificationService:
         """Whether Slack agent notifications are configured."""
         return self._notifier.is_enabled()
 
-    @staticmethod
-    def _collection() -> Any:
-        return AgentSessionDocument.get_motor_collection()
-
     def deliver(self, session_id: str, slot: Slot) -> None:
         """Make one attempt at a due message. Never raises."""
         try:
@@ -102,54 +97,32 @@ class AgentSessionNotificationService:
     def _deliver(self, session_id: str, slot: Slot) -> None:
         timestamp = now()
         if not self.enabled:
-            self._collection().update_one(
-                {"session_id": session_id, f"{slot}.status": {"$in": ["pending", "failed"]}},
-                {"$set": {f"{slot}.status": AgentNotificationStatus.DISABLED.value}},
-            )
+            session_repo.disable_notification(session_id, slot)
             return
-        leased = self._collection().find_one_and_update(
-            {
-                "session_id": session_id,
-                "$or": [
-                    {
-                        f"{slot}.status": "pending",
-                        "$or": [
-                            {f"{slot}.next_attempt_at": None},
-                            {f"{slot}.next_attempt_at": {"$lte": timestamp}},
-                        ],
-                    },
-                    {f"{slot}.status": "sending", f"{slot}.lease_until": {"$lt": timestamp}},
-                ],
-            },
-            {
-                "$set": {
-                    f"{slot}.status": AgentNotificationStatus.SENDING.value,
-                    f"{slot}.lease_until": timestamp + DELIVERY_LEASE,
-                    f"{slot}.last_attempt_at": timestamp,
-                },
-                "$inc": {f"{slot}.attempts": 1},
-            },
-            return_document=ReturnDocument.AFTER,
+        leased = session_repo.lease_notification(
+            session_id, slot, at=timestamp, lease_until=timestamp + DELIVERY_LEASE
         )
-        if leased is None:
+        if not leased:
             return
-        doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
+        doc = session_repo.find_in_any_project(session_id)
         notification = getattr(doc, slot) if doc is not None else None
         if doc is None or notification is None:
             return
         if notification.message_ts:
             # A crash after Slack answered but before the record was finished.
-            self._finish(session_id, slot, {f"{slot}.status": "sent"})
+            self._finish(session_id, slot, {"status": AgentNotificationStatus.SENT.value})
             return
-        project = ProjectDocument.find_by_id(doc.project_id)
+        project = MongoProjectRepository().find_by_id(doc.project_id)
         project_name = project.name if project is not None else doc.project_id
         start = doc.start_notification
         thread = (
             (start.channel_id, start.message_ts)
             if slot == "end_notification"
             and start is not None
-            and start.channel_id
-            and start.message_ts
+            and start.channel_id is not None
+            and start.channel_id != ""
+            and start.message_ts is not None
+            and start.message_ts != ""
             else None
         )
         try:
@@ -168,11 +141,9 @@ class AgentSessionNotificationService:
                 session_id,
                 slot,
                 {
-                    f"{slot}.status": "failed" if exhausted else "pending",
-                    f"{slot}.last_error": _short_error(exc),
-                    f"{slot}.next_attempt_at": (
-                        None if exhausted else now() + _delivery_backoff(attempts)
-                    ),
+                    "status": "failed" if exhausted else "pending",
+                    "last_error": short_error(exc),
+                    "next_attempt_at": None if exhausted else now() + delivery_backoff(attempts),
                 },
             )
             logger.warning(
@@ -180,31 +151,30 @@ class AgentSessionNotificationService:
                 session_id,
                 slot,
                 attempts,
-                _short_error(exc),
+                short_error(exc),
             )
             return
         self._finish(
             session_id,
             slot,
             {
-                f"{slot}.status": "sent",
-                f"{slot}.channel_id": channel_id,
-                f"{slot}.message_ts": message_ts,
-                f"{slot}.sent_at": now(),
-                f"{slot}.last_error": "",
-                f"{slot}.next_attempt_at": None,
+                "status": AgentNotificationStatus.SENT.value,
+                "channel_id": channel_id,
+                "message_ts": message_ts,
+                "sent_at": now(),
+                "last_error": "",
+                "next_attempt_at": None,
             },
         )
 
-    def _finish(self, session_id: str, slot: Slot, fields: dict[str, Any]) -> None:
-        self._collection().update_one(
-            {"session_id": session_id},
-            {"$set": {**fields, f"{slot}.lease_until": None}},
-        )
+    @staticmethod
+    def _finish(session_id: str, slot: Slot, fields: dict[str, Any]) -> None:
+        """Record an attempt's outcome (fields named as in the slot) and release its lease."""
+        session_repo.finish_notification(session_id, slot, fields)
 
     @staticmethod
     def _facts(
-        doc: AgentSessionDocument, notification: AgentNotificationDelivery
+        doc: AgentSessionRecord, notification: AgentNotificationDelivery
     ) -> list[tuple[str, str]]:
         """What the message states, read from QDash's records only."""
         model = model_label(doc.model) or "not reported"
@@ -217,21 +187,12 @@ class AgentSessionNotificationService:
                 ("Client", doc.skill_name or "not reported"),
                 ("Expires", _iso(doc.expires_at)),
             ]
-        actions = cast(
-            "list[AgentActionDocument]",
-            AgentActionDocument.find(
-                {"session_id": doc.session_id, "decision": AgentActionDecision.AUTHORIZED.value}
-            ).run(),
-        )
+        actions = action_repo.list_authorized_by_session_id(doc.session_id)
         measurements = sum(
             1 for action in actions if action.action_type == AgentActionType.RUN_TASK
         )
-        commits = AgentCandidateCommitDocument.find(
-            {"session_id": doc.session_id, "status": "committed"}
-        ).count()
-        interventions = AgentInterventionDocument.find(
-            {"session_id": doc.session_id, "status": {"$ne": "discarded"}}
-        ).count()
+        commits = commit_repo.count_committed_by_session_id(doc.session_id)
+        interventions = intervention_repo.count_kept_by_session_id(doc.session_id)
         actor = cast("AgentSessionNotification", notification).actor
         ended_by = {
             AgentSessionLifecycleEvent.COMPLETED: f"completed by {actor or doc.created_by}",
@@ -256,44 +217,14 @@ class AgentSessionNotificationService:
         if not self.enabled:
             return 0
         timestamp = now()
-        overdue = cast(
-            "list[AgentSessionDocument]",
-            AgentSessionDocument.find(
-                {
-                    "status": {"$in": list(OPEN_STATUSES)},
-                    "expires_at": {"$lte": timestamp},
-                    "start_notification": {"$ne": None},
-                },
-                limit=limit,
-            ).run(),
-        )
+        overdue = session_repo.list_overdue(statuses=OPEN_STATUSES, at=timestamp, limit=limit)
         for session in overdue:
             expire_session_if_due(session, at=timestamp)
         # Read the due messages after the expiries, which store end messages due now.
         timestamp = now()
         attempted = 0
         for slot in SLOTS:
-            due = cast(
-                "list[AgentSessionDocument]",
-                AgentSessionDocument.find(
-                    {
-                        "$or": [
-                            {
-                                f"{slot}.status": "pending",
-                                "$or": [
-                                    {f"{slot}.next_attempt_at": None},
-                                    {f"{slot}.next_attempt_at": {"$lte": timestamp}},
-                                ],
-                            },
-                            {
-                                f"{slot}.status": "sending",
-                                f"{slot}.lease_until": {"$lt": timestamp},
-                            },
-                        ]
-                    },
-                    limit=limit,
-                ).run(),
-            )
+            due = session_repo.list_due_notifications(slot, at=timestamp, limit=limit)
             for session in due:
                 self.deliver(session.session_id, slot)
                 attempted += 1

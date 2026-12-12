@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,7 +16,6 @@ from ruamel.yaml.comments import CommentedMap
 
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.units import convert_param_value_for_yaml
-from qdash.datamodel.task import ParameterModel
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -54,12 +52,12 @@ def _load_param_file_map() -> dict[str, str]:
     if value is None:
         return {}
     if not isinstance(value, dict):
-        raise ValueError("workflow.params_updater.parameter_file_map must be a mapping")
+        raise ValueError("workflow.params_updater.parameter_file_map must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
 
     result: dict[str, str] = {}
     for parameter_name, file_name in value.items():
         if not isinstance(parameter_name, str) or not isinstance(file_name, str):
-            raise ValueError(
+            raise ValueError(  # noqa: TRY004 - invalid config data; callers expect ValueError
                 "workflow.params_updater.parameter_file_map must map strings to strings"
             )
         result[parameter_name] = _validate_yaml_file_name(file_name)
@@ -72,12 +70,12 @@ def _load_extra_file_map() -> dict[str, list[str]]:
     if value is None:
         return {}
     if not isinstance(value, dict):
-        raise ValueError("workflow.params_updater.extra_file_map must be a mapping")
+        raise ValueError("workflow.params_updater.extra_file_map must be a mapping")  # noqa: TRY004 - invalid config data; callers expect ValueError
 
     result: dict[str, list[str]] = {}
     for parameter_name, file_names in value.items():
         if not isinstance(parameter_name, str) or not isinstance(file_names, list):
-            raise ValueError("workflow.params_updater.extra_file_map must map strings to lists")
+            raise ValueError("workflow.params_updater.extra_file_map must map strings to lists")  # noqa: TRY004 - invalid config data; callers expect ValueError
         if not all(isinstance(file_name, str) for file_name in file_names):
             raise ValueError("workflow.params_updater.extra_file_map values must be string lists")
         result[parameter_name] = [_validate_yaml_file_name(file_name) for file_name in file_names]
@@ -231,9 +229,7 @@ class YamlParamsUpdater:
                 stack.enter_context(self._file_lock(params_dir / (name + ".lock")))
             snapshot = self.snapshot(qid, mapped)
             try:
-                self.update(qid, mapped)
-                if self.verify(qid, mapped) != targets:
-                    raise RuntimeError("Backend verification did not cover all target files")
+                self._update_and_verify(qid, mapped, targets)
                 yield
             except Exception:
                 try:
@@ -241,6 +237,11 @@ class YamlParamsUpdater:
                 except Exception as exc:
                     raise RuntimeError("Manual update failed and YAML rollback failed") from exc
                 raise
+
+    def _update_and_verify(self, qid: str, mapped: dict[str, Any], targets: set[str]) -> None:
+        self.update(qid, mapped)
+        if self.verify(qid, mapped) != targets:
+            raise RuntimeError("Backend verification did not cover all target files")
 
     def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
         """Capture mapped files, using None for files that do not yet exist."""
@@ -374,7 +375,7 @@ class YamlParamsUpdater:
                     tmp_path = Path(tmp_fp.name)
                     tmp_fp.write(content)
                 try:
-                    os.replace(tmp_path, file_path)
+                    tmp_path.replace(file_path)
                 finally:
                     with contextlib.suppress(FileNotFoundError):
                         tmp_path.unlink()
@@ -465,7 +466,7 @@ class YamlParamsUpdater:
                 tmp_path = Path(tmp_fp.name)
                 cleanup.callback(tmp_path.unlink, missing_ok=True)
                 self._yaml.dump(data, tmp_fp)
-            os.replace(tmp_path, file_path)
+            tmp_path.replace(file_path)
 
     def _resolve_file_names(self, output_parameters: dict[str, Any]) -> set[str]:
         file_names: set[str] = set()
@@ -478,12 +479,10 @@ class YamlParamsUpdater:
 
     @staticmethod
     def _extract_value(param: Any) -> float | int | str | None:
-        if isinstance(param, ParameterModel):
-            return YamlParamsUpdater._coerce_value(param.value)
-
         if isinstance(param, dict) and "value" in param:
             return YamlParamsUpdater._coerce_value(param.get("value"))
 
+        # Parameter models expose ``value`` as an attribute; bare values pass through.
         value = getattr(param, "value", param)
         return YamlParamsUpdater._coerce_value(value)
 
@@ -500,12 +499,7 @@ class YamlParamsUpdater:
 
     @staticmethod
     def _param_unit(param: Any) -> str | None:
-        if isinstance(param, ParameterModel):
-            unit: Any = param.unit
-        elif isinstance(param, dict):
-            unit = param.get("unit")
-        else:
-            unit = getattr(param, "unit", None)
+        unit: Any = param.get("unit") if isinstance(param, dict) else getattr(param, "unit", None)
         return unit if isinstance(unit, str) and unit.strip() else None
 
     @staticmethod

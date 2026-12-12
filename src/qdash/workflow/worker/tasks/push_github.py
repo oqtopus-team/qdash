@@ -11,7 +11,6 @@ from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError
 from prefect import get_run_logger, task
 
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
 from qdash.common.utils.commit_message import format_machine_commit_message
 from qdash.common.utils.datetime import now_iso
 
@@ -19,10 +18,23 @@ if TYPE_CHECKING:
     import logging
 
 
+def _default_local_repo_path() -> Path | None:
+    """The default backend's configuration repository checkout, or ``None`` if it syncs none."""
+    from qdash.workflow.backends.registry import backend_class
+
+    layout = backend_class().synced_config_layout()
+    return layout.config_base if layout is not None else None
+
+
 def _sync_local_repo(
-    branch: str, logger: logging.Logger | logging.LoggerAdapter[logging.Logger]
+    branch: str,
+    logger: logging.Logger | logging.LoggerAdapter[logging.Logger],
+    local_repo_path: Path | None = None,
 ) -> None:
-    """Sync the local qubex-config git repository to match the remote after push.
+    """Sync the local configuration git repository to match the remote after push.
+
+    ``local_repo_path`` defaults to the default backend's configuration
+    repository checkout; nothing happens when the backend syncs none.
 
     This resets the local .git state so that ``git status`` shows clean
     after parameters have been pushed to the remote.
@@ -32,7 +44,10 @@ def _sync_local_repo(
     temporary clone.  The reset simply brings the local .git state in line
     with what was just pushed.
     """
-    local_repo_path = QUBEX_CONFIG_BASE
+    if local_repo_path is None:
+        local_repo_path = _default_local_repo_path()
+    if local_repo_path is None:
+        return
     git_dir = local_repo_path / ".git"
     if not git_dir.exists():
         return
@@ -41,11 +56,11 @@ def _sync_local_repo(
         repo = Repo(str(local_repo_path))
         repo.remotes.origin.fetch()
         repo.git.reset("--hard", f"origin/{branch}")
-        logger.info(f"Synced local qubex-config repo to origin/{branch}")
+        logger.info("Synced local config repo to origin/%s", branch)
     except (GitCommandError, InvalidGitRepositoryError) as e:
-        logger.warning(f"Failed to sync local qubex-config repo: {e}")
-    except Exception as e:
-        logger.error(f"Unexpected error during local repo sync: {e}")
+        logger.warning("Failed to sync local config repo: %s", e)
+    except Exception:
+        logger.exception("Unexpected error during local repo sync")
 
 
 NO_CHANGES = "No changes to commit"
@@ -79,7 +94,7 @@ def _commit_and_push(
     """Commit the staged files as the bot, push, and return the short commit SHA.
 
     Returns ``NO_CHANGES`` without committing when the index matches ``HEAD``.
-    The local qubex-config repository is synced only after a successful push.
+    The local configuration repository is synced only after a successful push.
     """
     if not repo.index.diff("HEAD"):
         logger.info(NO_CHANGES)
@@ -97,26 +112,23 @@ def _commit_and_push(
 
 
 # Default source path for calib_note.json (example chip: 64Qv1)
-DEFAULT_CALIB_NOTE_PATH = str(QUBEX_CONFIG_BASE / "64Qv1" / "calibration" / "calib_note.json")
-
-
 @task(task_run_name="Push GitHub")
 def push_github(
-    source_path: str = DEFAULT_CALIB_NOTE_PATH,
-    repo_subpath: str = "64Qv1/calibration/calib_note.json",
+    source_path: str,
+    repo_subpath: str,
     commit_message: str = "Update calib_note.json",
     branch: str = "main",
     sync_local: bool = True,
 ) -> str:
-    """Push local calib_note.json to the GitHub repository.
+    """Push one local file to the GitHub configuration repository.
 
     Args:
     ----
-        source_path: Local path to the updated calib_note.json
+        source_path: Local path to the updated file
         repo_subpath: Relative path inside the repo to replace
         commit_message: Commit message
         branch: Branch to push to
-        sync_local: Whether to sync the local qubex-config repo after a successful push
+        sync_local: Whether to sync the local config repo after a successful push
 
     Returns:
     -------
@@ -143,10 +155,11 @@ def push_github(
         return _commit_and_push(repo, commit_message, branch, sync_local, logger)
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():
@@ -167,7 +180,7 @@ def push_github_batch(
         files: List of (source_path, repo_subpath) tuples
         commit_message: Commit message
         branch: Branch to push to
-        sync_local: Whether to sync the local qubex-config repo after a successful push
+        sync_local: Whether to sync the local config repo after a successful push
 
     Returns:
     -------
@@ -188,7 +201,7 @@ def push_github_batch(
         added_files = []
         for source_path, repo_subpath in files:
             if not Path(source_path).exists():
-                logger.warning(f"Source file not found, skipping: {source_path}")
+                logger.warning("Source file not found, skipping: %s", source_path)
                 continue
 
             target_file_path = Path(temp_dir) / repo_subpath
@@ -204,15 +217,18 @@ def push_github_batch(
         repo.index.add(added_files)
 
         commit_sha = _commit_and_push(repo, commit_message, branch, sync_local, logger)
-        if commit_sha != NO_CHANGES:
-            logger.info(f"Pushed {len(added_files)} files in single commit")
-        return commit_sha
 
     except GitCommandError as e:
-        raise RuntimeError(f"Git push failed: {e.stderr}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git push failed: {e.stderr}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Push failed: {e!s}")
+        raise RuntimeError(f"Push failed: {e!s}") from e
+
+    else:
+        if commit_sha != NO_CHANGES:
+            logger.info("Pushed %s files in single commit", len(added_files))
+        return commit_sha
 
     finally:
         if temp_dir is not None and Path(temp_dir).exists():

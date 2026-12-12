@@ -114,7 +114,7 @@ def extract_tasks_from_source(
     try:
         module = ast.parse(content)
     except PARSE_ERRORS as exc:
-        logger.warning(f"Cannot parse task file {relative_path}: {type(exc).__name__}")
+        logger.warning("Cannot parse task file %s: %s", relative_path, type(exc).__name__)
         return result
 
     constants = collector.collect(module, origin)

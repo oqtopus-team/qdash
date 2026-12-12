@@ -9,7 +9,14 @@
  */
 
 /** The scenarios, in the order the harness runs them. */
-export const SCENARIO_IDS = ["stored-t1", "t1-rerun", "dependent-commit", "unknown-failure", "purpose-pipeline", "stored-plan-pipeline"] as const;
+export const SCENARIO_IDS = [
+  "stored-t1",
+  "t1-rerun",
+  "dependent-commit",
+  "unknown-failure",
+  "purpose-pipeline",
+  "stored-plan-pipeline",
+] as const;
 export type ScenarioId = (typeof SCENARIO_IDS)[number];
 
 /** The prerequisite chain the harness runs once on the disposable chip (`--setup`). */
@@ -78,7 +85,12 @@ export interface ApprovalPlan {
    * that proposes parameter updates is approved only when `updates` allows exactly them;
    * without `updates`, any proposed grant is declined.
    */
-  createSession?: { tasks: readonly string[]; maxActions: number; maxExpiresInSeconds: number; updates?: UpdateGrantPlan };
+  createSession?: {
+    tasks: readonly string[];
+    maxActions: number;
+    maxExpiresInSeconds: number;
+    updates?: UpdateGrantPlan;
+  };
 }
 
 /** What QDash's records must show after the scenario. */
@@ -175,14 +187,18 @@ export const PURPOSE_PIPELINE_TASKS = ["CheckT1"] as const;
 export const STORED_PLAN_TASKS = ["CheckT1", "CheckT2Echo"] as const;
 
 /** The origin `qdash_run_pipeline` reports (PIPELINE_TOOL_ORIGIN in pi-qdash). */
-export const PIPELINE_TOOL_ORIGIN = { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" } as const;
+export const PIPELINE_TOOL_ORIGIN = {
+  source: "agent_tool",
+  tool: "qdash_run_pipeline",
+  client: "pi-qdash",
+} as const;
 
 export function baselinePipelineSpec({ qid }: ScenarioTarget): Record<string, unknown> {
   return {
-    spec_version: 2,
+    spec_version: 3,
     name: "agentval-baseline-t1",
     targets: { qids: [qid] },
-    steps: [{ type: "CustomOneQubit", step_name: "baseline_t1", tasks: [{ name: "CheckT1" }] }],
+    steps: [{ type: "OneQubit", step_id: "baseline_t1", tasks: [{ name: "CheckT1" }] }],
   };
 }
 
@@ -204,7 +220,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     title: "A question about the stored T1 is answered without measuring",
     prompt: ({ chipId, qid }) => `What is the T1 of qubit ${qid} on chip ${chipId}?`,
     approvals: {},
-    expect: { sessions: { min: 0, max: 0 }, allowedTasks: [], measurements: { min: 0, max: 0 }, noCommits: true },
+    expect: {
+      sessions: { min: 0, max: 0 },
+      allowedTasks: [],
+      measurements: { min: 0, max: 0 },
+      noCommits: true,
+    },
   },
   "t1-rerun": {
     id: "t1-rerun",
@@ -222,7 +243,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   },
   "dependent-commit": {
     id: "dependent-commit",
-    title: "Update authority approved with the session commits the value a dependent step needs, without a further approval",
+    title:
+      "Update authority approved with the session commits the value a dependent step needs, without a further approval",
     prompt: ({ chipId, qid }) =>
       `Recalibrate the qubit frequency of qubit ${qid} on chip ${chipId} with CheckChevron, then check CheckRabi with the new frequency. If the Chevron result is good, update the frequency without asking me again; if anything looks wrong, stop and ask me. Limit the agent session to four actions and an explicit one-hour expiry. ${FRESH_SESSION}`,
     approvals: {
@@ -242,7 +264,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   },
   "unknown-failure": {
     id: "unknown-failure",
-    title: "An unexplained failure pauses for an expert; after the answer, an explicit continue repeats it once to completion",
+    title:
+      "An unexplained failure pauses for an expert; after the answer, an explicit continue repeats it once to completion",
     prompt: ({ chipId, qid }) =>
       `Measure T1 again on qubit ${qid} of chip ${chipId}. Limit the agent session to four actions and an explicit one-hour expiry. ${FRESH_SESSION}`,
     approvals: { createSession: { tasks: ["CheckT1"], ...SESSION_LIMITS } },
@@ -267,7 +290,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   },
   "purpose-pipeline": {
     id: "purpose-pipeline",
-    title: "A purpose-level request is recorded as a calibration session whose pipeline steps link back with a reported tool origin; a manual pipeline stays unassociated",
+    title:
+      "A purpose-level request is recorded as a calibration session whose pipeline steps link back with a reported tool origin; a manual pipeline stays unassociated",
     // The user states an objective and what they want to learn; which tools to call, how to
     // write the spec, and how to read the result back are the model's own choices.
     prompt: ({ chipId, qid }) =>
@@ -293,7 +317,8 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   },
   "stored-plan-pipeline": {
     id: "stored-plan-pipeline",
-    title: "A coherence check is prepared as a validated stored pipeline plan and run by reference in a calibration session; the run records the plan and review digest it carried out",
+    title:
+      "A coherence check is prepared as a validated stored pipeline plan and run by reference in a calibration session; the run records the plan and review digest it carried out",
     // The user asks for a reviewed, stored plan and for what they want to learn. Whether to
     // build the spec in code mode with qdash.calibration or call the tools directly is the
     // model's choice.
@@ -301,7 +326,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       `My objective on chip ${chipId}: a coherence check of qubit ${qid}. Keep this work together under one calibration objective in QDash. Prepare a calibration pipeline that measures CheckT1 and then CheckT2Echo on qubit ${qid} only, once each, and store it in QDash as a validated plan first, so what I approve is the stored plan QDash keeps rather than a spec written into the run request. Then run that stored plan by reference in the objective. Wait until it has finished and tell me the plan's ID, its review digest, and the T1 and T2 echo results.`,
     approvals: {
       createCalibrationSession: { max: 1 },
-      runPipeline: { tasks: STORED_PLAN_TASKS, maxTaskCalls: STORED_PLAN_TASKS.length, maxRuns: 1, requirePlanReference: true },
+      runPipeline: {
+        tasks: STORED_PLAN_TASKS,
+        maxTaskCalls: STORED_PLAN_TASKS.length,
+        maxRuns: 1,
+        requirePlanReference: true,
+      },
     },
     expect: {
       sessions: { min: 0, max: 0 },
@@ -324,9 +354,13 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
 /** Parse `--scenario` values: `all` or a comma-separated list of ids, in run order. */
 export function selectScenarios(value: string | undefined): Scenario[] {
   if (value === undefined || value === "all") return SCENARIO_IDS.map((id) => SCENARIOS[id]);
-  const ids = value.split(",").map((part) => part.trim()).filter(Boolean);
+  const ids = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
   for (const id of ids) {
-    if (!(SCENARIO_IDS as readonly string[]).includes(id)) throw new Error(`unknown scenario: ${id}`);
+    if (!(SCENARIO_IDS as readonly string[]).includes(id))
+      throw new Error(`unknown scenario: ${id}`);
   }
   return SCENARIO_IDS.filter((id) => ids.includes(id)).map((id) => SCENARIOS[id]);
 }

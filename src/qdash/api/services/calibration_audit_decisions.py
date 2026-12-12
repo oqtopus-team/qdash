@@ -22,9 +22,9 @@ from qdash.api.services.calibration_audit_evidence import (
     evidence_snapshot,
 )
 from qdash.api.services.calibration_audit_records import CalibrationAuditRecords, load_session
-from qdash.dbmodel.calibration_session import (
+from qdash.repository.calibration_session import (
     CalibrationConclusion,
-    CalibrationDecisionDocument,
+    CalibrationDecisionRecord,
     CalibrationExperimentPlan,
 )
 
@@ -36,13 +36,13 @@ if TYPE_CHECKING:
 # Decisions one calibration session may record, as for an agent session.
 MAX_DECISIONS_PER_SESSION = 2000
 
-_LEDGER: DecisionLedger[CalibrationDecisionDocument] = DecisionLedger(
-    CalibrationDecisionDocument, limit=MAX_DECISIONS_PER_SESSION, noun="calibration session"
+_LEDGER: DecisionLedger[CalibrationDecisionRecord] = DecisionLedger(
+    CalibrationDecisionRecord, limit=MAX_DECISIONS_PER_SESSION, noun="calibration session"
 )
 
 
 def decision_response(
-    doc: CalibrationDecisionDocument,
+    doc: CalibrationDecisionRecord,
     carried_out_by: Iterable[str] = (),
     superseded_by: str | None = None,
 ) -> CalibrationDecisionResponse:

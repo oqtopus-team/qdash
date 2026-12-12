@@ -27,7 +27,7 @@ from qdash.api.lib.sse import sse_event
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterable
 
-    from qdash.api.services.pi_chat_service import EvaluationRecorder
+    from qdash.api.services.pi_chat import EvaluationRecorder
 
 logger = logging.getLogger(__name__)
 

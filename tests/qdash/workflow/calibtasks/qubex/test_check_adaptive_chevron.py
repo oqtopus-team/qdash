@@ -13,7 +13,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron imp
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 
@@ -129,13 +129,70 @@ def test_check_chevron_run_uses_adaptive_helper(monkeypatch) -> None:
     assert captured["n_shots"] == 256
     assert captured["shot_interval"] == 153600.0
     assert "peak_background_rms_threshold" not in captured
+    assert captured["target_amplitude_scale_bounds"] == (0.1, 10.0)
     assert exp.modified_frequency_calls == [{"Q00": 4.25, "RQ00": 6.1}]
     assert captured["plot"] is False
     assert captured["save_image"] is False
     assert result.raw_result["resonant_frequencies"]["Q00"] == 4.321
     assert result.raw_result["target_amplitudes"]["Q00"] == 0.086
-    assert "control_amplitude_used" not in result.raw_result
+    assert result.raw_result["control_amplitude_used"] == 0.07
+    assert len(result.raw_result["attempts"]) == 1
     assert result.raw_result["readout_amplitude_used"] == 0.031
+
+
+class TestTargetAmplitudeScaleBounds:
+    """anemone Q41: a 1.0 seed rescaled by up to 10x crashed the final Rect pulse."""
+
+    @pytest.mark.parametrize(
+        ("control_amplitude", "expected"),
+        [(1.0, (0.1, 1.0)), (0.5, (0.1, 2.0)), (0.1, (0.1, 10.0)), (0.05, (0.1, 10.0))],
+    )
+    def test_caps_upper_bound_at_full_scale(
+        self, control_amplitude: float, expected: tuple[float, float]
+    ) -> None:
+        assert CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude) == expected
+
+    @pytest.mark.parametrize(
+        "control_amplitude", [1e-4, 0.07, 0.29, 0.3, 0.7, 0.95, 0.9999999, 1.0]
+    )
+    def test_rescaled_amplitude_never_exceeds_full_scale(self, control_amplitude: float) -> None:
+        min_scale, max_scale = CheckAdaptiveChevron._target_amplitude_scale_bounds(
+            control_amplitude
+        )
+
+        assert control_amplitude * max_scale <= 1.0
+        assert 0.0 < min_scale <= max_scale
+
+    @pytest.mark.parametrize("control_amplitude", [0.0, -0.1, float("nan")])
+    def test_rejects_non_positive_amplitude(self, control_amplitude: float) -> None:
+        with pytest.raises(ValueError, match="control_amplitude must be positive"):
+            CheckAdaptiveChevron._target_amplitude_scale_bounds(control_amplitude)
+
+    def test_run_passes_capped_bounds_for_each_attempt(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task = CheckAdaptiveChevron()
+        task.input_parameters["control_frequency"] = ParameterModel(value=4.25, unit="GHz")
+        task.input_parameters["readout_frequency"] = ParameterModel(value=6.1, unit="GHz")
+        task.input_parameters["readout_amplitude"] = ParameterModel(value=0.031, unit="a.u.")
+        task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.5, unit="a.u.")
+        calls: list[tuple[dict[str, float], tuple[float, float]]] = []
+
+        def fake_estimate(**kwargs: Any) -> SimpleNamespace:
+            calls.append((kwargs["amplitudes"], kwargs["target_amplitude_scale_bounds"]))
+            return SimpleNamespace(data=_chevron_data(3.2), figures={})
+
+        monkeypatch.setattr(task, "get_experiment", lambda _backend: _DummyExperiment())
+        monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+        monkeypatch.setattr(
+            "qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron."
+            "estimate_qubit_frequency_from_chevron_adaptive",
+            fake_estimate,
+        )
+
+        task.run(backend=cast("QubexBackend", object()), qid="0")
+
+        assert calls == [({"Q00": 0.5}, (0.1, 2.0)), ({"Q00": 1.0}, (0.1, 1.0))]
 
 
 def test_check_chevron_postprocess_handles_adaptive_search_figures(monkeypatch) -> None:
@@ -287,6 +344,9 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio_thr
         {"Q00": "invalid"},
         {"Q00": 0.0},
         {"Q00": -0.1},
+        {"Q00": 1e-8},
+        {"Q00": 1e-4},
+        {"Q00": 1e-3},
     ],
 )
 def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
@@ -316,7 +376,7 @@ def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
 
 @pytest.mark.parametrize(
     ("target_amplitude", "expected_amplitude"),
-    [(1e-8, 1e-4), (2.0, 1.0)],
+    [(0.0011, 0.0011), (0.01, 0.01), (0.0127, 0.0127), (2.0, 1.0)],
 )
 def test_check_chevron_postprocess_clips_target_control_amplitude(
     monkeypatch: pytest.MonkeyPatch,
@@ -341,6 +401,32 @@ def test_check_chevron_postprocess_clips_target_control_amplitude(
 
     assert result.output_parameters["control_amplitude"].value == expected_amplitude
     assert result.validation_error is None
+
+
+def test_check_chevron_postprocess_explains_a_lower_clamped_amplitude(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 64Qv3 Q49/Q55: a spurious upper-band arc fitted to the 1e-4 amplitude floor.
+    task = CheckAdaptiveChevron()
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+
+    result = task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=RunResult(
+            raw_result={
+                "resonant_frequencies": {"Q00": 4.321},
+                "peak_background_rms_ratios": {"Q00": 8.5},
+                "target_amplitudes": {"Q00": 1e-4},
+            }
+        ),
+        qid="0",
+    )
+
+    assert result.validation_error == (
+        "CheckAdaptiveChevron target control amplitude for Q00 must be above 0.001: 0.0001 "
+        "(likely a spurious low-amplitude chevron arc)"
+    )
 
 
 @pytest.mark.parametrize(
@@ -406,3 +492,186 @@ def test_check_chevron_run_requires_db_readout_amplitude(monkeypatch) -> None:
 
     with pytest.raises(ValueError, match="readout_amplitude input parameter is required"):
         task.run(backend=cast("QubexBackend", object()), qid="0")
+
+
+def _chevron_data(ratio: float, target_amplitude: float = 0.05) -> dict[str, Any]:
+    return {
+        "resonant_frequencies": {"Q00": 4.321},
+        "target_amplitudes": {"Q00": target_amplitude},
+        "peak_background_rms_ratios": {"Q00": ratio},
+    }
+
+
+def _retry_task(
+    monkeypatch: pytest.MonkeyPatch,
+    scripted: list[dict[str, Any]],
+    *,
+    seed_amplitude: float = 0.005,
+) -> tuple[CheckAdaptiveChevron, list[float]]:
+    task = CheckAdaptiveChevron()
+    task.input_parameters["control_frequency"] = ParameterModel(value=4.25, unit="GHz")
+    task.input_parameters["readout_frequency"] = ParameterModel(value=6.1, unit="GHz")
+    task.input_parameters["readout_amplitude"] = ParameterModel(value=0.031, unit="a.u.")
+    task.input_parameters["coarse_control_amplitude"] = ParameterModel(
+        value=seed_amplitude, unit="a.u."
+    )
+    calls: list[float] = []
+
+    def fake_run_adaptive_chevron(
+        *, exp: Any, label: str, qubit_frequency: float, control_amplitude: float
+    ) -> dict[str, Any]:
+        calls.append(control_amplitude)
+        return dict(scripted[min(len(calls), len(scripted)) - 1])
+
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: _DummyExperiment())
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(task, "_run_adaptive_chevron", fake_run_adaptive_chevron)
+    return task, calls
+
+
+def _run_and_postprocess(task: CheckAdaptiveChevron) -> tuple[dict[str, Any], Any]:
+    run_result = task.run(backend=cast("QubexBackend", object()), qid="0")
+    result = task.postprocess(
+        backend=cast("QubexBackend", object()),
+        execution_id="exec-1",
+        run_result=run_result,
+        qid="0",
+    )
+    return run_result.raw_result, result
+
+
+class TestHigherPowerRetry:
+    """64Qv3 20261205-003: Q21/Q22/Q37/Q55 failed with a 4x-20x too weak coarse amplitude."""
+
+    def test_passing_first_attempt_measures_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(8.5)])
+
+        raw, result = _run_and_postprocess(task)
+
+        assert calls == [0.005]
+        assert raw["control_amplitude_used"] == 0.005
+        assert raw["attempts"][0]["accepted"] is True
+        assert result.validation_error is None
+
+    def test_weak_peak_retries_at_plus_10_db_and_stops_on_pass(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, calls = _retry_task(
+            monkeypatch, [_chevron_data(3.2, 0.004), _chevron_data(9.0, 0.045)]
+        )
+
+        raw, result = _run_and_postprocess(task)
+
+        assert calls == pytest.approx([0.005, 0.005 * 10**0.5])
+        assert raw["control_amplitude_used"] == pytest.approx(0.005 * 10**0.5)
+        assert [attempt["accepted"] for attempt in raw["attempts"]] == [False, True]
+        assert "below minimum 5.0" in raw["attempts"][0]["reason"]
+        assert raw["attempts"][0]["peak_background_rms_ratio"] == 3.2
+        assert result.output_parameters["control_amplitude"].value == 0.045
+        assert result.validation_error is None
+
+    def test_lower_clamped_amplitude_retries_until_a_real_arc(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(8.5, 1e-4), _chevron_data(8.0, 0.04)])
+
+        raw, result = _run_and_postprocess(task)
+
+        assert len(calls) == 2
+        assert "spurious low-amplitude" in raw["attempts"][0]["reason"]
+        assert result.output_parameters["control_amplitude"].value == 0.04
+        assert result.validation_error is None
+
+    def test_all_attempts_failing_report_the_strongest_peak(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, calls = _retry_task(
+            monkeypatch,
+            [_chevron_data(3.2), _chevron_data(4.6), _chevron_data(float("nan"))],
+        )
+
+        raw, result = _run_and_postprocess(task)
+
+        assert calls == pytest.approx([0.005, 0.005 * 10**0.5, 0.05])
+        assert raw["control_amplitude_used"] == pytest.approx(0.005 * 10**0.5)
+        assert raw["peak_background_rms_ratios"] == {"Q00": 4.6}
+        assert raw["attempts"][2]["peak_background_rms_ratio"] is None
+        assert result.validation_error is not None
+        assert "below minimum 5.0: 4.6" in result.validation_error
+
+    def test_all_attempts_without_a_finite_ratio_keep_the_last(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, _ = _retry_task(monkeypatch, [_chevron_data(float("nan"))])
+
+        raw, result = _run_and_postprocess(task)
+
+        assert raw["control_amplitude_used"] == pytest.approx(0.05)
+        assert "non-finite" in str(result.validation_error)
+
+    def test_empty_offsets_disable_retries(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(3.2)])
+        task.run_parameters["retry_power_offsets_db"].value = []
+
+        raw, result = _run_and_postprocess(task)
+
+        assert calls == [0.005]
+        assert len(raw["attempts"]) == 1
+        assert result.validation_error is not None
+
+    def test_retries_cap_at_full_scale_without_repeating_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(3.2)], seed_amplitude=0.5)
+
+        _run_and_postprocess(task)
+
+        assert calls == [0.5, 1.0]
+
+    def test_huge_offset_caps_at_full_scale_instead_of_overflowing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(3.2)])
+        task.run_parameters["retry_power_offsets_db"].value = [10000.0]
+
+        _run_and_postprocess(task)
+
+        assert calls == [0.005, 1.0]
+
+    @pytest.mark.parametrize(
+        "offsets", [[float("nan")], ["loud"], [True], [-10.0], [10.0, -10000.0]]
+    )
+    def test_invalid_offsets_are_rejected_before_measuring(
+        self, monkeypatch: pytest.MonkeyPatch, offsets: Any
+    ) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(8.5)])
+        task.run_parameters["retry_power_offsets_db"].value = offsets
+
+        with pytest.raises(ValueError, match="retry_power_offsets_db"):
+            task.run(backend=cast("QubexBackend", object()), qid="0")
+        assert calls == []
+
+
+class TestSnapshotsWithoutRetryParameters:
+    """Snapshots recorded before the higher-power retry lack retry_power_offsets_db."""
+
+    def test_run_falls_back_to_the_declared_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        task, calls = _retry_task(monkeypatch, [_chevron_data(3.2), _chevron_data(9.0)])
+        del task.run_parameters["retry_power_offsets_db"]
+
+        _, result = _run_and_postprocess(task)
+
+        assert calls == pytest.approx([0.005, 0.005 * 10**0.5])
+        assert result.validation_error is None
+
+    def test_resolve_restores_the_missing_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        task, _ = _retry_task(monkeypatch, [_chevron_data(8.5)])
+        del task.run_parameters["retry_power_offsets_db"]
+        task.run_parameters["readout_duration"].value = None
+        session = SimpleNamespace(readout_duration=512.0)
+        monkeypatch.setattr(task, "get_experiment", lambda _backend: session)
+
+        task.resolve_run_parameters(cast("QubexBackend", object()), "0")
+
+        assert task.run_parameters["retry_power_offsets_db"].get_value() == [10.0, 20.0]

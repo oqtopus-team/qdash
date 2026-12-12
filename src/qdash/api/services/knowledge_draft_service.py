@@ -17,7 +17,6 @@ import hashlib
 import io
 import json
 import logging
-import os
 import re
 import shutil
 import stat
@@ -258,7 +257,7 @@ class KnowledgeDraftStore:
                 json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
             )
             try:
-                os.replace(staging, drafts_dir / draft_id)
+                staging.replace(drafts_dir / draft_id)
             except OSError:
                 # The same zip was stored concurrently; that copy stands.
                 if not (drafts_dir / draft_id / "draft.json").is_file():

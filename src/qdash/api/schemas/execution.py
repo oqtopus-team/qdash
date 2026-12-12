@@ -10,7 +10,11 @@ from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin
 from qdash.datamodel.step_record import TransformStepRecord
-from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
+from qdash.datamodel.task import (
+    TaskResultInputParameter,
+    TaskResultOutputParameter,
+    TaskWarning,
+)
 from qdash.datamodel.task_invocation import TaskInvocation
 
 
@@ -78,6 +82,10 @@ class Task(BaseModel):
     invocation: TaskInvocation | None = Field(
         default=None,
         description="Planned step and call this result executed; null for older results.",
+    )
+    warnings: list[TaskWarning] = Field(
+        default_factory=list,
+        description="Borderline quality warnings the task reported; empty for clean or older results.",
     )
     default_view: bool = True
 
@@ -390,3 +398,38 @@ class ListExecutionsResponse(BaseModel):
     total: int | None = None
     skip: int | None = None
     limit: int | None = None
+
+
+class ExecutionListParams(BaseModel):
+    """Query parameters of a chip's execution list."""
+
+    chip_id: str = Field(description="Chip ID to filter executions")
+    skip: int = Field(default=0, ge=0, description="Number of items to skip")
+    limit: int = Field(default=20, ge=1, le=100, description="Number of items to return")
+    date: str | None = Field(
+        default=None,
+        pattern=r"^\d{8}$",
+        description="Only executions started on this day, YYYYMMDD",
+    )
+    timezone: str = Field(
+        default="UTC", description="IANA time zone that defines the day for ``date``"
+    )
+
+
+class ExecutionGroupListParams(BaseModel):
+    """Query parameters of a chip's grouped execution list."""
+
+    chip_id: str = Field(description="Chip ID to list executions for")
+    skip: int = Field(default=0, ge=0, description="Rows to skip")
+    limit: int = Field(default=20, ge=1, le=100, description="Rows to return")
+    date: str | None = Field(
+        default=None,
+        pattern=r"^\d{8}$",
+        description=(
+            "Only rows active on this day, YYYYMMDD: executions started on it, and agent "
+            "sessions created or with a measurement started on it"
+        ),
+    )
+    timezone: str = Field(
+        default="UTC", description="IANA time zone that defines the day for ``date``"
+    )

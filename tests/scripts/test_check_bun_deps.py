@@ -52,6 +52,10 @@ ROOT_LOCK = """{
       "name": "@oqtopus-team/qdash-client",
       "devDependencies": { "@types/node": "^24.0.0", },
     },
+    "ui": {
+      "name": "ui",
+      "dependencies": { "react": "^19.0.0", },
+    },
   },
   "packages": {
     "zod": ["zod@4.4.3", "", {}, "sha512-a"],
@@ -60,18 +64,8 @@ ROOT_LOCK = """{
     "left-pad": ["left-pad@1.3.0", "", {}, "sha512-c"],
     "@types/node": ["@types/node@22.20.7", "", {}, "sha512-d"],
     "@oqtopus-team/qdash-client/@types/node": ["@types/node@24.19.4", "", {}, "sha512-e"],
-  }
-}
-"""
-
-UI_LOCK = """{
-  "lockfileVersion": 2,
-  "workspaces": {
-    "": { "name": "ui", "dependencies": { "react": "^19.0.0", }, },
-  },
-  "packages": {
     "react": ["react@19.2.0", "", {}, "sha512-f"],
-  },
+  }
 }
 """
 
@@ -84,14 +78,12 @@ def _install(base: Path, package: str, version: str) -> None:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    """A checkout whose installed packages all match both lockfiles."""
+    """A checkout whose installed packages all match the lockfile."""
     (tmp_path / "bun.lock").write_text(ROOT_LOCK)
     _install(tmp_path, "zod", "4.4.3")
     # Hoisted to the root, so the lookup from the workspace walks up to find it.
     _install(tmp_path, "@earendil-works/pi-ai", "1.7.0")
     _install(tmp_path / "clients/typescript", "@types/node", "24.19.4")
-    (tmp_path / "ui").mkdir()
-    (tmp_path / "ui/bun.lock").write_text(UI_LOCK)
     _install(tmp_path / "ui", "react", "19.2.0")
     return tmp_path
 
@@ -155,22 +147,21 @@ def test_root_drift_names_only_the_root_sync_command_on_the_host(repo: Path) -> 
         result.stderr
     )
     assert "  nix develop -c bun install --frozen-lockfile\n" in result.stderr
-    assert "--cwd ui" not in result.stderr
     assert "  nix develop -c task check\n" in result.stderr
 
 
-def test_ui_drift_names_only_the_ui_sync_command(repo: Path) -> None:
+def test_ui_drift_names_the_root_sync_command(repo: Path) -> None:
     shutil.rmtree(repo / "ui/node_modules")
 
     result = _run(repo, "--hint-only")
 
     assert result.returncode == 0
     assert "ui: react (installed missing, lockfile 19.2.0)" in result.stderr
-    assert "nix develop -c bun install --cwd ui --frozen-lockfile" in result.stderr
-    assert "nix develop -c bun install --frozen-lockfile" not in result.stderr
+    assert "  nix develop -c bun install --frozen-lockfile\n" in result.stderr
+    assert "--cwd" not in result.stderr
 
 
-def test_devcontainer_guidance_drops_the_nix_prefix_for_both_scopes(repo: Path) -> None:
+def test_devcontainer_guidance_drops_the_nix_prefix(repo: Path) -> None:
     _install(repo, "zod", "4.0.0")
     _install(repo / "ui", "react", "18.0.0")
 
@@ -178,9 +169,9 @@ def test_devcontainer_guidance_drops_the_nix_prefix_for_both_scopes(repo: Path) 
 
     assert result.returncode == 0
     assert "nix develop" not in result.stderr
-    assert result.stderr.splitlines()[-3:] == [
+    assert "ui: react (installed 18.0.0, lockfile 19.2.0)" in result.stderr
+    assert result.stderr.splitlines()[-2:] == [
         "  bun install --frozen-lockfile",
-        "  bun install --cwd ui --frozen-lockfile",
         "  task check",
     ]
 
@@ -196,7 +187,6 @@ def test_long_mismatch_lists_are_truncated() -> None:
 
 def test_unreadable_lockfile_is_skipped(repo: Path) -> None:
     (repo / "bun.lock").write_text("{ not json")
-    (repo / "ui/bun.lock").unlink()
 
     assert _run(repo).returncode == 0
 

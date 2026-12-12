@@ -23,13 +23,20 @@ __all__ = [
     "FakeBringUp",
     "FakeTask",
     "generate_task_instances",
+    "route_qubex_tasks_to_fake_backend",
 ]
 
 logger = logging.getLogger(__name__)
 
 
-def _use_qubex_tasks_with_fake_backend() -> None:
-    """Route every configured fake task without a fake implementation to its qubex class."""
+def route_qubex_tasks_to_fake_backend() -> None:
+    """Route every configured fake task without a fake implementation to its qubex class.
+
+    ``ensure_backend_tasks_loaded("fake")`` calls this after it loads custom tasks, so a
+    custom qubex task that replaces a built-in one, or that ``backend.yaml`` lists for the
+    fake backend, is routed too. Running it again re-routes borrowed entries to the current qubex classes
+    and keeps the classes that declare ``backend = "fake"``.
+    """
     import qdash.workflow.calibtasks.qubex  # noqa: F401
     from qdash.common.config.backend import get_tasks
     from qdash.workflow.calibtasks.base import BaseTask
@@ -37,7 +44,8 @@ def _use_qubex_tasks_with_fake_backend() -> None:
     qubex_registry = BaseTask.registry.get("qubex", {})
     fake_registry = BaseTask.registry.setdefault("fake", {})
     for task_name in get_tasks("fake"):
-        if task_name in fake_registry:
+        current = fake_registry.get(task_name)
+        if current is not None and current.backend == "fake":
             continue
         qubex_task = qubex_registry.get(task_name)
         if qubex_task is None:
@@ -47,6 +55,3 @@ def _use_qubex_tasks_with_fake_backend() -> None:
             )
             continue
         fake_registry[task_name] = qubex_task
-
-
-_use_qubex_tasks_with_fake_backend()

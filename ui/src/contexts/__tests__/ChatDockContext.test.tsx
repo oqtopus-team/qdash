@@ -1,16 +1,32 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { RouterContextProvider } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ChatDockProvider, SIDEBAR_COVERS_PAGE_QUERY, useChatDock } from "../ChatDockContext";
+import { createTestRouter } from "@/test/router";
 import type { EditProposal, PageContext } from "@/types/agentChat";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/workflow/t1" }));
+function renderChatDock() {
+  const router = createTestRouter("/workflow/t1");
+  return renderHook(() => useChatDock(), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <RouterContextProvider router={router}>
+        <ChatDockProvider>{children}</ChatDockProvider>
+      </RouterContextProvider>
+    ),
+  });
+}
+
 vi.mock("../AgentChatSessionContext", () => ({
-  useAgentChatSessionContext: () => ({ activeSession: null }),
+  useAgentChatSessionContext: () => ({
+    activeSession: null,
+    requestSessions: () => {},
+  }),
 }));
 afterEach(cleanup);
 
 it("checks the registered editor's current target at application time", () => {
-  const { result } = renderHook(() => useChatDock(), { wrapper: ChatDockProvider });
+  const { result } = renderChatDock();
   const edit: EditProposal = {
     flowName: "t1",
     chipId: "chip1",
@@ -42,7 +58,7 @@ it("checks the registered editor's current target at application time", () => {
 });
 
 it("reports editor code for a metric script page and applies a script proposal there", () => {
-  const { result } = renderHook(() => useChatDock(), { wrapper: ChatDockProvider });
+  const { result } = renderChatDock();
   const page: PageContext = {
     title: "Metric script: ZX90",
     path: "/workflow/t1",
@@ -73,7 +89,7 @@ it("reports editor code for a metric script page and applies a script proposal t
 });
 
 it("summarizes a dashboard draft with its suggestions and reports a refused draft", () => {
-  const { result } = renderHook(() => useChatDock(), { wrapper: ChatDockProvider });
+  const { result } = renderChatDock();
   const page: PageContext = {
     title: "New dashboard",
     path: "/workflow/t1",
@@ -152,7 +168,7 @@ describe("applying a dashboard draft from the sidebar", () => {
 
   function openWith(applyCode: (code: string) => boolean) {
     const revealAppliedCode = vi.fn();
-    const { result } = renderHook(() => useChatDock(), { wrapper: ChatDockProvider });
+    const { result } = renderChatDock();
     act(() => {
       result.current.registerPage({ current: () => page, applyCode, revealAppliedCode });
       result.current.openSidebar();

@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
     from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.flow import FlowService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
-    from qdash.api.services.flow_service import FlowService
 
 from qdash.agent.runtime import AgentRuntime
 from qdash.api.dependencies.cache import (
@@ -21,14 +21,16 @@ from qdash.api.dependencies.cache import (
 from qdash.api.dependencies.cache import (
     clear_dependency_caches as _clear_dependency_caches,
 )
+from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat_session_service import AgentChatSessionService
+from qdash.api.services.agent_chat import AgentChatSessionService
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
-from qdash.api.services.agent_intervention_forum import AgentInterventionForumService
-from qdash.api.services.agent_intervention_service import AgentInterventionService
+from qdash.api.services.agent_intervention import (
+    AgentInterventionForumService,
+    AgentInterventionService,
+)
 from qdash.api.services.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.calibration_service import CalibrationService
 from qdash.api.services.chip import ChipConfigScaffolder, ChipService
@@ -38,20 +40,21 @@ from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEvent
 from qdash.api.services.cryostat_service import CryostatService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.api.services.evaluation_service import EvaluationService
+from qdash.api.services.evaluation import EvaluationService
+from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_service import ExecutionService
+from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.file_service import FileService
-from qdash.api.services.forum_service import ForumService
+from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.api.services.metrics_service import MetricsService
-from qdash.api.services.note_service import NoteService
+from qdash.api.services.note import NoteService
 from qdash.api.services.notification_service import NotificationService
 from qdash.api.services.project_service import ProjectService
-from qdash.api.services.provenance_service import ProvenanceService
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.provenance import ProvenanceService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.api.services.slack_notification_service import SlackNotificationService
 from qdash.api.services.source_access_service import SourceAccessService
@@ -60,33 +63,33 @@ from qdash.api.services.task_result_service import TaskResultService
 from qdash.api.services.task_service import TaskService
 from qdash.api.services.user_avatar_service import UserAvatarService
 from qdash.repository import (
+    MongoActivityRepository,
+    MongoBackendRepository,
+    MongoCalibrationNoteRepository,
+    MongoChipAdminRepository,
     MongoChipRepository,
+    MongoCooldownRepository,
+    MongoCooldownWiringEventRepository,
+    MongoCouplingCalibrationRepository,
+    MongoCryostatRepository,
+    MongoDashboardRepository,
     MongoExecutionCounterRepository,
+    MongoExecutionHistoryRepository,
+    MongoExecutionLockRepository,
     MongoFlowRepository,
+    MongoMetricScriptRepository,
+    MongoParameterVersionRepository,
     MongoProjectMembershipRepository,
     MongoProjectRepository,
+    MongoProvenanceRelationRepository,
+    MongoQubitCalibrationRepository,
+    MongoTagRepository,
+    MongoTaskDefinitionRepository,
     MongoTaskResultHistoryRepository,
+    MongoTaskResultRecordRepository,
+    MongoUserAvatarRepository,
     MongoUserRepository,
 )
-from qdash.repository.backend import MongoBackendRepository
-from qdash.repository.calibration_note import MongoCalibrationNoteRepository
-from qdash.repository.cooldown import MongoCooldownRepository
-from qdash.repository.cooldown_wiring_event import MongoCooldownWiringEventRepository
-from qdash.repository.coupling import MongoCouplingCalibrationRepository
-from qdash.repository.cryostat import MongoCryostatRepository
-from qdash.repository.dashboard import MongoDashboardRepository
-from qdash.repository.execution_history import MongoExecutionHistoryRepository
-from qdash.repository.execution_lock import MongoExecutionLockRepository
-from qdash.repository.metric_script import MongoMetricScriptRepository
-from qdash.repository.provenance import (
-    MongoActivityRepository,
-    MongoParameterVersionRepository,
-    MongoProvenanceRelationRepository,
-)
-from qdash.repository.qubit import MongoQubitCalibrationRepository
-from qdash.repository.tag import MongoTagRepository
-from qdash.repository.task_definition import MongoTaskDefinitionRepository
-from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 
 @cached_dependency_provider
@@ -175,6 +178,7 @@ def get_chip_service() -> ChipService:
         chip_repository=get_chip_repository(),
         execution_counter_repository=get_execution_counter_repository(),
         task_result_repository=get_task_result_repository(),
+        chip_admin_repository=MongoChipAdminRepository(),
     )
 
 
@@ -223,6 +227,7 @@ def get_execution_service() -> ExecutionService:
     return ExecutionService(
         execution_history_repository=get_execution_history_repository(),
         execution_lock_repository=get_execution_lock_repository(),
+        task_result_history_repository=get_task_result_repository(),
     )
 
 
@@ -299,6 +304,7 @@ def get_task_result_service() -> TaskResultService:
     return TaskResultService(
         chip_repository=get_chip_repository(),
         task_result_repository=get_task_result_repository(),
+        task_result_record_repository=MongoTaskResultRecordRepository(),
     )
 
 
@@ -313,6 +319,11 @@ def get_evaluation_service() -> EvaluationService:
         chip_repository=get_chip_repository(),
         task_result_repository=get_task_result_repository(),
     )
+
+
+def get_execution_triage_service() -> ExecutionTriageService:
+    """Get the service of read-only Agent diagnoses of executions."""
+    return ExecutionTriageService()
 
 
 @cached_dependency_provider
@@ -377,6 +388,7 @@ def get_seed_import_service() -> SeedImportService:
         param_version_repo=get_parameter_version_repository(),
         relation_repo=get_provenance_relation_repository(),
         user_repository=get_user_repository(),
+        qubit_repo=get_qubit_calibration_repository(),
     )
 
 
@@ -389,6 +401,8 @@ def get_manual_update_service() -> ManualUpdateService:
         activity_repo=get_activity_repository(),
         param_version_repo=get_parameter_version_repository(),
         relation_repo=get_provenance_relation_repository(),
+        task_result_repo=get_task_result_repository(),
+        task_result_record_repo=MongoTaskResultRecordRepository(),
     )
 
 
@@ -446,6 +460,15 @@ def get_admin_service() -> AdminService:
 
 
 @cached_dependency_provider
+def get_admin_execution_lock_service() -> AdminExecutionLockService:
+    """Get the service that inspects and force-releases execution locks."""
+    return AdminExecutionLockService(
+        history_repo=get_execution_history_repository(),
+        lock_repo=get_execution_lock_repository(),
+    )
+
+
+@cached_dependency_provider
 def get_config_service() -> ConfigService:
     """Get the config service instance."""
     return ConfigService()
@@ -456,6 +479,9 @@ def get_task_service() -> TaskService:
     """Get the task service instance."""
     return TaskService(
         task_definition_repository=get_task_definition_repository(),
+        task_result_repository=get_task_result_repository(),
+        task_result_record_repository=MongoTaskResultRecordRepository(),
+        execution_history_repository=get_execution_history_repository(),
     )
 
 
@@ -678,7 +704,7 @@ def get_calibration_session_service() -> "CalibrationSessionService":
 @cached_dependency_provider
 def get_flow_service() -> "FlowService":
     """Get the flow service instance."""
-    from qdash.api.services.flow_service import FlowService
+    from qdash.api.services.flow import FlowService
 
     return FlowService(
         flow_repository=get_flow_repository(),

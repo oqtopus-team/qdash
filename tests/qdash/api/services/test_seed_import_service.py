@@ -13,6 +13,7 @@ from qdash.api.services.seed_import_service import (
     SeedImportService,
     _load_importable_parameter_names,
 )
+from qdash.repository.qubit import MongoQubitCalibrationRepository
 
 
 class TestSeedImportServiceConfiguration:
@@ -201,7 +202,7 @@ class TestSeedImportServiceImportFromManual:
                 "qdash.api.services.seed_import_service.MongoProvenanceRelationRepository"
             ) as relation_repo,
             patch("qdash.api.services.seed_import_service.MongoUserRepository") as user_repo,
-            patch("qdash.api.services.seed_import_service.QubitDocument") as qubit_doc,
+            patch("qdash.repository.qubit.QubitDocument") as qubit_doc,
         ):
             mock_activity = MagicMock()
             mock_activity.activity_id = "test-activity-id"
@@ -343,7 +344,7 @@ class TestSeedImportServiceImportFromQubex:
                 "qdash.api.services.seed_import_service.MongoProvenanceRelationRepository"
             ) as relation_repo,
             patch("qdash.api.services.seed_import_service.MongoUserRepository") as user_repo,
-            patch("qdash.api.services.seed_import_service.QubitDocument") as qubit_doc,
+            patch("qdash.repository.qubit.QubitDocument") as qubit_doc,
         ):
             mock_activity = MagicMock()
             mock_activity.activity_id = "test-activity-id"
@@ -629,13 +630,14 @@ def test_upsert_qubit_parameter_finds_project_scoped_document_from_another_user(
     """Calibration values belong to a project and can be updated by another editor."""
     service = SeedImportService.__new__(SeedImportService)
     service._user_repository = MagicMock()
+    service._qubit_repo = MongoQubitCalibrationRepository()
     service._user_repository.find_by_username.return_value = None
     existing = MagicMock(
         data={"qubit_frequency": {"value": 4.9, "unit": "GHz"}},
         system_info=MagicMock(),
     )
 
-    with patch("qdash.api.services.seed_import_service.QubitDocument") as qubit_document:
+    with patch("qdash.repository.qubit.QubitDocument") as qubit_document:
         qubit_document.find_one.return_value.run.return_value = existing
         qubit_document.merge_calib_data.return_value = {
             "qubit_frequency": {"value": 5.0, "unit": "GHz"}
@@ -661,6 +663,7 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
     """Integer, numeric-string, and concrete-label keys merge with a QDash qid."""
     service = SeedImportService.__new__(SeedImportService)
     service._config_base = tmp_path
+    service._qubit_repo = MongoQubitCalibrationRepository()
     params_dir = tmp_path / "chip001" / "params"
     params_dir.mkdir(parents=True)
     yaml.safe_dump(
@@ -669,13 +672,13 @@ def test_compare_seed_values_normalizes_supported_qubex_keys(tmp_path, yaml_key,
     )
     qubit = MagicMock(qid="24", data={"qubit_frequency": {"value": 4.9}})
 
-    with patch("qdash.api.services.seed_import_service.QubitDocument") as qubit_document:
+    with patch("qdash.repository.qubit.QubitDocument") as qubit_document:
         qubit_document.find.return_value.run.return_value = [qubit]
         result = service.compare_seed_values("chip001", "project-001", "user001")
 
     qubit_document.find.assert_called_once_with({"project_id": "project-001", "chip_id": "chip001"})
 
-    rows = result["parameters"]["qubit_frequency"]["qubits"]
+    rows = result.model_dump()["parameters"]["qubit_frequency"]["qubits"]
     assert rows == {
         "24": {
             "yaml_qid": yaml_qid,

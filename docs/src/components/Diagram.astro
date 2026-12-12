@@ -1,0 +1,26 @@
+---
+/**
+ * Inlines an SVG from `docs/diagrams/` so its CSS can read the theme variables
+ * and follow the light/dark switch, which an <img> cannot.
+ */
+interface Props {
+  /** File name in `docs/diagrams/`, without `.svg`. */
+  name: string;
+  caption?: string;
+}
+
+const sources = import.meta.glob<string>("../../diagrams/*.svg", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+const { name, caption } = Astro.props;
+const svg = sources[`../../diagrams/${name}.svg`];
+if (!svg) throw new Error(`Unknown diagram: ${name}`);
+---
+
+<figure class="qd-diagram">
+  <Fragment set:html={svg} />
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

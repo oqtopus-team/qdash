@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import qdash.workflow.calibtasks.fake  # noqa: F401  (registers and routes the fake tasks)
 from qdash.common.config.backend import get_tasks
+from qdash.workflow.calibtasks import ensure_backend_tasks_loaded
 from qdash.workflow.calibtasks.base import BaseTask
 from qdash.workflow.templates.fake_backend import FAKE_CALIBRATION_TASKS
 
@@ -25,6 +25,7 @@ FAKE_ONLY_TASKS = {"FakeBringUp"}
 
 
 def _registries() -> tuple[dict[str, type[BaseTask]], dict[str, type[BaseTask]]]:
+    ensure_backend_tasks_loaded("fake")
     return BaseTask.registry["fake"], BaseTask.registry["qubex"]
 
 

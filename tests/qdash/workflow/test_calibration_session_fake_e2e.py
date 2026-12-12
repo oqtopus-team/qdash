@@ -9,9 +9,7 @@ runs the saved entrypoint in-process as the worker would.
 
 from __future__ import annotations
 
-import importlib.util
 import sys
-import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,6 +21,7 @@ from qdash.dbmodel.calibration_session import (
     CalibrationSessionDocument,
 )
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_fake_e2e import (
     _claim_in_memory,
     _steps_of,
@@ -50,7 +49,7 @@ if TYPE_CHECKING:
 FLOW_NAME = "session_two_runs"
 SESSION_NAME = "Qubit 0 bring-up check"
 FLOW_SOURCE = f"""
-from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -69,8 +68,8 @@ def {FLOW_NAME}(
     first = session.run(
         targets=targets,
         steps=[
-            CustomOneQubit(
-                step_name="bringup",
+            OneQubit(
+                step_id="bringup",
                 tasks=[TaskCall(name="FakeBringUp")],
                 execution_mode="sequential",
             )
@@ -81,8 +80,8 @@ def {FLOW_NAME}(
     second = session.run(
         targets=targets,
         steps=[
-            CustomOneQubit(
-                step_name="rabi",
+            OneQubit(
+                step_id="rabi",
                 tasks=[TaskCall(name="CheckRabi")],
                 execution_mode="sequential",
             )
@@ -120,14 +119,11 @@ def _run_as_worker(
 ) -> tuple[CalibrationResult, CalibrationResult]:
     """Run the saved entrypoint as the worker does, with the loaded flow in the context."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
-    spec = importlib.util.spec_from_file_location(f"user_flow_{uuid.uuid4().hex}", flow.file_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_saved_flow_module(flow.project_id, FLOW_NAME)
     entrypoint = getattr(module, FLOW_NAME)
 
     flow_run = SimpleNamespace(

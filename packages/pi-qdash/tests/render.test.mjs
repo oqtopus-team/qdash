@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { figureAnalysisText } from "../.test-dist/lib/figure-analysis.js";
-import { figureResultText, mediaTypeForPath } from "../.test-dist/lib/figures.js";
-import { plainBox, simpleBox, stripAnsi } from "../.test-dist/lib/render.js";
+import { figureAnalysisText } from "../.test-dist/lib/figures/figure-analysis.js";
+import { figureResultText, mediaTypeForPath } from "../.test-dist/lib/figures/figures.js";
+import { plainBox, simpleBox, stripAnsi } from "../.test-dist/lib/render/render.js";
 
 /** The box figures.ts and figure-analysis.ts each drew before they shared `plainBox`. */
 function previousPlainBox(title, body) {
@@ -38,14 +38,28 @@ test("a colored fitted box measures lines without their ANSI codes", () => {
 });
 
 test("the figure and figure-analysis texts keep their boxes", () => {
-  const details = { tool: "qdash_get_figure", path: "/fig/a.png", mediaType: "image/png", sizeBytes: 12, taskId: "t-1" };
+  const details = {
+    tool: "qdash_get_figure",
+    path: "/fig/a.png",
+    mediaType: "image/png",
+    sizeBytes: 12,
+    taskId: "t-1",
+  };
   assert.equal(
     figureResultText(details),
     previousPlainBox("QDash Figure", ["path /fig/a.png", "type image/png", "size 12 bytes", "task t-1"]).join("\n"),
   );
   assert.equal(
     figureAnalysisText({ path: "p.json", traceCount: 0, summaries: [], warnings: [] }),
-    previousPlainBox("QDash Figure Analysis", ["path p.json", "traces 0", "", "Summaries", "", "Warnings", "  - none"]).join("\n"),
+    previousPlainBox("QDash Figure Analysis", [
+      "path p.json",
+      "traces 0",
+      "",
+      "Summaries",
+      "",
+      "Warnings",
+      "  - none",
+    ]).join("\n"),
   );
 });
 

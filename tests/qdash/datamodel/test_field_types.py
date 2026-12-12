@@ -34,7 +34,7 @@ def test_elapsed_seconds_accepts_every_elapsed_time_format() -> None:
 
 
 def test_timezone_aware_datetime_normalizes_naive_values() -> None:
-    naive = _Model.model_validate({"at": datetime(2026, 1, 2, 3, 4, 5)}).at
+    naive = _Model.model_validate({"at": datetime(2026, 1, 2, 3, 4, 5)}).at  # noqa: DTZ001 - naive on purpose
     assert naive is not None
     assert naive.tzinfo is not None
     assert _Model.model_validate({"at": "2026-01-02T03:04:05+00:00"}).at == datetime(

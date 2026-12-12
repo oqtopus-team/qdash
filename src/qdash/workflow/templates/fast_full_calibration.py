@@ -6,13 +6,13 @@ passes when the chip is already close to a calibrated state.
 
 Execution flow:
     1. ConfigureAll: Push the current full-chip configuration to the selected MUXes
-    2. OneQubitCheck: Fast pulse sanity check, then Ramsey
+    2. OneQubit (one_qubit_check): Fast pulse sanity check, then Ramsey
     3. FilterByStatus: Filter to only successful qubits
     4. ConfigureAll: Push the current configuration again before fine-tuning
-    5. OneQubitFineTune: Pulse/readout/RB/X90 IRB tune without T1/T2 averages
-    6. FilterByMetric: Filter by X90 fidelity threshold
+    5. OneQubit (one_qubit_fine_tune): Pulse/readout/RB/X90 IRB tune without T1/T2 averages
+    6. FilterByMetric: Filter by the X90 IRB gate fidelity threshold
     7. GenerateCRSchedule: Generate 2Q execution schedule
-    8. TwoQubitCalibration: 2Q coupling calibration
+    8. TwoQubit (two_qubit_calibration): 2Q coupling calibration
 
 Example:
     fast_full_calibration(
@@ -30,10 +30,9 @@ from qdash.calibration import (
     FilterByStatus,
     GenerateCRSchedule,
     MuxTargets,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -57,6 +56,11 @@ FAST_1Q_FINE_TUNE_TASKS: list[TaskCall] = [
     TaskCall(name="ReadoutClassification"),
     TaskCall(name="RandomizedBenchmarking"),
     TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="X90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 32, 64, 128, 256, 512, 1024, 2048, 4096)},
+    # ),
 ]
 
 # Final step: calibrate and validate each scheduled coupling, then benchmark it.
@@ -75,6 +79,11 @@ FAST_2Q_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellState"),
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
@@ -122,14 +131,27 @@ def fast_full_calibration(
 
     steps = [
         ConfigureAll(),
-        OneQubitCheck(execution_mode="parallel_by_round", tasks=FAST_1Q_CHECK_TASKS),
-        FilterByStatus(),
+        OneQubit(
+            step_id="one_qubit_check",
+            execution_mode="parallel_by_round",
+            tasks=FAST_1Q_CHECK_TASKS,
+        ),
+        FilterByStatus(step="one_qubit_check"),
         # Reconfigure the selected MUXes; FilterByStatus's candidates carry over.
         ConfigureAll(step_id="configure_all_before_fine_tune"),
-        OneQubitFineTune(execution_mode="parallel_by_round", tasks=FAST_1Q_FINE_TUNE_TASKS),
-        FilterByMetric(metric="x90_fidelity", threshold=fidelity_threshold),
+        OneQubit(
+            step_id="one_qubit_fine_tune",
+            execution_mode="parallel_by_round",
+            tasks=FAST_1Q_FINE_TUNE_TASKS,
+        ),
+        FilterByMetric(
+            step="one_qubit_fine_tune",
+            call_id="X90InterleavedRandomizedBenchmarking",
+            metric="x90_gate_fidelity",
+            threshold=fidelity_threshold,
+        ),
         GenerateCRSchedule(max_parallel_ops=max_parallel_ops, inverse=inverse),
-        TwoQubitCalibration(tasks=FAST_2Q_TASKS),
+        TwoQubit(step_id="two_qubit_calibration", tasks=FAST_2Q_TASKS),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

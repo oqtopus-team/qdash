@@ -1,35 +1,50 @@
 {
+  "name": "qdash-docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
   "packageManager": "bun@1.4.0",
-  "devDependencies": {
-    "markdown-it-emoji": "^3.0.0",
-    "mermaid": "^11.16.1",
-    "playwright": "^1.65.0",
-    "vitepress": "^1.6.4",
-    "vitepress-plugin-mermaid": "^2.0.17"
+  "engines": {
+    "node": ">=22.23.4"
   },
   "scripts": {
-    "docs:dev": "vitepress dev",
-    "docs:build": "vitepress build",
-    "docs:preview": "vitepress preview",
-    "docs:check-mermaid": "bun scripts/check-mermaid.ts"
+    "docs:dev": "astro dev",
+    "docs:build": "astro build",
+    "docs:preview": "astro preview",
+    "docs:check": "nimbus-docs check",
+    "docs:lint": "nimbus-docs lint",
+    "docs:typecheck": "astro check",
+    "docs:check-mermaid": "bun scripts/check-mermaid.ts",
+    "docs:prepare-versions": "bun scripts/prepare-versions.ts"
   },
   "dependencies": {
-    "vitepress-openapi": "^0.2.0"
+    "@cloudflare/nimbus-docs": "0.20.2",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@iconify-json/ph": "^1.2.2",
+    "@resvg/resvg-js": "^2.6.2",
+    "@scalar/openapi-parser": "0.28.12",
+    "astro": "7.4.8",
+    "clsx": "^2.1.1",
+    "mermaid": "^11.16.1",
+    "openapi-sampler": "1.7.4",
+    "satori": "^0.63.2",
+    "sharp": "^0.35.5",
+    "tailwind-merge": "^3.7.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/language-server": "2.17.3",
+    "@emnapi/runtime": "1.11.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "pagefind": "^1.6.0",
+    "playwright": "^1.65.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
   },
   "overrides": {
-    "brace-expansion": "^2.0.3",
-    "defu": "^6.1.5",
-    "dompurify": "^3.4.13",
-    "esbuild": "^0.28.1",
-    "glob": "^10.5.0",
-    "katex": "^0.18.2",
-    "mdast-util-to-hast": "^13.2.1",
-    "mermaid": "^11.16.1",
-    "minimatch": "^9.0.7",
-    "nanoid": "^3.3.18",
-    "picomatch": "^2.3.2",
-    "postcss": "^8.5.25",
-    "vite": "^6.4.3",
-    "yaml": "^2.8.3"
+    "cross-spawn": "^7.1.1",
+    "fflate": "^0.8.3",
+    "katex": "^0.18.2"
   }
 }

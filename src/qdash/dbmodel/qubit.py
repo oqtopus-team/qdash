@@ -1,6 +1,5 @@
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
@@ -8,6 +7,7 @@ from qdash.datamodel.note import NoteModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
 
@@ -62,7 +62,6 @@ class QubitDocument(Document):
                 ],
                 unique=True,
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
         ]
 
     @staticmethod
@@ -89,7 +88,7 @@ class QubitDocument(Document):
             query = {"project_id": project_id, "qid": qid, "chip_id": chip_id}
         else:
             query = {"username": username, "qid": qid, "chip_id": chip_id}
-        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
+        qubit_doc = cls.find_one(query).run()
 
         if qubit_doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
@@ -126,7 +125,7 @@ class QubitDocument(Document):
             if project_id is not None
             else {"username": username, "qid": qid, "chip_id": chip_id}
         )
-        qubit_doc = cast("QubitDocument | None", cls.find_one(query).run())
+        qubit_doc = cls.find_one(query).run()
         if qubit_doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         if parameter_name not in qubit_doc.data:
@@ -152,7 +151,7 @@ class QubitDocument(Document):
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "QubitDocument":
         """Update the QubitDocument's status."""
-        doc = cast("QubitDocument | None", cls.find_one({"qid": qid, "chip_id": chip_id}).run())
+        doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
         if doc is None:
             raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
         doc.status = status

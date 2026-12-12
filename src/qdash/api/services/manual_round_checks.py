@@ -26,7 +26,8 @@ from qdash.common.manual_rounds import (
     qubit_candidate_issues,
     qubit_round_issues,
 )
-from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_chip_mux_mapping
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

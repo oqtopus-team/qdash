@@ -21,7 +21,6 @@ from qdash.common.config.paths import (
     QUBEX_CONFIG_BASE,
     SERVICE_DIR,
     TEMPLATES_DIR,
-    USER_FLOWS_DIR,
     WORKFLOW_DIR,
 )
 
@@ -33,7 +32,6 @@ __all__ = [
     "QUBEX_CONFIG_BASE",
     "SERVICE_DIR",
     "TEMPLATES_DIR",
-    "USER_FLOWS_DIR",
     "WORKFLOW_DIR",
     # Backend config
     "BackendConfig",

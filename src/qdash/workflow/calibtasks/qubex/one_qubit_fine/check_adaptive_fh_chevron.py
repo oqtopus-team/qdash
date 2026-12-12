@@ -1,17 +1,14 @@
 """Measure the FH transition frequency and estimate transmon harmonic energies."""
 
-import logging
-import math
-from typing import ClassVar
+from __future__ import annotations
 
-from numpy.linalg import LinAlgError
-from prefect import get_run_logger
-from prefect.exceptions import MissingContextError
+import math
+from typing import TYPE_CHECKING, ClassVar
+
 from qubex.contrib.experiment import estimate_fh_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
-from qdash.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash.common.units import Unit
 from qdash.datamodel.parameter_spec import inputs, outputs
 from qdash.datamodel.task import (
@@ -23,14 +20,21 @@ from qdash.datamodel.task import (
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
+from qdash.workflow.calibtasks.qubex.one_qubit_fine.efh_chevron import (
+    fit_fh_harmonics,
+    measured_frequency,
+    order_chevron_figures,
+    resolve_fh_seed_frequency,
+    restore_fh_harmonic_fit_limit,
+)
 from qdash.workflow.calibtasks.qubex.validation import (
     finite_value_error,
     first_validation_error,
     require_fh_configuration,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 class CheckAdaptiveFHChevron(QubexTask):
@@ -61,7 +65,10 @@ class CheckAdaptiveFHChevron(QubexTask):
                 "control_frequency, control_amplitude, readout_frequency, and readout_amplitude"
                 " are stored; hpi_amplitude and hpi_duration stored by CreateHPIPulse."
             ),
-            "control_frequency_ef (or ef_frequency) stored by CheckAdaptiveEFChevron.",
+            (
+                "control_frequency_ef (or ef_frequency) stored by CheckEFChevron or "
+                "CheckAdaptiveEFChevron."
+            ),
             "ef_pi_amplitude and ef_pi_duration stored by CreateEFPIPulse.",
         ),
     )
@@ -134,61 +141,7 @@ class CheckAdaptiveFHChevron(QubexTask):
     def resolve_run_parameters(self, backend: QubexBackend, qid: str) -> None:
         """Restore the harmonic fit limit when replaying an older parameter snapshot."""
         super().resolve_run_parameters(backend, qid)
-        name = "maximum_harmonic_fit_residual"
-        if name not in self.run_parameters:
-            self.run_parameters[name] = self.run_spec[name].create_model()
-
-    def _measured_frequency(self, name: str) -> float | None:
-        measured = self.input_parameters.get(name)
-        if measured is None or measured.value is None:
-            return None
-        frequency = float(measured.value)
-        return frequency if math.isfinite(frequency) and frequency > 0 else None
-
-    def _harmonic_fit_frequency(self, measured_name: str, drive_name: str) -> float:
-        measured = self._measured_frequency(measured_name)
-        if measured is not None:
-            return measured
-        if self.input_parameters_from_snapshot:
-            raise ValueError(f"the snapshot lacks a valid {measured_name} resonance")
-        if drive_name in self.input_overrides:
-            raise ValueError(f"{measured_name} is unavailable and {drive_name} was overridden")
-        return self._get_calibration_value(drive_name)
-
-    def _fit_harmonics(self, qid: str, fh_frequency: float) -> TransmonHarmonicsFit | None:
-        try:
-            run_logger = get_run_logger()
-        except MissingContextError:
-            run_logger = logger
-        try:
-            limit_name = "maximum_harmonic_fit_residual"
-            raw_limit = self.run_parameters[limit_name].get_value()
-            limit_error = finite_value_error(raw_limit, limit_name, minimum=0)
-            if limit_error is not None:
-                raise ValueError(limit_error)
-            limit = float(raw_limit)
-            fit = fit_transmon_harmonics(
-                ge_frequency=self._harmonic_fit_frequency("qubit_frequency", "control_frequency"),
-                ef_frequency=self._harmonic_fit_frequency("ef_frequency", "control_frequency_ef"),
-                fh_frequency=fh_frequency,
-            )
-            if fit.active_bounds:
-                run_logger.warning(
-                    "Harmonic fit for qid=%s reached parameter bounds for %s",
-                    qid,
-                    ", ".join(fit.active_bounds),
-                )
-            if not fit.success:
-                raise ValueError(fit.message)
-            if fit.max_abs_residual > limit:
-                raise ValueError(
-                    f"maximum transition residual {fit.max_abs_residual:.6g} GHz "
-                    f"exceeds the {limit:.6g} GHz limit"
-                )
-        except (ValueError, LinAlgError, OverflowError) as exc:
-            run_logger.warning("Skipping transmon harmonic energies for qid=%s: %s", qid, exc)
-            return None
-        return fit
+        restore_fh_harmonic_fit_limit(self)
 
     @override
     def postprocess(
@@ -198,7 +151,7 @@ class CheckAdaptiveFHChevron(QubexTask):
         label = exp.ctx.resolve_fh_label(self.get_qubit_label(backend, qid))
         result = run_result.raw_result
         frequency = result.data["resonant_frequencies"].get(label)
-        ef_frequency = self._measured_frequency("ef_frequency")
+        ef_frequency = measured_frequency(self.input_parameters, "ef_frequency")
         if ef_frequency is None:
             ef_frequency = self._get_calibration_value("control_frequency_ef")
         threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
@@ -223,7 +176,7 @@ class CheckAdaptiveFHChevron(QubexTask):
         declared_outputs = self.attach_execution_id(execution_id)
         output_parameters = {"fh_frequency": declared_outputs["fh_frequency"]}
         if validation_error is None:
-            fit = self._fit_harmonics(qid, float(frequency))
+            fit = fit_fh_harmonics(self, qid, float(frequency))
             if fit is not None:
                 for name, energy in (
                     ("charging_energy", fit.ec),
@@ -233,13 +186,9 @@ class CheckAdaptiveFHChevron(QubexTask):
                     output_parameters[name] = declared_outputs[name].model_copy(
                         update={"value": energy}
                     )
-
-        final_keys = (f"{label}_measurement", f"{label}_transform")
-        figures = [result.figures[key] for key in final_keys if key in result.figures]
-        figures.extend(figure for key, figure in result.figures.items() if key not in final_keys)
         return PostProcessResult(
             output_parameters=output_parameters,
-            figures=figures,
+            figures=order_chevron_figures(result, label),
             validation_error=validation_error,
         )
 
@@ -249,19 +198,16 @@ class CheckAdaptiveFHChevron(QubexTask):
         label = self.get_qubit_label(backend, qid)
         require_fh_configuration(exp, label)
         control_amplitude = self._get_calibration_value("control_amplitude")
-        exp.params.control_amplitude[label] = control_amplitude
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
         ge_frequency = self._get_calibration_value("control_frequency")
         ef_frequency = self._get_calibration_value("control_frequency_ef")
-        configured_fh_frequency = exp.quantum_system.get_qubit(label).control_frequency_fh_value
-        if configured_fh_frequency is not None and math.isfinite(configured_fh_frequency):
-            fh_frequency = float(configured_fh_frequency)
-        else:
-            fh_frequency = 2 * ef_frequency - ge_frequency
+        fh_frequency = resolve_fh_seed_frequency(exp, label, ge_frequency, ef_frequency)
+        ef_label = exp.ctx.resolve_ef_label(label)
+        exp.params.control_amplitude[label] = control_amplitude
+        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
         with exp.modified_frequencies(
             {
                 exp.ctx.resolve_ge_label(label): ge_frequency,
-                exp.ctx.resolve_ef_label(label): ef_frequency,
+                ef_label: ef_frequency,
                 exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
             }
         ):

@@ -1,7 +1,7 @@
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
-from typing import Any, ClassVar
+from collections.abc import Callable, Mapping
+from typing import Any, ClassVar, TypeVar
 
 from qdash.datamodel.task import (
     SWEEP_VALUE_TYPES,
@@ -15,8 +15,8 @@ from qdash.datamodel.task import (
     TaskTypes,
     compatible_value_type,
 )
+from qdash.workflow.backends.base import BaseBackend
 from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
-from qdash.workflow.engine.backend.base import BaseBackend
 
 __all__ = [
     "BaseTask",
@@ -24,10 +24,24 @@ __all__ = [
     "PreProcessResult",
     "RunParameterModel",
     "RunResult",
+    "batch_run_stub",
 ]
 
 
 logger = logging.getLogger(__name__)
+
+_BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
+_BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
+
+
+def batch_run_stub(method: _BatchRun) -> _BatchRun:
+    """Mark a ``batch_run`` that declares the interface but cannot run a batch.
+
+    A backend's task base class decorates its placeholder ``batch_run`` so that
+    :meth:`BaseTask.supports_batch_run` is false until a task overrides it.
+    """
+    setattr(method, _BATCH_RUN_STUB_MARKER, True)
+    return method
 
 
 class BaseTask(ABC):
@@ -57,6 +71,9 @@ class BaseTask(ABC):
     # Calibration output declarations
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = dict[str, OutputParameterSpec]()
     r2_threshold: float = 0.7
+    # Tasks that only restore temporary pulse inputs set this to False so their
+    # values are not published to the calibration note.
+    persist_calibration_note: ClassVar[bool] = True
     timeout = 60 * 120  # Default timeout of 2 hours
     backend = "qubex"
     registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
@@ -119,11 +136,45 @@ class BaseTask(ABC):
         """
         return []
 
+    def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
+        """Reject a re-execution snapshot whose run parameters this task cannot replay."""
+
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
         """Apply resolved and validated inputs immediately before execution."""
 
+    def prepare_batch_inputs(self, backend: BaseBackend, qid: str) -> None:
+        """Resolve one qid's own calibration inputs at the start of a batch.
+
+        Batch execution has no preprocess. The executor calls this for each qid,
+        after any snapshot is applied and before ``resolve_run_parameters``, so a
+        task whose ``batch_run`` reads each qid's stored inputs can resolve them
+        here and record run parameters that depend on them. The default does
+        nothing.
+        """
+
+    def resolve_distributed_inputs(
+        self, backend: BaseBackend, qid: str
+    ) -> dict[str, InputParameterModel]:
+        """Return one MUX member's own stored calibration inputs for its result record.
+
+        A MUX-level task runs once for the representative qubit, and the executor
+        records each other member's result without running preprocess for it.
+        The executor calls this for each such member so its record and provenance
+        name the calibration values stored for that member. It must not change
+        the task's own ``input_parameters``, which belong to the representative.
+        Inputs that are not stored are left out. The default returns no inputs.
+        """
+        return {}
+
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
-        """Resolve backend-dependent defaults before run parameters are recorded."""
+        """Resolve backend- or input-dependent run parameters before they are recorded.
+
+        In ``TaskExecutor.execute()`` this runs after preprocess, explicit input
+        overrides, and effective-input validation, so ``input_parameters`` hold
+        their final values; it runs before ``prepare_run()`` and ``run()``.
+        Batch execution has no preprocess, so inputs there come from a snapshot
+        or the task defaults. Keep explicit and snapshot run parameter values.
+        """
 
     def extract_batch_raw_data(
         self, backend: BaseBackend, run_result: RunResult, qids: list[str]
@@ -148,7 +199,7 @@ class BaseTask(ABC):
             if isinstance(value, (list, tuple)) and len(value) == 3:
                 return tuple(value)  # Convert to tuple for storage
             raise ValueError(f"{value_type} requires a tuple/list of 3 values")
-        elif value_type == "int":
+        if value_type == "int":
             if isinstance(value, str) and "*" in value:
                 # Handle expressions like "150 * 1024"
                 parts = [int(p.strip()) for p in value.split("*")]
@@ -157,9 +208,9 @@ class BaseTask(ABC):
                     result *= p
                 return result
             return int(value)
-        elif value_type == "float":
+        if value_type == "float":
             return float(value)
-        elif value_type == "list":
+        if value_type == "list":
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"list requires a JSON array, got {value!r}")
             return list(value)
@@ -316,7 +367,13 @@ class BaseTask(ABC):
 
         """
 
+    @classmethod
+    def supports_batch_run(cls) -> bool:
+        """Whether this task overrides ``batch_run`` with a working implementation."""
+        return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
+
     @abstractmethod
+    @batch_run_stub
     def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.
 

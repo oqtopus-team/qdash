@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
 from git import Repo
 
+from qdash.api.lib.errors import AppError, OperationFailedError, ValidationError
 from qdash.api.services.file_service import FileService
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
@@ -25,9 +25,9 @@ def test_get_file_content_includes_saved_git_diff_base(tmp_path: Path) -> None:
 
     result = FileService(config_base_path=config_dir).get_file_content("settings.yaml")
 
-    assert result["content"] == "name: after\n"
-    assert result["base_content"] == "name: before\n"
-    assert result["is_saved_change"] is True
+    assert result.content == "name: after\n"
+    assert result.base_content == "name: before\n"
+    assert result.is_saved_change is True
 
 
 def test_get_file_content_marks_untracked_file_as_saved_change(tmp_path: Path) -> None:
@@ -42,8 +42,8 @@ def test_get_file_content_marks_untracked_file_as_saved_change(tmp_path: Path) -
 
     result = FileService(config_base_path=config_dir).get_file_content("new.yaml")
 
-    assert result["base_content"] == ""
-    assert result["is_saved_change"] is True
+    assert result.base_content == ""
+    assert result.is_saved_change is True
 
 
 def test_uses_config_path_from_environment(monkeypatch, tmp_path: Path) -> None:
@@ -145,7 +145,7 @@ def test_download_zip_file_rejects_paths_outside_qubex_config(tmp_path: Path) ->
 
     service = FileService(config_base_path=config_dir)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         service.download_zip_file(str(outside_dir))
 
     assert exc_info.value.status_code == 400
@@ -223,7 +223,7 @@ def test_download_zip_file_rejects_single_file_link_outside_config(tmp_path: Pat
     secret.write_text("top secret\n", encoding="utf-8")
     (config_dir / "leak.yaml").symlink_to(secret)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(ValidationError) as exc_info:
         FileService(config_base_path=config_dir).download_zip_file("leak.yaml")
 
     assert exc_info.value.status_code == 400
@@ -269,7 +269,7 @@ def test_download_zip_file_reports_single_link_cycle_as_missing(tmp_path: Path) 
     config_dir.mkdir()
     (config_dir / "self.yaml").symlink_to("self.yaml")
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         FileService(config_base_path=config_dir).download_zip_file("self.yaml")
 
     assert exc_info.value.status_code == 404
@@ -347,7 +347,7 @@ def test_download_zip_file_refuses_single_file_whose_ancestor_was_swapped(
 
     monkeypatch.setattr(service, "_resolve_download_path", resolve_then_swap)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         service.download_zip_file("b/params.yaml")
 
     assert exc_info.value.status_code == 404
@@ -392,11 +392,13 @@ def test_failing_after_save_hook_keeps_the_file_and_reports(tmp_path: Path) -> N
 
     service = FileService(_workspace_repo(tmp_path), label="knowledge", after_save=boom)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         service.save_file_content("a/index.md", "# A edited\n")
 
-    assert exc_info.value.status_code == 500
-    assert "generator exploded" in exc_info.value.detail
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "workspace_hook_failed"
+    assert exc_info.value.detail == "Knowledge save done, but applying it failed"
+    assert "generator exploded" in str(exc_info.value.__cause__)
     assert (tmp_path / "knowledge" / "a" / "index.md").read_text() == "# A edited\n"
 
 
@@ -408,10 +410,12 @@ def test_workspace_messages_name_the_workspace_and_its_repo_variable(
     plain_dir.mkdir()
     service = FileService(plain_dir, label="knowledge", repo_url_env="KNOWLEDGE_REPO_URL")
 
-    assert service.get_git_status()["message"] == "Knowledge directory is not a Git repository"
-    with pytest.raises(HTTPException) as exc_info:
+    assert service.get_git_status().message == "Knowledge directory is not a Git repository"
+    with pytest.raises(AppError) as exc_info:
         service.git_pull_config()
-    assert "KNOWLEDGE_REPO_URL" in exc_info.value.detail
+    assert exc_info.value.detail == "The knowledge Git repository is not configured"
+    # The variable is named only in the logged cause, not in the public message.
+    assert "KNOWLEDGE_REPO_URL" in str(exc_info.value.__cause__)
 
 
 def test_git_env_marks_the_mount_safe_and_keeps_the_token_out_of_urls(
@@ -432,7 +436,7 @@ def test_git_env_marks_the_mount_safe_and_keeps_the_token_out_of_urls(
     assert "s3cret" not in env["GIT_CONFIG_VALUE_1"]
     assert env["QDASH_GIT_TOKEN"] == "s3cret"  # noqa: S105 -- test value
     assert repo.git.environment()["GIT_CONFIG_COUNT"] == "2"
-    assert service.get_git_status()["branch"] in {"main", "master"}
+    assert service.get_git_status().branch in {"main", "master"}
     assert [r.url for r in repo.remotes] == []
 
 
@@ -485,7 +489,7 @@ def test_download_zip_file_closes_descriptors_when_archiving_fails(
     monkeypatch.setattr(zipfile, "ZipFile", TrackingZipFile)
     monkeypatch.setattr(FileService, "_archive_file", staticmethod(fail))
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         FileService(config_base_path=config_dir).download_zip_file(".")
 
     assert exc_info.value.status_code == 500
@@ -499,7 +503,7 @@ def test_download_zip_file_closes_descriptors_when_archiving_fails(
 
 
 def test_validate_rejects_unsupported_file_type_with_400(tmp_path: Path) -> None:
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         FileService(config_base_path=tmp_path).validate_file_content("a = 1", "toml")
 
     assert exc_info.value.status_code == 400
@@ -507,7 +511,7 @@ def test_validate_rejects_unsupported_file_type_with_400(tmp_path: Path) -> None
 
 
 def test_git_status_reports_missing_directory_as_404(tmp_path: Path) -> None:
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         FileService(config_base_path=tmp_path / "missing").get_git_status()
 
     assert exc_info.value.status_code == 404
@@ -519,8 +523,9 @@ def test_pull_reports_missing_credentials_without_rewrapping(
     monkeypatch.delenv("GITHUB_USER", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(AppError) as exc_info:
         FileService(config_base_path=tmp_path).git_pull_config()
 
-    assert exc_info.value.status_code == 500
-    assert exc_info.value.detail.startswith("Missing required environment variables")
+    assert isinstance(exc_info.value, OperationFailedError)
+    assert exc_info.value.code == "git_config_invalid"
+    assert str(exc_info.value.__cause__).startswith("Missing required environment variables")

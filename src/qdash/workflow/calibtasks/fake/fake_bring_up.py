@@ -12,9 +12,9 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.fake import FakeBackend
 from qdash.workflow.calibtasks.base import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.calibtasks.fake.base import FakeTask
-from qdash.workflow.engine.backend.fake import FakeBackend
 
 
 class FakeBringUp(FakeTask):

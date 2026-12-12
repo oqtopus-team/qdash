@@ -12,14 +12,17 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.agent_chat_context import AgentChatContext
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
 from ..types.agent_chat_share_status_response import AgentChatShareStatusResponse
 from ..types.agent_chat_share_summary import AgentChatShareSummary
+from ..types.agent_config_response import AgentConfigResponse
 from ..types.agent_preferences import AgentPreferences
 from ..types.agent_skill_list import AgentSkillList
 from ..types.agent_system_prompt import AgentSystemPrompt
+from ..types.delete_agent_chat_session_response import DeleteAgentChatSessionResponse
 from ..types.list_agent_chat_sessions_response import ListAgentChatSessionsResponse
 from ..types.list_source_roots_response import ListSourceRootsResponse
 from ..types.search_source_response import SearchSourceResponse
@@ -37,19 +40,19 @@ class RawAgentClient:
 
     def get_agent_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[AgentConfigResponse]:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -58,7 +61,7 @@ class RawAgentClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[AgentConfigResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -69,9 +72,9 @@ class RawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    AgentConfigResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=AgentConfigResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -134,7 +137,7 @@ class RawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -148,7 +151,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -166,7 +169,9 @@ class RawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -267,7 +272,7 @@ class RawAgentClient:
 
     def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, bool]]:
+    ) -> HttpResponse[DeleteAgentChatSessionResponse]:
         """
         Delete a chat session owned by the current user.
 
@@ -288,7 +293,7 @@ class RawAgentClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, bool]]
+        HttpResponse[DeleteAgentChatSessionResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -299,9 +304,9 @@ class RawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, bool],
+                    DeleteAgentChatSessionResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, bool],  # type: ignore
+                        type_=DeleteAgentChatSessionResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -331,7 +336,7 @@ class RawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -344,7 +349,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -361,7 +366,9 @@ class RawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],
@@ -1078,19 +1085,19 @@ class AsyncRawAgentClient:
 
     async def get_agent_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[AgentConfigResponse]:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -1099,7 +1106,7 @@ class AsyncRawAgentClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[AgentConfigResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1110,9 +1117,9 @@ class AsyncRawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    AgentConfigResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=AgentConfigResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1175,7 +1182,7 @@ class AsyncRawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1189,7 +1196,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1207,7 +1214,9 @@ class AsyncRawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -1308,7 +1317,7 @@ class AsyncRawAgentClient:
 
     async def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, bool]]:
+    ) -> AsyncHttpResponse[DeleteAgentChatSessionResponse]:
         """
         Delete a chat session owned by the current user.
 
@@ -1329,7 +1338,7 @@ class AsyncRawAgentClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, bool]]
+        AsyncHttpResponse[DeleteAgentChatSessionResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1340,9 +1349,9 @@ class AsyncRawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, bool],
+                    DeleteAgentChatSessionResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, bool],  # type: ignore
+                        type_=DeleteAgentChatSessionResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1372,7 +1381,7 @@ class AsyncRawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1385,7 +1394,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1402,7 +1411,9 @@ class AsyncRawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],

@@ -16,11 +16,16 @@ from qdash.api.schemas.agent_session import (
     CreateAgentSessionRequest,
     RecordAgentResumeOutcomeRequest,
     RespondAgentInterventionRequest,
+    StopAgentSessionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_intervention_slack import AgentInterventionSlackNotifier
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services import agent_session_gate as gate
+from qdash.api.services.agent_intervention import (
+    AgentInterventionService,
+    AgentInterventionSlackNotifier,
+    records,
+)
+from qdash.api.services.agent_session import AgentSessionService
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.agent_session import (
@@ -38,6 +43,7 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.agent_intervention import MongoAgentInterventionRepository
 
 PROJECT = "project-1"
 
@@ -49,7 +55,7 @@ class FakeSlack:
         self.calls: list[dict[str, Any]] = []
         self.failures = 0
 
-    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:
+    def chat_postMessage(self, *, channel: str, **kwargs: Any) -> dict[str, str]:  # noqa: N802 - slack_sdk WebClient API
         kwargs["channel"] = channel
         self.calls.append(kwargs)
         if self.failures > 0:
@@ -677,7 +683,7 @@ def test_due_deliveries_are_retried_until_marked_failed(
     slack.failures = 100
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    collection = AgentInterventionDocument.get_motor_collection()
+    collection = AgentInterventionDocument.get_collection()
     for _ in range(10):
         collection.update_one(
             {"intervention_id": opened.intervention_id},
@@ -792,7 +798,7 @@ def test_a_half_applied_response_is_rolled_back_on_read(
 ) -> None:
     session = _session(sessions)
     opened = _create(interventions, session.session_id, _request())
-    AgentInterventionDocument.get_motor_collection().update_one(
+    AgentInterventionDocument.get_collection().update_one(
         {"intervention_id": opened.intervention_id},
         {
             "$set": {
@@ -1260,7 +1266,7 @@ def _second_session_on_chip(sessions: AgentSessionService, chip_id: str):
 
 def _move_to_chip(ref: str, chip_id: str) -> None:
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": f"exec-{ref}"}, {"$set": {"chip_id": chip_id}}
         )
 
@@ -1512,7 +1518,7 @@ def test_references_of_another_project_are_refused(
     session = _session(sessions)
     _completed_run(sessions, session.session_id)
     for model in (ExecutionHistoryDocument, TaskResultHistoryDocument):
-        model.get_motor_collection().update_many(
+        model.get_collection().update_many(
             {"execution_id": "exec-a-1"}, {"$set": {"project_id": "project-2"}}
         )
 
@@ -1536,3 +1542,91 @@ def test_an_unknown_checkpoint_source_execution_is_refused(
         _request(checkpoint=_checkpoint(source_execution_id="exec-missing")),
     )
     assert "source execution exec-missing" in detail
+
+
+def _record_calls(
+    repository: MongoAgentInterventionRepository, calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Record the name of every repository method called on ``repository``."""
+    for name in dir(MongoAgentInterventionRepository):
+        if name.startswith("_"):
+            continue
+        method = getattr(repository, name)
+
+        def recorded(*args: Any, _name: str = name, _method: Any = method, **kwargs: Any) -> Any:
+            calls.append(_name)
+            return _method(*args, **kwargs)
+
+        monkeypatch.setattr(repository, name, recorded)
+
+
+def test_an_injected_intervention_repository_serves_every_read_and_write(
+    interventions: AgentInterventionService, slack: FakeSlack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared_calls: list[str] = []
+    _record_calls(records.interventions, shared_calls, monkeypatch)
+    injected_calls: list[str] = []
+    injected = MongoAgentInterventionRepository()
+    _record_calls(injected, injected_calls, monkeypatch)
+    service = AgentInterventionService(notifier=_notifier(slack), intervention_repository=injected)
+    sessions = AgentSessionService(intervention_service=service)
+    session = _session(sessions)
+    action_id = _completed_run(sessions, session.session_id)
+    opened = _create(service, session.session_id, _request(action_id))
+    sessions.stop_session(
+        project_id=PROJECT,
+        session_id=session.session_id,
+        username="tester",
+        body=StopAgentSessionRequest(idempotency_key="stop-1", reason="The user asked to stop"),
+    )
+    # A stop request that crashed before closing the record leaves it open; the next read
+    # settles it.
+    AgentInterventionDocument.get_collection().update_one(
+        {"intervention_id": opened.intervention_id}, {"$set": {"status": "open"}}
+    )
+    injected_calls.clear()
+
+    settled = service.get_intervention(
+        project_id=PROJECT, session_id=session.session_id, intervention_id=opened.intervention_id
+    )
+
+    assert settled.status.value == "stopped"
+    assert {"find_in_session", "set_from_status", "append_event", "find"} <= set(injected_calls)
+    assert shared_calls == []
+
+
+def test_an_injected_intervention_repository_writes_a_pending_pause(
+    interventions: AgentInterventionService, slack: FakeSlack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sweep writes a pause's record through the service's repository, not the shared one."""
+    sessions = AgentSessionService(intervention_service=interventions)
+    session = _session(sessions)
+    action_id = _completed_run(sessions, session.session_id)
+    opened = _create(interventions, session.session_id, _request(action_id))
+    # The pausing update stored the payload, then the request crashed before the record.
+    raw = AgentInterventionDocument.get_collection().find_one(
+        {"intervention_id": opened.intervention_id}, {"_id": 0}
+    )
+    assert raw is not None
+    AgentInterventionDocument.get_collection().delete_one(
+        {"intervention_id": opened.intervention_id}
+    )
+    AgentSessionDocument.get_collection().update_one(
+        {"session_id": session.session_id},
+        {"$set": {"pending_intervention": {"intervention": raw, "action": None}}},
+    )
+    shared_calls: list[str] = []
+    _record_calls(gate.intervention_repo, shared_calls, monkeypatch)
+    injected_calls: list[str] = []
+    injected = MongoAgentInterventionRepository()
+    _record_calls(injected, injected_calls, monkeypatch)
+    service = AgentInterventionService(notifier=_notifier(slack), intervention_repository=injected)
+
+    service.materialize_pending_pauses()
+
+    assert injected_calls == ["insert_raw_if_absent"]
+    assert shared_calls == []
+    assert AgentInterventionDocument.find_one({"intervention_id": opened.intervention_id}).run()
+    stored = AgentSessionDocument.find_one({"session_id": session.session_id}).run()
+    assert stored is not None
+    assert stored.pending_intervention is None

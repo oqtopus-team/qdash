@@ -246,7 +246,11 @@ def _update_md_files(copied: dict[str, list[str]]) -> int:
         insert_idx = None
         in_expected = False
         for i, line in enumerate(lines):
-            if line.startswith("## Expected result") or line.startswith("## Expected curve") or line.startswith("## Expected graph"):
+            if (
+                line.startswith("## Expected result")
+                or line.startswith("## Expected curve")
+                or line.startswith("## Expected graph")
+            ):
                 in_expected = True
                 continue
             if in_expected and line.startswith("## "):

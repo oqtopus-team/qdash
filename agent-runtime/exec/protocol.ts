@@ -56,7 +56,11 @@ export function parseHello(line: string): ExecHello | undefined {
  * prefix for operators plus a hash suffix that keeps distinct ids distinct.
  */
 export function workspaceName(id: string): string {
-  const prefix = id.replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^\.+/, "_").slice(0, 32) || "id";
+  const prefix =
+    id
+      .replace(/[^A-Za-z0-9_.-]+/g, "_")
+      .replace(/^\.+/, "_")
+      .slice(0, 32) || "id";
   const hash = createHash("sha256").update(id).digest("hex").slice(0, 12);
   return `${prefix}-${hash}`;
 }

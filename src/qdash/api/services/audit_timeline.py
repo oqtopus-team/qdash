@@ -29,12 +29,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 from uuid import uuid4
 
-from bunnet import SortDirection
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentModelIdentity
+from qdash.repository import decision_ledger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -95,7 +94,7 @@ def scalar_parameters(raw: Mapping[str, Any] | None) -> tuple[dict[str, dict[str
             if entry.get("unit"):
                 row["unit"] = bounded_text(entry.get("unit"), 50)
             error = scalar(entry.get("error"))
-            if isinstance(error, (int, float)) and not isinstance(error, bool) and error:
+            if isinstance(error, (int, float)) and not isinstance(error, bool):
                 row["error"] = error
         else:
             value = scalar(entry)
@@ -236,25 +235,26 @@ def encode_cursor(position: CursorPosition) -> str:
 
 def decode_cursor(cursor: str) -> CursorPosition:
     """The position a cursor names; 400 for anything that is not a v2 cursor."""
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Invalid audit cursor; read the audit again from the first page",
+    )
     try:
         padded = cursor + "=" * (-len(cursor) % 4)
         prefix, project_id, scope_id, snapshot_id, offset = json.loads(
             base64.urlsafe_b64decode(padded.encode())
         )
-        if (
-            prefix != CURSOR_PREFIX
-            or not all(isinstance(item, str) for item in (project_id, scope_id, snapshot_id))
-            or not isinstance(offset, int)
-            or isinstance(offset, bool)
-            or offset < 1
-        ):
-            raise ValueError("unknown cursor")
-        return CursorPosition(project_id, scope_id, snapshot_id, offset)
     except (ValueError, TypeError, binascii.Error, json.JSONDecodeError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid audit cursor; read the audit again from the first page",
-        ) from exc
+        raise invalid from exc
+    if (
+        prefix != CURSOR_PREFIX
+        or not all(isinstance(item, str) for item in (project_id, scope_id, snapshot_id))
+        or not isinstance(offset, int)
+        or isinstance(offset, bool)
+        or offset < 1
+    ):
+        raise invalid
+    return CursorPosition(project_id, scope_id, snapshot_id, offset)
 
 
 @dataclass(frozen=True)
@@ -355,7 +355,7 @@ D = TypeVar("D", bound=_HashedDecision)
 class DecisionLedger(Generic[D]):
     """Append-only decisions of one scope, with a quota and idempotent recording.
 
-    ``document`` is the Bunnet document class; its collection has unique indexes on (scope,
+    ``document`` is the ODM document class; its collection has unique indexes on (scope,
     idempotency key) and (scope, quota slot), so the quota check and the record are one insert.
     """
 
@@ -374,7 +374,7 @@ class DecisionLedger(Generic[D]):
         self._slots = slots
 
     def by_key(self, scope: Mapping[str, str], key: str) -> D | None:
-        return cast("D | None", self.document.find_one({**scope, "idempotency_key": key}).run())
+        return cast("D | None", decision_ledger.find_by_key(self.document, scope, key))
 
     def used_slots(self, scope: Mapping[str, str]) -> int:
         """The next free quota slot, through the hook when one was given."""
@@ -382,13 +382,7 @@ class DecisionLedger(Generic[D]):
 
     def count_slots(self, scope: Mapping[str, str]) -> int:
         """One past the highest quota slot of the scope; a removed record leaves its slot."""
-        last = list(
-            self.document.find(dict(scope))
-            .sort([("quota_slot", SortDirection.DESCENDING)])
-            .limit(1)
-            .run()
-        )
-        return int(last[0].quota_slot) + 1 if last else 0
+        return decision_ledger.next_quota_slot(self.document, scope)
 
     def quota_full(self) -> HTTPException:
         return HTTPException(
@@ -433,9 +427,7 @@ class DecisionLedger(Generic[D]):
             doc = self.document(
                 decision_id=str(uuid4()), recorded_at=now(), quota_slot=slot, **fields
             )
-            try:
-                doc.insert()
-            except DuplicateKeyError:
+            if not decision_ledger.insert_unique(doc):
                 raced = self.by_key(scope, fields["idempotency_key"])
                 if raced is not None:
                     return self.replay(raced, request_hash)

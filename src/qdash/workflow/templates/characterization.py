@@ -31,16 +31,14 @@ from typing import Any
 from qdash.calibration import (
     CalibrationTargets,
     ConfigureAll,
-    CustomOneQubit,
-    CustomTwoQubit,
     ExecutionStep,
     FilterByStatus,
     GenerateCRSchedule,
     MuxTargets,
-    OneQubitCheck,
-    OneQubitFineTune,
+    OneQubit,
     QubitTargets,
     TaskCall,
+    TwoQubit,
     sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
@@ -274,11 +272,12 @@ def characterization(
             call=TaskCall(name="ConfigureAll", run={"configuration_mode": configuration_mode})
         ),
         # 2. GE calibration: retain only qubits whose calibration succeeded.
-        OneQubitCheck(
+        OneQubit(
+            step_id="one_qubit_check",
             execution_mode="parallel_by_round",
             tasks=GE_CALIBRATION_TASKS,
         ),
-        FilterByStatus(),
+        FilterByStatus(step="one_qubit_check"),
     ]
 
     # 3. Capture coupling pairs before any EF filtering changes candidate_qids.
@@ -293,8 +292,8 @@ def characterization(
     # 4. GE characterization: record failures and continue independent measurements.
     if run_ge_characterization:
         steps.append(
-            CustomOneQubit(
-                step_name="ge_characterization",
+            OneQubit(
+                step_id="ge_characterization",
                 tasks=GE_CHARACTERIZATION_TASKS,
                 execution_mode="parallel_by_round",
                 continue_on_failure=True,
@@ -305,13 +304,14 @@ def characterization(
     if run_ef_characterization:
         steps.extend(
             [
-                OneQubitFineTune(
+                OneQubit(
+                    step_id="one_qubit_fine_tune",
                     execution_mode="parallel_by_round",
                     tasks=EF_CALIBRATION_TASKS,
                 ),
-                FilterByStatus(),
-                CustomOneQubit(
-                    step_name="ef_characterization",
+                FilterByStatus(step="one_qubit_fine_tune"),
+                OneQubit(
+                    step_id="ef_characterization",
                     tasks=EF_CHARACTERIZATION_TASKS,
                     execution_mode="parallel_by_round",
                     continue_on_failure=True,
@@ -322,8 +322,8 @@ def characterization(
     # 6. Coupling characterization using the saved GE schedule.
     if run_coupling_characterization:
         steps.append(
-            CustomTwoQubit(
-                step_name="coupling_characterization",
+            TwoQubit(
+                step_id="coupling_characterization",
                 tasks=COUPLING_CHARACTERIZATION_TASKS,
                 max_parallel_ops=max_parallel_couplings,
                 continue_on_failure=True,

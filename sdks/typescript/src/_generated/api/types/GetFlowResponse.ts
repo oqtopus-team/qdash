@@ -36,4 +36,8 @@ export interface GetFlowResponse {
     tags: string[];
     /** Folder path inside the creator's space, e.g. "daily/t1" (empty = root) */
     folder?: string | undefined;
+    /** Whether the flow is archived (read-only) */
+    is_archived?: boolean | undefined;
+    /** When the flow was archived */
+    archived_at?: (string | null) | undefined;
 }

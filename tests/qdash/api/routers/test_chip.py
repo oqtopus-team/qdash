@@ -1,7 +1,9 @@
 """Tests for chip router endpoints."""
 
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -18,6 +20,7 @@ from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.user import UserDocument
+from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
 @pytest.fixture
@@ -471,6 +474,26 @@ class TestChipRouter:
         assert response.json()["presets"] == []
         assert response.json()["deployment_backend"] == "qubex"
 
+    def test_create_chip_on_database_only_backend_writes_no_files(
+        self, test_client, test_project, auth_headers, monkeypatch, config_tree
+    ):
+        """A backend without a configuration tree gets a database-only chip."""
+        monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+
+        sources = test_client.get("/chips/config-sources", headers=auth_headers)
+        response = test_client.post(
+            "/chips", headers=auth_headers, json={"chip_id": "lab_chip", "size": 64}
+        )
+
+        assert sources.status_code == 200
+        assert sources.json()["available"] is False
+        assert sources.json()["sources"] == []
+        assert response.status_code == 200
+        assert response.json()["config"]["status"] == "skipped"
+        assert "my_backend" in response.json()["config"]["message"]
+        assert not (config_tree / "lab_chip").exists()
+        assert ChipDocument.find_one({"chip_id": "lab_chip"}).run() is not None
+
     def test_list_chip_config_sources_offers_fake_preset_on_fake_backend(
         self, test_client, test_project, auth_headers, monkeypatch
     ):
@@ -482,9 +505,9 @@ class TestChipRouter:
         assert body["deployment_backend"] == "fake"
         [preset] = body["presets"]
         assert preset["preset_id"] == "fake"
-        assert preset["topology_id"] == "square-lattice-mux-64"
-        assert preset["n_qubits"] == 64
-        assert preset["mux_count"] == 16
+        assert preset["topology_id"] == "square-lattice-mux-16"
+        assert preset["n_qubits"] == 16
+        assert preset["mux_count"] == 4
         assert preset["workflow_template_id"] == "fake_calibration"
 
     def test_create_chip_with_fake_preset(
@@ -495,23 +518,23 @@ class TestChipRouter:
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-64q",
-                "size": 64,
-                "topology_id": "square-lattice-mux-64",
+                "chip_id": "fake-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
                 "config": {"preset": "fake"},
             },
         )
 
         assert response.status_code == 200, response.text
         data = response.json()
-        assert data["topology_id"] == "square-lattice-mux-64"
-        assert data["size"] == 64
+        assert data["topology_id"] == "square-lattice-mux-16"
+        assert data["size"] == 16
         assert data["config"]["status"] == "created"
         assert data["config"]["preset"] == "fake"
-        wiring = yaml.safe_load((config_tree / "fake-64q/config/wiring.yaml").read_text())
-        assert [row["mux"] for row in wiring["fake-64q"]] == list(range(16))
+        wiring = yaml.safe_load((config_tree / "fake-16q/config/wiring.yaml").read_text())
+        assert [row["mux"] for row in wiring["fake-16q"]] == list(range(4))
         assert (
-            QubitDocument.find({"project_id": "test_project", "chip_id": "fake-64q"}).count() == 64
+            QubitDocument.find({"project_id": "test_project", "chip_id": "fake-16q"}).count() == 16
         )
 
     def test_create_chip_with_fake_preset_on_hardware_backend_is_rejected(
@@ -522,21 +545,21 @@ class TestChipRouter:
             "/chips",
             headers=auth_headers,
             json={
-                "chip_id": "fake-64q",
-                "size": 64,
-                "topology_id": "square-lattice-mux-64",
+                "chip_id": "fake-16q",
+                "size": 16,
+                "topology_id": "square-lattice-mux-16",
                 "config": {"preset": "fake"},
             },
         )
 
         assert response.status_code == 400
         assert "deployment backend" in response.json()["detail"]
-        assert not (config_tree / "fake-64q").exists()
-        assert ChipDocument.find_one({"chip_id": "fake-64q"}).run() is None
+        assert not (config_tree / "fake-16q").exists()
+        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
 
     @pytest.mark.parametrize(
         ("size", "topology_id"),
-        [(64, "square-lattice-mux-64-x"), (16, "square-lattice-mux-16"), (144, None)],
+        [(16, "square-lattice-mux-16-x"), (64, "square-lattice-mux-64"), (144, None)],
     )
     def test_create_chip_with_fake_preset_needs_preset_topology(
         self, test_client, test_project, auth_headers, config_tree, monkeypatch, size, topology_id
@@ -572,9 +595,9 @@ class TestChipRouter:
                 "/chips",
                 headers=auth_headers,
                 json={
-                    "chip_id": "fake-64q",
-                    "size": 64,
-                    "topology_id": "square-lattice-mux-64",
+                    "chip_id": "fake-16q",
+                    "size": 16,
+                    "topology_id": "square-lattice-mux-16",
                     "config": {"preset": "fake"},
                 },
             )
@@ -583,7 +606,7 @@ class TestChipRouter:
 
         assert response.status_code == 400
         assert "No Qubex configuration tree is mounted" in response.json()["detail"]
-        assert ChipDocument.find_one({"chip_id": "fake-64q"}).run() is None
+        assert ChipDocument.find_one({"chip_id": "fake-16q"}).run() is None
 
     @pytest.mark.parametrize(
         "config",
@@ -600,11 +623,11 @@ class TestChipRouter:
         response = test_client.post(
             "/chips",
             headers=auth_headers,
-            json={"chip_id": "fake-64q", "size": 64, "config": config},
+            json={"chip_id": "fake-16q", "size": 16, "config": config},
         )
 
         assert response.status_code == 422
-        assert not (config_tree / "fake-64q").exists()
+        assert not (config_tree / "fake-16q").exists()
 
     def test_create_chip_invalid_size(self, test_client, test_project, auth_headers):
         """Test creating a chip with invalid size returns 400."""
@@ -664,17 +687,30 @@ class TestChipRouter:
         assert (config_tree / "racing_chip/config/wiring.yaml").exists()
 
     def test_create_chip_failure_rolls_back_config(
-        self, test_client, test_project, auth_headers, config_tree, monkeypatch
+        self, test_client, test_project, auth_headers, config_tree, monkeypatch, caplog
     ):
         def failed_save(self, *args, **kwargs):
-            raise RuntimeError("database unavailable")
+            raise RuntimeError("database unavailable at mongodb://db:27017")
 
         monkeypatch.setattr(ChipDocument, "save", failed_save)
-        response = test_client.post(
-            "/chips", headers=auth_headers, json={"chip_id": "failed_chip", "size": 64}
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = test_client.post(
+                "/chips", headers=auth_headers, json={"chip_id": "failed_chip", "size": 64}
+            )
+        assert_operation_failure(
+            response,
+            caplog,
+            code="chip_create_failed",
+            message="Failed to create chip",
+            cause=RuntimeError,
+            hidden=("database unavailable", "mongodb://db:27017"),
         )
-        assert response.status_code == 500
         assert not (config_tree / "failed_chip").exists()
+        # The boundary handler logs the traceback once; the route does not log it again.
+        tracebacks = [
+            r for r in caplog.records if isinstance(r.exc_info, tuple) and r.exc_info[1] is not None
+        ]
+        assert [r.name for r in tracebacks] == [ERRORS_LOGGER]
 
     def test_list_chips_requires_authentication(self, test_client, test_project):
         """Test that listing chips without auth returns 401."""
@@ -749,3 +785,58 @@ class TestChipRouter:
         )
 
         assert response.status_code == 403
+
+
+class TestReanalyzeFigureFailures:
+    """A stored figure that cannot be parsed returns a safe message and a logged error ID."""
+
+    @pytest.mark.parametrize(
+        ("path_suffix", "task_name"),
+        [
+            ("resonator-spectroscopy", "CheckResonatorSpectroscopy"),
+            ("qubit-spectroscopy", "CheckQubitSpectroscopy"),
+        ],
+    )
+    def test_figure_parse_failure_returns_code_message_and_logged_error_id(
+        self,
+        test_client,
+        test_project,
+        auth_headers,
+        tmp_path,
+        monkeypatch,
+        caplog,
+        path_suffix,
+        task_name,
+    ):
+        """An invalid figure answers 500 without the file content or parser message."""
+        malformed = tmp_path / f"{task_name}_0_raw_1.json"
+        # Parses as JSON, but Plotly's error quotes the invalid trace type.
+        malformed.write_text('{"data": [{"type": "secret-figure-content"}]}', encoding="utf-8")
+        doc = SimpleNamespace(
+            task_id="task-1",
+            name=task_name,
+            chip_id="chip-1",
+            qid="0",
+            run_parameters={},
+            json_figure_path=[str(malformed)],
+        )
+        monkeypatch.setattr(
+            "qdash.api.services.reanalysis.source_loader.load_source_doc",
+            lambda **_: doc,
+        )
+
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = test_client.post(
+                f"/chips/chip-1/qubits/0/reanalyze/{path_suffix}",
+                headers=auth_headers,
+                json={"source_task_id": "task-1", "include_image": False},
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="figure_parse_failed",
+            message="Failed to parse figure JSON",
+            cause=ValueError,
+            hidden=("secret-figure-content", str(tmp_path)),
+        )

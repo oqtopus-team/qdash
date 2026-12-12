@@ -1,0 +1,125 @@
+---
+title: "API Contracts"
+description: "Rules for routes, typed parameters, schemas, and the generated OpenAPI document."
+---
+
+Routes, typed parameters, schemas, and OpenAPI together define the public API.
+
+## Model Request and Response Bodies
+
+Keep HTTP models in `src/qdash/api/schemas/`. Set `response_model` on JSON routes and return that
+type. Preserve existing list and wrapper shapes; adding pagination metadata does not justify
+silently replacing a raw list with an object.
+
+## Type Path and Query Parameters
+
+Use snake_case names and domain types such as dates and enums. Add `Query` constraints when a
+value has bounds. Keep pagination names and defaults consistent within each endpoint family.
+FastAPI schema validation returns 422; domain validation uses the appropriate status below.
+
+Represent optional list queries as optional arrays in OpenAPI. Generated clients then send
+one query key per element. For a plain-text response, declare the media type and string
+schema so generated methods return the body, as in the task knowledge Markdown route.
+
+## Preserve Project Boundaries
+
+Use dependencies from `src/qdash/api/lib/project.py`:
+
+| Dependency | Access |
+| --- | --- |
+| `get_project_context` | Read |
+| `get_project_context_editor` | Editor or owner |
+| `get_project_context_owner` | Owner |
+| `get_project_context_from_path` and role variants | Same checks with a path project ID |
+
+Project resolution prefers the path, then `X-Project-Id`, the user's default, then an owned
+project. Pass the resolved ID to services and repositories; do not trust a body-supplied ID.
+Return 404 for a resource outside the resolved project to avoid revealing its existence.
+
+## Return Stable Errors
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Invalid domain rule or field combination |
+| 401 | Missing or invalid credentials |
+| 403 | Insufficient permission |
+| 404 | Resource absent in this scope |
+| 409 | Conflicting resource or reservation state |
+| 422 | Request schema validation failed |
+| 502 | Invalid upstream response |
+| 503 | Required service unavailable |
+
+Use the JSON `detail` field, without exposing credentials or internal exception details.
+Declare public errors in route metadata and test their status and payload.
+
+### Raise Application Errors from Services
+
+A service raises an `AppError` subclass from `qdash.api.lib.errors` instead of FastAPI's
+`HTTPException`, so it does not depend on the web framework. The classes are defined in
+`qdash.common.errors`, which workflow code imports directly, and `qdash.api.lib.errors`
+re-exports them. Neither module imports FastAPI or Starlette, and each error builds its own
+body with `to_response_body()`. The handler that `register_error_handlers` in
+`qdash.api.app.error_handlers` installs in the app factory turns each error into a response.
+
+| Class | Default status |
+| --- | --- |
+| `ValidationError` | 400 |
+| `AuthenticationError` | 401 |
+| `PermissionDeniedError` | 403 |
+| `NotFoundError` | 404 |
+| `ConflictError` | 409 |
+| `PayloadTooLargeError` | 413 |
+| `ExternalDependencyError` | 503, or 502 with `status_code=502` |
+| `OperationFailedError` | 500 |
+
+An expected error returns `{"detail": ...}` with optional `headers` and is not logged.
+In a service, put `except AppError: raise` before a broad `except Exception`;
+`tests/infra/test_code_quality_guardrails.py` fails when a broad handler swallows one.
+A caller that inspects a refusal's status checks `AppError` as well as `HTTPException`.
+
+The file workspace, metrics, flow, and flow schedule services use these classes. Other
+services still raise `HTTPException`; migrate one service at a time and assert the `AppError`
+subclass in its service tests.
+
+When a service calls another HTTP service, map the upstream 4xx `detail` to the matching
+`AppError` and report an upstream 5xx as `OperationFailedError` without its response body, as
+`flow_schedule_service` does for the Prefect API.
+
+### Report Unexpected Failures
+
+Report a failure the client cannot fix with `OperationFailedError`. Give it a stable snake_case
+`code`, such as `git_pull_failed`, and a fixed public message, and chain the original
+exception with `from exc`. The response carries the message, the code, and an opaque
+`error_id`. The handler logs the same ID with the traceback.
+
+Do not put exception text, internal paths, or an upstream response body in the message, and do
+not log the same failure again in the service. When the cause must stay out of the log, as
+with a Git error that can carry a credentialed URL, raise `from None` and log a summary with
+credentials removed under the error's `error_id`. Outside an HTTP request, such as a metric
+script data request, the code that catches the error logs it with its ID.
+
+Declare `OperationErrorDetail` from `qdash.api.schemas.error` in the route's `responses` metadata.
+Its `code` and `error_id` fields are optional because routes backed by services that still raise
+`HTTPException` return only `detail`; clients must accept responses without an error ID.
+The UI's `getApiErrorMessage` appends the ID when present. See
+[error investigation](/user-guide/operations/#investigate-an-error-id) for the operator procedure.
+
+Test the HTTP response and matching traceback log together with `assert_operation_failure` from
+`tests/qdash/api/_operation_errors.py`, including absence of internal exception text in the
+response. Keep regression coverage for expected errors and successful calls.
+
+## Keep OpenAPI and Clients Synchronized
+
+After changing a route, parameter, schema, status, or operation ID:
+
+```bash
+task generate
+task test-api
+task test-client-ts
+```
+
+Run generation with `npx` and a running Docker engine for the two Fern SDK generators.
+Regenerate OpenAPI, clients, and SDK bindings from their sources.
+Review their diff for breaking paths, required fields, enum values, statuses, and response shapes.
+Application-wide OpenAPI changes belong in `src/qdash/api/app/factory.py` and
+`tests/qdash/api/test_app_factory.py`.

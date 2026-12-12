@@ -1,0 +1,291 @@
+---
+title: "Workflow Engine Architecture"
+description: "How the workflow engine executes and records tasks, and what the service layer owns."
+---
+
+The engine executes and records tasks; the service layer owns pipelines and reservations.
+
+## Responsibility Boundaries
+
+| Component | Owns |
+| --- | --- |
+| `CalibrationSession` | Checked author context and `run(targets, steps)` |
+| `ExecutionRuntime` | Pipeline lifecycle, hardware reservations, worker borrowing, and GitHub publication |
+| `ExecutionRunner` | Running one Execution's tasks: backend, `TaskContext`, Prefect tasks, and result merging |
+| `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
+| `TaskContext` | In-memory task state and artifacts |
+| `TaskExecutor` | Task lifecycle and result persistence |
+| Backend | Hardware-specific operations |
+
+Three components share the work of one Execution, from the outside in:
+
+- `ExecutionRuntime` (`service/_internal/runtime/`) runs the pipeline. It reserves hardware
+  (the lock) once, lends the Execution and reservation to workers, decides how each Execution
+  ends, and publishes chip history and GitHub results when an owned Execution completes.
+- `ExecutionRunner` (`engine/runner.py`) runs inside one Execution. The runtime creates one for
+  each calibration step, and each worker creates its own; it connects the backend, manages the
+  session `TaskContext`, runs each task as a Prefect task, and merges the results back.
+- `ExecutionRecord` (`engine/execution/record.py`) is the handle for one Execution document.
+  It applies the `start`, `complete`, `fail`, and `cancel` transitions and saves them to MongoDB.
+  The runner opens it; a transform step has no runner, so the runtime opens it directly.
+
+## Execution Identity
+
+Execution IDs are project-wide daily sequences, allocated atomically by
+`src/qdash/dbmodel/project_execution_counter.py`. Initial allocation starts beyond retained
+legacy IDs. Deploy API allocators and workers together with ID creation paused: old chip-local
+allocators cannot safely coexist. Existing collisions are not repaired automatically.
+
+## Task Lifecycle
+
+The executor applies any re-execution snapshot and records the running task, preprocesses to
+load inputs from the database, applies explicit input overrides and validates the effective
+inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
+context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
+`TaskExecutor` delegates snapshot application, input overrides, input validation, and
+run-parameter recording to `TaskInputResolver`.
+Batch execution skips preprocess and input overrides, invokes one experiment, and distributes its
+results to target records. See [Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
+
+<Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
+
+## State and Persistence
+
+Execution and task states have separate managers. `ExecutionRecord.merge_calib_data()` changes
+memory only; repositories own durable calibration. `TaskHistoryRecorder` saves history,
+`BackendSaver` publishes accepted outputs, and the filesystem saver writes scoped artifacts.
+See [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-lifecycle/).
+
+## Step Records
+
+Every reached step creates one Execution. `ExecutionStep` is the shared authoring definition;
+the internal runtime retains calibration and transform categories. Calibration steps use
+`owned_execution`; transforms use `transform_execution` to record start, end, status and output
+without a backend connection, task records, data directories, chip-history updates or GitHub sync.
+The surrounding pipeline retains its hardware reservation across transforms.
+
+A transform's note stores a copied `transform_result`: candidates before and after, filter
+exclusions with reasons, or generated CR groups. Exceptions fail the record, cancellation cancels
+it, and termination hooks finalize interrupted records. Unreached steps create no Execution.
+Existing measurement IDs and artifact references are unchanged. See
+[stored step fields](/reference/database-structure/#step-execution-metadata).
+
+## Hardware Reservations
+
+The owning `ExecutionRuntime` reserves the union of pipeline scopes before hardware work and
+retains it until a terminal path. The persistent CalibrationSession group holds no reservation.
+Requests exceeding that scope fail before the backend call. Worker runtimes
+borrow the owner execution and reservation; only the owner can release them.
+
+<Diagram name="execution-reservation" caption="The pipeline owner reserves hardware once; workers borrow that reservation, and terminal hooks release it only for the owner." />
+
+## Isolated Workers
+
+`RuntimeSettings` is the run's configuration. `worker_spec()` produces frozen worker settings:
+context, parameters, snapshot policy, configuration mode, and pinned MUX mapping are inherited;
+GitHub pull/push is disabled. Workers never reread topology during a run.
+MUX tasks require a valid pinned mapping and fail before measuring when it is unavailable.
+
+## Cancellation
+
+Owned executions close on success, failure, or cancellation exceptions. For termination signals,
+Prefect terminal hooks find executions by flow-run ID, finalize unfinished tasks, and release
+reservations. Top-level flows use normal hooks; nested borrowers use `*_keep_lock` hooks.
+Reuse this policy instead of duplicating it in templates.
+
+## Add a calibration task
+
+Implement a task under `src/qdash/workflow/calibtasks/`, register it in the backend configuration,
+and test input resolution, validation, persistence, and failure handling. Keep hardware calls
+in the run phase and publication policy in the engine.
+
+## Add a custom task outside the package
+
+A lab-specific task can live outside the built-in package. List its directories in
+`CALIB_TASKS_EXTRA_PATHS`, separated by `:`, for both the API and the worker. Each directory
+mirrors the built-in layout, `<backend>/**/<module>.py`, and needs no `__init__.py`:
+
+```text
+/app/plugins/calibtasks/
+  qubex/
+    lab/check_lab_rabi.py   # class CheckLabRabi(QubexTask): name = "CheckLabRabi"
+```
+
+Importing `qdash.workflow.calibtasks` registers no task. Before the engine reads the task registry
+of a backend, it calls `ensure_backend_tasks_loaded(backend)` in `calibtasks/loader.py` once per
+process. For `qubex`, that imports the built-in Qubex tasks and then calls `load_custom_tasks` in
+`calibtasks/extensions.py` for the `qubex` directories. For `fake`, it also imports the built-in fake
+tasks, loads the `qubex` and `fake` directories, and then routes the fake backend's borrowed tasks
+to the current qubex classes. Any other backend loads only its own directories, so a process that
+runs a custom backend never imports `qubex`. The loader follows these rules:
+
+- Directories load in the listed order, and the modules of a backend directory in relative path
+  order. A task with the backend and name of a registered task replaces it, built-in or custom,
+  and the replacement is logged; the last definition in that order wins, even when an earlier
+  module imports a later one.
+- Each directory imports as its own package, `_qdash_calibtasks_ext_<hash>`, so its modules never
+  collide with `qdash.workflow.calibtasks.*` and can import their siblings relatively.
+- Directories and modules load only when their names are public Python identifiers, so
+  `_helpers.py`, `_internal/`, and `my-task.py` are skipped. A missing directory, or a module that
+  fails to import, is logged and skipped; the failed module's registrations are rolled back, and
+  a sibling it imported loads again on its own turn.
+- Loading twice imports nothing new.
+
+The API catalog parses the same directories from source, without importing them or reading a
+`task_catalog.json`, and overlays them on the built-in manifest with the same rules, so a new
+backend directory adds a backend. A custom task
+appears only in the catalog of the directory it sits in, so keep each class under the directory
+of its `backend`. Add the task name to `config/app/backend.yaml` to enable it.
+`CALIB_TASKS_PATH` remains the legacy mode that replaces the whole task package.
+The loader is tested in `tests/qdash/workflow/calibtasks/test_extensions.py` and the catalog
+overlay in `tests/qdash/api/services/test_task_file_service_extra_paths.py`.
+
+## Document a calibration task
+
+Declare `TaskDocumentation` with a required `description` and optional `when_to_use` and
+`prerequisites`. Use literal keyword values; the API parses source without importing it.
+Prerequisites explain expected state but do not enforce it: `input_spec` does.
+Set the optional `evaluation_guidance` to tell an AI triage how to judge the task's results and
+figures, such as which figure indices to pass to `qcal_evaluate`. The post-run triage and the
+execution diagnosis list the guidance of each flagged task that declares it.
+Run `task generate-task-catalog` after editing declarations. It writes the built-in catalog
+manifest, `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`, which the API serves without
+reading `calibtasks/`. Static parsing lives in `qdash.api.lib.task_catalog` and is tested in
+`tests/qdash/api/lib/test_task_catalog.py`; manifest drift is tested in
+`tests/qdash/api/lib/test_task_catalog_manifest.py`, and catalog coverage in
+`tests/scripts/test_generate_task_catalog.py`.
+
+## Add a backend
+
+QDash owns the `BaseBackend` contract, and `config/app/backend.yaml` decides which backends are
+enabled. Every backend, including the built-in `qubex` and `fake`, is enabled by an `adapter`
+under its name. To add a backend without changing QDash or packaging a distribution, put its
+implementation in a module the workflow worker can import, for example through `PYTHONPATH`, and
+point an `adapter` at it the same way:
+
+```yaml
+backends:
+  qubex:
+    adapter: "qdash.workflow.backends.qubex:QubexBackend"
+  fake:
+    adapter: "qdash.workflow.backends.fake:FakeBackend"
+  my_backend:
+    description: "Lab backend"
+    adapter: "my_lab.backend:MyBackend"
+```
+
+The adapter names either a concrete `BaseBackend` subclass or a factory function.
+`create_backend` calls it with the session config mapping, the `BackendSessionConfig` keys plus
+any backend-specific keys, and rejects a result that is not a `BaseBackend` instance. A target
+that declares a `mux_mapping` parameter, as `QubexBackend` does, also receives the chip's MUX
+mapping as `mux_mapping=`; other targets are called with the config alone. Tests and code that
+embed QDash can call `register_backend(name, target)` from `qdash.workflow.backends` instead.
+
+The registry in `backends/registry.py` enforces these rules:
+
+- A backend name is a lowercase identifier, such as `my_backend`.
+- An adapter is `<module.path>:<AttributeName>`, and both sides are dotted Python identifiers.
+- `qubex` and `fake` use the adapters shown above when their entry omits `adapter` or
+  `backend.yaml` does not exist. An `adapter` on either name replaces that default and passes the
+  same contract checks.
+- `register_backend` cannot claim `qubex` or `fake`. An `adapter` and a `register_backend` call
+  that claim the same name fail every lookup.
+- When the Qubex adapter cannot import `qubex`, creating the backend raises an `ImportError` that
+  asks whether `qubex` is installed.
+- `available_backends()` reads `backend.yaml` without importing any adapter. An adapter module is
+  imported when its backend is created, so a module that fails to import affects only that
+  backend.
+- An entry without an `adapter` that is not built in or registered is not a backend; without
+  `backend.yaml`, only the built-in and registered backends exist.
+
+An unknown name raises a `ValueError` that lists `available_backends()`. An execution selects the
+backend by its `backend_name`, and looks up tasks registered under the same name. Provide those
+tasks with a [custom task directory](#add-a-custom-task-outside-the-package) named after the
+backend, and enable them under the backend's `tasks` in `config/app/backend.yaml`.
+
+Express backend-specific behavior through the `BaseBackend` hooks instead of backend-name
+branches in the engine:
+
+| Hook | Called by | Default |
+| --- | --- | --- |
+| `prepare_for_execution(config, task_manager_id)` | `create_backend_for_execution`, before the caller connects | No-op |
+| `accepts_task(task)` | `BackendSaver`, to decide whether to persist a task's outputs | `task.backend` is in `supported_task_backends`, or equals `name` when that tuple is empty |
+| `create_params_updater(chip_id)` | `BackendSaver`, Qubex params sync, publication, and agent candidate apply | `None`, so no params files are written |
+| `save_note(...)`, `update_note(...)` | Execution preparation and `BackendSaver` | No-op |
+
+Class-level hooks describe a backend before any instance exists. The workflow reads them from
+`backend_class(name)` in `backends/registry.py`, which returns the registered class, or
+`BaseBackend` for a factory or an unknown name:
+
+| Class hook | Called by | Default |
+| --- | --- | --- |
+| `requires_mux_mapping`, `validate_mux_mapping(mapping)` | `ExecutionRuntime` and the pipeline, before anything is reserved | `False`; any valid mapping is accepted |
+| `default_wiring_config_path(chip_id)` | The schedulers and manual rounds, when no wiring path is given | `None`; loading wiring raises `FileNotFoundError` |
+| `config_repository_layout()`, `supports_config_sync()` | `GitHubPolicy.from_deployment`, and through `synced_config_layout()` `GitHubIntegration` and the GitHub pull and push tasks | `None` and `False`; GitHub sync is skipped. A backend that declares a layout but returns `False` also skips sync |
+| `default_configuration_mode()` | `build_calib_config`, when the run sets no layout | `None` |
+| `task_configuration_mode(task_name)` | Single-task runs | `None` |
+
+`CalibConfig.backend_options` reaches the backend unchanged as `backend_options` in its session
+config. `BaseTask.supports_batch_run()` is false for a `batch_run` decorated with
+`batch_run_stub`, so a backend's task base class marks its placeholder that way.
+
+`QubexBackend` requires a MUX layout Qubex can drive, declares the wiring file and configuration
+repository under the Qubex config directory, reads `QUBEX_CONFIGURATION_MODE` as its default
+layout, and maps the chevron checks to their layouts. `FakeBackend` declares the same wiring file
+and default layout but does not sync configuration. `QubexBackend` validates the MUX layout and
+saves the calibration note in `prepare_for_execution`. `QubexBackend` and `FakeBackend` both accept `qubex` and `fake` tasks and
+write Qubex params YAML through `QubexParamsUpdater`. Test connection and supported operations.
+
+## Keep the fake backend in step with qubex
+
+The fake backend runs Qubex task classes against `FakeExperiment`; only `FakeBringUp` is
+fake-only. Add supported tasks in `config/app/backend.yaml` and implement missing measurements
+in the matching `FakeExperiment` mixin under `backends/fake/fake_qubex/`, reusing Qubex
+analysis. Single-qubit pulses are in `calibration.py`; cross-resonance, two-qubit gates, and Bell
+states in `cross_resonance.py`, `two_qubit.py`, and `bell_state.py`; measurement, sweeps, and
+tomography in `measurement.py`, `sweep.py`, and `tomography.py`; and the remaining experiments in
+`benchmarking.py` and `characterization.py`. `simulation.py` assembles `FakeExperiment`, with
+device topology in `topology.py` and session stubs in `session.py`.
+Fake fault injection is opt-in, scoped, and expires; its rules are covered by
+`tests/qdash/workflow/backends/test_fake_faults.py`.
+
+## Source and Tests
+
+Runtime code lives under `src/qdash/workflow/engine/`, backends under
+`src/qdash/workflow/backends/`, and run policy under `src/qdash/workflow/service/_internal/`.
+The engine and the calibration tasks depend on `backends/`, and `backends/` never imports
+`calibtasks/`. The engine, service, and worker packages reach backends through `BaseBackend`, `BaseTask`, and the
+registry, and never import a concrete backend or its tasks;
+`tests/infra/test_architecture_boundaries.py` enforces both rules. The engine
+never imports the service layer: `ExecutionRunner` takes a `GitHubConfigSource` protocol or a
+`github_pull_fn` callback, and `ExecutionRuntime` passes its own pull policy as that callback.
+
+| Path | Contents |
+| --- | --- |
+| `engine/runner.py` | `ExecutionRunner` and `GitHubConfigSource` |
+| `engine/execution/record.py` | `ExecutionRecord` |
+| `backends/factory.py` | Backend construction from an execution's `BackendSessionConfig` |
+| `backends/registry.py` | Default and `backend.yaml` adapters, `register_backend`, `backend_class`, and their contract checks |
+| `backends/base.py` | `BaseBackend` contract and lifecycle hooks |
+| `backends/qubex/` | `QubexBackend`, Qubex paths, params overlay, `QubexParamsUpdater`, and progress capture |
+| `backends/fake/` | `FakeBackend`, fault injection, and the `FakeExperiment` simulator in `fake_qubex/` |
+| `engine/task_parameters.py` | Task-parameter validation and `ResolvedTaskInstanceParams` |
+| `engine/progress.py` | Task progress plans and backend progress capture |
+| `engine/task/executor.py`, `task/input_resolver.py` | `TaskExecutor` and `TaskInputResolver` |
+| `_internal/settings.py` | `RuntimeSettings` and `WorkerSpec` |
+| `_internal/runtime/runtime.py` | `ExecutionRuntime`, `RuntimeRole`, `RuntimeRepositories`, `borrowed_session` |
+| `_internal/runtime/pipeline.py` | Pipeline plan and one Execution per reached step |
+| `_internal/runtime/reservation.py`, `topology.py` | Hardware reservation and the pinned MUX mapping |
+| `_internal/runtime/task_finalization.py`, `publication.py` | Leftover-task finalization and post-run publication |
+| `_internal/runtime/execution_config.py`, `execution_data.py` | Execution construction and calibration-data access |
+| `_internal/types.py` | `TypedDict` shapes of call results, plans, and pipeline results |
+
+Import runtime symbols from the `_internal.runtime` package; `ExecutionRuntime` calls its sibling
+modules directly. Tests mirror these modules under `tests/qdash/workflow/`, for example
+`service/test_runtime_publication.py` and `engine/task/test_input_resolver.py`: test the modules
+directly, and test the runtime lifecycle through its public methods with the module collaborators
+or `RuntimeRepositories` replaced. `service/test_internal_types.py` checks that the `TypedDict`
+shapes resolve with the intended required and optional keys on Python 3.11. Run
+`task test-workflow` and, for shared persistence or HTTP changes, the corresponding repository or
+API tests. Scheduling is covered by the [1-qubit](/developer-guide/architecture/one-qubit-scheduler/) and
+[CR](/developer-guide/architecture/cr-scheduler/) guides.

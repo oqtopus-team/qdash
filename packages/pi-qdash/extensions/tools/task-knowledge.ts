@@ -1,9 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { toTextToolResult } from "../lib/results.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 type TaskKnowledgeParams = {
   profile?: string;
@@ -75,7 +75,7 @@ export function taskKnowledgeSummary(knowledge: TaskKnowledge): string {
 }
 
 function knownNames(payload: TaskKnowledgeList): string[] {
-  const items = Array.isArray(payload) ? payload : payload.items ?? [];
+  const items = Array.isArray(payload) ? payload : (payload.items ?? []);
   return items.map((item) => text(item.name)).filter((name): name is string => Boolean(name));
 }
 
@@ -84,7 +84,12 @@ export function similarTaskNames(taskName: string, names: string[], limit = 5): 
   return names
     .filter((name) => {
       const candidate = name.toLowerCase();
-      return candidate.startsWith(needle) || needle.startsWith(candidate) || candidate.includes(needle) || needle.includes(candidate);
+      return (
+        candidate.startsWith(needle) ||
+        needle.startsWith(candidate) ||
+        candidate.includes(needle) ||
+        needle.includes(candidate)
+      );
     })
     .sort((a, b) => {
       const aPrefix = a.toLowerCase().startsWith(needle) ? 0 : 1;
@@ -97,7 +102,12 @@ export function similarTaskNames(taskName: string, names: string[], limit = 5): 
 export function notFound(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const value = error as { status?: unknown; statusCode?: unknown; response?: { status?: unknown }; message?: unknown };
-  return value.status === 404 || value.statusCode === 404 || value.response?.status === 404 || /\b404\b|not found/i.test(String(value.message ?? ""));
+  return (
+    value.status === 404 ||
+    value.statusCode === 404 ||
+    value.response?.status === 404 ||
+    /\b404\b|not found/i.test(String(value.message ?? ""))
+  );
 }
 
 const INLINE_IMAGE = /\(data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+\)/g;
@@ -113,11 +123,15 @@ export function withoutInlineImages(markdown: string): string {
   return markdown.replace(INLINE_IMAGE, "(figure omitted: shown on the task's Knowledge page)");
 }
 
-export function registerTaskKnowledgeTool(pi: Pick<ExtensionAPI, "registerTool">, deps: TaskKnowledgeDependencies): void {
+export function registerTaskKnowledgeTool(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: TaskKnowledgeDependencies,
+): void {
   pi.registerTool({
     name: "qdash_get_task_knowledge",
     label: "QDash Task Knowledge",
-    description: "Get task knowledge when asked how to interpret a result, what curve or outcome is expected, which failure modes apply, or what to try next.",
+    description:
+      "Get task knowledge when asked how to interpret a result, what curve or outcome is expected, which failure modes apply, or what to try next.",
     promptSnippet: "Read QDash task knowledge before interpreting calibration results",
     promptGuidelines: [
       "Use qdash_get_task_knowledge before interpreting task-specific physics, expected curves, failure modes, or next diagnostic checks.",
@@ -128,32 +142,44 @@ export function registerTaskKnowledgeTool(pi: Pick<ExtensionAPI, "registerTool">
       configPath: Type.Optional(Type.String({ description: CONFIG_PATH_DESCRIPTION })),
       useEnv: Type.Optional(Type.Boolean({ description: "Force QDASH_* environment variables instead of a profile." })),
       taskName: Type.String({ description: "QDash task name, for example CheckRabi." }),
-      format: Type.Optional(Type.Union([Type.Literal("markdown"), Type.Literal("summary")], { description: "Output format. Defaults to markdown." })),
+      format: Type.Optional(
+        Type.Union([Type.Literal("markdown"), Type.Literal("summary")], {
+          description: "Output format. Defaults to markdown.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params: TaskKnowledgeParams) {
       const client = await deps.makeClient(params);
       const format = params.format ?? "markdown";
       try {
-        const data = format === "summary"
-          ? await client.getTaskKnowledge(params.taskName) as unknown as TaskKnowledge
-          : await client.getTaskKnowledgeMarkdown(params.taskName);
-        const markdown = format === "summary"
-          ? taskKnowledgeSummary(data as TaskKnowledge)
-          : withoutInlineImages(
-              typeof data === "string"
-                ? data
-                : text((data as { markdown?: unknown })?.markdown) ?? JSON.stringify(data, null, 2),
-            );
+        const data =
+          format === "summary"
+            ? ((await client.getTaskKnowledge(params.taskName)) as unknown as TaskKnowledge)
+            : await client.getTaskKnowledgeMarkdown(params.taskName);
+        const markdown =
+          format === "summary"
+            ? taskKnowledgeSummary(data as TaskKnowledge)
+            : withoutInlineImages(
+                typeof data === "string"
+                  ? data
+                  : (text((data as { markdown?: unknown })?.markdown) ?? JSON.stringify(data, null, 2)),
+              );
         return toTextToolResult(markdown, data, { taskName: params.taskName, format, found: true });
       } catch (error) {
         if (!notFound(error)) throw error;
-        const listed = await client.listTaskKnowledge() as TaskKnowledgeList;
+        const listed = (await client.listTaskKnowledge()) as TaskKnowledgeList;
         const suggestions = similarTaskNames(params.taskName, knownNames(listed));
         const markdown = [
           `No task knowledge found for \`${params.taskName}\`.`,
-          ...(suggestions.length ? ["", "Similar known task names:", ...suggestions.map((name) => `- \`${name}\``)] : ["", "No similar known task names were found."]),
+          ...(suggestions.length
+            ? ["", "Similar known task names:", ...suggestions.map((name) => `- \`${name}\``)]
+            : ["", "No similar known task names were found."]),
         ].join("\n");
-        return toTextToolResult(markdown, { taskName: params.taskName, found: false, suggestions }, { taskName: params.taskName, format, found: false });
+        return toTextToolResult(
+          markdown,
+          { taskName: params.taskName, found: false, suggestions },
+          { taskName: params.taskName, format, found: false },
+        );
       }
     },
   });

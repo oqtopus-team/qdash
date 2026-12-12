@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from typing import Any
 
+from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.api.schemas.task_file import TaskInfo
 from qdash.api.services.calibration_pipeline_preflight import (
     PreflightTask,
@@ -112,17 +111,23 @@ def spec(
     **extra: Any,
 ) -> CalibrationPipelineSpec:
     return CalibrationPipelineSpec.model_validate(
-        {"spec_version": 2, "targets": {"qids": list(qids)}, "steps": steps, **extra}
+        {"spec_version": 3, "targets": {"qids": list(qids)}, "steps": steps, **extra}
     )
 
 
-def one_qubit_check() -> dict[str, Any]:
-    return {"type": "OneQubitCheck"}
+def one_qubit_check(**fields: Any) -> dict[str, Any]:
+    """The former OneQubitCheck: a OneQubit step with the coarse Rabi and pulse tasks."""
+    return {
+        "type": "OneQubit",
+        "step_id": "one_qubit_check",
+        "tasks": [{"name": "CheckRabi"}, {"name": "CreateHPIPulse"}, {"name": "CreatePIPulse"}],
+        **fields,
+    }
 
 
-def custom(*tasks: str | dict[str, Any], step_name: str = "custom") -> dict[str, Any]:
+def custom(*tasks: str | dict[str, Any], step_id: str = "custom") -> dict[str, Any]:
     calls = [{"name": task} if isinstance(task, str) else task for task in tasks]
-    return {"type": "CustomOneQubit", "step_name": step_name, "tasks": calls}
+    return {"type": "OneQubit", "step_id": step_id, "tasks": calls}
 
 
 def paths(problems: list[Any]) -> dict[str, str]:
@@ -217,8 +222,8 @@ def test_batch_mode_rejects_input_overrides_before_dispatch() -> None:
     batch = spec(
         [
             {
-                "type": "CustomOneQubit",
-                "step_name": "spectroscopy",
+                "type": "OneQubit",
+                "step_id": "spectroscopy",
                 "execution_mode": "simultaneous_spectroscopy",
                 "tasks": [
                     {"name": "CheckRabi", "call_id": "first"},
@@ -231,18 +236,18 @@ def test_batch_mode_rejects_input_overrides_before_dispatch() -> None:
     assert list(problems) == ["steps[0].tasks[1]"]
     assert "simultaneous_spectroscopy" in problems["steps[0].tasks[1]"]
     defaults = spec(
-        [{"type": "OneQubitCheck", "execution_mode": "simultaneous_spectroscopy"}],
+        [one_qubit_check(execution_mode="simultaneous_spectroscopy")],
         task_parameters={"CheckRabi": {"input": {"readout_amplitude": 1}}},
     )
-    assert list(paths(batch_input_problems(defaults))) == ["steps[0]"]
-    # A saved spec with the deprecated mode key is still checked the same way.
-    legacy = spec(
-        [{"type": "OneQubitCheck", "execution_mode": "simultaneous_spectroscopy"}],
-        task_parameters={"CheckRabi": {"input": {"readout_amplitude": 1}}},
+    assert list(paths(batch_input_problems(defaults))) == ["steps[0].tasks[0]"]
+    # BringUp's own default task list has no call paths, so the step is named.
+    bring_up = spec(
+        [{"type": "BringUp", "execution_mode": "simultaneous_spectroscopy"}],
+        task_parameters={"CheckQubitSpectroscopy": {"input": {"readout_amplitude": 1}}},
     )
-    assert list(paths(batch_input_problems(legacy))) == ["steps[0]"]
+    assert list(paths(batch_input_problems(bring_up))) == ["steps[0]"]
     serial = spec(
-        [{"type": "OneQubitCheck", "execution_mode": "sequential"}],
+        [one_qubit_check(execution_mode="sequential")],
         task_parameters={"CheckRabi": {"input": {"readout_amplitude": 1}}},
     )
     assert batch_input_problems(serial) == []
@@ -426,8 +431,8 @@ def test_coupling_steps_and_unknown_tasks_are_not_checked() -> None:
         [
             custom("Mystery"),
             {
-                "type": "CustomTwoQubit",
-                "step_name": "cr",
+                "type": "TwoQubit",
+                "step_id": "cr",
                 "tasks": [{"name": "CheckCrossResonance"}],
             },
         ]
@@ -443,15 +448,10 @@ def test_no_target_qubits_means_no_prerequisite_problems() -> None:
 
 # ------------------------------------------------- persistence policy of earlier calls
 
-TASK_CATALOG_PATH = (
-    Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks/task_catalog.json"
-)
-
 
 def catalog_tasks(*names: str) -> dict[str, PreflightTask]:
-    """Task metadata as the API serves it, from the generated qubex catalog."""
-    catalog = json.loads(TASK_CATALOG_PATH.read_text(encoding="utf-8"))
-    infos = {task["name"]: task for task in catalog["backends"]["qubex"]}
+    """Task metadata as the API serves it, from the built-in qubex catalog."""
+    infos = {task["name"]: task for task in load_builtin_task_catalog()["backends"]["qubex"]}
     return {
         name: PreflightTask.from_task_info(TaskInfo.model_validate(infos[name])) for name in names
     }
@@ -537,11 +537,11 @@ def test_history_only_check_rabi_keeps_the_persisted_rabi_provenance_check() -> 
     assert "384 ns" in problems[0].message
 
 
-def test_problem_paths_skip_the_implicit_configure_call() -> None:
-    pipeline = spec([{"type": "OneQubitCheck", "configure": True, "tasks": [{"name": "CheckT1"}]}])
+def test_problem_paths_count_an_explicit_configure_call() -> None:
+    pipeline = spec([custom("Configure", "CheckT1")])
     problems = prerequisite_problems(pipeline, ["0"], TASKS, calibrated_lookup(**{"0": {}}), None)
     assert problems
-    assert {problem.path for problem in problems} == {"steps[0].tasks[0]"}
+    assert {problem.path for problem in problems} == {"steps[0].tasks[1]"}
 
 
 CONFIGURE_ALL_TASKS = {

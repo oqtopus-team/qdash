@@ -13,16 +13,29 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
-import { hasGateApproval } from "@oqtopus-team/pi-qdash/extensions/lib/write-approval.ts";
+import { hasGateApproval } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
 
-import { startFakeAgentQDash } from "../../packages/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
+import { startFakeAgentQDash } from "@oqtopus-team/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
 
 let fake;
 let workDir;
 const savedEnv = {};
-const ENV = ["QDASH_BASE_URL", "QDASH_API_TOKEN", "QDASH_USERNAME", "QDASH_PROJECT_ID", "PI_CODING_AGENT_DIR", "PI_QDASH_CODEMODE"];
+const ENV = [
+  "QDASH_BASE_URL",
+  "QDASH_API_TOKEN",
+  "QDASH_USERNAME",
+  "QDASH_PROJECT_ID",
+  "PI_CODING_AGENT_DIR",
+  "PI_QDASH_CODEMODE",
+];
 
 before(async () => {
   fake = await startFakeAgentQDash();
@@ -43,12 +56,29 @@ after(async () => {
   rmSync(workDir, { recursive: true, force: true });
 });
 
-const POLICY = { qids: ["Q00"], allowed_tasks: ["CheckRabi"], autonomy: "confirm_each", max_actions: 4 };
-const create = (id) => fauxAssistantMessage([fauxToolCall("qdash_create_agent_session", { chipId: "chip-001", policy: structuredClone(POLICY) }, { id })], { stopReason: "toolUse" });
+const POLICY = {
+  qids: ["Q00"],
+  allowed_tasks: ["CheckRabi"],
+  autonomy: "confirm_each",
+  max_actions: 4,
+};
+const create = (id) =>
+  fauxAssistantMessage(
+    [
+      fauxToolCall(
+        "qdash_create_agent_session",
+        { chipId: "chip-001", policy: structuredClone(POLICY) },
+        { id },
+      ),
+    ],
+    { stopReason: "toolUse" },
+  );
 const done = () => fauxAssistantMessage([fauxText("done")]);
 
 function textOf(content) {
-  return (Array.isArray(content) ? content : []).map((block) => (block.type === "text" ? block.text : "")).join("\n");
+  return (Array.isArray(content) ? content : [])
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("\n");
 }
 
 /**
@@ -71,7 +101,11 @@ async function open(steps, { later = () => {}, ui, mode = "rpc" }) {
       (pi) => {
         for (const name of ["tool_call", "tool_execution_end", "turn_end", "agent_end"]) {
           pi.on(name, (event) => {
-            events.push({ type: name, toolCallId: event.toolCallId, approved: event.toolCallId ? hasGateApproval(event.toolCallId) : undefined });
+            events.push({
+              type: name,
+              toolCallId: event.toolCallId,
+              approved: event.toolCallId ? hasGateApproval(event.toolCallId) : undefined,
+            });
           });
         }
         later(pi);
@@ -83,14 +117,29 @@ async function open(steps, { later = () => {}, ui, mode = "rpc" }) {
           apiKey: "test-key",
           api: model.api,
           streamSimple: (m, ctx, options) => faux.provider.streamSimple(m, ctx, options),
-          models: [{ id: model.id, name: model.name, api: model.api, reasoning: false, input: ["text"], cost: model.cost, contextWindow: model.contextWindow, maxTokens: model.maxTokens }],
+          models: [
+            {
+              id: model.id,
+              name: model.name,
+              api: model.api,
+              reasoning: false,
+              input: ["text"],
+              cost: model.cost,
+              contextWindow: model.contextWindow,
+              maxTokens: model.maxTokens,
+            },
+          ],
         });
       },
     ],
   });
   await loader.reload();
   assert.deepEqual(loader.getExtensions().errors, []);
-  const modelRuntime = await ModelRuntime.create({ authPath: join(workDir, "auth.json"), modelsPath: null, refreshOnCreate: false });
+  const modelRuntime = await ModelRuntime.create({
+    authPath: join(workDir, "auth.json"),
+    modelsPath: null,
+    refreshOnCreate: false,
+  });
   const { session } = await createAgentSession({
     cwd: workDir,
     agentDir,
@@ -108,7 +157,12 @@ async function open(steps, { later = () => {}, ui, mode = "rpc" }) {
     results: () =>
       session.messages
         .filter((message) => message.role === "toolResult")
-        .map((message) => ({ name: message.toolName, id: message.toolCallId, text: textOf(message.content), isError: message.isError })),
+        .map((message) => ({
+          name: message.toolName,
+          id: message.toolCallId,
+          text: textOf(message.content),
+          isError: message.isError,
+        })),
     close: () => session.dispose(),
   };
 }
@@ -128,7 +182,10 @@ function dialog(answer) {
   return { ui, asked };
 }
 
-const created = (start) => fake.state.requests.slice(start).filter((request) => request.method === "POST" && request.path === "/agent-sessions");
+const created = (start) =>
+  fake.state.requests
+    .slice(start)
+    .filter((request) => request.method === "POST" && request.path === "/agent-sessions");
 
 test("an approved call runs once with exactly one dialog that shows its arguments and the session grant", async () => {
   const { ui, asked } = dialog(() => true);
@@ -176,7 +233,8 @@ test("a later hook that changes nested arguments after the approval stops the ca
 
 test("a later hook that blocks the call leaves no approval behind", async () => {
   const { ui } = dialog(() => true);
-  const later = (pi) => pi.on("tool_call", () => ({ block: true, reason: "blocked by a later policy" }));
+  const later = (pi) =>
+    pi.on("tool_call", () => ({ block: true, reason: "blocked by a later policy" }));
   const run = await open([create("call-blocked"), done()], { ui, later });
   const start = fake.state.requests.length;
   try {
@@ -185,9 +243,15 @@ test("a later hook that blocks the call leaves no approval behind", async () => 
     assert.match(result.text, /blocked by a later policy/);
     assert.deepEqual(created(start), []);
     // The gate recorded the approval before the later hook ran...
-    assert.equal(run.events.find((event) => event.type === "tool_call" && event.toolCallId === "call-blocked").approved, true);
+    assert.equal(
+      run.events.find((event) => event.type === "tool_call" && event.toolCallId === "call-blocked")
+        .approved,
+      true,
+    );
     // ...and pi ends a blocked call with tool_execution_end, which forgets it.
-    const end = run.events.find((event) => event.type === "tool_execution_end" && event.toolCallId === "call-blocked");
+    const end = run.events.find(
+      (event) => event.type === "tool_execution_end" && event.toolCallId === "call-blocked",
+    );
     assert.ok(end, "pi reports the end of a blocked call");
     assert.equal(hasGateApproval("call-blocked"), false);
   } finally {
@@ -230,8 +294,17 @@ test("an abort while the dialog is open or after the approval never runs the cal
     const start = fake.state.requests.length;
     try {
       await run.ask("make a session");
-      assert.equal(run.events.find((event) => event.type === "tool_call" && event.toolCallId === "call-abort-after").approved, true);
-      assert.ok(run.events.some((event) => event.type === "tool_execution_end" && event.toolCallId === "call-abort-after"));
+      assert.equal(
+        run.events.find(
+          (event) => event.type === "tool_call" && event.toolCallId === "call-abort-after",
+        ).approved,
+        true,
+      );
+      assert.ok(
+        run.events.some(
+          (event) => event.type === "tool_execution_end" && event.toolCallId === "call-abort-after",
+        ),
+      );
       assert.deepEqual(created(start), []);
       assert.equal(hasGateApproval("call-abort-after"), false);
     } finally {
@@ -248,11 +321,18 @@ function terminal(review) {
   const reviews = [];
   const theme = { fg: (_color, text) => text, bold: (text) => text };
   // pi's default keys for the bindings the review uses (pi-qdash's own test uses pi-tui's KeybindingsManager).
-  const keys = { "tui.select.cancel": "\x1b", "tui.select.pageDown": "\x1b[6~", "tui.select.pageUp": "\x1b[5~", "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B" };
+  const keys = {
+    "tui.select.cancel": "\x1b",
+    "tui.select.pageDown": "\x1b[6~",
+    "tui.select.pageUp": "\x1b[5~",
+    "tui.select.up": "\x1b[A",
+    "tui.select.down": "\x1b[B",
+  };
   const keybindings = { matches: (data, id) => keys[id] === data };
   const ui = new Proxy(
     {
-      confirm: async () => assert.fail("the terminal UI reviews writes with custom(), not confirm()"),
+      confirm: async () =>
+        assert.fail("the terminal UI reviews writes with custom(), not confirm()"),
       custom: (factory) =>
         new Promise((resolve) => {
           const tui = { terminal: { rows: 12 }, requestRender() {} };

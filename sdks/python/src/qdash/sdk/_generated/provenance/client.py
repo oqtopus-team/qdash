@@ -149,6 +149,82 @@ class ProvenanceClient:
         )
         return _response.data
 
+    def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> LineageResponse:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LineageResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.provenance.get_provenance_activity_lineage(
+            execution_id="execution_id",
+            task_id="task_id",
+        )
+        """
+        _response = self._raw_client.get_provenance_activity_lineage(
+            execution_id, task_id, max_depth=max_depth, request_options=request_options
+        )
+        return _response.data
+
     def get_provenance_impact(
         self,
         entity_id: str,
@@ -284,6 +360,7 @@ class ProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -304,6 +381,8 @@ class ProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -320,6 +399,9 @@ class ProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -344,7 +426,7 @@ class ProvenanceClient:
         )
         """
         _response = self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 
@@ -801,6 +883,90 @@ class AsyncProvenanceClient:
         )
         return _response.data
 
+    async def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> LineageResponse:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LineageResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.provenance.get_provenance_activity_lineage(
+                execution_id="execution_id",
+                task_id="task_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_provenance_activity_lineage(
+            execution_id, task_id, max_depth=max_depth, request_options=request_options
+        )
+        return _response.data
+
     async def get_provenance_impact(
         self,
         entity_id: str,
@@ -952,6 +1118,7 @@ class AsyncProvenanceClient:
         parameter_name: str,
         qid: str,
         limit: typing.Optional[int] = None,
+        chip_id: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ParameterHistoryResponse:
         """
@@ -972,6 +1139,8 @@ class AsyncProvenanceClient:
             Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
         limit : int
             Maximum number of versions to return
+        chip_id : str | None
+            Chip to scope the history to, or None for every chip
 
         Returns
         -------
@@ -988,6 +1157,9 @@ class AsyncProvenanceClient:
 
         limit : typing.Optional[int]
             Maximum number of versions
+
+        chip_id : typing.Optional[str]
+            Restrict the history to versions recorded on this chip. Omit to include versions from every chip.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1020,7 +1192,7 @@ class AsyncProvenanceClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_parameter_history(
-            parameter_name=parameter_name, qid=qid, limit=limit, request_options=request_options
+            parameter_name=parameter_name, qid=qid, limit=limit, chip_id=chip_id, request_options=request_options
         )
         return _response.data
 

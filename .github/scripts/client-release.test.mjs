@@ -228,16 +228,22 @@ test("the Python workflow publishes only from the TypeScript pipeline's release 
   assert.match(steps, /channel: \$\{\{ steps\.release\.outputs\.channel \}\}/);
   assert.match(steps, /SETUPTOOLS_SCM_PRETEND_VERSION: \$\{\{ steps\.release\.outputs\.version \|\| steps\.check\.outputs\.version \}\}/);
   const publish = python.slice(python.indexOf("\n  publish:\n"), python.indexOf("\n  publish-sdk:\n"));
-  const publishSdk = python.slice(python.indexOf("\n  publish-sdk:\n"));
-  for (const [job, dist] of [[publish, "qdash-client-dist"], [publishSdk, "qdash-sdk-dist"]]) {
+  const publishSdk = python.slice(python.indexOf("\n  publish-sdk:\n"), python.indexOf("\n  publish-cli:\n"));
+  const publishCli = python.slice(python.indexOf("\n  publish-cli:\n"));
+  for (const [job, dist] of [
+    [publish, "qdash-client-dist"],
+    [publishSdk, "qdash-sdk-dist"],
+    [publishCli, "qdash-cli-dist"],
+  ]) {
     assert.match(job, /github\.event_name == 'workflow_run' &&/);
     assert.match(job, /pypa\/gh-action-pypi-publish@/);
     // Each publisher uploads only its own package, and no repository code runs there.
     assert.deepEqual([...job.matchAll(/^\s+name: (qdash-\S+-dist)$/gm)].map((m) => m[1]), [dist]);
     assert.doesNotMatch(job, /actions\/checkout@|\n\s+run:/);
   }
-  // The SDK publishes after the client, so one release record lands as a pair.
+  // The SDK publishes after the client, and the CLI publishes after the SDK.
   assert.match(publishSdk, /needs: \[build, publish\]/);
+  assert.match(publishCli, /needs: \[build, publish-sdk\]/);
   // Both packages of one run carry the record's version; the self-contained SDK must not
   // depend on qdash-client, and its tests run without the client installed.
   assert.match(steps, /uv build --package qdash-client --out-dir dist\n\s+uv build --package qdash-sdk --out-dir dist/);

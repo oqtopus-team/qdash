@@ -13,6 +13,7 @@ from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
+from ..errors.internal_server_error import InternalServerError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.chip_config_options import ChipConfigOptions
 from ..types.chip_dates_response import ChipDatesResponse
@@ -29,6 +30,7 @@ from ..types.metric_heatmap_response import MetricHeatmapResponse
 from ..types.metrics_summary_response import MetricsSummaryResponse
 from ..types.mux_detail_response import MuxDetailResponse
 from ..types.note_model import NoteModel
+from ..types.operation_error_detail import OperationErrorDetail
 from ..types.qubit_response import QubitResponse
 from ..types.reanalyze_qubit_spectroscopy_params import ReanalyzeQubitSpectroscopyParams
 from ..types.reanalyze_resonator_spectroscopy_params import ReanalyzeResonatorSpectroscopyParams
@@ -136,6 +138,8 @@ class RawChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------
@@ -191,6 +195,17 @@ class RawChipClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -1184,6 +1199,17 @@ class RawChipClient:
                         ),
                     ),
                 )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -1275,6 +1301,17 @@ class RawChipClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -1695,6 +1732,8 @@ class AsyncRawChipClient:
         HTTPException
             If chip_id already exists, size is invalid, or the configuration
             source cannot be used
+        HTTP 500 with code ``chip_create_failed``
+            If the chip cannot be created for an unexpected reason
 
         Parameters
         ----------
@@ -1750,6 +1789,17 @@ class AsyncRawChipClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -2743,6 +2793,17 @@ class AsyncRawChipClient:
                         ),
                     ),
                 )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -2834,6 +2895,17 @@ class AsyncRawChipClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

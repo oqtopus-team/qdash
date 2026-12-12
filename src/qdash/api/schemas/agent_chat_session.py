@@ -1,10 +1,11 @@
 """Schemas for persisted agent chat sessions."""
 
+from collections.abc import Mapping
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AgentChatSteerSchema(BaseModel):
@@ -74,12 +75,67 @@ class AgentChatTurnSchema(BaseModel):
     started_at: datetime | None = Field(default=None)
 
 
+def _context_field(alias: str, description: str) -> Any:
+    """An optional camelCase context field that is left out of responses when unset."""
+    return Field(
+        default=None,
+        alias=alias,
+        exclude_if=lambda value: value is None,
+        description=description,
+    )
+
+
+class AgentChatInvestigationContext(BaseModel):
+    """The failed execution, or one task of it, that a chat investigates."""
+
+    # Stored as the UI wrote it, so keys this model does not name are kept.
+    model_config = ConfigDict(extra="allow", validate_by_name=True, validate_by_alias=True)
+
+    execution_id: str | None = _context_field("executionId", "Execution that failed")
+    task_id: str | None = _context_field("taskId", "Failed task, when one is named")
+    task_name: str | None = _context_field("taskName", "Name of that task")
+    qid: str | None = _context_field("qid", "Qubit or coupling of that task")
+    chip_id: str | None = _context_field("chipId", "Chip of the execution")
+
+
+class AgentChatContext(BaseModel):
+    """What a chat is about: one calibration result, or an investigated failure.
+
+    A task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an
+    investigation chat sets only ``investigation``. Unset fields are left out of responses,
+    so a task chat context never carries an ``investigation`` key.
+    """
+
+    # Stored as the UI wrote it, so keys this model does not name are kept.
+    model_config = ConfigDict(extra="allow", validate_by_name=True, validate_by_alias=True)
+
+    task_name: str | None = _context_field("taskName", "Task of the calibration result")
+    chip_id: str | None = _context_field("chipId", "Chip of the calibration result")
+    qid: str | None = _context_field("qid", "Qubit or coupling of the calibration result")
+    execution_id: str | None = _context_field("executionId", "Execution of the result")
+    task_id: str | None = _context_field("taskId", "Task result ID")
+    investigation: AgentChatInvestigationContext | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Set instead of the task fields when the chat investigates a failure",
+    )
+
+    @classmethod
+    def from_stored(cls, raw: Mapping[str, Any] | None) -> "AgentChatContext | None":
+        """The context as saved on a session document, or None when it has none."""
+        return None if raw is None else cls.model_validate(raw)
+
+    def to_stored(self) -> dict[str, Any]:
+        """The context to save: the keys the client sent under their wire names, minus nulls."""
+        return self.model_dump(by_alias=True, exclude_unset=True)
+
+
 class AgentChatSessionResponse(BaseModel):
     """Full session payload returned to the client."""
 
     session_id: str
     title: str
-    context: dict[str, Any] | None = None
+    context: AgentChatContext | None = None
     messages: list[AgentChatMessageSchema] = Field(default_factory=list)
     branch: AgentChatBranchSchema | None = None
     turn: AgentChatTurnSchema | None = Field(
@@ -94,7 +150,7 @@ class AgentChatSessionSummary(BaseModel):
 
     session_id: str
     title: str
-    context: dict[str, Any] | None = None
+    context: AgentChatContext | None = None
     message_count: int = 0
     branch: AgentChatBranchSchema | None = None
     created_at: datetime
@@ -112,7 +168,7 @@ class CreateAgentChatSessionRequest(BaseModel):
 
     session_id: str = Field(..., description="Client-generated session identifier")
     title: str = Field(default="New Chat")
-    context: dict[str, Any] | None = None
+    context: AgentChatContext | None = None
     messages: list[AgentChatMessageSchema] = Field(default_factory=list)
 
 
@@ -120,7 +176,7 @@ class UpdateAgentChatSessionRequest(BaseModel):
     """Body for PATCH /agent/chat/sessions/{session_id}."""
 
     title: str | None = None
-    context: dict[str, Any] | None = None
+    context: AgentChatContext | None = None
     messages: list[AgentChatMessageSchema] | None = None
 
 
@@ -148,7 +204,7 @@ class CreateAgentChatBranchRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class AgentChatShareBlockType(str, Enum):
+class AgentChatShareBlockType(StrEnum):
     """The kind of one piece of a shared answer.
 
     A named enum, so generated clients give it its own name instead of a generic
@@ -222,3 +278,9 @@ class AgentChatShareResponse(BaseModel):
     can_revoke: bool = Field(
         ..., description="The caller may stop sharing: the chat's owner or a project owner"
     )
+
+
+class DeleteAgentChatSessionResponse(BaseModel):
+    """Confirms that a chat session was deleted."""
+
+    deleted: bool

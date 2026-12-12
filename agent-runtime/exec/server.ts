@@ -2,20 +2,28 @@
  * The agent-exec server: starts one pi-env daemon per runtime connection.
  *
  * Runs as PID 1 of the agent-exec container. Each connection from the Agent
- * Runtime's relay (src/exec-relay.ts) carries a hello line, then the daemon's
+ * Runtime's relay (src/workspace/exec-relay.ts) carries a hello line, then the daemon's
  * stdin; the daemon's stdout goes back the same way. With root the daemon runs
  * as the owner's own uid (`setpriv`) in a 0700 directory, so one user's shell
  * cannot read another user's files. The container holds no QDash credentials
  * and reaches no QDash service. A Unix socket writable only by the runtime's
  * group prevents workspace users from choosing another owner. See
- * docs/developer-guide/agent/workspace.md.
+ * docs/src/content/docs/developer-guide/agent/workspace.mdx.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 
-import { DEFAULT_EXEC_SOCKET, HELLO_MAX_BYTES, ownerUid, parseHello, UID_BASE, UID_SPAN, workspaceName } from "./protocol.ts";
+import {
+  DEFAULT_EXEC_SOCKET,
+  HELLO_MAX_BYTES,
+  ownerUid,
+  parseHello,
+  UID_BASE,
+  UID_SPAN,
+  workspaceName,
+} from "./protocol.ts";
 
 export interface ExecServerOptions {
   socketPath: string;
@@ -68,7 +76,15 @@ export async function startExecServer(options: ExecServerOptions): Promise<ExecS
     const command =
       uid === undefined
         ? [options.daemon, ...argv]
-        : ["setpriv", `--reuid=${uid}`, `--regid=${uid}`, "--clear-groups", "--", options.daemon, ...argv];
+        : [
+            "setpriv",
+            `--reuid=${uid}`,
+            `--regid=${uid}`,
+            "--clear-groups",
+            "--",
+            options.daemon,
+            ...argv,
+          ];
     const child = spawn(command[0]!, command.slice(1), {
       cwd: ownerDir,
       // Do not chown paths inside a user-owned directory: a user could replace
@@ -178,7 +194,9 @@ export function workspaceUid(root: string, owner: string): number {
     if (entry === name) existing = stat.uid;
   }
   if (existing !== undefined && duplicated.has(existing)) {
-    throw new Error(`Duplicate workspace ownership: another directory under ${root} has uid ${existing}`);
+    throw new Error(
+      `Duplicate workspace ownership: another directory under ${root} has uid ${existing}`,
+    );
   }
   return existing ?? ownerUid(owner, used);
 }
@@ -213,7 +231,8 @@ function flag(value: string | undefined, fallback: boolean): boolean {
 export function integer(value: string | undefined, fallback: number): number {
   if (value === undefined || value.trim() === "") return fallback;
   const parsed = Number(value.trim());
-  if (!Number.isInteger(parsed) || parsed < 0) throw new Error(`Expected a non-negative integer, got ${JSON.stringify(value)}`);
+  if (!Number.isInteger(parsed) || parsed < 0)
+    throw new Error(`Expected a non-negative integer, got ${JSON.stringify(value)}`);
   return parsed;
 }
 
@@ -221,7 +240,9 @@ if (import.meta.main) {
   const root = process.getuid?.() === 0;
   const isolateUsers = flag(process.env.AGENT_EXEC_ISOLATE_USERS, root);
   if (!isolateUsers) {
-    console.warn("[agent-exec] running every owner's daemon as the server's own user (no per-user isolation)");
+    console.warn(
+      "[agent-exec] running every owner's daemon as the server's own user (no per-user isolation)",
+    );
   }
   const server = await startExecServer({
     socketPath: process.env.AGENT_EXEC_SOCKET ?? DEFAULT_EXEC_SOCKET,

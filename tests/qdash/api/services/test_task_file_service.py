@@ -1,5 +1,4 @@
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -14,6 +13,7 @@ from qdash.api.lib.task_catalog import (
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.backend import clear_cache as clear_backend_config_cache
+from qdash.common.config.loader import ConfigLoader
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
 
 
@@ -40,50 +40,29 @@ def test_uses_legacy_caltasks_path_from_environment(monkeypatch, tmp_path: Path)
     assert service._base_path == calibtasks_dir.resolve()
 
 
-def test_falls_back_to_container_calibtasks_path(monkeypatch, tmp_path: Path) -> None:
+def test_container_calibtasks_directory_does_not_select_the_sources(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """Without CALIB_TASKS_PATH, the built-in manifest serves even if the sources exist."""
     monkeypatch.delenv("CALIB_TASKS_PATH", raising=False)
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
     calibtasks_dir = tmp_path / "calibtasks"
     calibtasks_dir.mkdir()
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        calibtasks_dir,
-    )
+    monkeypatch.setattr("qdash.common.config.paths.CALIBTASKS_DIR", calibtasks_dir)
 
     service = TaskFileService()
 
-    assert service._base_path == calibtasks_dir
+    assert service._base_path is None
+    assert [backend.name for backend in service.list_backends().backends] == ["fake", "qubex"]
 
 
 def test_ignores_nonexistent_caltasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("CALIB_TASKS_PATH", str(tmp_path / "missing"))
     monkeypatch.delenv("CALTASKS_PATH", raising=False)
-    calibtasks_dir = tmp_path / "calibtasks"
-    calibtasks_dir.mkdir()
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        calibtasks_dir,
-    )
 
     service = TaskFileService()
 
-    assert service._base_path == calibtasks_dir
-
-
-def test_falls_back_to_repo_local_calibtasks_path_when_container_path_is_missing(
-    monkeypatch,
-) -> None:
-    monkeypatch.delenv("CALIB_TASKS_PATH", raising=False)
-    monkeypatch.delenv("CALTASKS_PATH", raising=False)
-    monkeypatch.chdir(Path(__file__).parents[4])
-    monkeypatch.setattr(
-        "qdash.common.config.path_resolver.CALIBTASKS_DIR",
-        Path("/missing/calibtasks"),
-    )
-
-    service = TaskFileService()
-
-    assert service._base_path == (Path.cwd() / "src/qdash/workflow/calibtasks").resolve()
+    assert service._base_path is None
 
 
 def test_explicit_calibtasks_base_path_takes_precedence(monkeypatch, tmp_path: Path) -> None:
@@ -200,7 +179,6 @@ def test_cpmg_noise_spectroscopy_is_enabled_in_one_qubit_group() -> None:
 
 def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
     clear_backend_config_cache()
-    all_task_names = {task.name for task in TaskFileService().list_task_info("qubex").tasks}
     tasks = (
         TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
     )
@@ -209,8 +187,6 @@ def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
 
     assert task.enabled
     assert task.category == "One Qubit"
-    assert "CheckEFChevron" not in all_task_names
-    assert "CheckFHChevron" not in all_task_names
     assert task_names.index("CheckAdaptiveFHChevron") > task_names.index("CreateEFPIPulse")
     assert task.input_parameters["control_frequency_ef"]["fallback_parameter_names"] == [
         "ef_frequency"
@@ -226,6 +202,24 @@ def test_fh_chevron_is_enabled_with_transition_and_pulse_dependencies() -> None:
     assert task.run_parameters["detuning_range"]["value"] == [-0.05, 0.05, 41]
     assert task.run_parameters["maximum_harmonic_fit_residual"]["value"] == 0.005
     assert task.run_parameters["shots"]["value"] == 256
+
+
+def test_fixed_chevrons_are_enabled_with_drive_overrides() -> None:
+    clear_backend_config_cache()
+    tasks = (
+        TaskFileService().list_task_info("qubex", sort_order="category", enabled_only=True).tasks
+    )
+    task_names = [task.name for task in tasks]
+    assert task_names.index("CheckEFChevron") > task_names.index("CreateHPIPulse")
+    assert task_names.index("CheckFHChevron") > task_names.index("CreateEFPIPulse")
+    for name in ("CheckEFChevron", "CheckFHChevron"):
+        task = next(task for task in tasks if task.name == name)
+        assert task.category == "One Qubit"
+        assert task.run_parameters["center_frequency"]["value"] is None
+        assert task.run_parameters["center_frequency"]["unit"] == "GHz"
+        assert task.run_parameters["drive_amplitude"]["value"] is None
+        assert task.run_parameters["detuning_range"]["value"] == [-0.05, 0.05, 41]
+        assert task.run_parameters["time_range"]["value"] == [0, 257, 8]
 
 
 def test_ef_configure_is_enabled_with_mode_metadata() -> None:
@@ -723,15 +717,15 @@ def test_list_task_info_refuses_backend_replaced_after_validation(
     calibtasks: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     service = TaskFileService(calibtasks)
-    resolve = service._resolve_backend_path
+    resolve = service._resolve_source_backend_path
 
-    def resolve_then_swap(backend: str) -> Path:
-        checked = resolve(backend)
+    def resolve_then_swap(base_path: Path, backend: str) -> Path:
+        checked = resolve(base_path, backend)
         checked.rename(calibtasks / "original")
         checked.symlink_to(calibtasks.parent / "outside", target_is_directory=True)
         return checked
 
-    monkeypatch.setattr(service, "_resolve_backend_path", resolve_then_swap)
+    monkeypatch.setattr(service, "_resolve_source_backend_path", resolve_then_swap)
 
     assert service.list_task_info("fake").tasks == []
 
@@ -777,10 +771,39 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     swap_backend: tuple[Path, Path],
 ) -> None:
     backend, _ = swap_backend
-    baseline = len(os.listdir("/dev/fd"))
+    baseline = len(list(Path("/dev/fd").iterdir()))
 
     files = iter_python_files(backend.parent, backend)
     assert next(files).parts == ("a", "task.py")
     files.close()
 
-    assert len(os.listdir("/dev/fd")) == baseline
+    assert len(list(Path("/dev/fd").iterdir())) == baseline
+
+
+def test_get_backend_config_accepts_adapter_without_exposing_it(
+    monkeypatch, tmp_path: Path
+) -> None:
+    config_dir = tmp_path / "config"
+    (config_dir / "app").mkdir(parents=True)
+    (config_dir / "app" / "backend.yaml").write_text(
+        "default_backend: qubex\n"
+        "backends:\n"
+        "  qubex:\n    description: hw\n    tasks:\n      One Qubit: [CheckRabi]\n"
+        "  my_backend:\n    description: lab\n    adapter: my_lab.backend:MyBackend\n"
+        "    tasks:\n      One Qubit: [CheckT1]\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    ConfigLoader.clear_cache()
+    clear_backend_config_cache()
+    try:
+        response = TaskFileService(calibtasks_base_path=tmp_path).get_backend_config()
+    finally:
+        ConfigLoader.clear_cache()
+        clear_backend_config_cache()
+
+    assert response.model_dump()["backends"] == {
+        "qubex": {"description": "hw", "tasks": ["CheckRabi"]},
+        "my_backend": {"description": "lab", "tasks": ["CheckT1"]},
+    }

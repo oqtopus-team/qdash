@@ -8,9 +8,7 @@ in-memory MongoDB, so the Executions, task results and API reads are the real on
 
 from __future__ import annotations
 
-import importlib.util
 import sys
-import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -19,6 +17,7 @@ import pytest
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_fake_e2e import _claim_in_memory
 from tests.qdash.workflow.test_fake_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
@@ -44,7 +43,7 @@ if TYPE_CHECKING:
 FLOW_NAME = "bringup_then_filter"
 FLOW_SOURCE = f"""
 from qdash.calibration import (
-    CustomOneQubit,
+    OneQubit,
     ExecutionStep,
     FilterByStatus,
     QubitTargets,
@@ -66,8 +65,8 @@ def {FLOW_NAME}(
     session = CalibrationSession.from_context(context)
     targets = QubitTargets(qids or ["0"])
     steps: list[ExecutionStep] = [
-        CustomOneQubit(
-            step_name="bringup",
+        OneQubit(
+            step_id="bringup",
             tasks=[TaskCall(name="FakeBringUp")],
             execution_mode="sequential",
         ),
@@ -78,8 +77,8 @@ def {FLOW_NAME}(
     second = session.run(
         targets=QubitTargets(list(first.candidate_qids)),
         steps=[
-            CustomOneQubit(
-                step_name="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
+            OneQubit(
+                step_id="rabi", tasks=[TaskCall(name="CheckRabi")], execution_mode="sequential"
             )
         ],
         name=flow_name,
@@ -93,14 +92,11 @@ def _run_as_worker(
     run: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, flow_run_id: str
 ) -> tuple[CalibrationResult, CalibrationResult]:
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
-    spec = importlib.util.spec_from_file_location(f"user_flow_{uuid.uuid4().hex}", flow.file_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_saved_flow_module(flow.project_id, FLOW_NAME)
     entrypoint = getattr(module, FLOW_NAME)
     flow_run = SimpleNamespace(
         id=flow_run_id, name="dancing-fox", context=run.get("context") or {}, auto_scheduled=False

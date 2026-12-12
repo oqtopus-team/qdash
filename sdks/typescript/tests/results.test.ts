@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   QDash,
@@ -11,7 +11,9 @@ import {
 } from "../src/index.js";
 
 type Schema = { properties: Record<string, unknown>; required?: string[] };
-const openapi = JSON.parse(readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8")) as {
+const openapi = JSON.parse(
+  readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8"),
+) as {
   components: { schemas: Record<string, Schema> };
   paths: Record<string, Record<string, { parameters?: { name: string; in: string }[] }>>;
 };
@@ -67,7 +69,10 @@ const output = (value: unknown, error = 0.1, calibratedAt = "2026-11-20T00:00:00
 });
 
 // A GET /tasks/{task_id}/result body (TaskResultResponse).
-const detail = (listRow: TaskResultListItem, outputParameters: Record<string, unknown>): TaskResultResponse =>
+const detail = (
+  listRow: TaskResultListItem,
+  outputParameters: Record<string, unknown>,
+): TaskResultResponse =>
   published(
     {
       task_id: listRow.task_id,
@@ -111,21 +116,38 @@ function qdashWith(rows: unknown[], details: Record<string, Detail> = {}, total 
     const url = new URL(new Request(input).url);
     requests.push(url);
     const json = (body: unknown, status = 200) =>
-      new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
     if (url.pathname === "/api/task-results") {
-      return json({ items: rows, total, skip: 0, limit: Number(url.searchParams.get("limit")), status_counts: {} });
+      return json({
+        items: rows,
+        total,
+        skip: 0,
+        limit: Number(url.searchParams.get("limit")),
+        status_counts: {},
+      });
     }
     const match = url.pathname.match(/^\/api\/tasks\/([^/]+)\/result$/);
     if (match) {
       const body = details[decodeURIComponent(match[1]!)];
       if (body === undefined) return json({ detail: "Task result not found" }, 404);
-      if ("status" in body && typeof body.status === "number") return json({ detail: "database unavailable" }, body.status);
+      if ("status" in body && typeof body.status === "number")
+        return json({ detail: "database unavailable" }, body.status);
       return json(body);
     }
     return json({ detail: `no ${url.pathname}` }, 404);
   };
-  const qdash = new QDash({ baseUrl: "https://qdash.example/api", apiToken: "token", readAttempts: 1 }, { fetch });
-  const detailReads = () => requests.filter((url) => url.pathname.startsWith("/api/tasks/")).map((url) => url.pathname).sort();
+  const qdash = new QDash(
+    { baseUrl: "https://qdash.example/api", apiToken: "token", readAttempts: 1 },
+    { fetch },
+  );
+  const detailReads = () =>
+    requests
+      .filter((url) => url.pathname.startsWith("/api/tasks/"))
+      .map((url) => url.pathname)
+      .sort();
   return { qdash, requests, detailReads };
 }
 
@@ -141,18 +163,36 @@ describe("qdash.taskResults.compareLatest", () => {
     const comparison = await qdash.taskResults.compareLatest({ chipId: "C", qid: "6", limit: 5 });
 
     expect(requests[0]!.pathname).toBe("/api/task-results");
-    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({ chip_id: "C", qid: "6", limit: "5" });
-    const listParameters = openapi.paths["/task-results"]!.get!.parameters!.filter((p) => p.in === "query").map((p) => p.name);
+    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({
+      chip_id: "C",
+      qid: "6",
+      limit: "5",
+    });
+    const listParameters = openapi.paths["/task-results"]!.get!.parameters!.filter(
+      (p) => p.in === "query",
+    ).map((p) => p.name);
     for (const key of requests[0]!.searchParams.keys()) expect(listParameters).toContain(key);
     // The third CheckT1 result is not read.
-    expect(detailReads()).toEqual(["/api/tasks/rabi-new/result", "/api/tasks/rabi-old/result", "/api/tasks/t1-new/result", "/api/tasks/t1-old/result"]);
+    expect(detailReads()).toEqual([
+      "/api/tasks/rabi-new/result",
+      "/api/tasks/rabi-old/result",
+      "/api/tasks/t1-new/result",
+      "/api/tasks/t1-old/result",
+    ]);
 
     expect(comparison.chipId).toBe("C");
     expect(comparison.qid).toBe("6");
     expect(comparison.rows).toEqual({ read: 5, total: 5 });
     expect(comparison.insufficient).toEqual([]);
     // Ordered by each task's newest row; the newest row is `after`.
-    expect(comparison.compared.map((item) => [item.task, item.before.task_id, item.after.task_id, item.status])).toEqual([
+    expect(
+      comparison.compared.map((item) => [
+        item.task,
+        item.before.task_id,
+        item.after.task_id,
+        item.status,
+      ]),
+    ).toEqual([
       ["CheckT1", "t1-old", "t1-new", "compared"],
       ["CheckRabi", "rabi-old", "rabi-new", "compared"],
     ]);
@@ -174,8 +214,14 @@ describe("qdash.taskResults.compareLatest", () => {
 
   it("ignores object key order at any depth but not array order", async () => {
     const { qdash } = qdashWith([t1New, t1Old], {
-      "t1-old": detail(t1Old, { config: output({ nested: { a: 1, b: 2 }, items: [{ x: 3, y: 4 }, 5] }), sequence: output([1, 2]) }),
-      "t1-new": detail(t1New, { config: output({ items: [{ y: 4, x: 3 }, 5], nested: { b: 2, a: 1 } }), sequence: output([2, 1]) }),
+      "t1-old": detail(t1Old, {
+        config: output({ nested: { a: 1, b: 2 }, items: [{ x: 3, y: 4 }, 5] }),
+        sequence: output([1, 2]),
+      }),
+      "t1-new": detail(t1New, {
+        config: output({ items: [{ y: 4, x: 3 }, 5], nested: { b: 2, a: 1 } }),
+        sequence: output([2, 1]),
+      }),
     });
     const { compared } = await qdash.taskResults.compareLatest({ chipId: "C", qid: "6" });
     expect(compared[0]!.changes).toEqual({ sequence: { before: [1, 2], after: [2, 1] } });
@@ -196,12 +242,32 @@ describe("qdash.taskResults.compareLatest", () => {
   it.each<[string, Detail, RegExp]>([
     ["a server error", { status: 500 }, /reading the result of t1-old failed/],
     ["a missing result", undefined, /reading the result of t1-old failed/],
-    ["a body that is not an object", [] as unknown as Record<string, unknown>, /the result of t1-old is not an object/],
-    ["no output_parameters", { ...detail(t1Old, {}), output_parameters: null }, /t1-old has no output_parameters object/],
-    ["another task's result", detail(t1New, { t1: output(31.5) }), /the result read for t1-old has task_id "t1-new"/],
-    ["another task name", { ...detail(t1Old, { t1: output(31.5) }), task_name: "CheckRabi" }, /task_name "CheckRabi", not "CheckT1"/],
+    [
+      "a body that is not an object",
+      [] as unknown as Record<string, unknown>,
+      /the result of t1-old is not an object/,
+    ],
+    [
+      "no output_parameters",
+      { ...detail(t1Old, {}), output_parameters: null },
+      /t1-old has no output_parameters object/,
+    ],
+    [
+      "another task's result",
+      detail(t1New, { t1: output(31.5) }),
+      /the result read for t1-old has task_id "t1-new"/,
+    ],
+    [
+      "another task name",
+      { ...detail(t1Old, { t1: output(31.5) }), task_name: "CheckRabi" },
+      /task_name "CheckRabi", not "CheckT1"/,
+    ],
     ["another target", { ...detail(t1Old, { t1: output(31.5) }), qid: "7" }, /qid "7", not "6"/],
-    ["another chip", { ...detail(t1Old, { t1: output(31.5) }), chip_id: "D" }, /chip_id "D", not "C"/],
+    [
+      "another chip",
+      { ...detail(t1Old, { t1: output(31.5) }), chip_id: "D" },
+      /chip_id "D", not "C"/,
+    ],
   ])("makes the task unavailable, not unchanged, on %s", async (_label, oldDetail, reason) => {
     const details: Record<string, Detail> = { "t1-new": detail(t1New, { t1: output(31.5) }) };
     if (oldDetail !== undefined) details["t1-old"] = oldDetail;
@@ -226,8 +292,12 @@ describe("qdash.taskResults.compareLatest", () => {
 
   it("rejects a list row without task_name instead of guessing its task", async () => {
     const { qdash } = qdashWith([{ ...t1New, task_name: "" }, t1Old]);
-    await expect(qdash.taskResults.compareLatest({ chipId: "C", qid: "6" })).rejects.toThrow(QDashApiError);
-    await expect(qdash.taskResults.compareLatest({ chipId: "C", qid: "6" })).rejects.toThrow(/row t1-new has no task_name/);
+    await expect(qdash.taskResults.compareLatest({ chipId: "C", qid: "6" })).rejects.toThrow(
+      QDashApiError,
+    );
+    await expect(qdash.taskResults.compareLatest({ chipId: "C", qid: "6" })).rejects.toThrow(
+      /row t1-new has no task_name/,
+    );
   });
 
   it.each([
@@ -241,7 +311,10 @@ describe("qdash.taskResults.compareLatest", () => {
     [{ chipId: "C", couplingId: "6-7" }, /qid is required.*couplingId is not an option/],
   ])("rejects %o before any request", async (options, message) => {
     const { qdash, requests } = qdashWith([]);
-    const call = () => qdash.taskResults.compareLatest(options as Parameters<typeof qdash.taskResults.compareLatest>[0]);
+    const call = () =>
+      qdash.taskResults.compareLatest(
+        options as Parameters<typeof qdash.taskResults.compareLatest>[0],
+      );
     await expect(call()).rejects.toThrow(QDashValidationError);
     await expect(call()).rejects.toThrow(message);
     expect(requests).toEqual([]);

@@ -1,5 +1,5 @@
 /**
- * Calibration definitions: pure builders for the pipeline spec (version 2), the TypeScript
+ * Calibration definitions: pure builders for the pipeline spec (version 3), the TypeScript
  * counterpart of the Python `qdash.calibration` module.
  *
  * Every builder takes the spec's own snake_case fields, the same names the Python classes take
@@ -17,29 +17,35 @@
  * same implementation from {@link calibrationDefinitionsSource}.
  */
 import type { QDashApi } from "./_generated/index.js";
-import type { CalibrationPipelineSpec, CalibrationPipelineSpecStepsItem, PipelineTargets, TaskCall } from "./types.js";
+import type {
+  CalibrationPipelineSpec,
+  CalibrationPipelineSpecStepsItem,
+  PipelineTargets,
+  TaskCall,
+} from "./types.js";
 
 /** Spec format version the builders write. */
-export type SpecVersion = 2;
+export type SpecVersion = 3;
 
 /** Every built-in step type, by its spec `type`. */
 export type CalibrationStepType =
   | "ConfigureAll"
   | "BringUp"
-  | "OneQubitCheck"
-  | "OneQubitFineTune"
-  | "CustomOneQubit"
+  | "OneQubit"
   | "FilterByStatus"
   | "FilterByMetric"
   | "GenerateCRSchedule"
-  | "TwoQubitCalibration"
-  | "CustomTwoQubit";
+  | "TwoQubit";
 
 /** Modes of `BringUp`; it has no manual rounds. */
-export type OneQubitExecutionMode = "parallel_by_round" | "parallel_by_mux" | "simultaneous_spectroscopy" | "sequential";
-/** Modes of `OneQubitCheck`, `OneQubitFineTune` and `CustomOneQubit`. */
+export type OneQubitExecutionMode =
+  | "parallel_by_round"
+  | "parallel_by_mux"
+  | "simultaneous_spectroscopy"
+  | "sequential";
+/** Modes of `OneQubit`. */
 export type OneQubitStepExecutionMode = OneQubitExecutionMode | "manual";
-/** Modes of `TwoQubitCalibration` and `CustomTwoQubit`. */
+/** Modes of `TwoQubit`. */
 export type TwoQubitExecutionMode = "automatic" | "manual";
 
 /** A swept run parameter in the spec's wire format; the worker expands it. */
@@ -66,27 +72,21 @@ export interface SweepBuilders {
 export type TaskCallFields = TaskCall;
 export type ConfigureAllFields = QDashApi.ConfigureAllStep;
 export type BringUpFields = QDashApi.BringUpStep;
-export type OneQubitCheckFields = QDashApi.OneQubitCheckStep;
-export type OneQubitFineTuneFields = QDashApi.OneQubitFineTuneStep;
-export type CustomOneQubitFields = QDashApi.CustomOneQubitStep;
+export type OneQubitFields = QDashApi.OneQubitStep;
 export type FilterByStatusFields = QDashApi.FilterByStatusStep;
 export type FilterByMetricFields = QDashApi.FilterByMetricStep;
 export type GenerateCRScheduleFields = QDashApi.GenerateCrScheduleStep;
-export type TwoQubitCalibrationFields = QDashApi.TwoQubitCalibrationStep;
-export type CustomTwoQubitFields = QDashApi.CustomTwoQubitStep;
+export type TwoQubitFields = QDashApi.TwoQubitStep;
 
 /** Fields of each step type, by its spec `type`. */
 export interface CalibrationStepFields {
   ConfigureAll: ConfigureAllFields;
   BringUp: BringUpFields;
-  OneQubitCheck: OneQubitCheckFields;
-  OneQubitFineTune: OneQubitFineTuneFields;
-  CustomOneQubit: CustomOneQubitFields;
+  OneQubit: OneQubitFields;
   FilterByStatus: FilterByStatusFields;
   FilterByMetric: FilterByMetricFields;
   GenerateCRSchedule: GenerateCRScheduleFields;
-  TwoQubitCalibration: TwoQubitCalibrationFields;
-  CustomTwoQubit: CustomTwoQubitFields;
+  TwoQubit: TwoQubitFields;
 }
 
 /** A step's JSON, with its `type`, by its spec `type`. */
@@ -130,20 +130,24 @@ export interface CalibrationDefinitions {
   /** Every qubit of the given MUXes: `{ mux_ids: [...], exclude_qids?: [...] }`. */
   muxTargets(muxIds: readonly number[], options?: MuxTargetOptions): PipelineTargets;
   /** Directed coupling pairs `[control, target]`: `{ pairs: [[control, target], ...] }`. */
-  couplingTargets(pairs: readonly (readonly [string, string] | readonly string[])[]): PipelineTargets;
+  couplingTargets(
+    pairs: readonly (readonly [string, string] | readonly string[])[],
+  ): PipelineTargets;
   configureAll(fields?: ConfigureAllFields): CalibrationStep<"ConfigureAll">;
   bringUp(fields?: BringUpFields): CalibrationStep<"BringUp">;
-  oneQubitCheck(fields?: OneQubitCheckFields): CalibrationStep<"OneQubitCheck">;
-  oneQubitFineTune(fields?: OneQubitFineTuneFields): CalibrationStep<"OneQubitFineTune">;
-  customOneQubit(fields: CustomOneQubitFields): CalibrationStep<"CustomOneQubit">;
+  /** Task calls on every candidate qubit; put `taskCall("Configure")` first to configure each qubit. */
+  oneQubit(fields: OneQubitFields): CalibrationStep<"OneQubit">;
   filterByStatus(fields?: FilterByStatusFields): CalibrationStep<"FilterByStatus">;
   filterByMetric(fields: FilterByMetricFields): CalibrationStep<"FilterByMetric">;
   generateCRSchedule(fields?: GenerateCRScheduleFields): CalibrationStep<"GenerateCRSchedule">;
-  twoQubitCalibration(fields?: TwoQubitCalibrationFields): CalibrationStep<"TwoQubitCalibration">;
-  customTwoQubit(fields: CustomTwoQubitFields): CalibrationStep<"CustomTwoQubit">;
+  /** Task calls on every candidate coupling, automatically grouped or in manual rounds. */
+  twoQubit(fields: TwoQubitFields): CalibrationStep<"TwoQubit">;
   /** A step by its spec `type`, e.g. `calibrationStep("FilterByStatus", { step: "t1" })`. */
-  calibrationStep<T extends CalibrationStepType>(type: T, fields?: CalibrationStepFields[T]): CalibrationStep<T>;
-  /** The spec version 2 object for `targets` and `steps`, with only the options given. */
+  calibrationStep<T extends CalibrationStepType>(
+    type: T,
+    fields?: CalibrationStepFields[T],
+  ): CalibrationStep<T>;
+  /** The spec version 3 object for `targets` and `steps`, with only the options given. */
   calibrationSpec(
     targets: PipelineTargets,
     steps: readonly CalibrationPipelineSpecStepsItem[],
@@ -160,7 +164,12 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const STEP_ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
   const TASK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
   const CALL_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
-  const ONE_QUBIT_MODES = ["parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential"];
+  const ONE_QUBIT_MODES = [
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+  ];
   const ONE_QUBIT_STEP_MODES = [...ONE_QUBIT_MODES, "manual"];
   const TWO_QUBIT_MODES = ["automatic", "manual"];
   const ON_FAILURE = ["continue", "stop"];
@@ -175,7 +184,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     if (typeof value === "string") return JSON.stringify(value);
     try {
       const text = JSON.stringify(value);
-      return text === undefined ? String(value) : text.length > 80 ? `${text.slice(0, 77)}...` : text;
+      return text === undefined
+        ? String(value)
+        : text.length > 80
+          ? `${text.slice(0, 77)}...`
+          : text;
     } catch {
       return String(value);
     }
@@ -187,61 +200,90 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     throw kind === "type" ? new TypeError(text) : new RangeError(text);
   };
 
-  const string = (pattern?: RegExp, minLength = 0): Check => (owner, key, value) => {
-    if (typeof value !== "string") return fail(owner, `${key} must be a string, got ${show(value)}`, "type");
-    if (value.length < minLength) return fail(owner, `${key} must not be empty`);
-    if (pattern && !pattern.test(value)) return fail(owner, `${key} ${show(value)} must match ${pattern.source}`);
-    return value;
-  };
+  const string =
+    (pattern?: RegExp, minLength = 0): Check =>
+    (owner, key, value) => {
+      if (typeof value !== "string")
+        return fail(owner, `${key} must be a string, got ${show(value)}`, "type");
+      if (value.length < minLength) return fail(owner, `${key} must not be empty`);
+      if (pattern && !pattern.test(value))
+        return fail(owner, `${key} ${show(value)} must match ${pattern.source}`);
+      return value;
+    };
   const boolean: Check = (owner, key, value) =>
-    typeof value === "boolean" ? value : fail(owner, `${key} must be true or false, got ${show(value)}`, "type");
+    typeof value === "boolean"
+      ? value
+      : fail(owner, `${key} must be true or false, got ${show(value)}`, "type");
   const finite: Check = (owner, key, value) =>
     typeof value === "number" && Number.isFinite(value)
       ? value
       : fail(owner, `${key} must be a finite number, got ${show(value)}`, "type");
-  const integer = (min?: number, max?: number): Check => (owner, key, value) => {
-    if (typeof value !== "number" || !Number.isInteger(value)) {
-      return fail(owner, `${key} must be an integer, got ${show(value)}`, "type");
-    }
-    if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-      return fail(owner, `${key} must be between ${min} and ${max}, got ${value}`);
-    }
-    return value;
-  };
-  const oneOf = (choices: readonly string[]): Check => (owner, key, value) =>
-    typeof value === "string" && choices.includes(value)
-      ? value
-      : fail(owner, `${key} must be one of ${choices.map((choice) => show(choice)).join(", ")}, got ${show(value)}`);
-  const list = (item: Check, minLength = 0): Check => (owner, key, value) => {
-    if (!Array.isArray(value)) return fail(owner, `${key} must be a list, got ${show(value)}`, "type");
-    if (value.length < minLength) return fail(owner, `${key} needs at least ${minLength} entr${minLength === 1 ? "y" : "ies"}`);
-    return value.map((entry, index) => item(owner, `${key}[${index}]`, entry));
-  };
+  const integer =
+    (min?: number, max?: number): Check =>
+    (owner, key, value) => {
+      if (typeof value !== "number" || !Number.isInteger(value)) {
+        return fail(owner, `${key} must be an integer, got ${show(value)}`, "type");
+      }
+      if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
+        return fail(owner, `${key} must be between ${min} and ${max}, got ${value}`);
+      }
+      return value;
+    };
+  const oneOf =
+    (choices: readonly string[]): Check =>
+    (owner, key, value) =>
+      typeof value === "string" && choices.includes(value)
+        ? value
+        : fail(
+            owner,
+            `${key} must be one of ${choices.map((choice) => show(choice)).join(", ")}, got ${show(value)}`,
+          );
+  const list =
+    (item: Check, minLength = 0): Check =>
+    (owner, key, value) => {
+      if (!Array.isArray(value))
+        return fail(owner, `${key} must be a list, got ${show(value)}`, "type");
+      if (value.length < minLength)
+        return fail(
+          owner,
+          `${key} needs at least ${minLength} entr${minLength === 1 ? "y" : "ies"}`,
+        );
+      return value.map((entry, index) => item(owner, `${key}[${index}]`, entry));
+    };
   const mapping: Check = (owner, key, value) => {
-    if (!isRecord(value)) return fail(owner, `${key} must be an object of names to values, got ${show(value)}`, "type");
+    if (!isRecord(value))
+      return fail(owner, `${key} must be an object of names to values, got ${show(value)}`, "type");
     return { ...value };
   };
   const unique = (owner: string, key: string, values: readonly unknown[]): void => {
-    const seen = new Set(values.map((value) => (Array.isArray(value) ? JSON.stringify(value) : value)));
+    const seen = new Set(
+      values.map((value) => (Array.isArray(value) ? JSON.stringify(value) : value)),
+    );
     if (seen.size !== values.length) fail(owner, `${key} contains duplicates`);
   };
   const pair: Check = (owner, key, value) => {
     const entries = list(string())(owner, key, value) as string[];
-    if (entries.length !== 2) fail(owner, `${key} must be a [control, target] pair, got ${show(value)}`);
+    if (entries.length !== 2)
+      fail(owner, `${key} must be a [control, target] pair, got ${show(value)}`);
     return entries;
   };
 
   /** The given fields checked against `rules`; undefined fields are unset and left out. */
   const readFields = (owner: string, value: unknown, rules: Record<string, FieldRule>): Fields => {
     if (value === undefined) value = {};
-    if (!isRecord(value)) return fail(owner, `takes an object of fields, got ${show(value)}`, "type");
+    if (!isRecord(value))
+      return fail(owner, `takes an object of fields, got ${show(value)}`, "type");
     const out: Fields = {};
     for (const key of Object.keys(value)) {
       const given = value[key];
       if (given === undefined) continue;
       const rule = rules[key];
       if (rule === undefined) {
-        return fail(owner, `has no field ${show(key)}; its fields are ${Object.keys(rules).join(", ")}`, "type");
+        return fail(
+          owner,
+          `has no field ${show(key)}; its fields are ${Object.keys(rules).join(", ")}`,
+          "type",
+        );
       }
       if (given === null) {
         if (!rule.nullable) return fail(owner, `${key} must not be null`, "type");
@@ -276,36 +318,54 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     update_calibration_parameters: { check: boolean, nullable: true },
     on_failure: { check: oneOf(ON_FAILURE), nullable: true },
   };
-  const readTaskCall = (owner: string, value: unknown): Fields => readFields(owner, value, TASK_CALL_RULES);
+  const readTaskCall = (owner: string, value: unknown): Fields =>
+    readFields(owner, value, TASK_CALL_RULES);
 
   function taskCall(nameOrFields: unknown, more?: unknown): TaskCall {
     if (typeof nameOrFields === "string") {
-      if (more !== undefined && !isRecord(more)) fail("taskCall", `takes an object of fields after the name, got ${show(more)}`, "type");
-      if (isRecord(more) && more.name !== undefined) fail("taskCall", "takes the name once: as the first argument or as name", "type");
-      return readTaskCall("taskCall", { name: nameOrFields, ...(more ?? {}) }) as unknown as TaskCall;
+      if (more !== undefined && !isRecord(more))
+        fail("taskCall", `takes an object of fields after the name, got ${show(more)}`, "type");
+      if (isRecord(more) && more.name !== undefined)
+        fail("taskCall", "takes the name once: as the first argument or as name", "type");
+      return readTaskCall("taskCall", {
+        name: nameOrFields,
+        ...(more ?? {}),
+      }) as unknown as TaskCall;
     }
-    if (more !== undefined) fail("taskCall", "takes either a task name and fields or one object of fields", "type");
+    if (more !== undefined)
+      fail("taskCall", "takes either a task name and fields or one object of fields", "type");
     return readTaskCall("taskCall", nameOrFields) as unknown as TaskCall;
   }
 
-  const calls = (minLength: number): Check => (owner, key, value) => {
-    if (typeof value === "string" || !Array.isArray(value)) {
-      return fail(owner, `${key} must be a list of task calls, got ${show(value)}`, "type");
-    }
-    if (value.length < minLength) return fail(owner, `${key} needs at least ${minLength} task call`);
-    return value.map((entry, index) => {
-      if (typeof entry === "string") {
-        return fail(owner, `${key}[${index}] is the task name ${show(entry)}; write it as taskCall(${show(entry)})`, "type");
+  const calls =
+    (minLength: number): Check =>
+    (owner, key, value) => {
+      if (typeof value === "string" || !Array.isArray(value)) {
+        return fail(owner, `${key} must be a list of task calls, got ${show(value)}`, "type");
       }
-      return readTaskCall(`${owner} ${key}[${index}]`, entry);
-    });
-  };
+      if (value.length < minLength)
+        return fail(owner, `${key} needs at least ${minLength} task call`);
+      return value.map((entry, index) => {
+        if (typeof entry === "string") {
+          return fail(
+            owner,
+            `${key}[${index}] is the task name ${show(entry)}; write it as taskCall(${show(entry)})`,
+            "type",
+          );
+        }
+        return readTaskCall(`${owner} ${key}[${index}]`, entry);
+      });
+    };
 
   // ---- targets ------------------------------------------------------------------------------
 
   function qubitTargets(qids: unknown): PipelineTargets {
     if (typeof qids === "string" || !Array.isArray(qids)) {
-      return fail("qubitTargets", `takes a list of qubit IDs, e.g. qubitTargets(["0", "1"]), got ${show(qids)}`, "type");
+      return fail(
+        "qubitTargets",
+        `takes a list of qubit IDs, e.g. qubitTargets(["0", "1"]), got ${show(qids)}`,
+        "type",
+      );
     }
     const values = list(string(), 1)("qubitTargets", "qids", qids) as string[];
     unique("qubitTargets", "qids", values);
@@ -313,7 +373,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   }
 
   function muxTargets(muxIds: unknown, options?: unknown): PipelineTargets {
-    if (options !== undefined && !isRecord(options)) fail("muxTargets", `options must be an object, got ${show(options)}`, "type");
+    if (options !== undefined && !isRecord(options))
+      fail("muxTargets", `options must be an object, got ${show(options)}`, "type");
     const given = (options ?? {}) as Fields;
     for (const key of Object.keys(given)) {
       if (given[key] !== undefined && key !== "excludeQids" && key !== "exclude_qids") {
@@ -325,7 +386,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     }
     const ids = list(integer(), 1)("muxTargets", "muxIds", muxIds) as number[];
     unique("muxTargets", "muxIds", ids);
-    const excluded = list(string())("muxTargets", "excludeQids", given.excludeQids ?? given.exclude_qids ?? []) as string[];
+    const excluded = list(string())(
+      "muxTargets",
+      "excludeQids",
+      given.excludeQids ?? given.exclude_qids ?? [],
+    ) as string[];
     // As the Python MuxTargets: an empty exclude_qids is the default and is left out.
     return excluded.length > 0 ? { mux_ids: ids, exclude_qids: excluded } : { mux_ids: ids };
   }
@@ -333,7 +398,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   function couplingTargets(pairs: unknown): PipelineTargets {
     const values = list(pair, 1)("couplingTargets", "pairs", pairs) as [string, string][];
     for (const [control, target] of values) {
-      if (control === target) fail("couplingTargets", `pair [${show(control)}, ${show(target)}] couples a qubit with itself`);
+      if (control === target)
+        fail(
+          "couplingTargets",
+          `pair [${show(control)}, ${show(target)}] couples a qubit with itself`,
+        );
     }
     unique("couplingTargets", "pairs", values);
     return { pairs: values };
@@ -347,53 +416,50 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const optionalCalls: FieldRule = { check: calls(0), nullable: true };
   const requiredCalls: FieldRule = { check: calls(1), required: true };
   const flag: FieldRule = { check: boolean };
+  const label = (type: string, fields: Fields): string =>
+    (fields.step_id as string | null | undefined) ?? type;
 
   const checkRounds = (owner: string, label: string, fields: Fields, defaultMode: string): void => {
     const mode = (fields.execution_mode as string | undefined) ?? defaultMode;
     const rounds = fields.rounds ?? null;
-    if (mode === "manual" && rounds === null) fail(owner, `${label}: execution_mode "manual" needs rounds`);
-    if (mode !== "manual" && rounds !== null) fail(owner, `${label}: rounds need execution_mode "manual"`);
+    if (mode === "manual" && rounds === null)
+      fail(owner, `${label}: execution_mode "manual" needs rounds`);
+    if (mode !== "manual" && rounds !== null)
+      fail(owner, `${label}: rounds need execution_mode "manual"`);
   };
   const checkPairRounds = (owner: string, label: string, fields: Fields): void => {
     checkRounds(owner, label, fields, "automatic");
     const mode = (fields.execution_mode as string | undefined) ?? "automatic";
-    if (mode === "manual" && fields.max_parallel_ops !== undefined && fields.max_parallel_ops !== null) {
-      fail(owner, `${label}: max_parallel_ops only caps automatic groups; remove it with manual rounds`);
-    }
-  };
-  const checkReference = (owner: string, type: string, fields: Fields): void => {
-    if (fields.call_id !== undefined && fields.call_id !== null && (fields.step === undefined || fields.step === null)) {
-      fail(owner, `${type}: call_id requires step`);
+    if (
+      mode === "manual" &&
+      fields.max_parallel_ops !== undefined &&
+      fields.max_parallel_ops !== null
+    ) {
+      fail(
+        owner,
+        `${label}: max_parallel_ops only caps automatic groups; remove it with manual rounds`,
+      );
     }
   };
 
-  type StepRule = { rules: Record<string, FieldRule>; check?: (owner: string, fields: Fields) => void };
-  const oneQubitStep = (type: string): StepRule => ({
-    rules: {
-      step_id: stepId,
-      execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
-      rounds: qubitRounds,
-      tasks: optionalCalls,
-      configure: flag,
-    },
-    check: (owner, fields) => checkRounds(owner, type, fields, "parallel_by_round"),
-  });
-  const reference = (type: string, extra: Record<string, FieldRule> = {}): StepRule => ({
-    rules: { step: stepId, call_id: { check: string(CALL_ID_PATTERN), nullable: true }, ...extra },
-    check: (owner, fields) => checkReference(owner, type, fields),
-  });
-  const twoQubitFields: Record<string, FieldRule> = {
-    execution_mode: { check: oneOf(TWO_QUBIT_MODES) },
-    rounds: pairRounds,
-    max_parallel_ops: { check: integer(1, 100), nullable: true },
+  type StepRule = {
+    rules: Record<string, FieldRule>;
+    check?: (owner: string, fields: Fields) => void;
   };
+  // Without `step`, a filter reads the latest earlier OneQubit or BringUp step, with or without `call_id`.
+  const reference = (extra: Record<string, FieldRule> = {}): StepRule => ({
+    rules: { step: stepId, call_id: { check: string(CALL_ID_PATTERN), nullable: true }, ...extra },
+  });
 
   const STEPS: Record<string, StepRule> = {
     ConfigureAll: {
       rules: {
         step_id: stepId,
         mux_ids: { check: list(integer()), nullable: true },
-        call: { check: (owner, key, value) => readTaskCall(`${owner} ${key}`, value), nullable: true },
+        call: {
+          check: (owner, key, value) => readTaskCall(`${owner} ${key}`, value),
+          nullable: true,
+        },
       },
       check: (owner, fields) => {
         const call = fields.call as Fields | null | undefined;
@@ -403,51 +469,61 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       },
     },
     BringUp: {
-      rules: { step_id: stepId, tasks: optionalCalls, execution_mode: { check: oneOf(ONE_QUBIT_MODES) } },
-    },
-    OneQubitCheck: oneQubitStep("OneQubitCheck"),
-    OneQubitFineTune: oneQubitStep("OneQubitFineTune"),
-    CustomOneQubit: {
       rules: {
-        step_name: { check: string(STEP_ID_PATTERN) },
+        step_id: stepId,
+        tasks: optionalCalls,
+        execution_mode: { check: oneOf(ONE_QUBIT_MODES) },
+        continue_on_failure: flag,
+      },
+    },
+    OneQubit: {
+      rules: {
+        step_id: stepId,
         tasks: requiredCalls,
         execution_mode: { check: oneOf(ONE_QUBIT_STEP_MODES) },
         rounds: qubitRounds,
         continue_on_failure: flag,
       },
       check: (owner, fields) =>
-        checkRounds(owner, (fields.step_name as string | undefined) ?? "custom_one_qubit", fields, "parallel_by_round"),
+        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round"),
     },
-    FilterByStatus: reference("FilterByStatus"),
-    FilterByMetric: reference("FilterByMetric", {
+    FilterByStatus: reference(),
+    FilterByMetric: reference({
       metric: { check: string(undefined, 1), required: true },
       threshold: { check: finite, required: true },
     }),
     GenerateCRSchedule: {
       rules: { max_parallel_ops: { check: integer(1, 100) }, inverse: flag },
     },
-    TwoQubitCalibration: {
-      rules: { ...twoQubitFields, step_id: stepId, tasks: optionalCalls },
-      check: (owner, fields) => checkPairRounds(owner, "TwoQubitCalibration", fields),
-    },
-    CustomTwoQubit: {
+    TwoQubit: {
       rules: {
-        ...twoQubitFields,
-        step_name: { check: string(STEP_ID_PATTERN) },
+        step_id: stepId,
         tasks: requiredCalls,
+        execution_mode: { check: oneOf(TWO_QUBIT_MODES) },
+        rounds: pairRounds,
+        max_parallel_ops: { check: integer(1, 100), nullable: true },
         continue_on_failure: flag,
       },
-      check: (owner, fields) => checkPairRounds(owner, (fields.step_name as string | undefined) ?? "custom_two_qubit", fields),
+      check: (owner, fields) => checkPairRounds(owner, label("TwoQubit", fields), fields),
     },
   };
   const STEP_TYPES = Object.keys(STEPS) as CalibrationStepType[];
   const builderName = (type: string): string =>
-    type === "GenerateCRSchedule" ? "generateCRSchedule" : type.charAt(0).toLowerCase() + type.slice(1);
+    type === "GenerateCRSchedule"
+      ? "generateCRSchedule"
+      : type.charAt(0).toLowerCase() + type.slice(1);
 
-  function buildStep(owner: string, type: string, fields: unknown): CalibrationPipelineSpecStepsItem {
+  function buildStep(
+    owner: string,
+    type: string,
+    fields: unknown,
+  ): CalibrationPipelineSpecStepsItem {
     const step = STEPS[type];
     if (step === undefined) {
-      return fail("calibrationStep", `unknown step type ${show(type)}; the types are ${STEP_TYPES.join(", ")}`);
+      return fail(
+        "calibrationStep",
+        `unknown step type ${show(type)}; the types are ${STEP_TYPES.join(", ")}`,
+      );
     }
     if (isRecord(fields) && fields.type !== undefined) {
       fail(owner, "sets the step type itself; leave out type", "type");
@@ -456,56 +532,95 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     step.check?.(owner, out);
     return { type, ...out } as unknown as CalibrationPipelineSpecStepsItem;
   }
-  const stepBuilder = (type: string) => (fields?: unknown) => buildStep(builderName(type), type, fields);
+  const stepBuilder = (type: string) => (fields?: unknown) =>
+    buildStep(builderName(type), type, fields);
 
   function calibrationStep(type: unknown, fields?: unknown): CalibrationPipelineSpecStepsItem {
-    if (typeof type !== "string") return fail("calibrationStep", `takes a step type name first, got ${show(type)}`, "type");
+    if (typeof type !== "string")
+      return fail("calibrationStep", `takes a step type name first, got ${show(type)}`, "type");
     return buildStep(`calibrationStep(${show(type)})`, type, fields);
   }
 
   // ---- spec ---------------------------------------------------------------------------------
 
-  function calibrationSpec(targets: unknown, steps: unknown, options?: unknown): CalibrationPipelineSpec {
-    if (!isRecord(targets)) fail("calibrationSpec", `targets must be an object such as qubitTargets([...]), got ${show(targets)}`, "type");
-    if (typeof steps === "string" || !Array.isArray(steps)) fail("calibrationSpec", "steps must be a list of steps", "type");
-    if (options !== undefined && !isRecord(options)) fail("calibrationSpec", `options must be an object, got ${show(options)}`, "type");
+  function calibrationSpec(
+    targets: unknown,
+    steps: unknown,
+    options?: unknown,
+  ): CalibrationPipelineSpec {
+    if (!isRecord(targets))
+      fail(
+        "calibrationSpec",
+        `targets must be an object such as qubitTargets([...]), got ${show(targets)}`,
+        "type",
+      );
+    if (typeof steps === "string" || !Array.isArray(steps))
+      fail("calibrationSpec", "steps must be a list of steps", "type");
+    if (options !== undefined && !isRecord(options))
+      fail("calibrationSpec", `options must be an object, got ${show(options)}`, "type");
     const given = (options ?? {}) as Fields;
     const known = ["name", "defaultRunParameters", "default_run_parameters", "tags", "backendName"];
     for (const key of Object.keys(given)) {
       if (given[key] !== undefined && !known.includes(key)) {
-        fail("calibrationSpec", `has no option ${show(key)}; its options are name, defaultRunParameters, tags`, "type");
+        fail(
+          "calibrationSpec",
+          `has no option ${show(key)}; its options are name, defaultRunParameters, tags`,
+          "type",
+        );
       }
     }
     if (given.defaultRunParameters !== undefined && given.default_run_parameters !== undefined) {
-      fail("calibrationSpec", "takes defaultRunParameters or default_run_parameters, not both", "type");
+      fail(
+        "calibrationSpec",
+        "takes defaultRunParameters or default_run_parameters, not both",
+        "type",
+      );
     }
     const defaults = given.defaultRunParameters ?? given.default_run_parameters;
-    if (given.name !== undefined && typeof given.name !== "string") fail("calibrationSpec", "name must be a string", "type");
+    if (given.name !== undefined && typeof given.name !== "string")
+      fail("calibrationSpec", "name must be a string", "type");
     return {
-      spec_version: 2,
+      spec_version: 3,
       ...(given.name !== undefined ? { name: given.name as string } : {}),
       targets: targets as PipelineTargets,
       steps: [...(steps as CalibrationPipelineSpecStepsItem[])],
-      ...(defaults !== undefined ? { default_run_parameters: mapping("calibrationSpec", "defaultRunParameters", defaults) as Fields } : {}),
-      ...(given.tags !== undefined ? { tags: list(string())("calibrationSpec", "tags", given.tags) as string[] } : {}),
+      ...(defaults !== undefined
+        ? {
+            default_run_parameters: mapping(
+              "calibrationSpec",
+              "defaultRunParameters",
+              defaults,
+            ) as Fields,
+          }
+        : {}),
+      ...(given.tags !== undefined
+        ? { tags: list(string())("calibrationSpec", "tags", given.tags) as string[] }
+        : {}),
     };
   }
 
   // ---- sweeps -------------------------------------------------------------------------------
 
-  const declare = (value: number[], valueType: SweepDeclaration["value_type"]): SweepDeclaration => {
+  const declare = (
+    value: number[],
+    valueType: SweepDeclaration["value_type"],
+  ): SweepDeclaration => {
     const declaration: SweepDeclaration = { value, value_type: valueType };
     sweeps.add(declaration);
     return declaration;
   };
   const number = (constructor: string, name: string, value: unknown): void => {
     if (typeof value !== "number" || !Number.isFinite(value)) {
-      throw new TypeError(`sweep.${constructor} ${name} must be a finite number, got ${String(value)}`);
+      throw new TypeError(
+        `sweep.${constructor} ${name} must be a finite number, got ${String(value)}`,
+      );
     }
   };
   const count = (constructor: string, num: unknown): void => {
     if (typeof num !== "number" || !Number.isInteger(num) || num < 1) {
-      throw new RangeError(`sweep.${constructor} num must be a positive integer, got ${String(num)}`);
+      throw new RangeError(
+        `sweep.${constructor} num must be a positive integer, got ${String(num)}`,
+      );
     }
   };
   const sweep: SweepBuilders = Object.freeze({
@@ -539,7 +654,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         ["stop", stop],
         ["step", step],
       ] as const) {
-        if (!Number.isInteger(value)) throw new TypeError(`sweep.range ${name} must be an integer, got ${String(value)}`);
+        if (!Number.isInteger(value))
+          throw new TypeError(`sweep.range ${name} must be an integer, got ${String(value)}`);
       }
       if (step === 0) throw new RangeError("sweep.range step must not be zero");
       return declare([start, stop, step], "range");
@@ -547,7 +663,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   });
 
   return Object.freeze({
-    SPEC_VERSION: 2,
+    SPEC_VERSION: 3,
     STEP_TYPES: Object.freeze([...STEP_TYPES]),
     sweep,
     taskCall,
@@ -556,14 +672,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     couplingTargets,
     configureAll: stepBuilder("ConfigureAll"),
     bringUp: stepBuilder("BringUp"),
-    oneQubitCheck: stepBuilder("OneQubitCheck"),
-    oneQubitFineTune: stepBuilder("OneQubitFineTune"),
-    customOneQubit: stepBuilder("CustomOneQubit"),
+    oneQubit: stepBuilder("OneQubit"),
     filterByStatus: stepBuilder("FilterByStatus"),
     filterByMetric: stepBuilder("FilterByMetric"),
     generateCRSchedule: stepBuilder("GenerateCRSchedule"),
-    twoQubitCalibration: stepBuilder("TwoQubitCalibration"),
-    customTwoQubit: stepBuilder("CustomTwoQubit"),
+    twoQubit: stepBuilder("TwoQubit"),
     calibrationStep,
     calibrationSpec,
   }) as unknown as CalibrationDefinitions;
@@ -577,19 +690,20 @@ export const sweep: SweepBuilders = definitions.sweep;
 export const taskCall: CalibrationDefinitions["taskCall"] = definitions.taskCall;
 export const qubitTargets: CalibrationDefinitions["qubitTargets"] = definitions.qubitTargets;
 export const muxTargets: CalibrationDefinitions["muxTargets"] = definitions.muxTargets;
-export const couplingTargets: CalibrationDefinitions["couplingTargets"] = definitions.couplingTargets;
+export const couplingTargets: CalibrationDefinitions["couplingTargets"] =
+  definitions.couplingTargets;
 export const configureAll: CalibrationDefinitions["configureAll"] = definitions.configureAll;
 export const bringUp: CalibrationDefinitions["bringUp"] = definitions.bringUp;
-export const oneQubitCheck: CalibrationDefinitions["oneQubitCheck"] = definitions.oneQubitCheck;
-export const oneQubitFineTune: CalibrationDefinitions["oneQubitFineTune"] = definitions.oneQubitFineTune;
-export const customOneQubit: CalibrationDefinitions["customOneQubit"] = definitions.customOneQubit;
+export const oneQubit: CalibrationDefinitions["oneQubit"] = definitions.oneQubit;
 export const filterByStatus: CalibrationDefinitions["filterByStatus"] = definitions.filterByStatus;
 export const filterByMetric: CalibrationDefinitions["filterByMetric"] = definitions.filterByMetric;
-export const generateCRSchedule: CalibrationDefinitions["generateCRSchedule"] = definitions.generateCRSchedule;
-export const twoQubitCalibration: CalibrationDefinitions["twoQubitCalibration"] = definitions.twoQubitCalibration;
-export const customTwoQubit: CalibrationDefinitions["customTwoQubit"] = definitions.customTwoQubit;
-export const calibrationStep: CalibrationDefinitions["calibrationStep"] = definitions.calibrationStep;
-export const calibrationSpec: CalibrationDefinitions["calibrationSpec"] = definitions.calibrationSpec;
+export const generateCRSchedule: CalibrationDefinitions["generateCRSchedule"] =
+  definitions.generateCRSchedule;
+export const twoQubit: CalibrationDefinitions["twoQubit"] = definitions.twoQubit;
+export const calibrationStep: CalibrationDefinitions["calibrationStep"] =
+  definitions.calibrationStep;
+export const calibrationSpec: CalibrationDefinitions["calibrationSpec"] =
+  definitions.calibrationSpec;
 
 /**
  * JavaScript source of an expression that evaluates to a new, frozen set of these builders,

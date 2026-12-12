@@ -1,103 +1,70 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { useQueryState, parseAsString, parseAsArrayOf, parseAsBoolean } from "nuqs";
-
-import { URL_DEFAULTS, type TimeRange, type SelectionMode } from "./types";
+import { readParamList, useAnalysisSearch } from "./analysisSearch";
+import { useTimeRangeSearch } from "./timeRangeSearch";
+import { type SelectionMode, URL_DEFAULTS } from "./types";
 
 interface UseCDFUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
-  timeRange: TimeRange;
   selectionMode: SelectionMode;
   selectedParameters: string[];
   showAsErrorRate: boolean;
+  startDate: string;
+  endDate: string;
   setSelectedChip: (chip: string) => void;
-  setTimeRange: (range: TimeRange) => void;
   setSelectionMode: (mode: SelectionMode) => void;
   setSelectedParameters: (parameters: string[]) => void;
   setShowAsErrorRate: (show: boolean) => void;
-  isInitialized: boolean;
+  setStartDate: (date: string) => void;
+  setEndDate: (date: string) => void;
+  setQuickRange: (days: number) => void;
 }
 
+function isDefaultCdfParameters(parameters: string[]): boolean {
+  const defaults = URL_DEFAULTS.CDF_PARAMETERS;
+  return (
+    parameters.length === defaults.length &&
+    parameters.every((parameter, index) => parameter === defaults[index])
+  );
+}
+
+/**
+ * The CDF view of the Analysis page: chip, selection mode, parameters, error-rate flag and time
+ * range. The default parameter list is left out of the URL.
+ */
 export function useCDFUrlState(): UseCDFUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
+  const {
+    search: { chip, mode, params, errorRate, start, end },
+    update,
+  } = useAnalysisSearch();
+  const range = useTimeRangeSearch({ start, end }, update);
 
-  // URL state management for CDF view
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
-
-  const [timeRange, setTimeRangeState] = useQueryState("range", parseAsString);
-
-  const [selectionMode, setSelectionModeState] = useQueryState("mode", parseAsString);
-
-  const [selectedParameters, setSelectedParametersState] = useQueryState(
-    "params",
-    parseAsArrayOf(parseAsString),
-  );
-
-  const [showAsErrorRate, setShowAsErrorRateState] = useQueryState("errorRate", parseAsBoolean);
-
-  // Mark as initialized after first render
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
-
-  // Helper function to check if arrays are equal
-  const arraysEqual = (a: string[], b: string[]) => {
-    if (a.length !== b.length) return false;
-    return a.every((val, i) => val === b[i]);
-  };
-
-  // Wrapped setters to handle URL updates
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      setSelectedChipState(chip || null); // null removes the parameter from URL
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setTimeRange = useCallback(
-    (range: TimeRange) => {
-      setTimeRangeState(range === "7d" ? null : range); // 7d as default
-    },
-    [setTimeRangeState],
-  );
-
-  const setSelectionMode = useCallback(
-    (mode: SelectionMode) => {
-      setSelectionModeState(mode === "latest" ? null : mode); // latest as default
-    },
-    [setSelectionModeState],
-  );
-
+  const setSelectionMode = useCallback((next: SelectionMode) => update({ mode: next }), [update]);
   const setSelectedParameters = useCallback(
-    (parameters: string[]) => {
-      // Remove default parameters from URL to keep it clean
-      if (arraysEqual(parameters, [...URL_DEFAULTS.CDF_PARAMETERS])) {
-        setSelectedParametersState(null);
-      } else {
-        setSelectedParametersState(parameters);
-      }
-    },
-    [setSelectedParametersState],
+    (next: string[]) =>
+      update({ params: isDefaultCdfParameters(next) ? undefined : next.join(",") }),
+    [update],
   );
-
-  const setShowAsErrorRate = useCallback(
-    (show: boolean) => {
-      setShowAsErrorRateState(show === URL_DEFAULTS.SHOW_ERROR_RATE ? null : show); // Remove default from URL
-    },
-    [setShowAsErrorRateState],
-  );
+  const setShowAsErrorRate = useCallback((next: boolean) => update({ errorRate: next }), [update]);
 
   return {
-    selectedChip: selectedChip ?? "",
-    timeRange: (timeRange as TimeRange) ?? "7d",
-    selectionMode: (selectionMode as SelectionMode) ?? "latest",
-    selectedParameters: selectedParameters ?? [...URL_DEFAULTS.CDF_PARAMETERS],
-    showAsErrorRate: showAsErrorRate ?? URL_DEFAULTS.SHOW_ERROR_RATE,
+    selectedChip: chip ?? "",
+    selectionMode: mode,
+    selectedParameters: readParamList(params) ?? [...URL_DEFAULTS.CDF_PARAMETERS],
+    showAsErrorRate: errorRate,
+    startDate: range.startDate,
+    endDate: range.endDate,
     setSelectedChip,
-    setTimeRange,
     setSelectionMode,
     setSelectedParameters,
     setShowAsErrorRate,
-    isInitialized,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
   };
 }

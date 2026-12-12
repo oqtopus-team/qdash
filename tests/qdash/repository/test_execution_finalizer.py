@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -12,6 +11,7 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_finalizer import (
+    fail_open_executions,
     finalize_executions_by_flow_run_id,
     mark_executions_cancelling_by_flow_run_id,
 )
@@ -84,20 +84,14 @@ def _reload_execution(
     execution_id: str = "exec-1", project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Reload the execution document with the given execution_id from the database."""
-    return cast(
-        "ExecutionHistoryDocument | None",
-        ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "execution_id": execution_id}
-        ).run(),
-    )
+    return ExecutionHistoryDocument.find_one(
+        {"project_id": project_id, "execution_id": execution_id}
+    ).run()
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Reload the task document with the given task_id from the database."""
-    return cast(
-        "TaskResultHistoryDocument | None",
-        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
-    )
+    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
 
 
 def test_closes_running_execution_and_open_tasks(init_db) -> None:
@@ -195,7 +189,7 @@ def test_does_not_overwrite_execution_that_becomes_terminal_before_update(init_d
         nonlocal find_calls
         find_calls += 1
         if find_calls == 2:
-            ExecutionHistoryDocument.get_motor_collection().update_one(
+            ExecutionHistoryDocument.get_collection().update_one(
                 {"project_id": PROJECT_ID, "execution_id": "exec-1"},
                 {"$set": {"status": "completed"}},
             )
@@ -334,7 +328,7 @@ def test_release_lock_does_not_clear_concurrently_reassigned_owner(init_db) -> N
     original_find = ExecutionLockDocument.find
 
     def racing_find(query):
-        ExecutionLockDocument.get_motor_collection().update_one(
+        ExecutionLockDocument.get_collection().update_one(
             {"project_id": PROJECT_ID},
             {"$set": {"locked": True, "execution_id": "exec-new"}},
         )
@@ -538,7 +532,7 @@ def test_mark_cancelling_skips_execution_that_becomes_terminal_before_update(ini
         nonlocal find_calls
         find_calls += 1
         if find_calls == 2:
-            ExecutionHistoryDocument.get_motor_collection().update_one(
+            ExecutionHistoryDocument.get_collection().update_one(
                 {"project_id": PROJECT_ID, "execution_id": "exec-1"},
                 {"$set": {"status": "completed"}},
             )
@@ -618,3 +612,43 @@ def test_finalize_closes_cancelling_execution_as_cancelled(init_db) -> None:
     assert execution is not None
     assert execution.status == "cancelled"
     assert execution.end_at is not None
+
+
+def test_fail_open_executions_fails_only_open_executions_and_their_open_tasks(init_db) -> None:
+    _make_execution(status="running", execution_id="exec-open")
+    _make_execution(status="completed", execution_id="exec-done")
+    _make_task(status="running", task_id="t-open", execution_id="exec-open")
+    _make_task(status="completed", task_id="t-done", execution_id="exec-open")
+    _make_task(status="running", task_id="t-other", execution_id="exec-done")
+
+    closed = fail_open_executions(
+        project_id=PROJECT_ID,
+        execution_ids=["exec-open", "exec-done"],
+        open_statuses=("running", "scheduled"),
+        message="forced",
+    )
+
+    assert closed == ["exec-open"]
+    statuses = {
+        doc.execution_id: (doc.status, doc.message)
+        for doc in ExecutionHistoryDocument.find({"project_id": PROJECT_ID}).run()
+    }
+    assert statuses == {"exec-open": ("failed", "forced"), "exec-done": ("completed", "")}
+    tasks = {
+        doc.task_id: doc.status
+        for doc in TaskResultHistoryDocument.find({"project_id": PROJECT_ID}).run()
+    }
+    assert tasks == {"t-open": "failed", "t-done": "completed", "t-other": "running"}
+
+
+def test_fail_open_executions_ignores_other_projects(init_db) -> None:
+    _make_execution(status="running", execution_id="exec-1", project_id="other")
+
+    closed = fail_open_executions(
+        project_id=PROJECT_ID,
+        execution_ids=["exec-1"],
+        open_statuses=("running",),
+        message="forced",
+    )
+
+    assert closed == []

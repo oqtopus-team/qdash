@@ -12,29 +12,39 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 
 ## Architecture
 
-- Frontend: `ui/` uses Next.js, React, TypeScript, DaisyUI, TanStack Query, and Bun.
+- JS/TS toolchain: Vite+ (`vite-plus`, the `vp` CLI) builds and tests `ui/`, `clients/typescript/`, and `sdks/typescript/`, and lints and formats every TypeScript package. The root `vite.config.ts` holds the lint and format settings for the packages outside `ui/`; `ui/vite.config.ts` holds the UI's own. Import test APIs from `vite-plus/test`. `agent-runtime/` still runs and tests with Bun, and the pi packages test with `node --test`.
+- Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun. It is a member of the root Bun workspace: install from the repository root, and put dependency `overrides` in the root `package.json`.
 - Backend API: `src/qdash/api/` uses FastAPI with MongoDB/PostgreSQL-related services.
 - Pi extensions: `packages/pi-qdash/` and `packages/pi-qcaleval/` share a root Bun workspace with `agent-runtime/`, `clients/typescript/`, and `sdks/typescript/`; install dependencies from the repository root. They remain independently published npm packages.
+- Agent UI spec: `packages/agent-ui-spec/` is a private workspace package holding the `render_ui` catalog and validation; `ui/` and `agent-runtime/` both import it as `@oqtopus-team/agent-ui-spec`. TypeScript packages import each other by package name, never by relative paths that leave their own directory.
 - Workflow engine: `src/qdash/workflow/` uses Prefect 3 and qubex.
 - Shared data/model code lives under `src/qdash/common`, `src/qdash/datamodel`, `src/qdash/dbmodel`, and repository/service modules.
 
-Read `docs/developer-guide/architecture.md` and the more specific docs under `docs/developer-guide/` before making broad changes.
+Read `docs/src/content/docs/developer-guide/architecture.mdx` and the more specific docs under `docs/src/content/docs/developer-guide/` before making broad changes.
 
-## High-Value References
+## When to Read What
 
-- Setup: `docs/developer-guide/setup.md`
-- Development flow and commits: `docs/developer-guide/development-flow.md`
-- API design: `docs/developer-guide/api/design.md`
-- API testing: `docs/developer-guide/api/testing.md`
-- UI guidelines: `docs/developer-guide/ui/guidelines.md`
-- UI architecture: `docs/developer-guide/ui/architecture.md`
-- UI testing: `docs/developer-guide/ui/testing.md`
-- UI design policy: `docs/developer-guide/ui/design-policy.md`
-- Workflow quickstart: `docs/developer-guide/workflow/quickstart.md`
-- Workflow architecture: `docs/developer-guide/workflow/engine-architecture.md`
-- Workflow testing: `docs/developer-guide/workflow/testing.md`
-- Documentation guidelines: `docs/developer-guide/docs-guidelines.md`
-- Database collections: `docs/reference/database-structure.md`
+Before editing an area, read its `AGENTS.md` and the guides listed for the task. Area guides
+add rules to this file; they do not replace it.
+
+| Area or task trigger | Read first |
+| --- | --- |
+| Any file under `ui/` | `ui/AGENTS.md`, `docs/src/content/docs/developer-guide/ui/guidelines.mdx` |
+| UI tests, accessibility checks | `docs/src/content/docs/developer-guide/ui/testing.mdx` |
+| Any file under `src/qdash/api/` | `src/qdash/api/AGENTS.md`, `docs/src/content/docs/developer-guide/api/structure.mdx` |
+| New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.mdx` |
+| Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
+| Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
+| Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
+| Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
+| Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
+| Any file under `packages/pi-qcaleval/` | `packages/pi-qcaleval/AGENTS.md` |
+| MongoDB collections, documents, migrations | `docs/src/content/docs/reference/database-structure.mdx` |
+| Branches, commits, checks, pushes | `docs/src/content/docs/developer-guide/development-flow.mdx` |
+| Any page under `docs/` | `docs/src/content/docs/developer-guide/docs-guidelines.mdx` |
+| Docs site config, components, or Nimbus upgrades under `docs/` | `docs/AGENT.md` |
+
+First-time setup is in `docs/src/content/docs/developer-guide/setup.mdx`.
 
 ## Generated Code
 
@@ -82,9 +92,12 @@ the hook or edit leak allowlists to silence findings from another release.
 - Required before every push: `task check` (`task check-all` is an alias)
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
+- TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
-- Docs build: `task build-docs`
+- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)
+- Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
+- Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
@@ -96,30 +109,39 @@ regardless of change size, including documentation-only changes.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
 - Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
+- The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/infra/test_xdist_groups.py`).
+- Ruff enforces rules agents often trip on: annotate functions (`ANN`); no `assert` in production code (`S101`); no `print` (`T20`); no commented-out code (`ERA`); pass logging arguments with `%s` instead of f-strings (`G`); chain re-raised errors with `raise ... from err` (`B904`, `TRY`); and FastAPI, pytest-style, and naming rules (`FAST`, `PT`, `N`). Fix the code rather than adding `# noqa`.
+- Prefer structured contract types (Pydantic models, dataclasses, `TypedDict`, `Protocol`) over untyped `dict` values across repository, service, and workflow boundaries.
 - Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
-- Trust typed schemas and Beanie documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
-- In API and workflow services, re-raise `HTTPException` before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
+- Persistence uses the synchronous PyMongo + Pydantic ODM in `qdash.dbmodel.odm`. Import ODM primitives from there; Ruff `TID251` bans direct `bunnet` imports.
+- Trust typed schemas and ODM documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
+- In API and workflow services, re-raise `AppError` (or `HTTPException` where still raised) before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.
 - Suppress a `ty` diagnostic only with a rule-scoped `# ty: ignore[<rule>]`, such as `# ty: ignore[missing-attribute]`. `ty` does not honor mypy-style `# type: ignore[<code>]`, and Ruff rule `PGH003` rejects a blanket `# type: ignore`.
 
 ## UI Conventions
 
 - Use Bun in `ui/`.
-- `ui/src/app/` should contain routing-only App Router files. Keep `page.tsx` files thin and delegate substantial UI to `*PageContent` components.
-- Use named exports for ordinary components, hooks, utilities, and contexts. `page.tsx` and `layout.tsx` use default exports.
-- Use imports from established aliases and locations, especially `@/contexts/*`, `@/hooks/useUrlState` or `@/hooks/url-state`, and `@/lib/utils/*`.
-- Keep reusable primitives in `ui/src/components/ui/`, feature UI in `ui/src/components/features/`, charts in `ui/src/components/charts/`, and layout in `ui/src/components/layout/`.
+- `ui/src/routes/` holds TanStack Router file routes only (`src/routeTree.gen.ts` is generated by `bun run routes:generate` and the Vite plugin). Keep route files thin: read params with `Route.useParams()` and pass them to a `*PageContent` component.
+- Use named exports for components, hooks, utilities, and contexts; route files export `Route`.
+- Link with TanStack Router's `Link` for a fixed route, or `AppLink` (`@/components/ui/AppLink`) for an href built at run time. Navigate with `useNavigate()`, read the query string with `useSearchParams` from `@/hooks/url-state/useSearchParams`, and render tests that need a router with `renderWithRouter` from `@/test/router`.
+- Use imports from established aliases and locations, especially `@/contexts/*`, `@/hooks/url-state`, and `@/lib/utils/*`.
+- Keep feature UI in `ui/src/features/<feature>/`. Keep `ui/src/components/` for shared cross-app UI: reusable primitives in `ui/src/components/ui/`, charts in `ui/src/components/charts/`, selectors in `ui/src/components/selectors/`, and layout in `ui/src/components/layout/`.
 - Keep DaisyUI as the visual and theme foundation. Use the established Radix-based primitives in `ui/src/components/ui/` for interactions that need robust focus management, keyboard navigation, portals, dismissal, or collision-aware positioning.
 - Do not treat Radix as a wholesale DaisyUI replacement. Prefer DaisyUI for buttons, cards, inputs, badges, tables, and semantic colors; add a headless primitive only when the interaction behavior requires it.
-- Use TanStack Query for server state and `nuqs` for URL query state when matching existing patterns.
+- Use TanStack Query for server state. Declare URL query state with route-level `validateSearch` (Zod) and `stripSearchParams(defaults)`, read and written through a `getRouteApi` hook in `ui/src/hooks/url-state/`. Bind a text input to a search param with `useSearchTextInput`.
 - Derive values from props, URL params, or query data instead of mirroring them with `useState` and `useEffect`.
+- Build multi-field forms with React Hook Form and a Zod schema through `@hookform/resolvers/zod`; mirror the backend schema's validation limits.
+- When adding or changing a dialog, form, icon-only button, or other interactive structure, assert `expectNoA11yViolations()` from `@/test/a11y` in its Vitest test.
+- Vitest runs `*.test.tsx` in `happy-dom` and `*.test.ts` in Node. Add `// @vitest-environment happy-dom` to a `.test.ts` file only when it needs the DOM or `renderHook`. Advance fake timers instead of waiting in real time.
+- Keep `knip` clean, and do not add blanket lint, type, or `knip` suppressions.
 - Avoid light-theme-only classes such as `bg-*-50` and `text-*-800`/`text-*-900`. Use DaisyUI semantic colors, or a translucent tint with `text-base-content`, so dark themes keep readable contrast.
 - Do not erase types with `as unknown as`; align code with the generated OpenAPI client and SDK types.
-- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/developer-guide/ui/guidelines.md`.
-- Follow `docs/developer-guide/ui/guidelines.md` and `docs/developer-guide/ui/design-policy.md` for implementation and visual design details.
+- Use Lucide React icons where an icon is appropriate. Mark a leading or trailing icon in a labeled `.btn` with `data-icon="inline-start"` or `"inline-end"`; see the optical spacing rule in `docs/src/content/docs/developer-guide/ui/guidelines.mdx`.
+- Follow `docs/src/content/docs/developer-guide/ui/guidelines.mdx` and `docs/src/content/docs/developer-guide/ui/design-policy.mdx` for implementation and visual design details.
 
 ## Documentation Conventions
 
-- Follow `docs/developer-guide/docs-guidelines.md` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
+- Follow `docs/src/content/docs/developer-guide/docs-guidelines.mdx` and use the `technical-docs` skill (`.agents/skills/technical-docs/SKILL.md`) to write, verify and review a page.
 - Use the `document-changes` skill (`.agents/skills/document-changes/SKILL.md`) to audit a branch, pull request, commit, or working-tree diff for documentation impact before making documentation fixes.
 - Start docs with a direct context sentence.
 - Do not add manual tables of contents, summary sections, empty checklists, future-enhancement sections, or emoji.
@@ -136,7 +158,7 @@ regardless of change size, including documentation-only changes.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
 - Before every push, including updates to an existing PR, run `task check` from the
   repository root (`nix develop -c task check` on the host) and require exit status 0.
-  Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/developer-guide/development-flow.md#before-pushing).
+  Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.
 - Review any auto-fix changes from `task check` and include intended fixes in the
@@ -152,6 +174,8 @@ regardless of change size, including documentation-only changes.
 - Keep edits scoped to the requested area.
 - Keep modules cohesive. Split a file by responsibility before it grows past about 800 to 1,000 lines.
 - Keep comments and tests signal-rich: no `# Step N` narration, ASCII divider banners, `# Arrange / # Act / # Assert` boilerplate, or comments that restate JSX. Comment on why, not what.
+- `tests/infra/test_code_quality_guardrails.py` ratchets per-file debt in `_FILE_LINE_LIMIT_BASELINE` and `_AS_UNKNOWN_AS_BASELINE`. Never raise a baseline; when you split a file or remove casts, lower or delete its entry in the same change.
+- Keep `task check` output warning-free. Fix the cause of Python deprecation warnings, React warnings, and `knip` findings instead of adding blanket ignores or filters.
 - If changing API contracts, update tests and regenerate the client.
 - If changing UI behavior, add or adjust Vitest tests where practical and run the relevant UI checks.
 - If changing workflow or repository behavior, run the matching Python tests.

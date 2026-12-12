@@ -19,7 +19,7 @@ const serverScript = (path, phase) => `
   import { AssistantEntry, createRegistry, defineExtension, defineTool, Harness, UserEntry } from "@earendil-works/pi-durable";
   import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
   import { Type } from "typebox";
-  import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat-control.ts";
+  import { CHAT_QUEUE_SETTINGS, readSteerReceipt, steerRequestId } from "../src/chat/chat-control.ts";
 
   const path = ${JSON.stringify(path)};
   const phase = ${JSON.stringify(phase)};
@@ -186,7 +186,10 @@ test("a steer queued when the runtime is killed is placed by the recovered run, 
   let before;
   let timer;
   try {
-    before = spawn("bun", ["--eval", serverScript(path, "before")], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    before = spawn("bun", ["--eval", serverScript(path, "before")], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const child = before;
     let out = "";
     let err = "";
@@ -197,13 +200,19 @@ test("a steer queued when the runtime is killed is placed by the recovered run, 
         out += chunk;
         if (out.includes("QUEUED")) resolve();
       });
-      child.on("exit", (code) => reject(new Error(`exited ${code} before the steer was queued\n${out}\n${err}`)));
+      child.on("exit", (code) =>
+        reject(new Error(`exited ${code} before the steer was queued\n${out}\n${err}`)),
+      );
     });
     clearTimeout(timer);
     // A genuine crash: no handler runs, nothing settles the run or its steer.
     assert.equal(await killed(child), "SIGKILL");
 
-    const after = spawnSync("bun", ["--eval", serverScript(path, "after")], { cwd, encoding: "utf8", timeout: 60_000 });
+    const after = spawnSync("bun", ["--eval", serverScript(path, "after")], {
+      cwd,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
     assert.equal(after.status, 0, `${after.error ?? ""}\n${after.stdout}\n${after.stderr}`);
     assert.match(after.stdout, /RECOVERED/);
   } finally {
@@ -217,7 +226,8 @@ test("a steer queued when the runtime is killed is placed by the recovered run, 
 
 /** Kill a child with SIGKILL and wait until it has exited; the signal it exited with. */
 function killed(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.signalCode);
+  if (child.exitCode !== null || child.signalCode !== null)
+    return Promise.resolve(child.signalCode);
   const exited = new Promise((resolve) => child.once("exit", (_code, signal) => resolve(signal)));
   child.kill("SIGKILL");
   return exited;

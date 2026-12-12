@@ -47,7 +47,7 @@ from prefect import flow
 
 from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import CustomOneQubit, CustomTwoQubit
+from qdash.workflow.service.steps import OneQubit, TwoQubit
 from qdash.workflow.service.targets import QubitTargets
 
 ONE_QUBIT_ROUNDS = QUBITS
@@ -57,14 +57,14 @@ ONE_QUBIT_ROUNDS = QUBITS
 def manual_rounds(username, chip_id, project_id=None, flow_name=None):
     cal = CalibService(username, chip_id, project_id=project_id, flow_name=flow_name)
     steps = [
-        CustomOneQubit(
-            step_name="rabi_rounds",
+        OneQubit(
+            step_id="rabi_rounds",
             execution_mode="manual",
             rounds=ONE_QUBIT_ROUNDS,
             tasks=[TaskCall(name="CheckRabi")],
         ),
-        CustomTwoQubit(
-            step_name="cr_rounds",
+        TwoQubit(
+            step_id="cr_rounds",
             execution_mode="manual",
             rounds=PAIRS,
             tasks=[TaskCall(name="CheckCrossResonance")],
@@ -150,7 +150,7 @@ def _execute(
     flow = FlowDocument.find_one({"name": FLOW_NAME}).run()
     assert flow is not None
     return _run_dispatched_flow(
-        flow.file_path, flow.flow_function_name, coordinator.runs[-1], monkeypatch
+        flow.project_id, flow.flow_function_name, coordinator.runs[-1], monkeypatch
     )
 
 
@@ -269,5 +269,5 @@ def test_target_overrides_are_rejected_by_the_api_and_the_runtime(
         "context": {"qdash_target_override": {"qids": ["0", "1"]}},
     }
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
-        _run_dispatched_flow(flow.file_path, flow.flow_function_name, run, monkeypatch)
+        _run_dispatched_flow(flow.project_id, flow.flow_function_name, run, monkeypatch)
     assert workers.calls == []

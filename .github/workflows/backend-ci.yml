@@ -22,6 +22,7 @@ on:
       - "compose.yaml"
       - "compose.dev-local.yaml"
       - "config/caddy/**"
+      - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     branches: [main, develop]
@@ -44,6 +45,7 @@ on:
       - "compose.yaml"
       - "compose.dev-local.yaml"
       - "config/caddy/**"
+      - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
@@ -84,7 +86,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # ci-lint regenerates qdash.sdk._generated with the pinned Fern CLI (npx) and its
       # generator image (Docker, preinstalled on the runner) to check it is fresh.
@@ -123,7 +125,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       - name: Run type check
         run: task ci-typecheck
@@ -156,14 +158,16 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --all-packages --all-groups
+        run: uv sync --all-packages --all-groups --all-extras
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
+      # The caddy service builds its image from ui/Dockerfile; the development overlay names
+      # the same Caddy release as a plain image (tests/infra/test_compose_ingress.py checks).
       - name: Install deployment Caddy for proxy tests
         if: matrix.shard == 1
         shell: bash
         run: |
-          image=$(docker compose --env-file .env.example config --format json --no-env-resolution | jq -r '.services.caddy.image')
+          image=$(docker compose --env-file .env.example -f compose.yaml -f compose.dev-local.yaml config --format json --no-env-resolution | jq -r '.services.caddy.image')
           container=$(docker create "$image")
           trap 'docker rm "$container"' EXIT
           docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/caddy"

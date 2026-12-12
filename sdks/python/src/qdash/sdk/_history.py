@@ -5,6 +5,9 @@ summary rows. A page holds only the rows of its own request: iterating it, ``len
 :meth:`~_Page.to_records` and :meth:`~_Page.to_dataframe` send nothing, and only
 :meth:`~_Page.next_page` reads the following page, with the same filters. To read one row in
 full, use ``QDash.execution(row.execution_id).get()`` or ``QDash.task_result(row.task_id)``.
+
+``QDash.task_results.timeseries(...)`` reads one parameter's values over a time range, per
+qubit, in one request.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ if TYPE_CHECKING:
     from qdash.sdk._config import QDashConfig
     from qdash.sdk._generated.client import QDashApi
     from qdash.sdk._generated.types.execution_response_summary import ExecutionResponseSummary
+    from qdash.sdk._generated.types.parameter_model import ParameterModel
     from qdash.sdk._generated.types.task_result_list_item import TaskResultListItem
 
 _DASHED_DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
@@ -58,6 +62,17 @@ TASK_RESULT_COLUMNS: tuple[str, ...] = (
     "message",
     "step_id",
     "call_id",
+)
+TIMESERIES_COLUMNS: tuple[str, ...] = (
+    "qid",
+    "value",
+    "unit",
+    "error",
+    "value_type",
+    "calibrated_at",
+    "execution_id",
+    "task_id",
+    "description",
 )
 
 RowT = TypeVar("RowT")
@@ -97,14 +112,14 @@ def _day(value: object) -> str:
     if not isinstance(value, str):
         raise TypeError(f"date must be a datetime.date or a string, not {type(value).__name__}")
     digits = value.replace("-", "") if _DASHED_DAY.fullmatch(value) else value
+    invalid = f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
+    if not _COMPACT_DAY.fullmatch(digits):
+        raise ValueError(invalid)
     try:
-        if not _COMPACT_DAY.fullmatch(digits):
-            raise ValueError
-        return dt.datetime.strptime(digits, "%Y%m%d").date().strftime("%Y%m%d")
+        day = dt.datetime.strptime(digits, "%Y%m%d").date()  # noqa: DTZ007 - date only
     except ValueError:
-        raise ValueError(
-            f"date must be a valid YYYY-MM-DD or YYYYMMDD day, got {value!r}"
-        ) from None
+        raise ValueError(invalid) from None
+    return day.strftime("%Y%m%d")
 
 
 def _zone(value: object) -> str:
@@ -133,6 +148,17 @@ def _instant(name: str, value: object) -> dt.datetime | None:
             "datetime, such as datetime(2026, 11, 24, tzinfo=ZoneInfo('Asia/Tokyo'))"
         )
     return value
+
+
+def _dataframe(records: list[dict[str, Any]], columns: tuple[str, ...]) -> pandas.DataFrame:
+    try:
+        import pandas
+    except ImportError:
+        raise ImportError(
+            "to_dataframe() needs pandas; install it with `pip install pandas`, or use "
+            "to_records() instead"
+        ) from None
+    return pandas.DataFrame.from_records(records, columns=list(columns))
 
 
 def _has_next(skip: int, count: int, limit: int, total: int | None) -> bool | None:
@@ -208,14 +234,7 @@ class _Page(Generic[RowT]):
         Needs pandas, which the SDK does not install. Times stay datetimes, and missing values
         are None or NaT.
         """
-        try:
-            import pandas
-        except ImportError:
-            raise ImportError(
-                "to_dataframe() needs pandas; install it with `pip install pandas`, or use "
-                "to_records() instead"
-            ) from None
-        return pandas.DataFrame.from_records(self.to_records(), columns=list(self._columns))
+        return _dataframe(self.to_records(), self._columns)
 
     def _summary(self) -> str:
         return (
@@ -311,6 +330,67 @@ class TaskResultPage(_Page["TaskResultListItem"]):
     @override
     def __repr__(self) -> str:
         return f"TaskResultPage({self._summary()}, filters={self.filters!r})"
+
+
+class TaskResultTimeSeries:
+    """One parameter's values over a time range, per qubit, as ``QDash.task_results.timeseries``
+    read them; reading it sends nothing.
+
+    ``data`` maps each qubit or coupling ID to the API's parameter values with every field, in
+    the order the server returned them; it is empty when the server reported no values.
+    """
+
+    def __init__(
+        self,
+        data: dict[str, list[ParameterModel]],
+        *,
+        chip_id: str,
+        parameter: str,
+        start_at: dt.datetime,
+        end_at: dt.datetime,
+        tag: str | None = None,
+        qid: str | None = None,
+    ) -> None:
+        self.data = data
+        self.chip_id = chip_id
+        self.parameter = parameter
+        self.start_at = start_at
+        self.end_at = end_at
+        self.tag = tag
+        self.qid = qid
+
+    def to_records(self) -> list[dict[str, Any]]:
+        """One flat dict per value with the :data:`TIMESERIES_COLUMNS`, qubit by qubit."""
+        return [
+            {
+                "qid": qid,
+                "value": point.value,
+                "unit": point.unit,
+                "error": point.error,
+                "value_type": point.value_type,
+                "calibrated_at": point.calibrated_at,
+                "execution_id": point.execution_id,
+                "task_id": point.task_id,
+                "description": point.description,
+            }
+            for qid, points in self.data.items()
+            for point in points
+        ]
+
+    def to_dataframe(self) -> pandas.DataFrame:
+        """:meth:`to_records` as a pandas DataFrame, with the same columns when empty.
+
+        Needs pandas, which the SDK does not install.
+        """
+        return _dataframe(self.to_records(), TIMESERIES_COLUMNS)
+
+    @override
+    def __repr__(self) -> str:
+        points = sum(len(values) for values in self.data.values())
+        return (
+            f"TaskResultTimeSeries(chip_id={self.chip_id!r}, parameter={self.parameter!r}, "
+            f"qids={len(self.data)}, points={points})"
+        )
 
 
 class ExecutionHistory:
@@ -444,6 +524,54 @@ class TaskResultHistory:
             status_counts=dict(response.status_counts),
             filters=dict(filters),
             fetch=lambda offset: self._page(filters, offset, limit),
+        )
+
+    def timeseries(
+        self,
+        *,
+        chip_id: str,
+        parameter: str,
+        start_at: dt.datetime,
+        end_at: dt.datetime,
+        tag: str | None = None,
+        qid: str | None = None,
+    ) -> TaskResultTimeSeries:
+        """``parameter``'s values on ``chip_id`` between ``start_at`` and ``end_at``; one request.
+
+        ``start_at`` and ``end_at`` must be timezone-aware datetimes. ``tag`` keeps the values
+        of tasks with that tag and ``qid`` the values of one qubit or coupling. Invalid
+        arguments raise before any request.
+        """
+        for name, value in (("chip_id", chip_id), ("parameter", parameter)):
+            if _check_text(name, value) is None:
+                raise ValueError(f"{name} must be a non-empty string")
+        _check_text("tag", tag)
+        _check_text("qid", qid)
+        lower = _instant("start_at", start_at)
+        upper = _instant("end_at", end_at)
+        if lower is None or upper is None:
+            missing = "start_at" if lower is None else "end_at"
+            raise TypeError(f"{missing} must be a timezone-aware datetime.datetime")
+        # Compare in UTC for the same DST fold reason as ``list``.
+        if lower.astimezone(dt.UTC) > upper.astimezone(dt.UTC):
+            raise ValueError("start_at must not be later than end_at")
+        with api_errors():
+            response = self._api.task_result.get_timeseries_task_results(
+                chip_id=chip_id,
+                parameter=parameter,
+                start_at=lower.isoformat(),
+                end_at=upper.isoformat(),
+                **given(tag=tag, qid=qid),
+                request_options=read_options(self._config),
+            )
+        return TaskResultTimeSeries(
+            {key: list(points) for key, points in (response.data or {}).items()},
+            chip_id=chip_id,
+            parameter=parameter,
+            start_at=lower,
+            end_at=upper,
+            tag=tag,
+            qid=qid,
         )
 
     @override

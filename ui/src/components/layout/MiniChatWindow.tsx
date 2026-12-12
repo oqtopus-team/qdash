@@ -1,17 +1,19 @@
-"use client";
-
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { GripHorizontal, Minus, PanelRight, SquarePen, X } from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { lazyComponent } from "@/lib/lazyComponent";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import { CHAT_PAGE_PATH, sessionToFollow } from "@/lib/followStreamingChat";
-import { ChatThread } from "@/components/features/chat/ChatThread";
-import {
-  RecentChatsMenu,
-  SurfaceButton,
-  SurfaceTitle,
-} from "@/components/features/chat/ChatSurfaceControls";
+import { RecentChatsMenu, SurfaceButton, SurfaceTitle } from "@/features/chat/ChatSurfaceControls";
+
+// The thread (markdown, charts, the composer) loads the first time the window opens.
+const ChatThread = lazyComponent(
+  async () => ({ default: (await import("@/features/chat/ChatThread")).ChatThread }),
+  <div className="flex flex-1 items-center justify-center">
+    <span className="loading loading-spinner loading-md" aria-label="Loading chat" />
+  </div>,
+);
 
 // ---------------------------------------------------------------------------
 // Drag hook
@@ -104,8 +106,8 @@ export function MiniChatWindow() {
   const { miniChat, closeMiniChat, openSidebar, openMiniChatForSession, endInvestigation } =
     useChatDock();
   const { createNewSession, activeSession, activeSessionId, runs } = useAgentChatSessionContext();
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const [minimized, setMinimized] = useState(false);
 
   // Leaving /chat mid-answer: follow the streaming chat in this window.
@@ -200,7 +202,7 @@ export function MiniChatWindow() {
 
   const openFullPage = () => {
     closeMiniChat();
-    router.push("/chat");
+    void navigate({ href: "/chat" });
   };
 
   return (

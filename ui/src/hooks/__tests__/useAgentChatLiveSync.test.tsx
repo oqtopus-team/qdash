@@ -9,15 +9,15 @@
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { chatStatus } from "@/components/features/chat/ChatTurnStatus";
+import { chatStatus } from "@/features/chat/ChatTurnStatus";
 import {
   AgentChatSessionProvider,
   useAgentChatSessionContext,
 } from "@/contexts/AgentChatSessionContext";
-import { turnStartOf } from "@/lib/agentObservedTurn";
-import { readStoredTurns, storeTurn } from "@/lib/agentTurnStore";
+import { turnStartOf } from "@/lib/agentChat/agentObservedTurn";
+import { readStoredTurns, storeTurn } from "@/lib/agentChat/agentTurnStore";
 import type { ChatMessage, AgentBlocksResult, TraceStep } from "@/types/agentChat";
 
 import { useAgentChat } from "../useAgentChat";

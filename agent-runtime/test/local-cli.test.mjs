@@ -21,7 +21,7 @@ import {
   selectModel,
   stdinMode,
 } from "../src/local-cli.ts";
-import { buildModelsConfig } from "../src/models-config.ts";
+import { buildModelsConfig } from "../src/config/models-config.ts";
 
 const CHAT_YAML = `
 chat_models:
@@ -68,7 +68,9 @@ test("parseDotenv reads values without evaluating shell code", () => {
 
 test("parseDotenv lets the shell win inside interpolation, even with an empty value", () => {
   const { values } = parseDotenv(
-    ["HOST=file", "URL=https://${HOST}", "EMPTY=file", "E=[${EMPTY}]", "F=only-file", "G=$F"].join("\n"),
+    ["HOST=file", "URL=https://${HOST}", "EMPTY=file", "E=[${EMPTY}]", "F=only-file", "G=$F"].join(
+      "\n",
+    ),
     { HOST: "shell", EMPTY: "" },
   );
   assert.equal(values.URL, "https://shell");
@@ -158,7 +160,10 @@ test("defaultChatModel uses the first chat model and refuses an unresolved endpo
     thinking: "medium",
   });
   const unresolved = buildModelsConfig(CHAT_YAML, undefined, {});
-  assert.throws(() => defaultChatModel(CHAT_YAML, unresolved), /OPENAI_COMPATIBLE_BASE_URL_CHAT does not resolve/);
+  assert.throws(
+    () => defaultChatModel(CHAT_YAML, unresolved),
+    /OPENAI_COMPATIBLE_BASE_URL_CHAT does not resolve/,
+  );
 });
 
 function checkout() {
@@ -208,20 +213,35 @@ test("prepareLocalCli writes key references only into an isolated agent dir", ()
 test("prepareLocalCli keeps the caller's model, thinking and agent dir choices", () => {
   const root = checkout();
   const plan = prepareLocalCli(
-    ["--model", "openai-compatible-chat/other", "--thinking", "high", "--agent-dir", join(root, "elsewhere")],
+    [
+      "--model",
+      "openai-compatible-chat/other",
+      "--thinking",
+      "high",
+      "--agent-dir",
+      join(root, "elsewhere"),
+    ],
     { PI_CODING_AGENT_DIR: join(root, "from-shell") },
     root,
   );
   assert.equal(plan.agentDir, join(root, "elsewhere"));
-  assert.deepEqual(plan.args.slice(2), ["--model", "openai-compatible-chat/other", "--thinking", "high"]);
+  assert.deepEqual(plan.args.slice(2), [
+    "--model",
+    "openai-compatible-chat/other",
+    "--thinking",
+    "high",
+  ]);
 });
 
 test("modelOptions reads pi's separate-value flags and rejects the = form", () => {
-  assert.deepEqual(modelOptions(["--provider", "p", "--model", "m", "--thinking", "low", "-p", "hi"]), {
-    provider: "p",
-    model: "m",
-    thinking: "low",
-  });
+  assert.deepEqual(
+    modelOptions(["--provider", "p", "--model", "m", "--thinking", "low", "-p", "hi"]),
+    {
+      provider: "p",
+      model: "m",
+      thinking: "low",
+    },
+  );
   assert.deepEqual(modelOptions(["-p", "--", "--model", "m"]), {});
   assert.throws(() => modelOptions(["--model=m"]), /separate arguments/);
   assert.throws(() => modelOptions(["--thinking"]), /needs a value/);
@@ -229,29 +249,43 @@ test("modelOptions reads pi's separate-value flags and rejects the = form", () =
 
 test("selectModel lets --model bypass an unresolved default and its thinking level", () => {
   const unresolved = buildModelsConfig(CHAT_YAML, undefined, {});
-  assert.deepEqual(selectModel(["--model", "bedrock/jp.anthropic.claude-sonnet-4-6"], CHAT_YAML, unresolved), {
-    model: "bedrock/jp.anthropic.claude-sonnet-4-6",
-    source: "argument",
-    args: [],
-  });
   assert.deepEqual(
-    selectModel(["--provider", "bedrock", "--model", "jp.anthropic.claude-sonnet-4-6"], CHAT_YAML, unresolved),
+    selectModel(["--model", "bedrock/jp.anthropic.claude-sonnet-4-6"], CHAT_YAML, unresolved),
+    {
+      model: "bedrock/jp.anthropic.claude-sonnet-4-6",
+      source: "argument",
+      args: [],
+    },
+  );
+  assert.deepEqual(
+    selectModel(
+      ["--provider", "bedrock", "--model", "jp.anthropic.claude-sonnet-4-6"],
+      CHAT_YAML,
+      unresolved,
+    ),
     { model: "bedrock/jp.anthropic.claude-sonnet-4-6", source: "argument", args: [] },
   );
   assert.throws(() => selectModel([], CHAT_YAML, unresolved), /does not resolve/);
-  assert.throws(() => selectModel(["--provider", "bedrock"], CHAT_YAML, unresolved), /--provider needs --model/);
+  assert.throws(
+    () => selectModel(["--provider", "bedrock"], CHAT_YAML, unresolved),
+    /--provider needs --model/,
+  );
 
   const configured = buildModelsConfig(CHAT_YAML, undefined, {
     OPENAI_COMPATIBLE_BASE_URL_CHAT: "https://llm.example/v1",
   });
   // Another model keeps pi's thinking default; the default model keeps its level.
   assert.deepEqual(selectModel(["--model", "bedrock/x"], CHAT_YAML, configured).args, []);
-  assert.deepEqual(selectModel(["--model", "openai-compatible-chat/qwen-test"], CHAT_YAML, configured).args, [
-    "--thinking",
-    "medium",
-  ]);
   assert.deepEqual(
-    selectModel(["--model", "openai-compatible-chat/qwen-test", "--thinking", "low"], CHAT_YAML, configured).args,
+    selectModel(["--model", "openai-compatible-chat/qwen-test"], CHAT_YAML, configured).args,
+    ["--thinking", "medium"],
+  );
+  assert.deepEqual(
+    selectModel(
+      ["--model", "openai-compatible-chat/qwen-test", "--thinking", "low"],
+      CHAT_YAML,
+      configured,
+    ).args,
     [],
   );
   assert.deepEqual(selectModel(["--thinking", "low"], CHAT_YAML, configured).args, [
@@ -263,10 +297,19 @@ test("selectModel lets --model bypass an unresolved default and its thinking lev
 test("prepareLocalCli runs an explicit model when the default endpoint is unset", () => {
   const root = checkout();
   writeFileSync(join(root, ".env"), "OPENAI_COMPATIBLE_API_KEY_CHAT=value-from-env-file\n");
-  const plan = prepareLocalCli(["--model", "bedrock/jp.anthropic.claude-sonnet-4-6", "-p", "hi"], {}, root);
+  const plan = prepareLocalCli(
+    ["--model", "bedrock/jp.anthropic.claude-sonnet-4-6", "-p", "hi"],
+    {},
+    root,
+  );
   assert.equal(plan.model, "bedrock/jp.anthropic.claude-sonnet-4-6");
   assert.equal(plan.modelSource, "argument");
-  assert.deepEqual(plan.args.slice(2), ["--model", "bedrock/jp.anthropic.claude-sonnet-4-6", "-p", "hi"]);
+  assert.deepEqual(plan.args.slice(2), [
+    "--model",
+    "bedrock/jp.anthropic.claude-sonnet-4-6",
+    "-p",
+    "hi",
+  ]);
   assert.throws(() => prepareLocalCli(["-p", "hi"], {}, root), /does not resolve/);
 });
 
@@ -279,7 +322,10 @@ test("prepareLocalCli passes launcher-looking text after -- to pi", () => {
 
 test("prepareLocalCli selects a profile named in .env", () => {
   const root = checkout();
-  writeFileSync(join(root, ".env"), `${readFileSync(join(root, ".env"), "utf8")}\nQDASH_AGENT_PROFILE=lab\n`);
+  writeFileSync(
+    join(root, ".env"),
+    `${readFileSync(join(root, ".env"), "utf8")}\nQDASH_AGENT_PROFILE=lab\n`,
+  );
   const plan = prepareLocalCli([], {}, root);
   assert.equal(plan.profile, "lab");
   assert.equal(plan.model, "openai-compatible-chat/lab-model");
@@ -312,18 +358,26 @@ test("expandTilde resolves ~ and ~/ against the home directory", () => {
 test("prepareLocalCli refuses the global pi agent dir", () => {
   const root = checkout();
   for (const dir of [join(homedir(), ".pi/agent"), "~/.pi/agent"]) {
-    assert.throws(
-      () => prepareLocalCli(["--agent-dir", dir], {}, root),
-      /global pi agent dir/,
-    );
+    assert.throws(() => prepareLocalCli(["--agent-dir", dir], {}, root), /global pi agent dir/);
   }
   const expandedRelative = prepareLocalCli(["--agent-dir", resolve(root, "custom")], {}, root);
   assert.equal(expandedRelative.agentDir, resolve(root, "custom"));
 });
 
-
 test("model selection respects values consumed by pi options", () => {
-  for (const flag of ["--system-prompt", "--append-system-prompt", "--api-key", "--name", "-n", "--session", "--extension", "-e", "--skill", "--prompt-template", "--theme"]) {
+  for (const flag of [
+    "--system-prompt",
+    "--append-system-prompt",
+    "--api-key",
+    "--name",
+    "-n",
+    "--session",
+    "--extension",
+    "-e",
+    "--skill",
+    "--prompt-template",
+    "--theme",
+  ]) {
     assert.deepEqual(modelOptions([flag, "--model", "hello"]), {}, flag);
     assert.deepEqual(modelOptions([flag, "--model=hello"]), {}, flag);
   }
@@ -338,7 +392,11 @@ test("launcher options and delimiters used as pi option values remain untouched"
   const plan = prepareLocalCli(input, {}, root);
   assert.deepEqual(plan.args.slice(-input.length), input);
   assert.equal(plan.agentDir, join(root, ".pi-local/agent"));
-  const afterConsumedDelimiter = prepareLocalCli(["--system-prompt", "--", "--agent-dir", join(root, "isolated")], {}, root);
+  const afterConsumedDelimiter = prepareLocalCli(
+    ["--system-prompt", "--", "--agent-dir", join(root, "isolated")],
+    {},
+    root,
+  );
   assert.equal(afterConsumedDelimiter.agentDir, join(root, "isolated"));
 });
 
@@ -371,7 +429,9 @@ test("stdinMode bounds an open pipe only when the arguments already carry a prom
 const READS_STDIN_TO_EOF = `let d = ""; process.stdin.on("data", (c) => (d += c)); process.stdin.on("end", () => { process.stdout.write("started:" + d.length); });`;
 
 function runRelayedChild(feed, graceMs) {
-  const child = spawn(process.execPath, ["-e", READS_STDIN_TO_EOF], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["-e", READS_STDIN_TO_EOF], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   const input = new PassThrough();
   let idle = false;
   relayStdin(input, child.stdin, graceMs, () => {

@@ -1,19 +1,25 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QDashConnection } from "../lib/qdash-connection.js";
+import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { Type } from "typebox";
 
-import { pausedSessionConflict } from "../lib/agent-loop.js";
+import { pausedSessionConflict } from "../lib/session/agent-loop.js";
 import {
   planBindingProblem,
   resolvePipelinePlanPreview,
   runPipelineArgumentProblem,
   type PipelinePlanApprovalPreview,
-} from "../lib/pipeline-plan-preview.js";
-import { toTextToolResult } from "../lib/results.js";
-import { requireWriteApproval } from "../lib/write-approval.js";
-import { isResultUnknown, resultUnknownToolError, sdkSession, unknownLaunchGuidance, type SdkSessionFactory } from "../lib/sdk-session.js";
-import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection.js";
-import { errorText, statusCodeOrStatus } from "../lib/errors.js";
+} from "../lib/approval/pipeline-plan-preview.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { requireWriteApproval } from "../lib/approval/write-approval.js";
+import {
+  isResultUnknown,
+  resultUnknownToolError,
+  sdkSession,
+  unknownLaunchGuidance,
+  type SdkSessionFactory,
+} from "../lib/connection/sdk-session.js";
+import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
+import { errorText, statusCodeOrStatus } from "../lib/connection/errors.js";
 
 /**
  * Declarative calibration pipelines.
@@ -39,7 +45,9 @@ export function specQids(spec: Record<string, unknown>): string[] | undefined {
   const targets = spec.targets as { qids?: unknown; mux_ids?: unknown } | undefined;
   if (!targets || targets.mux_ids != null) return undefined;
   const qids = targets.qids;
-  return Array.isArray(qids) && qids.length > 0 && qids.every((qid) => typeof qid === "string") ? (qids as string[]) : undefined;
+  return Array.isArray(qids) && qids.length > 0 && qids.every((qid) => typeof qid === "string")
+    ? (qids as string[])
+    : undefined;
 }
 
 export type PipelineProblem = { path: string; message: string };
@@ -71,7 +79,6 @@ export type PipelineValidation = {
   backend_name: string;
   spec_version?: number | null;
   spec?: Record<string, unknown> | null;
-  migrated_spec?: Record<string, unknown> | null;
   plan_digest?: string | null;
   targets?: { qids?: string[]; mux_ids?: number[]; exclude_qids?: string[] } | null;
   steps?: ResolvedPipelineStep[];
@@ -244,12 +251,9 @@ export function formatPipelinePlan(result: PipelineValidation, chipId: string): 
   if (result.valid) {
     lines.push(`Valid. ${result.task_run_count ?? 0} task calls per target.`);
   } else {
-    lines.push(`Not valid: ${problems.length} problem${problems.length === 1 ? "" : "s"}. Fix the spec and validate again.`, ...problems);
-  }
-  if (result.migrated_spec) {
     lines.push(
-      "",
-      `This is a version ${result.spec_version ?? 1} spec. details.data.migrated_spec holds the same pipeline as spec_version 2; review it (rename generated call_ids if useful) and plan it instead.`,
+      `Not valid: ${problems.length} problem${problems.length === 1 ? "" : "s"}. Fix the spec and validate again.`,
+      ...problems,
     );
   }
   const warnings = problemLines(result.warnings);
@@ -262,7 +266,9 @@ export function formatPipelineExecution(result: PipelineExecution, chipId: strin
   const stepCount = result.steps?.length ?? 0;
   const taskRuns = (result.steps ?? []).reduce((count, step) => count + (step.calls?.length ?? step.tasks.length), 0);
   const recorded = result.calibration_session_id
-    ? [`Recorded in calibration session ${result.calibration_session_id} as pipeline run ${result.pipeline_run_id ?? "(unknown)"}${result.replayed ? " (this call had already started it; nothing new was started)" : ""}.`]
+    ? [
+        `Recorded in calibration session ${result.calibration_session_id} as pipeline run ${result.pipeline_run_id ?? "(unknown)"}${result.replayed ? " (this call had already started it; nothing new was started)" : ""}.`,
+      ]
     : [];
   return [
     `${result.replayed ? "Already started" : "Started"}: ${result.message}`,
@@ -300,7 +306,10 @@ function formatTaskDocumentation(documentation: Record<string, TaskDocumentation
   const expanded = new Set(expand);
   const lines: string[] = [];
   if (names.length) {
-    lines.push("", `Task documentation (${names.length} documented; pass taskNames for the full description, when to use, and prerequisites):`);
+    lines.push(
+      "",
+      `Task documentation (${names.length} documented; pass taskNames for the full description, when to use, and prerequisites):`,
+    );
     for (const name of names) {
       const doc = documentation[name];
       if (!expanded.has(name)) {
@@ -331,7 +340,9 @@ export type TaskParameters = {
 
 function parameterList(parameters: Record<string, { unit?: string }> | undefined): string {
   const names = Object.keys(parameters ?? {}).sort();
-  return names.length ? names.map((name) => (parameters?.[name]?.unit ? `${name} (${parameters[name].unit})` : name)).join(", ") : "none";
+  return names.length
+    ? names.map((name) => (parameters?.[name]?.unit ? `${name} (${parameters[name].unit})` : name)).join(", ")
+    : "none";
 }
 
 /**
@@ -349,7 +360,11 @@ export function formatTaskParameters(tasks: readonly TaskParameters[] | string, 
       lines.push(`- ${name}: not in this backend's task list`);
       continue;
     }
-    lines.push(`- ${name}`, `  Inputs: ${parameterList(task.input_parameters)}`, `  Outputs: ${parameterList(task.output_parameters)}`);
+    lines.push(
+      `- ${name}`,
+      `  Inputs: ${parameterList(task.input_parameters)}`,
+      `  Outputs: ${parameterList(task.output_parameters)}`,
+    );
   }
   return lines;
 }
@@ -378,9 +393,10 @@ export function formatPipelineCatalog(catalog: PipelineCatalog, expandTasks: str
   lines.push(...formatTaskDocumentation(catalog.task_documentation ?? {}, expandTasks));
   lines.push(
     "",
-    `Specs need spec_version: ${catalog.spec_version ?? 2}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
+    `Specs need spec_version: ${catalog.spec_version ?? 3}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
     'A step\'s tasks are calls: {"name": "CheckRamsey", "call_id"?, "run"?, "input"?, "update_calibration_parameters"?, "on_failure"?}. A task may run more than once in one step when every occurrence has its own call_id.',
-    "Filters read the latest OneQubitCheck/OneQubitFineTune unless they set step (a step_id) and optionally call_id.",
+    'OneQubit and TwoQubit steps run exactly the tasks they list (tasks is required); put {"name": "Configure"} first to configure the hardware. Give each one a unique step_id.',
+    "Filters read the latest earlier OneQubit or BringUp step unless they set step (a step_id); call_id (with or without step) picks one call of that step. A OneQubit step has no step-level metrics, so FilterByMetric on it needs call_id and one of that call's output parameters as metric.",
     "The full spec JSON schema is in details.data.spec_schema; validate with qdash_plan_pipeline.",
   );
   return lines.join("\n");
@@ -394,7 +410,10 @@ export function problemsFromError(error: unknown): PipelineProblem[] | null {
   const problems = detail && typeof detail === "object" ? (detail as { problems?: unknown }).problems : undefined;
   if (!Array.isArray(problems)) return null;
   return problems
-    .filter((item): item is PipelineProblem => Boolean(item) && typeof item === "object" && typeof (item as PipelineProblem).path === "string")
+    .filter(
+      (item): item is PipelineProblem =>
+        Boolean(item) && typeof item === "object" && typeof (item as PipelineProblem).path === "string",
+    )
     .map((item) => ({ path: item.path, message: String(item.message ?? "") }));
 }
 
@@ -406,16 +425,24 @@ const connectionParams = {
 
 // Loose on purpose: QDash validates the spec and reports problems with paths,
 // and a union-heavy schema here would be ignored by vLLM guided decoding anyway.
-const specParam = Type.Object({}, {
-  additionalProperties: true,
-  description: "CalibrationPipelineSpec: {spec_version: 2, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}], ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_pipeline_catalog.",
-});
+const specParam = Type.Object(
+  {},
+  {
+    additionalProperties: true,
+    description:
+      "CalibrationPipelineSpec: {spec_version: 3, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}] (required on OneQubit and TwoQubit), ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_pipeline_catalog.",
+  },
+);
 
-export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registerTool">, deps: CalibrationPipelineDependencies): void {
+export function registerCalibrationPipelineTools(
+  pi: Pick<ExtensionAPI, "registerTool">,
+  deps: CalibrationPipelineDependencies,
+): void {
   pi.registerTool({
     name: "qdash_get_pipeline_catalog",
     label: "QDash Pipeline Catalog",
-    description: "List the step types, task names, declared task documentation, and spec schema for composing a calibration pipeline. Read-only. Call this before writing a pipeline spec, or with taskNames to read what a task does, when to use it, its prerequisites, and its declared input and output parameters with units.",
+    description:
+      "List the step types, task names, declared task documentation, and spec schema for composing a calibration pipeline. Read-only. Call this before writing a pipeline spec, or with taskNames to read what a task does, when to use it, its prerequisites, and its declared input and output parameters with units.",
     promptSnippet: "Look up the step types, tasks, and task documentation available for a QDash calibration pipeline",
     promptGuidelines: [
       "Use qdash_get_pipeline_catalog before composing a pipeline spec; use only the step types and task names it lists.",
@@ -423,8 +450,14 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
     ],
     parameters: Type.Object({
       ...connectionParams,
-      backendName: Type.Optional(Type.String({ description: "Backend to list tasks for. Defaults to the configured backend." })),
-      taskNames: Type.Optional(Type.Array(Type.String(), { description: "Task names whose full documentation (when to use, prerequisites) to include." })),
+      backendName: Type.Optional(
+        Type.String({ description: "Backend to list tasks for. Defaults to the configured backend." }),
+      ),
+      taskNames: Type.Optional(
+        Type.Array(Type.String(), {
+          description: "Task names whose full documentation (when to use, prerequisites) to include.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params: ConnectionParams & { backendName?: string; taskNames?: string[] }) {
       const client = await deps.makeClient(params);
@@ -447,11 +480,12 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
   pi.registerTool({
     name: "qdash_plan_pipeline",
     label: "QDash Plan Pipeline",
-    description: "Check a calibration pipeline spec against QDash without running it: returns problems with paths into the spec and the exact tasks each step will run. Read-only. Call this before qdash_run_pipeline.",
+    description:
+      "Check a calibration pipeline spec against QDash without running it: returns problems with paths into the spec and the exact tasks each step will run. Read-only. Call this before qdash_run_pipeline.",
     promptSnippet: "Validate a QDash calibration pipeline spec and preview the tasks it will run",
     promptGuidelines: [
       "Use qdash_plan_pipeline after composing a spec and after every edit; a spec with problems is not an error, fix it and plan again.",
-      "When the plan returns migrated_spec, the spec was version 1; plan the migrated spec instead of editing the old shape.",
+      "QDash accepts only spec_version 3 and does not convert older specs; when the plan reports a removed step type or an old spec_version, rewrite the spec with OneQubit/TwoQubit steps as its problems describe.",
       "Show the user the resolved steps, their call ids and settings, and any warnings before running.",
     ],
     parameters: Type.Object({
@@ -460,7 +494,10 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
       spec: specParam,
       backendName: Type.Optional(Type.String({ description: "Defaults to the configured backend." })),
     }),
-    async execute(_toolCallId, params: ConnectionParams & { chipId?: string; spec: Record<string, unknown>; backendName?: string }) {
+    async execute(
+      _toolCallId,
+      params: ConnectionParams & { chipId?: string; spec: Record<string, unknown>; backendName?: string },
+    ) {
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params.chipId);
       const result = (await (deps.sdk ?? sdkSession)(client).pipelines.validate(params.spec, {
@@ -479,7 +516,8 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
   pi.registerTool({
     name: "qdash_create_pipeline_plan",
     label: "QDash Create Pipeline Plan",
-    description: "Validate a calibration pipeline spec and store it in QDash as a plan: an immutable proposal with its resolved calls, the qubits its targets resolve to, and a review digest, which expires after 24 hours. It writes only that record: it runs nothing, reserves no hardware, joins no calibration session, and approves nothing. Returns the plan with its plan_id; pass that planId to qdash_run_pipeline instead of the spec. Code mode scripts may call it.",
+    description:
+      "Validate a calibration pipeline spec and store it in QDash as a plan: an immutable proposal with its resolved calls, the qubits its targets resolve to, and a review digest, which expires after 24 hours. It writes only that record: it runs nothing, reserves no hardware, joins no calibration session, and approves nothing. Returns the plan with its plan_id; pass that planId to qdash_run_pipeline instead of the spec. Code mode scripts may call it.",
     promptSnippet: "Store a validated QDash calibration pipeline spec as a plan to run by reference",
     promptGuidelines: [
       "Use qdash_create_pipeline_plan after building a spec in a codemode script (with qdash.calibration) and checking it with qdash_plan_pipeline; return the plan's plan_id from the script and call qdash_run_pipeline with planId directly, so the spec is never copied by hand.",
@@ -492,7 +530,10 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
       spec: specParam,
       backendName: Type.Optional(Type.String({ description: "Defaults to the configured backend." })),
     }),
-    async execute(toolCallId, params: ConnectionParams & { chipId?: string; spec: Record<string, unknown>; backendName?: string }) {
+    async execute(
+      toolCallId,
+      params: ConnectionParams & { chipId?: string; spec: Record<string, unknown>; backendName?: string },
+    ) {
       const client = await deps.makeClient(params);
       const chipId = await deps.resolveChipId(client, params.chipId);
       let plan: PipelinePlan;
@@ -509,7 +550,11 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
           `QDash did not store the plan: the spec has ${problems.length} problem${problems.length === 1 ? "" : "s"}. Nothing was stored or started.`,
           ...problemLines(problems),
         ].join("\n");
-        return toTextToolResult(text, { valid: false, problems }, { tool: "qdash_create_pipeline_plan", chipId, stored: false, problemCount: problems.length });
+        return toTextToolResult(
+          text,
+          { valid: false, problems },
+          { tool: "qdash_create_pipeline_plan", chipId, stored: false, problemCount: problems.length },
+        );
       }
       return toTextToolResult(formatPipelinePlanCreated(plan), plan, {
         tool: "qdash_create_pipeline_plan",
@@ -524,7 +569,8 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
   pi.registerTool({
     name: "qdash_run_pipeline",
     label: "QDash Run Pipeline",
-    description: "Run a calibration pipeline as one QDash execution, from exactly one of a spec or the planId of a plan stored with qdash_create_pipeline_plan. Completed tasks write their calibrated parameters to QDash directly, without an agent candidate gate. Confirmation-gated write operation: with planId, the user approves the stored plan the host fetches from QDash, and it runs only with that plan's review digest. Validate a spec with qdash_plan_pipeline first; it runs exactly as validated.",
+    description:
+      "Run a calibration pipeline as one QDash execution, from exactly one of a spec or the planId of a plan stored with qdash_create_pipeline_plan. Completed tasks write their calibrated parameters to QDash directly, without an agent candidate gate. Confirmation-gated write operation: with planId, the user approves the stored plan the host fetches from QDash, and it runs only with that plan's review digest. Validate a spec with qdash_plan_pipeline first; it runs exactly as validated.",
     promptSnippet: "Run a validated QDash calibration pipeline spec or stored plan",
     promptGuidelines: [
       "Use qdash_run_pipeline only for a spec that qdash_plan_pipeline reported valid, or for the planId qdash_create_pipeline_plan returned; pass exactly one of spec and planId.",
@@ -540,12 +586,42 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
       ...connectionParams,
       chipId: Type.String({ description: "Chip to run on; with planId, the plan's chip." }),
       spec: Type.Optional(specParam),
-      planId: Type.Optional(Type.String({ description: "A plan stored with qdash_create_pipeline_plan, instead of spec. The user approves the stored plan QDash returns." })),
-      backendName: Type.Optional(Type.String({ description: "Defaults to the configured backend (with planId: the plan's)." })),
-      calibrationSessionId: Type.Optional(Type.String({ description: "Record the run in this calibration session (open, on this chip, created by the user). Grants nothing." })),
-      decisionId: Type.Optional(Type.String({ description: "With calibrationSessionId: the decision of that session (qdash_record_calibration_decision with an experiment) this run carries out." })),
+      planId: Type.Optional(
+        Type.String({
+          description:
+            "A plan stored with qdash_create_pipeline_plan, instead of spec. The user approves the stored plan QDash returns.",
+        }),
+      ),
+      backendName: Type.Optional(
+        Type.String({ description: "Defaults to the configured backend (with planId: the plan's)." }),
+      ),
+      calibrationSessionId: Type.Optional(
+        Type.String({
+          description:
+            "Record the run in this calibration session (open, on this chip, created by the user). Grants nothing.",
+        }),
+      ),
+      decisionId: Type.Optional(
+        Type.String({
+          description:
+            "With calibrationSessionId: the decision of that session (qdash_record_calibration_decision with an experiment) this run carries out.",
+        }),
+      ),
     }),
-    async execute(toolCallId, params: ConnectionParams & { chipId: string; spec?: Record<string, unknown>; planId?: string; backendName?: string; calibrationSessionId?: string; decisionId?: string }, _signal, _onUpdate, ctx) {
+    async execute(
+      toolCallId,
+      params: ConnectionParams & {
+        chipId: string;
+        spec?: Record<string, unknown>;
+        planId?: string;
+        backendName?: string;
+        calibrationSessionId?: string;
+        decisionId?: string;
+      },
+      _signal,
+      _onUpdate,
+      ctx,
+    ) {
       const argumentProblem = runPipelineArgumentProblem(params);
       if (argumentProblem) throw new Error(argumentProblem);
       if (params.decisionId && !params.calibrationSessionId) {
@@ -554,7 +630,10 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
       const recordedIn = params.calibrationSessionId
         ? ` It is recorded in calibration session ${params.calibrationSessionId}${params.decisionId ? ` as carrying out decision ${params.decisionId}` : ""}, which groups it and grants nothing.`
         : "";
-      const dialog = { title: "Run QDash calibration pipeline?", message: `This starts a calibration execution on chip ${params.chipId}. Completed tasks update calibrated parameters in QDash directly.${recordedIn}` };
+      const dialog = {
+        title: "Run QDash calibration pipeline?",
+        message: `This starts a calibration execution on chip ${params.chipId}. Completed tasks update calibrated parameters in QDash directly.${recordedIn}`,
+      };
       if (params.planId !== undefined) {
         return runStoredPlan(deps, toolCallId, { ...params, planId: params.planId }, ctx, dialog);
       }
@@ -564,7 +643,11 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
       // A paused agent session's targets must not be measured around its pause.
       const conflict = await pausedSessionConflict(client, params.chipId, specQids(spec));
       if (conflict) {
-        return toTextToolResult(conflict, { blocked: true }, { tool: "qdash_run_pipeline", chipId: params.chipId, started: false, blockedByPausedSession: true });
+        return toTextToolResult(
+          conflict,
+          { blocked: true },
+          { tool: "qdash_run_pipeline", chipId: params.chipId, started: false, blockedByPausedSession: true },
+        );
       }
       const qdash = (deps.sdk ?? sdkSession)(client);
       try {
@@ -578,14 +661,24 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
         };
         // The origin is this tool's own constant, never the model's arguments: QDash shows it as
         // reported, so a run started here is told apart from one the user started directly.
-        const run = await qdash.pipelines.execute(spec, { chipId: params.chipId, backendName: params.backendName }, recording, { reportedOrigin: PIPELINE_TOOL_ORIGIN });
+        const run = await qdash.pipelines.execute(
+          spec,
+          { chipId: params.chipId, backendName: params.backendName },
+          recording,
+          { reportedOrigin: PIPELINE_TOOL_ORIGIN },
+        );
         const result = run.response as PipelineExecution;
         return toTextToolResult(formatPipelineExecution(result, params.chipId), result, {
           tool: "qdash_run_pipeline",
           chipId: params.chipId,
           executionId: result.execution_id,
           started: true,
-          ...(result.calibration_session_id ? { calibrationSessionId: result.calibration_session_id, pipelineRunId: result.pipeline_run_id ?? undefined } : {}),
+          ...(result.calibration_session_id
+            ? {
+                calibrationSessionId: result.calibration_session_id,
+                pipelineRunId: result.pipeline_run_id ?? undefined,
+              }
+            : {}),
           ...(params.decisionId ? { decisionId: params.decisionId } : {}),
           ...(result.replayed ? { replayed: true } : {}),
         });
@@ -600,10 +693,16 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
             "",
             "Fix the spec, confirm it with qdash_plan_pipeline, then run again.",
           ].join("\n");
-          return toTextToolResult(text, { problems }, { tool: "qdash_run_pipeline", chipId: params.chipId, started: false, problemCount: problems.length });
+          return toTextToolResult(
+            text,
+            { problems },
+            { tool: "qdash_run_pipeline", chipId: params.chipId, started: false, problemCount: problems.length },
+          );
         }
         if (statusCodeOrStatus(error) === 503) {
-          throw new Error("QDash cannot run pipelines right now: the worker has not registered the calibration-pipeline deployment. Ask an operator to restart the worker, then try again.");
+          throw new Error(
+            "QDash cannot run pipelines right now: the worker has not registered the calibration-pipeline deployment. Ask an operator to restart the worker, then try again.",
+          );
         }
         const detail = errorDetail(error);
         if (detail && /unknown|may have started|being dispatched/i.test(detail)) {
@@ -616,7 +715,13 @@ export function registerCalibrationPipelineTools(pi: Pick<ExtensionAPI, "registe
   });
 }
 
-type RunPlanParams = ConnectionParams & { chipId: string; planId: string; backendName?: string; calibrationSessionId?: string; decisionId?: string };
+type RunPlanParams = ConnectionParams & {
+  chipId: string;
+  planId: string;
+  backendName?: string;
+  calibrationSessionId?: string;
+  decisionId?: string;
+};
 
 /**
  * `qdash_run_pipeline` with `planId`: approve the plan the host fetched, then run it with the
@@ -640,9 +745,23 @@ async function runStoredPlan(
   if (binding || !preview) throw new Error(binding ?? "qdash_run_pipeline was not run: no approved plan.");
   // A paused agent session's qubits must not be measured around its pause: the plan's own
   // starting qubits, MUXes expanded, are what the check compares.
-  const conflict = await pausedSessionConflict(client, params.chipId, preview.targetQids.length ? preview.targetQids : undefined);
+  const conflict = await pausedSessionConflict(
+    client,
+    params.chipId,
+    preview.targetQids.length ? preview.targetQids : undefined,
+  );
   if (conflict) {
-    return toTextToolResult(conflict, { blocked: true }, { tool: "qdash_run_pipeline", chipId: params.chipId, planId: params.planId, started: false, blockedByPausedSession: true });
+    return toTextToolResult(
+      conflict,
+      { blocked: true },
+      {
+        tool: "qdash_run_pipeline",
+        chipId: params.chipId,
+        planId: params.planId,
+        started: false,
+        blockedByPausedSession: true,
+      },
+    );
   }
   try {
     const recording = {
@@ -662,7 +781,10 @@ async function runStoredPlan(
     );
     const result = run.response as PipelineExecution;
     return toTextToolResult(
-      [`Plan ${params.planId} (review digest ${preview.reviewDigest}).`, formatPipelineExecution(result, params.chipId)].join("\n"),
+      [
+        `Plan ${params.planId} (review digest ${preview.reviewDigest}).`,
+        formatPipelineExecution(result, params.chipId),
+      ].join("\n"),
       result,
       {
         tool: "qdash_run_pipeline",
@@ -671,7 +793,9 @@ async function runStoredPlan(
         reviewDigest: preview.reviewDigest,
         executionId: result.execution_id,
         started: true,
-        ...(result.calibration_session_id ? { calibrationSessionId: result.calibration_session_id, pipelineRunId: result.pipeline_run_id ?? undefined } : {}),
+        ...(result.calibration_session_id
+          ? { calibrationSessionId: result.calibration_session_id, pipelineRunId: result.pipeline_run_id ?? undefined }
+          : {}),
         ...(params.decisionId ? { decisionId: params.decisionId } : {}),
         ...(result.replayed ? { replayed: true } : {}),
       },
@@ -686,10 +810,22 @@ async function runStoredPlan(
         "",
         "Fix the spec, store a new plan with qdash_create_pipeline_plan, and run that plan.",
       ].join("\n");
-      return toTextToolResult(text, { problems }, { tool: "qdash_run_pipeline", chipId: params.chipId, planId: params.planId, started: false, problemCount: problems.length });
+      return toTextToolResult(
+        text,
+        { problems },
+        {
+          tool: "qdash_run_pipeline",
+          chipId: params.chipId,
+          planId: params.planId,
+          started: false,
+          problemCount: problems.length,
+        },
+      );
     }
     if (statusCodeOrStatus(error) === 503) {
-      throw new Error("QDash cannot run pipelines right now: the worker has not registered the calibration-pipeline deployment. Ask an operator to restart the worker, then try again.");
+      throw new Error(
+        "QDash cannot run pipelines right now: the worker has not registered the calibration-pipeline deployment. Ask an operator to restart the worker, then try again.",
+      );
     }
     const detail = errorDetail(error);
     if (detail && /unknown|may have started|being dispatched/i.test(detail)) {

@@ -17,15 +17,20 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
+import {
+  createRegistry,
+  Harness,
+  MemoryStorage,
+  ToolResultEntry,
+} from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
 
-import { createQDashConnection } from "../src/auth.ts";
-import { toNdjsonEvents } from "../src/events.ts";
-import { ViewEventStream } from "../src/view-events.ts";
-import { toolPolicyExtension } from "../src/codemode.ts";
-import { buildQDashExtension } from "../src/durable-tools.ts";
+import { createQDashConnection } from "../src/server/auth.ts";
+import { toNdjsonEvents } from "../src/presentation/events.ts";
+import { ViewEventStream } from "../src/presentation/view-events.ts";
+import { toolPolicyExtension } from "../src/tools/codemode.ts";
+import { buildQDashExtension } from "../src/durable/durable-tools.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -46,7 +51,12 @@ function serve(path, ...responses) {
 before(async () => {
   server = createServer(async (req, res) => {
     if (delays.has(req.url)) await delay(delays.get(req.url));
-    requests.push({ method: req.method, path: req.url, token: req.headers.authorization, project: req.headers["x-project-id"] });
+    requests.push({
+      method: req.method,
+      path: req.url,
+      token: req.headers.authorization,
+      project: req.headers["x-project-id"],
+    });
     const queue = routes.get(req.url);
     const body = queue === undefined ? undefined : queue.length > 1 ? queue.shift() : queue[0];
     res.writeHead(body === undefined ? 404 : 200, { "Content-Type": "application/json" });
@@ -55,8 +65,14 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   savedBaseUrl = process.env.QDASH_BASE_URL;
   process.env.QDASH_BASE_URL = `http://127.0.0.1:${server.address().port}`;
-  connection = await createQDashConnection({ accessToken: "alice-token", projectId: "alice-project" });
-  otherConnection = await createQDashConnection({ accessToken: "bob-token", projectId: "bob-project" });
+  connection = await createQDashConnection({
+    accessToken: "alice-token",
+    projectId: "alice-project",
+  });
+  otherConnection = await createQDashConnection({
+    accessToken: "bob-token",
+    projectId: "bob-project",
+  });
 });
 
 after(async () => {
@@ -88,7 +104,9 @@ function execution(status, extra = {}) {
 /** The pi CLI's result for the same call: the pi-qdash tool running the client's own polling loop. */
 async function cliResult(name, args) {
   const tool = extensions[0].tools.get(name).definition;
-  return tool.execute("cli", { ...args, ...connection.toolArgs }, undefined, undefined, { hasUI: false });
+  return tool.execute("cli", { ...args, ...connection.toolArgs }, undefined, undefined, {
+    hasUI: false,
+  });
 }
 
 async function open({ storage = new MemoryStorage(), now, conn = connection } = {}) {
@@ -99,7 +117,9 @@ async function open({ storage = new MemoryStorage(), now, conn = connection } = 
   const qdash = buildQDashExtension(extensions, {}, "/tmp", conn);
   const registry = createRegistry();
   registry.install(qdash.extension);
-  registry.install(toolPolicyExtension({ nestedTools: qdash.nestedTools, deferredTools: qdash.deferredTools }));
+  registry.install(
+    toolPolicyExtension({ nestedTools: qdash.nestedTools, deferredTools: qdash.deferredTools }),
+  );
   const harness = await Harness.open(
     storage,
     { models, registry, settings: { retry: { enabled: false } }, ...(now ? { now } : {}) },
@@ -109,7 +129,9 @@ async function open({ storage = new MemoryStorage(), now, conn = connection } = 
   const conversation = await harness.root(context, {
     agent: {
       model: { provider: model.provider, modelId: model.id },
-      modelTools: { add: qdash.extension.tools.filter((tool) => tool.name.startsWith("qdash_wait_")) },
+      modelTools: {
+        add: qdash.extension.tools.filter((tool) => tool.name.startsWith("qdash_wait_")),
+      },
     },
   });
   return { faux, harness, conversation };
@@ -127,7 +149,8 @@ async function call(chat, name, args) {
 /** The state of model call c1's tool task. */
 async function callState(harness) {
   const { tasks } = await harness.inspect(context);
-  return tasks.find((task) => task.record.kind === "pi.tool" && task.record.input?.callId === "c1")?.state;
+  return tasks.find((task) => task.record.kind === "pi.tool" && task.record.input?.callId === "c1")
+    ?.state;
 }
 
 async function until(predicate, what) {
@@ -151,7 +174,10 @@ test("a wait parks between polls and ends with the pi CLI's result", async () =>
   serve("/executions/e1", execution("running"), execution("running"), execution("completed"));
   const chat = await open();
   try {
-    const submission = await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: 0.05 });
+    const submission = await call(chat, "qdash_wait_execution", {
+      executionId: "e1",
+      pollIntervalSeconds: 0.05,
+    });
     await until(async () => (await callState(chat.harness))?.kind === "sleeping", "the first park");
     // Parked: no request in flight, nothing running in the Harness for it.
     assert.equal(chat.harness.wake().active, false);
@@ -159,7 +185,9 @@ test("a wait parks between polls and ends with the pi CLI's result", async () =>
     const chatResult = await result(chat.conversation);
     assert.equal(chatResult.isError, false, text(chatResult));
     assert.equal(requests.filter((r) => r.path === "/executions/e1").length, 3);
-    assert.ok(requests.every((r) => r.token === "Bearer alice-token" && r.project === "alice-project"));
+    assert.ok(
+      requests.every((r) => r.token === "Bearer alice-token" && r.project === "alice-project"),
+    );
 
     serve("/executions/e1", execution("completed"));
     const cli = await cliResult("qdash_wait_execution", { executionId: "e1" });
@@ -179,7 +207,10 @@ test("a pipeline step's execution waits for the whole pipeline, as the client do
   );
   const chat = await open();
   try {
-    const submission = await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: 0.02 });
+    const submission = await call(chat, "qdash_wait_execution", {
+      executionId: "e1",
+      pollIntervalSeconds: 0.02,
+    });
     assert.equal((await submission.wait(context)).status, "done");
     const message = await result(chat.conversation);
     assert.equal(message.isError, false);
@@ -214,7 +245,10 @@ test("a failed QDash request ends the wait with the same error as the pi CLI", a
   const chat = await open();
   try {
     const args = { executionId: "missing", pollIntervalSeconds: 0.02 };
-    assert.equal((await (await call(chat, "qdash_wait_execution", args)).wait(context)).status, "done");
+    assert.equal(
+      (await (await call(chat, "qdash_wait_execution", args)).wait(context)).status,
+      "done",
+    );
     const message = await result(chat.conversation);
     assert.equal(message.isError, true);
     await assert.rejects(cliResult("qdash_wait_execution", args), (error) => {
@@ -230,7 +264,9 @@ test("a negative interval is refused before any request, as the client refuses i
   requests.length = 0;
   const chat = await open();
   try {
-    await (await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: -1 })).wait(context);
+    await (
+      await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: -1 })
+    ).wait(context);
     const message = await result(chat.conversation);
     assert.equal(message.isError, true);
     assert.match(text(message), /Polling timeout and interval must be non-negative/);
@@ -245,7 +281,10 @@ test("stopping a parked wait ends it at once and never touches the execution", a
   serve("/executions/e1", execution("running"));
   const chat = await open();
   try {
-    const submission = await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: 60 });
+    const submission = await call(chat, "qdash_wait_execution", {
+      executionId: "e1",
+      pollIntervalSeconds: 60,
+    });
     await until(async () => (await callState(chat.harness))?.kind === "sleeping", "the park");
     const started = Date.now();
     await chat.conversation.abort(context);
@@ -257,7 +296,10 @@ test("stopping a parked wait ends it at once and never touches the execution", a
     assert.match(text(message), /qdash_wait_execution was aborted/);
     // One read, no cancel or other write, and no poll after the stop.
     await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.deepEqual(requests.map((r) => `${r.method} ${r.path}`), ["GET /executions/e1"]);
+    assert.deepEqual(
+      requests.map((r) => `${r.method} ${r.path}`),
+      ["GET /executions/e1"],
+    );
     assert.equal(await callState(chat.harness), undefined);
   } finally {
     await chat.harness.close(context);
@@ -266,12 +308,27 @@ test("stopping a parked wait ends it at once and never touches the execution", a
 
 test("an agent action wait parks until the action names its execution or fails", async () => {
   const path = "/agent-sessions/s1/actions/a1";
-  const action = (fields) => ({ action_id: "a1", session_id: "s1", execution_status: "pending", operation_id: "op-1", execution_id: null, ...fields });
+  const action = (fields) => ({
+    action_id: "a1",
+    session_id: "s1",
+    execution_status: "pending",
+    operation_id: "op-1",
+    execution_id: null,
+    ...fields,
+  });
   serve(path, action({}), action({ execution_id: "e9" }));
   let chat = await open();
   try {
-    const args = { sessionId: "s1", actionId: "a1", waitForExecution: true, pollIntervalSeconds: 0.02 };
-    assert.equal((await (await call(chat, "qdash_wait_agent_action", args)).wait(context)).status, "done");
+    const args = {
+      sessionId: "s1",
+      actionId: "a1",
+      waitForExecution: true,
+      pollIntervalSeconds: 0.02,
+    };
+    assert.equal(
+      (await (await call(chat, "qdash_wait_agent_action", args)).wait(context)).status,
+      "done",
+    );
     const message = await result(chat.conversation);
     assert.equal(message.isError, false);
     serve(path, action({ execution_id: "e9" }));
@@ -282,7 +339,13 @@ test("an agent action wait parks until the action names its execution or fails",
   serve(path, action({ operation_id: null, execution_status: "failed" }));
   chat = await open();
   try {
-    await (await call(chat, "qdash_wait_agent_action", { sessionId: "s1", actionId: "a1", pollIntervalSeconds: 0.02 })).wait(context);
+    await (
+      await call(chat, "qdash_wait_agent_action", {
+        sessionId: "s1",
+        actionId: "a1",
+        pollIntervalSeconds: 0.02,
+      })
+    ).wait(context);
     const message = await result(chat.conversation);
     assert.equal(message.isError, false);
     assert.equal(JSON.parse(text(message)).execution_status, "failed");
@@ -300,7 +363,11 @@ test("a wait recovered after a restart keeps its original deadline and the reope
     serve("/executions/e1", execution("running"));
     const first = await open({ storage: await openNodeSqliteStorage(join(dir, "chat.db")), now });
     const conversationId = first.conversation.id;
-    await call(first, "qdash_wait_execution", { executionId: "e1", timeoutSeconds: 120, pollIntervalSeconds: 30 });
+    await call(first, "qdash_wait_execution", {
+      executionId: "e1",
+      timeoutSeconds: 120,
+      pollIntervalSeconds: 30,
+    });
     await until(async () => (await callState(first.harness))?.kind === "sleeping", "the park");
     const parked = await callState(first.harness);
     assert.equal(parked.until, clock + 30_000);
@@ -310,7 +377,11 @@ test("a wait recovered after a restart keeps its original deadline and the reope
     // It comes back after the deadline: the wait polls once and times out,
     // measured from the call's start, not from the restart.
     clock += 600_000;
-    const second = await open({ storage: await openNodeSqliteStorage(join(dir, "chat.db")), now, conn: otherConnection });
+    const second = await open({
+      storage: await openNodeSqliteStorage(join(dir, "chat.db")),
+      now,
+      conn: otherConnection,
+    });
     try {
       assert.equal(second.conversation.id, conversationId);
       second.faux.setResponses([fauxAssistantMessage(fauxText("timed out"))]);
@@ -341,7 +412,11 @@ test("a wait recovered before its deadline picks up a completion that happened w
   try {
     serve("/executions/e1", execution("running"));
     const first = await open({ storage: await openNodeSqliteStorage(join(dir, "chat.db")), now });
-    await call(first, "qdash_wait_execution", { executionId: "e1", timeoutSeconds: 600, pollIntervalSeconds: 30 });
+    await call(first, "qdash_wait_execution", {
+      executionId: "e1",
+      timeoutSeconds: 600,
+      pollIntervalSeconds: 30,
+    });
     await until(async () => (await callState(first.harness))?.kind === "sleeping", "the park");
     await first.harness.close(context);
 
@@ -368,19 +443,45 @@ test("a wait recovered before its deadline picks up a completion that happened w
 
 function agentSession(status, activeInterventionId = null) {
   return {
-    session_id: "s1", project_id: "alice-project", chip_id: "A", created_by: "alice", status,
-    state_version: 4, action_count: 1, created_at: "2026-11-21T00:00:00Z", updated_at: "2026-11-21T00:00:00Z",
-    expires_at: "2999-01-01T00:00:00Z", active_intervention_id: activeInterventionId,
-    policy: { qids: ["Q00"], allowed_tasks: ["CheckRabi"], autonomy: "auto", max_actions: 5, max_rounds_per_target: 3, allowed_overrides: {} },
+    session_id: "s1",
+    project_id: "alice-project",
+    chip_id: "A",
+    created_by: "alice",
+    status,
+    state_version: 4,
+    action_count: 1,
+    created_at: "2026-11-21T00:00:00Z",
+    updated_at: "2026-11-21T00:00:00Z",
+    expires_at: "2999-01-01T00:00:00Z",
+    active_intervention_id: activeInterventionId,
+    policy: {
+      qids: ["Q00"],
+      allowed_tasks: ["CheckRabi"],
+      autonomy: "auto",
+      max_actions: 5,
+      max_rounds_per_target: 3,
+      allowed_overrides: {},
+    },
   };
 }
 
 function agentIntervention(status, response = null) {
   return {
-    intervention_id: "i1", session_id: "s1", status, reason: "unknown_outcome", summary: "Beating in Rabi.",
-    question: "Rerun Chevron first?", task_name: "CheckRabi", qids: ["Q00"], attempts: [], checkpoint: null,
-    created_at: "2026-11-21T00:01:00Z", page_path: "/agent-sessions/s1/interventions/i1", notification: { status: "sent" },
-    idempotency_key: "k", response,
+    intervention_id: "i1",
+    session_id: "s1",
+    status,
+    reason: "unknown_outcome",
+    summary: "Beating in Rabi.",
+    question: "Rerun Chevron first?",
+    task_name: "CheckRabi",
+    qids: ["Q00"],
+    attempts: [],
+    checkpoint: null,
+    created_at: "2026-11-21T00:01:00Z",
+    page_path: "/agent-sessions/s1/interventions/i1",
+    notification: { status: "sent" },
+    idempotency_key: "k",
+    response,
   };
 }
 
@@ -397,22 +498,40 @@ test("an intervention wait parks at its five-second floor, keeps a one-hour cap 
     requests.length = 0;
     servePausedSession();
     const first = await open({ storage: await openNodeSqliteStorage(join(dir, "chat.db")), now });
-    await call(first, "qdash_wait_agent_intervention", { sessionId: "s1", timeoutSeconds: 86_400, pollIntervalSeconds: 0.01 });
+    await call(first, "qdash_wait_agent_intervention", {
+      sessionId: "s1",
+      timeoutSeconds: 86_400,
+      pollIntervalSeconds: 0.01,
+    });
     await until(async () => (await callState(first.harness))?.kind === "sleeping", "the park");
     assert.equal((await callState(first.harness)).until, clock + 5_000);
     await first.harness.close(context);
 
     // The expert answered while the runtime was down; the recovered wait reads it.
-    const answer = { decision: "resume", guidance: "Yes: Chevron first, same bounds.", responded_by: "expert", responded_at: "2026-11-21T00:05:00Z" };
+    const answer = {
+      decision: "resume",
+      guidance: "Yes: Chevron first, same bounds.",
+      responded_by: "expert",
+      responded_at: "2026-11-21T00:05:00Z",
+    };
     serve("/agent-sessions/s1", agentSession("active"));
     serve("/agent-sessions/s1/actions", { items: [], total: 0 });
-    serve("/agent-sessions/s1/interventions", { items: [agentIntervention("resumed", answer)], total: 1 });
+    serve("/agent-sessions/s1/interventions", {
+      items: [agentIntervention("resumed", answer)],
+      total: 1,
+    });
     clock += 10_000;
     const second = await open({ storage: await openNodeSqliteStorage(join(dir, "chat.db")), now });
     try {
       second.faux.setResponses([fauxAssistantMessage(fauxText("continuing"))]);
       second.harness.resume();
-      await until(async () => (await second.conversation.context(context)).entries.some((entry) => ToolResultEntry.is(entry)), "the answer");
+      await until(
+        async () =>
+          (await second.conversation.context(context)).entries.some((entry) =>
+            ToolResultEntry.is(entry),
+          ),
+        "the answer",
+      );
       const message = await result(second.conversation);
       assert.equal(message.isError, false, text(message));
       assert.match(text(message), /Guidance: Yes: Chevron first, same bounds\./);
@@ -428,7 +547,11 @@ test("an intervention wait parks at its five-second floor, keeps a one-hour cap 
     servePausedSession();
     clock = 20_000_000;
     const third = await open({ storage: await openNodeSqliteStorage(join(dir, "other.db")), now });
-    await call(third, "qdash_wait_agent_intervention", { sessionId: "s1", timeoutSeconds: 86_400, pollIntervalSeconds: 60 });
+    await call(third, "qdash_wait_agent_intervention", {
+      sessionId: "s1",
+      timeoutSeconds: 86_400,
+      pollIntervalSeconds: 60,
+    });
     await until(async () => (await callState(third.harness))?.kind === "sleeping", "the park");
     await third.harness.close(context);
     clock += 3_700_000;
@@ -436,7 +559,13 @@ test("an intervention wait parks at its five-second floor, keeps a one-hour cap 
     try {
       fourth.faux.setResponses([fauxAssistantMessage(fauxText("still waiting"))]);
       fourth.harness.resume();
-      await until(async () => (await fourth.conversation.context(context)).entries.some((entry) => ToolResultEntry.is(entry)), "the timeout");
+      await until(
+        async () =>
+          (await fourth.conversation.context(context)).entries.some((entry) =>
+            ToolResultEntry.is(entry),
+          ),
+        "the timeout",
+      );
       const message = await result(fourth.conversation);
       assert.equal(message.isError, true);
       assert.match(text(message), /within 3600 seconds\. The session stays paused/);
@@ -459,7 +588,12 @@ test("waiting tools stay model-only, so scripts cannot long-poll", () => {
 async function streamLines(conversation) {
   const out = [];
   const watch = await conversation.watch(context);
-  const stream = new ViewEventStream(conversation, watch.value, (event) => out.push(...toNdjsonEvents(event)), context);
+  const stream = new ViewEventStream(
+    conversation,
+    watch.value,
+    (event) => out.push(...toNdjsonEvents(event)),
+    context,
+  );
   let live;
   watch.start(async (update) => {
     if (update.kind !== "value") return;
@@ -474,9 +608,15 @@ test("a parked wait stays a running tool in the chat stream and the turn stays b
   const chat = await open();
   const lines = await streamLines(chat.conversation);
   try {
-    const submission = await call(chat, "qdash_wait_execution", { executionId: "e1", pollIntervalSeconds: 60 });
+    const submission = await call(chat, "qdash_wait_execution", {
+      executionId: "e1",
+      pollIntervalSeconds: 60,
+    });
     await until(async () => (await callState(chat.harness))?.kind === "sleeping", "the park");
-    await until(() => lines.out.some((line) => line.type === "tool_start" && line.id === "c1"), "tool_start");
+    await until(
+      () => lines.out.some((line) => line.type === "tool_start" && line.id === "c1"),
+      "tool_start",
+    );
     await delay(50);
     // Started, not ended, and no answer: the UI keeps the row running and Stop enabled.
     assert.ok(!lines.out.some((line) => line.type === "tool_end"), JSON.stringify(lines.out));
@@ -485,7 +625,10 @@ test("a parked wait stays a running tool in the chat stream and the turn stays b
 
     await chat.conversation.abort(context);
     await submission.wait(context);
-    await until(() => lines.out.some((line) => line.type === "tool_end" && line.id === "c1"), "tool_end");
+    await until(
+      () => lines.out.some((line) => line.type === "tool_end" && line.id === "c1"),
+      "tool_end",
+    );
     const end = lines.out.find((line) => line.type === "tool_end" && line.id === "c1");
     assert.equal(end.is_error ?? end.isError, true, JSON.stringify(end));
   } finally {
@@ -500,7 +643,10 @@ test("stopping a wait while its poll is in flight drops the poll at once", async
   delays.set("/executions/slow", 2_000);
   const chat = await open();
   try {
-    const submission = await call(chat, "qdash_wait_execution", { executionId: "slow", pollIntervalSeconds: 0.01 });
+    const submission = await call(chat, "qdash_wait_execution", {
+      executionId: "slow",
+      pollIntervalSeconds: 0.01,
+    });
     await until(async () => (await callState(chat.harness))?.kind === "running", "the poll");
     await delay(50);
     const started = Date.now();
@@ -521,13 +667,19 @@ test("a poll still hanging at the deadline ends the wait with the same timeout e
   try {
     const args = { sessionId: "s1", timeoutSeconds: 0, pollIntervalSeconds: 5 };
     const started = Date.now();
-    assert.equal((await (await call(chat, "qdash_wait_agent_intervention", args)).wait(context)).status, "done");
+    assert.equal(
+      (await (await call(chat, "qdash_wait_agent_intervention", args)).wait(context)).status,
+      "done",
+    );
     const took = Date.now() - started;
     // The read gets the minimum poll time, not the four seconds it would hang.
     assert.ok(took < 3_000, `took ${took} ms`);
     const message = await result(chat.conversation);
     assert.equal(message.isError, true);
-    assert.match(text(message), /No expert answered the intervention of agent session 's1' within 0 seconds/);
+    assert.match(
+      text(message),
+      /No expert answered the intervention of agent session 's1' within 0 seconds/,
+    );
     const cliStarted = Date.now();
     await assert.rejects(cliResult("qdash_wait_agent_intervention", args), (error) => {
       assert.ok(text(message).includes(error.message), `${text(message)} vs ${error.message}`);

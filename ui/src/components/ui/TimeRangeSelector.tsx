@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 
 import { CalendarRange, ChevronDown } from "lucide-react";
@@ -39,7 +37,7 @@ export function TimeRangeSelector({
   collapsible = false,
 }: TimeRangeSelectorProps) {
   // `startDate` / `endDate` are already datetime-local strings in the display
-  // timezone (e.g. "2026-06-21T15:30"), produced by useRangeModeUrlState /
+  // timezone (e.g. "2026-06-21T15:30"), produced by useTimeRangeSearch /
   // dateToDateTimeLocal. They must be shown verbatim in the
   // <input type="datetime-local">. Do NOT pass them through toDateTimeLocal():
   // that helper treats a timezone-less string as UTC and shifts it into the

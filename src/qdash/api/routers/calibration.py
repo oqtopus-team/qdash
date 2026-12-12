@@ -1,7 +1,7 @@
 """Calibration router for QDash API."""
 
 from logging import getLogger
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -10,7 +10,7 @@ from qdash.api.dependencies import (
     get_manual_update_service,
     get_seed_import_service,
 )
-from qdash.api.lib.project import ProjectContext, get_project_context, get_project_context_editor
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationNoteResponse,
@@ -18,6 +18,7 @@ from qdash.api.schemas.calibration import (
     ManualEditsResponse,
     ManualParameterUpdateRequest,
     ManualParameterUpdateResponse,
+    SeedCompareResponse,
     SeedImportRequest,
     SeedImportResponse,
 )
@@ -31,12 +32,11 @@ logger = getLogger("uvicorn.app")
 
 @router.post(
     "/calibrations/manual-edits/{task_id}/github-sync",
-    response_model=CalibrationGitHubSync,
     operation_id="retryCalibrationGitHubSync",
 )
 def retry_calibration_github_sync(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationGitHubSync:
     """Publish current mapped YAML for a completed manual edit without changing DB values."""
@@ -45,12 +45,11 @@ def retry_calibration_github_sync(
 
 @router.get(
     "/calibrations/note",
-    response_model=CalibrationNoteResponse,
     summary="Get the calibration note",
     operation_id="getCalibrationNote",
 )
 def get_calibration_note(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     calibration_service: Annotated[CalibrationService, Depends(get_calibration_service)],
 ) -> CalibrationNoteResponse:
     """Get the latest calibration note for the master task.
@@ -78,7 +77,7 @@ def get_calibration_note(
         404 if no calibration note is found
 
     """
-    logger.info(f"project: {ctx.project_id}, user: {ctx.user.username}")
+    logger.info("project: %s, user: %s", ctx.project_id, ctx.user.username)
     note = calibration_service.get_latest_note(ctx.project_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Calibration note not found")
@@ -87,12 +86,11 @@ def get_calibration_note(
 
 @router.post(
     "/calibrations/seed-import",
-    response_model=SeedImportResponse,
     summary="Import seed parameters from qubex or manual input",
     operation_id="importSeedParameters",
 )
 def import_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     request: SeedImportRequest,
 ) -> SeedImportResponse:
@@ -140,8 +138,11 @@ def import_seed_parameters(
 
     """
     logger.info(
-        f"Seed import: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, source={request.source}"
+        "Seed import: project=%s, user=%s, chip=%s, source=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.source,
     )
     try:
         return service.import_seeds(
@@ -155,12 +156,11 @@ def import_seed_parameters(
 
 @router.get(
     "/calibrations/seed-parameters/{chip_id}",
-    response_model=list[str],
     summary="Get available seed parameters for a chip",
     operation_id="getAvailableSeedParameters",
 )
 def get_available_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
 ) -> list[str]:
@@ -190,11 +190,11 @@ def get_available_seed_parameters(
     operation_id="compareSeedValues",
 )
 def compare_seed_values(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
     parameters: str | None = None,
-) -> dict[str, Any]:
+) -> SeedCompareResponse:
     """Compare seed parameter values from YAML files with current QDash values.
 
     This endpoint allows users to preview what will be imported and see
@@ -243,12 +243,11 @@ def compare_seed_values(
 
 @router.patch(
     "/calibrations/parameters",
-    response_model=ManualParameterUpdateResponse,
     summary="Manually update calibration parameters",
     operation_id="updateCalibrationParameters",
 )
 def update_calibration_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     request: ManualParameterUpdateRequest,
 ) -> ManualParameterUpdateResponse:
@@ -259,8 +258,12 @@ def update_calibration_parameters(
     "0" for qubit, "0-1" for coupling.
     """
     logger.info(
-        f"Manual parameter update: project={ctx.project_id}, user={ctx.user.username}, "
-        f"chip={request.chip_id}, qid={request.qid}, params={list(request.parameters.keys())}"
+        "Manual parameter update: project=%s, user=%s, chip=%s, qid=%s, params=%s",
+        ctx.project_id,
+        ctx.user.username,
+        request.chip_id,
+        request.qid,
+        list(request.parameters.keys()),
     )
     return service.update_parameters(
         request=request,
@@ -271,7 +274,6 @@ def update_calibration_parameters(
 
 @router.delete(
     "/calibrations/parameters/{chip_id}/{qid}/{parameter_name}",
-    response_model=CalibrationParameterDeleteResponse,
     summary="Delete a current calibration parameter",
     operation_id="deleteCalibrationParameter",
 )
@@ -279,7 +281,7 @@ def delete_calibration_parameter(
     chip_id: str,
     qid: str,
     parameter_name: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationParameterDeleteResponse:
     """Delete one current qubit or coupling value without deleting its history."""
@@ -294,12 +296,11 @@ def delete_calibration_parameter(
 
 @router.get(
     "/calibrations/manual-edits/{qid}",
-    response_model=ManualEditsResponse,
     summary="Get manual edits for a qubit or coupling",
     operation_id="getManualEdits",
 )
 def get_manual_edits(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     qid: str,
 ) -> ManualEditsResponse:

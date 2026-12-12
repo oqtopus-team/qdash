@@ -1,0 +1,162 @@
+---
+title: "Workflow Services"
+description: "How workflow services save flows, register Prefect deployments, and record runs in QDash."
+---
+
+Workflow services save project flows, register Prefect deployments, and connect runs to QDash history.
+
+## Responsibility Boundaries
+
+| Component | Owns |
+| --- | --- |
+| API `FlowService` | Flow source and metadata in MongoDB, and dispatch admission |
+| API `FlowScheduleService` | Project-scoped schedules |
+| API `PrefectDeploymentClient` | Source inspection and Prefect registration of saved flows |
+| Prefect server and worker | Queuing runs, pulling saved flow source, and running entrypoints |
+| `CalibrationSession` | Checked author context and grouped calibration execution |
+| `ExecutionRuntime` | Runtime lifecycle and reservations |
+
+## Workflow Author Contract
+
+`CalibrationSession.from_context()` binds a checked user/chip/project context to the launch's
+calibration work. Pass shared definitions from `qdash.calibration` to `run(targets, steps)`;
+run metadata, tags, and `default_run_parameters` belong on that call. QDash owns execution IDs,
+reservations, workers, and cleanup. The persistent group itself holds no hardware.
+
+`CalibrationSession.run()` derives its display name from QDash's injected `flow_name`, or from
+the Prefect flow name for direct runs without that parameter. Keep `flow_name` in the entrypoint
+signature; templates need not pass it to `run()`. An explicit `name` still overrides display.
+Saved defaults are looked up using the launch's saved Workflow name, even when display is
+overridden. Without that launch name, only an explicit `name` selects saved defaults for
+compatibility; the Prefect name alone never selects them. Outside a flow run with no explicit
+name, Executions use their step names.
+
+`resolve_calib_context()` checks an enabled user and active project write permission. Workers
+recheck permissions, so a schedule cannot retain access its creator has lost.
+`run()` returns `CalibrationResult` after its steps finish; execution errors propagate.
+`validate()` checks definitions and dependency order without hardware or writes; unlike SDK
+validation, it does not read chip state or preflight calibration data.
+
+`@calibration_flow(session_name="...")` installs terminal hooks and declares the automatic
+group's name. The API reads the literal before dispatch; the worker uses the same metadata for
+scheduled/direct runs. An explicitly selected session keeps its name.
+
+### Configuration mode and GitHub policy
+
+A first `ConfigureAll` step can set the layout for the pipeline and its workers. Otherwise initial
+layout follows runtime settings and the backend's `default_configuration_mode()`, which reads
+`QUBEX_CONFIGURATION_MODE` on Qubex and the fake backend.
+GitHub synchronization follows `config/app/workflow.yaml` and only applies to a backend whose
+`config_repository_layout()` is set, which is Qubex alone among the built-in backends. Credentials
+alone do not enable it. Measurement-only calls do not disable step-level pull/push.
+Internal callers needing different policy use checked context and `RuntimeSettings` through
+`service/_internal/runs.py`; workers never pull or push.
+
+### Step History
+
+Each reached step, including filters and schedule generation, gets an Execution in the launch's
+run and session. Transform records contain their outcome without tasks or measurement artifacts.
+Execution detail shows **Step outcome** for these records. A saved workflow with several
+`run()` calls lists all executions; aggregate per-step progress is currently available only for
+the system pipeline flow, whose source-independent plan has one step sequence.
+
+Runtime custom transforms receive their own history-only Execution. `execution_record`,
+`get_parameter()` and `get_stage_result()` no longer expose the preceding measurement
+Execution during a transform. Read earlier step outputs from the supplied `StepContext`
+(for example `ctx.get_step_result(step_id)`) instead. Built-in filters and schedulers already
+use that context.
+
+## Save and Register a Flow
+
+MongoDB is the only copy of a saved flow; the API and the worker share no flow files. The API
+reads the flow name and parameter schema from the source with `ast` and never imports it; the
+worker registers the built-in system flows itself at startup (`register_system_flows.py`).
+A save holds a per-flow lock on the API host and runs in this order:
+
+1. Format and validate the source.
+2. Store the source in the flow's MongoDB `flows` document. A new flow is created here without a
+   deployment, so the unique `(project_id, name)` index claims the name; a create-only save of a
+   taken name returns 409 before Prefect is called.
+3. Register the deployment with the Prefect REST API. It replaces the previous deployment and
+   pulls the source stored in step 2.
+4. Store the deployment ID and the remaining metadata.
+
+A new deployment therefore never pulls a source other than the one it was registered for.
+When registration certainly created nothing (an invalid source, a 4xx answer, or a failure
+before the creating request), the API puts the previous source back or deletes the flow it
+created. When the outcome is unknown (a timeout, a dropped connection, or a 5xx answer to the
+creating request), the API keeps the new source and logs a warning, so a deployment Prefect
+may have created still pulls matching source; save the flow again to record it. A failed
+step 4 also leaves a deployment that pulls its own source. While a save runs, the previous
+deployment may pull the new source.
+
+Replacement preserves schedules and default parameters, but Prefect replacement is not
+transactional. Send deployment changes through QDash to avoid racing direct Prefect edits.
+
+### How the Worker Loads a Saved Flow
+
+Each saved-flow deployment has one pull step,
+`qdash.workflow.user_flow_storage.pull_user_flow`, with the flow's `project_id` and `name`, and
+the entrypoint `<name>.py:<function>`. Before each run, the process worker runs the step in the
+run's temporary working directory: it reads the source from MongoDB, writes `<name>.py` there,
+and returns the directory, from which Prefect loads the entrypoint. A run therefore uses the
+source stored when it starts. A flow without stored source fails in the pull step with a message
+to save it again.
+
+Releases before this one stored sources as `workflow/user_flows/<project>/<name>.py` files on a
+volume shared by the API and the worker. Upgrading needs no file moves. The database migration
+`import-user-flows-to-mongodb-v1` reads each legacy file where it is and stores its text, and
+`relocate_user_flow_deployments.py` runs at worker startup to update each legacy deployment in
+place to the pull step, keeping its ID, schedules, parameters, and run history.
+
+## Dispatch a Run
+
+The API merges saved and requested parameters, then injects authenticated user, project, and flow
+identity. It reserves hardware before Prefect dispatch and records a scheduled execution.
+Dispatch failures release the claim. Cron runs instead claim resources and allocate their
+execution at worker start.
+
+### Per-run Target Overrides
+
+An override selects MUXes, qubits, or directed coupling pairs for this run only. The API reports
+supported modes by inspecting source without executing it; the worker applies the same contract.
+Manual rounds accept no override. Unsupported target classes and unknown steps fail rather than
+running unchanged. Filters still narrow candidates, and separate nested flows keep their targets.
+
+### Execution Plan Preview
+
+Preview reads saved source and chip configuration without imports, writes, reservations, or
+hardware access. Bounded static inspection returns no partial plan when source is unresolved.
+Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
+QDash has 16 worker slots per group; external Prefect limits can reduce actual concurrency.
+
+## Manage Schedules
+
+A schedule uses either cron or one scheduled time. Cron lives on the deployment; one-time work
+is a scheduled Prefect run. Resaving preserves schedules and parameters. External deployment
+concurrency settings are not preserved by replacement.
+
+## Resolve Files and Artifacts
+
+`src/qdash/common/config/path_resolver.py` maps shared paths across API and worker environments.
+Do not construct container paths in routers or templates. Calibration artifacts live beneath
+`CALIB_DATA_PATH` with project/chip scope.
+
+## Handle Terminal States
+
+Owner hooks close interrupted records and release reservations; borrowers keep the owner's lock.
+See [Cancellation](/developer-guide/workflow/engine-architecture/#cancellation).
+
+## Source and Tests
+
+- `src/qdash/api/services/flow/`: files, dispatch, source inspection
+- `src/qdash/api/services/flow_schedule_service.py`: schedules
+- `src/qdash/api/adapters/prefect/deployment.py` and `src/qdash/api/services/flow/inspection.py`: registration
+- `src/qdash/api/services/orchestration.py`: orchestrator protocols that services depend on
+- `src/qdash/api/adapters/prefect/`: the Prefect implementations of those protocols
+- `src/qdash/workflow/register_system_flows.py`: system flow registration
+- `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract
+- `src/qdash/workflow/service/_internal/`: runtime policy
+
+Run `task test-api` for persistence/dispatch changes and `task test-workflow` for runtime changes;
+run both when a change crosses that boundary.

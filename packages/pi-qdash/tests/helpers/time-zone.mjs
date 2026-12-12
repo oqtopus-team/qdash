@@ -9,7 +9,11 @@ export async function inZone(zone, body) {
   process.env.TZ = zone;
   try {
     // The host reads a naive value as local time; if it read UTC, the zone was not applied.
-    assert.notEqual(new Date("2026-11-22T02:53:20").getTime(), Date.UTC(2026, 10, 22, 2, 53, 20), `TZ=${zone} not applied`);
+    assert.notEqual(
+      new Date("2026-11-22T02:53:20").getTime(),
+      Date.UTC(2026, 10, 22, 2, 53, 20),
+      `TZ=${zone} not applied`,
+    );
     return await body();
   } finally {
     if (previous === undefined) delete process.env.TZ;

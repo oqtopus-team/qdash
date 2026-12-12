@@ -19,9 +19,7 @@ from typing import Any
 import yaml
 
 
-def generate_square_lattice_mux(
-    num_qubits: int, mux_size: int = 2
-) -> dict[str, Any]:
+def generate_square_lattice_mux(num_qubits: int, mux_size: int = 2) -> dict[str, Any]:
     """
     Generate square lattice topology with MUX grouping.
 
@@ -70,9 +68,7 @@ def generate_square_lattice_mux(
             coupling = tuple(sorted([qid, neighbor]))
             if coupling not in added_couplings:
                 added_couplings.add(coupling)
-                couplings.append(
-                    _order_coupling_by_checkerboard(qid, neighbor, qubits)
-                )
+                couplings.append(_order_coupling_by_checkerboard(qid, neighbor, qubits))
 
         # Check bottom neighbor
         bottom_pos = (row + 1, col)
@@ -81,9 +77,7 @@ def generate_square_lattice_mux(
             coupling = tuple(sorted([qid, neighbor]))
             if coupling not in added_couplings:
                 added_couplings.add(coupling)
-                couplings.append(
-                    _order_coupling_by_checkerboard(qid, neighbor, qubits)
-                )
+                couplings.append(_order_coupling_by_checkerboard(qid, neighbor, qubits))
 
     return {
         "name": "Square Lattice with MUX",
@@ -131,16 +125,12 @@ def generate_square_lattice(num_qubits: int) -> dict[str, Any]:
         # Right neighbor
         if col + 1 < grid_size:
             neighbor_qid = row * grid_size + (col + 1)
-            couplings.append(
-                _order_coupling_by_checkerboard(qid, neighbor_qid, qubits)
-            )
+            couplings.append(_order_coupling_by_checkerboard(qid, neighbor_qid, qubits))
 
         # Bottom neighbor
         if row + 1 < grid_size:
             neighbor_qid = (row + 1) * grid_size + col
-            couplings.append(
-                _order_coupling_by_checkerboard(qid, neighbor_qid, qubits)
-            )
+            couplings.append(_order_coupling_by_checkerboard(qid, neighbor_qid, qubits))
 
     return {
         "name": "Square Lattice",

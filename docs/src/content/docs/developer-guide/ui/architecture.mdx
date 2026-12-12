@@ -1,0 +1,105 @@
+---
+title: "UI Architecture"
+description: "How the single-page UI divides routes, layouts, providers, data flow, and state."
+---
+
+The UI is a Vite single-page app that owns routing, interactions, and visualization; the API owns
+project data and permissions.
+
+## Responsibility Boundaries
+
+| Location under `ui/src/` | Owns |
+| --- | --- |
+| `routes/` | Thin TanStack Router file routes; `routeTree.gen.ts` is generated from them |
+| `features/` | Feature behavior and `*PageContent` components, one folder per feature |
+| `components/ui/` | Shared primitives |
+| `components/charts/` | Charts |
+| `components/selectors/` | Shared selection controls, such as chip, task, and date selectors |
+| `components/layout/` | Navigation and global layout |
+| `contexts/` | Cross-route state |
+| `hooks/url-state/` | Shareable filters: hooks that read and write a route's `validateSearch` params |
+| `client/`, `schemas/` | Generated API hooks and types |
+
+## Dependency Direction
+
+Features build on primitives and charts, never the reverse. `components/` holds only UI shared
+across the app. Code in `components/ui/` and `components/charts/`, including its tests, does not
+import from `features/`; a `no-restricted-imports` override in the `lint` block of `ui/vite.config.ts`
+enforces this, and `tests/infra/test_architecture_boundaries.py` fails when a primitive or chart
+adds a feature import. When a feature
+component becomes useful to a primitive, move it down, as `CodeBlock` and
+`ExpandablePlotlyChart` were.
+
+Primitives and charts take their data through props rather than generated query hooks.
+`TaskFigure` renders figure paths; the feature-level `TaskResultFigure` loads a task result by
+ID and passes its paths down. Two kinds of lower-level import remain allowed:
+
+- The theme from `@/contexts/ThemeContext`, read by `Plot`, `PierreDiffViewer`,
+  `PierreFileTree`, and `ToastContainer`. The theme is app-wide, and passing it through every
+  caller would add no flexibility.
+- Generated types from `@/schemas`, such as `TaskWarning`. They are type-only API contracts
+  without runtime behavior.
+
+## Route and Layout Model
+
+`routes/__root.tsx` renders the providers and the error and not-found pages.
+`routes/_public/` holds login; `routes/_auth/` holds authenticated pages. Their `beforeLoad`
+guards redirect by the presence of the access token, but backend authorization remains
+authoritative. The `_auth` layout wraps its pages in `AuthenticatedShell`
+(`ui/src/components/layout/AuthenticatedShell.tsx`): the sidebar, navbar, agent dock, chat
+providers, the no-project-access state, and the forced password change. The `_public` layout
+renders its pages without that shell. Every page runs in the browser: Caddy serves `index.html` for any page path and
+sends `/api` directly to FastAPI, including chat streams. Deployment settings come from
+`/runtime-config.js` through `ui/src/lib/runtimeConfig.ts`, not from build-time variables.
+
+## Provider Order
+
+Preserve the dependency order in `ui/src/providers.tsx`: runtime configuration, query client,
+authentication, project, theme, tooltip, then link hover cards. Feature code reuses these
+providers instead of adding duplicates.
+
+## API Data Flow
+
+Generated hooks call `ui/src/lib/api/custom-instance.ts`, which adds authentication and project
+headers. Mutations invalidate affected queries; project changes invalidate cached data.
+See [API Integration](/developer-guide/ui/api-integration/) for project-specific keys and request headers.
+
+<Diagram name="ui-data-flow" caption="Request paths from a feature component to FastAPI, and the build-time loop that generates the hooks." />
+
+## State Ownership
+
+| State | Owner |
+| --- | --- |
+| Server records | TanStack Query |
+| Shareable filters | URL-state hooks over the route's `validateSearch` ([rules](/developer-guide/ui/guidelines/#validate-url-search-params-on-the-route)) |
+| Authentication, project, theme | Context |
+| Local interaction | React state or a focused hook |
+| Multi-field forms | [React Hook Form and Zod](/developer-guide/ui/guidelines/#build-multi-field-forms-with-react-hook-form-and-zod) |
+
+Use `useProject()` rather than reading browser storage. Keep server records out of duplicate
+context state.
+
+## User Avatars
+
+`UserAvatar` renders validated glyph specs locally; the API stores specs, never SVG.
+Automatic avatars are the fallback. Custom-spec caches belong to one authenticated session;
+a token change clears them and stale responses cannot populate the next session.
+When upgrading the generator, update `ui/package.json` and `GLYPH_AVATAR_VERSION` in both
+`ui/src/lib/avatar/glyphAvatar.ts` and `src/qdash/api/services/user_avatar_service.py` together.
+
+## Trace an Existing Page
+
+For a first change, open `ui/src/routes/_auth/chip/index.tsx`, then
+`ui/src/features/chip/ChipPageContent.tsx`. Its project/chip behavior is covered by
+`ui/src/features/chip/__tests__/ChipPageContent.projectChip.test.tsx`.
+Change the feature component and its focused test; leave the route as a thin entrypoint.
+
+## Add a Page
+
+1. Add a thin route under `ui/src/routes/_auth/` that reads params with `Route.useParams()` and
+   renders a named feature component, then run `bun run routes:generate` in `ui/`.
+2. Use generated hooks and existing URL-state hooks.
+3. Add sidebar navigation in `ui/src/components/layout/navigation.ts` when needed.
+4. Add focused tests and follow [UI Testing](/developer-guide/ui/testing/).
+
+Placement, exports, and shared controls follow [UI Development Guidelines](/developer-guide/ui/guidelines/).

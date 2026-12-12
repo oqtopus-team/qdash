@@ -44,3 +44,29 @@ COPY --from=builder /app/.venv /app/.venv
 
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
+
+# The image carries the source, the SDK's qdash/calibration (picked up by the qdash
+# namespace package from /app/sdk) and the default config, so it runs without the
+# repository. The development compose.yaml bind-mounts the same paths over these copies.
+COPY src/qdash /app/qdash
+COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
+COPY config /app/config
+# The Agent searches /app/source/qdash when it investigates a failure; the task catalog
+# reads custom tasks mounted under it only when CALIB_TASKS_PATH names them, and serves
+# the built-in tasks from qdash/api/lib/task_catalog/builtin_task_catalog.json. A real copy,
+# not a symlink: Docker resolves a mount target through a symlink, so compose.yaml's
+# read-only mount there would land on /app/qdash instead.
+COPY src/qdash /app/source/qdash
+RUN mkdir -p /app/logs
+
+WORKDIR /app/qdash/api
+ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/api:/app/qdash/dbmodel:/app/qdash/datamodel
+ENV QDASH_SOURCE_ROOT=/app/source/qdash
+# Written once per deployment by agent-runtime on its first start; mounted read-only here.
+ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
+
+# Production server. Pending database migrations run first, once, before gunicorn
+# forks its workers; the port opens only after they succeed. They are in CMD, not an
+# ENTRYPOINT, so one-off commands (`docker compose run --rm api ...`) skip them.
+# compose.yaml replaces it with a reloading development command.
+CMD ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=*"]

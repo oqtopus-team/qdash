@@ -10,15 +10,14 @@ import logging
 import re
 import uuid
 from contextlib import AbstractContextManager, nullcontext
-from copy import deepcopy
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
-from bunnet import SortDirection
 from fastapi import HTTPException
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -35,10 +34,7 @@ from qdash.common.config.paths import QUBEX_CONFIG_BASE
 from qdash.common.domain.qubit import qid_to_label
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationType
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
 from qdash.repository.filesystem import FilesystemCalibDataSaver
@@ -46,14 +42,20 @@ from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
     MongoProvenanceRelationRepository,
+    ProvenanceRelationType,
 )
 from qdash.repository.qubit import MongoQubitCalibrationRepository
+from qdash.repository.task_result_history import (
+    MongoTaskResultHistoryRepository,
+    TaskResultHistoryRecord,
+)
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 logger = logging.getLogger(__name__)
 
 # Operational parameters an operator may correct from each spectroscopy result.
 # Measured values (``resonator_frequency``, ``coarse_qubit_frequency``) and
-# diagnostics stay as recorded; see docs/developer-guide/workflow/frequency-parameter-policy.md.
+# diagnostics stay as recorded; see docs/src/content/docs/developer-guide/workflow/frequency-parameter-policy.mdx.
 _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
     "CheckResonatorSpectroscopy": frozenset({"readout_frequency", "readout_amplitude"}),
     "CheckQubitSpectroscopy": frozenset({"control_frequency", "coarse_control_amplitude"}),
@@ -70,12 +72,16 @@ class ManualUpdateService:
         activity_repo: MongoActivityRepository | None = None,
         param_version_repo: MongoParameterVersionRepository | None = None,
         relation_repo: MongoProvenanceRelationRepository | None = None,
+        task_result_repo: MongoTaskResultHistoryRepository | None = None,
+        task_result_record_repo: MongoTaskResultRecordRepository | None = None,
     ) -> None:
         self._qubit_repo = qubit_repo or MongoQubitCalibrationRepository()
         self._coupling_repo = coupling_repo or MongoCouplingCalibrationRepository()
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
+        self._task_results = task_result_repo or MongoTaskResultHistoryRepository()
+        self._task_result_records = task_result_record_repo or MongoTaskResultRecordRepository()
 
     def update_parameters(
         self,
@@ -114,7 +120,7 @@ class ManualUpdateService:
 
         figure_paths: list[str] = []
         json_figure_paths: list[str] = []
-        task_result: TaskResultHistoryDocument | None = None
+        task_result: TaskResultHistoryRecord | None = None
         try:
             figure_paths, json_figure_paths = self._save_correction_figure(
                 source_doc=source_doc,
@@ -172,7 +178,7 @@ class ManualUpdateService:
 
             # Record in TaskResultHistory so metrics page picks up the new values.
             task_type = "coupling" if is_coupling else "qubit"
-            task_result = TaskResultHistoryDocument(
+            task_result = TaskResultHistoryRecord(
                 project_id=project_id,
                 username=username,
                 task_id=task_id,
@@ -203,7 +209,7 @@ class ManualUpdateService:
                 chip_id=request.chip_id,
                 source_task_id=source_doc.task_id,
             )
-            task_result.insert()
+            self._task_result_records.insert(task_result)
 
             activity.status = "completed"
             activity.ended_at = now()
@@ -223,7 +229,7 @@ class ManualUpdateService:
                     task_result.message = f"Manual parameter edit failed for {username}: {exc}"
                     task_result.figure_path = []
                     task_result.json_figure_path = []
-                    task_result.save()
+                    self._task_result_records.save(task_result)
             except Exception:
                 logger.exception("Failed to persist manual correction failure state")
             finally:
@@ -268,7 +274,7 @@ class ManualUpdateService:
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-        ParameterVersionDocument.invalidate_current(
+        self._param_version_repo.invalidate_current(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
@@ -290,14 +296,12 @@ class ManualUpdateService:
 
     def retry_github_sync(self, task_id: str, project_id: str) -> CalibrationGitHubSync:
         """Retry publication of current YAML without applying another calibration edit."""
-        result = TaskResultHistoryDocument.find_one(
-            {
-                "project_id": project_id,
-                "task_id": task_id,
-                "name": "ManualParameterEdit",
-                "status": "completed",
-            }
-        ).run()
+        result = self._task_result_records.find_by_name_and_status(
+            project_id=project_id,
+            task_id=task_id,
+            name="ManualParameterEdit",
+            status="completed",
+        )
         if result is None:
             raise HTTPException(status_code=404, detail="Completed manual edit not found")
         return CalibrationGitHubService().sync(result)
@@ -309,7 +313,8 @@ class ManualUpdateService:
         parameters: dict[str, Any],
     ) -> AbstractContextManager[None]:
         """Use the same YAML mapping and shared files as the workflow worker."""
-        if get_default_backend() != "qubex" or not resolve_param_yaml_file_names(parameters):
+        capabilities = get_backend_capabilities(get_default_backend())
+        if not capabilities.parameter_yaml_sync or not resolve_param_yaml_file_names(parameters):
             return nullcontext()
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", request.chip_id):
             raise HTTPException(status_code=400, detail="Invalid chip ID")
@@ -330,18 +335,9 @@ class ManualUpdateService:
     ) -> None:
         """Restore current values if a repository's subsequent history write fails."""
         is_coupling = "-" in request.qid
-        document = CouplingDocument if is_coupling else QubitDocument
-        collection = document.get_motor_collection()
-        query = {"project_id": project_id, "chip_id": request.chip_id, "qid": request.qid}
-        before = collection.find_one(query)
-        if before is None:
-            raise ValueError(
-                f"Calibration target {request.qid} not found in chip {request.chip_id}"
-            )
-        previous = deepcopy(before.get("data", {}))
-        expected = document.merge_calib_data(deepcopy(previous), deepcopy(parameters))
         repository = self._coupling_repo if is_coupling else self._qubit_repo
-        try:
+
+        def write() -> None:
             repository.update_calib_data(
                 username=username,
                 qid=request.qid,
@@ -349,43 +345,28 @@ class ManualUpdateService:
                 output_parameters=parameters,
                 project_id=project_id,
             )
-        except Exception:
-            current = collection.find_one({"_id": before["_id"]})
-            if current is None:
-                raise RuntimeError("Calibration rollback failed: target was removed")
-            data = current.get("data", {})
-            if all(data.get(key) == previous.get(key) for key in parameters):
-                raise
-            if any(data.get(key) != expected.get(key) for key in parameters):
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
-            restored = deepcopy(data)
-            for key in parameters:
-                if key in previous:
-                    restored[key] = previous[key]
-                else:
-                    restored.pop(key, None)
-            result = collection.update_one(
-                {"_id": before["_id"], "data": data}, {"$set": {"data": restored}}
-            )
-            if result.matched_count != 1:
-                raise RuntimeError("Calibration rollback failed: values changed concurrently")
-            raise
+
+        update_calib_data_restoring_on_failure(
+            is_coupling=is_coupling,
+            project_id=project_id,
+            chip_id=request.chip_id,
+            qid=request.qid,
+            parameters=parameters,
+            write=write,
+        )
 
     def _validate_source_task(
         self,
         request: ManualParameterUpdateRequest,
         project_id: str,
-    ) -> TaskResultHistoryDocument:
+    ) -> TaskResultHistoryRecord:
         """Validate a correction against the source spectroscopy result.
 
         Only the operational parameters mapped for the source task may be written.
         Measured frequencies are owned by experiments and are never corrected by hand.
         """
-        source_doc = cast(
-            "TaskResultHistoryDocument | None",
-            TaskResultHistoryDocument.find_one(
-                {"project_id": project_id, "task_id": request.source_task_id}
-            ).run(),
+        source_doc = self._task_results.find_by_task_id(
+            project_id=project_id, task_id=request.source_task_id
         )
         if source_doc is None:
             raise HTTPException(status_code=404, detail="Source task result not found")
@@ -414,7 +395,7 @@ class ManualUpdateService:
 
     @staticmethod
     def _save_correction_figure(
-        source_doc: TaskResultHistoryDocument,
+        source_doc: TaskResultHistoryRecord,
         request: ManualParameterUpdateRequest,
     ) -> tuple[list[str], list[str]]:
         """Persist a marker-overlay figure for later review of a manual correction."""
@@ -486,17 +467,8 @@ class ManualUpdateService:
 
     def get_manual_edits(self, project_id: str, qid: str) -> ManualEditsResponse:
         """Get all manual edits for a qid (most recent per parameter)."""
-        docs = (
-            ParameterVersionDocument.find(
-                {
-                    "project_id": project_id,
-                    "qid": qid,
-                    "task_name": "ManualParameterEdit",
-                }
-            )
-            .sort([("valid_from", SortDirection.DESCENDING)])
-            .limit(100)
-            .run()
+        docs = self._param_version_repo.get_recent_by_task_name(
+            project_id=project_id, qid=qid, task_name="ManualParameterEdit", limit=100
         )
 
         # Keep only the most recent edit per parameter

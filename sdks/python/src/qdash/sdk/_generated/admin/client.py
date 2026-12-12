@@ -5,12 +5,16 @@ import typing
 from .. import core
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.admin_execution_lock_list_response import AdminExecutionLockListResponse
 from ..types.bulk_user_import_response import BulkUserImportResponse
 from ..types.config_reload_response import ConfigReloadResponse
+from ..types.force_release_execution_lock_response import ForceReleaseExecutionLockResponse
 from ..types.member_item import MemberItem
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
+from ..types.reconcile_execution_lock_response import ReconcileExecutionLockResponse
+from ..types.success_response import SuccessResponse
 from ..types.system_role import SystemRole
 from ..types.user_detail_response import UserDetailResponse
 from ..types.user_list_response import UserListResponse
@@ -195,9 +199,7 @@ class AdminClient:
         )
         return _response.data
 
-    def delete_user(
-        self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    def delete_user(self, username: str, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Delete a user account (admin only).
 
@@ -210,7 +212,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -302,7 +304,7 @@ class AdminClient:
 
     def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a project and all its memberships (admin only).
 
@@ -315,7 +317,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -416,7 +418,7 @@ class AdminClient:
 
     def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Remove a member from a project (admin only).
 
@@ -431,7 +433,7 @@ class AdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -483,6 +485,116 @@ class AdminClient:
         )
         """
         _response = self._raw_client.create_project_for_user(username, request_options=request_options)
+        return _response.data
+
+    def list_admin_execution_locks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AdminExecutionLockListResponse:
+        """
+        List every project whose execution lock is held, with its claims and open executions.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AdminExecutionLockListResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.list_admin_execution_locks()
+        """
+        _response = self._raw_client.list_admin_execution_locks(request_options=request_options)
+        return _response.data
+
+    def reconcile_admin_execution_lock(
+        self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ReconcileExecutionLockResponse:
+        """
+        Release claims whose flow runs Prefect reports as ended; running claims are kept.
+
+        Parameters
+        ----------
+        project_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ReconcileExecutionLockResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.reconcile_admin_execution_lock(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.reconcile_admin_execution_lock(project_id, request_options=request_options)
+        return _response.data
+
+    def force_release_admin_execution_lock(
+        self,
+        project_id: str,
+        *,
+        execution_id: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ForceReleaseExecutionLockResponse:
+        """
+        Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+
+        Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+        returned as warnings and never block the release.
+
+        Parameters
+        ----------
+        project_id : str
+
+        execution_id : typing.Optional[str]
+            Claim owner to release; omit to release every claim on the project
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ForceReleaseExecutionLockResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.force_release_admin_execution_lock(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.force_release_admin_execution_lock(
+            project_id, execution_id=execution_id, request_options=request_options
+        )
         return _response.data
 
 
@@ -697,7 +809,7 @@ class AsyncAdminClient:
 
     async def delete_user(
         self, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a user account (admin only).
 
@@ -710,7 +822,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -826,7 +938,7 @@ class AsyncAdminClient:
 
     async def delete_project(
         self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Delete a project and all its memberships (admin only).
 
@@ -839,7 +951,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -964,7 +1076,7 @@ class AsyncAdminClient:
 
     async def remove_project_member_admin(
         self, project_id: str, username: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Remove a member from a project (admin only).
 
@@ -979,7 +1091,7 @@ class AsyncAdminClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -1049,4 +1161,138 @@ class AsyncAdminClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.create_project_for_user(username, request_options=request_options)
+        return _response.data
+
+    async def list_admin_execution_locks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AdminExecutionLockListResponse:
+        """
+        List every project whose execution lock is held, with its claims and open executions.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AdminExecutionLockListResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.list_admin_execution_locks()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_admin_execution_locks(request_options=request_options)
+        return _response.data
+
+    async def reconcile_admin_execution_lock(
+        self, project_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ReconcileExecutionLockResponse:
+        """
+        Release claims whose flow runs Prefect reports as ended; running claims are kept.
+
+        Parameters
+        ----------
+        project_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ReconcileExecutionLockResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.reconcile_admin_execution_lock(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.reconcile_admin_execution_lock(project_id, request_options=request_options)
+        return _response.data
+
+    async def force_release_admin_execution_lock(
+        self,
+        project_id: str,
+        *,
+        execution_id: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ForceReleaseExecutionLockResponse:
+        """
+        Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+
+        Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+        returned as warnings and never block the release.
+
+        Parameters
+        ----------
+        project_id : str
+
+        execution_id : typing.Optional[str]
+            Claim owner to release; omit to release every claim on the project
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ForceReleaseExecutionLockResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.force_release_admin_execution_lock(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.force_release_admin_execution_lock(
+            project_id, execution_id=execution_id, request_options=request_options
+        )
         return _response.data

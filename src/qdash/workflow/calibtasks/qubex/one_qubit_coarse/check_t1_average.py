@@ -18,6 +18,7 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -28,7 +29,6 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class CheckT1Average(QubexTask):
@@ -121,7 +121,7 @@ class CheckT1Average(QubexTask):
         r2_values = []
         results = []
 
-        for i in range(n_runs):
+        for _ in range(n_runs):
             result = exp.t1_experiment(
                 time_range=self.run_parameters["time_range"].get_value(),
                 n_shots=self.run_parameters["shots"].get_value(),
@@ -170,9 +170,7 @@ class CheckT1Average(QubexTask):
         output_parameters = self.attach_execution_id(execution_id)
 
         fluctuation_fig = self._make_fluctuation_figure(t1_values, t1_err_values, r2_values, qid)
-        figures = [fluctuation_fig]
-        for r in results:
-            figures.append(r.data[label].fit()["fig"])
+        figures = [fluctuation_fig, *(r.data[label].fit()["fig"] for r in results)]
 
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

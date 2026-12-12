@@ -16,6 +16,7 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import PostProcessResult, RunResult
 from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import (
@@ -23,8 +24,8 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
+from qdash.workflow.calibtasks.qubex.output_units import from_ghz, to_ghz
 from qdash.workflow.calibtasks.qubex.validation import finite_value_error, first_validation_error
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class CheckCouplingStrength(QubexTask):
@@ -41,9 +42,8 @@ class CheckCouplingStrength(QubexTask):
         description=(
             "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
             "control with simultaneous pi pulses on both qubits) and writes "
-            "static_zz_interaction in GHz, the unit Qubex uses. When both anharmonicities are "
-            "stored it also writes qubit_qubit_coupling_strength in GHz from the perturbative "
-            "ZZ formula."
+            "static_zz_interaction in kHz. When both anharmonicities are stored it also writes "
+            "qubit_qubit_coupling_strength in MHz from the perturbative ZZ formula."
         ),
         when_to_use=(
             "Run it during coupling characterization to quantify residual ZZ crosstalk on a "
@@ -146,12 +146,13 @@ class CheckCouplingStrength(QubexTask):
         )
 
     def _optional_anharmonicities(self) -> tuple[float, float] | None:
-        """Return both resolved DB anharmonicities, or ``None`` when either is absent."""
+        """Return both resolved DB anharmonicities in GHz, or ``None`` when either is absent."""
         control = self.input_parameters["control_qubit_anharmonicity"].value
         target = self.input_parameters["target_qubit_anharmonicity"].value
         if control is None or target is None:
             return None
-        return float(control), float(target)
+        unit = params.qubit_anharmonicity.unit
+        return to_ghz(float(control), unit), to_ghz(float(target), unit)
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
@@ -183,8 +184,8 @@ class CheckCouplingStrength(QubexTask):
         data = run_result.raw_result.data
         zeta = data.get("zeta")
         zeta_error = finite_value_error(zeta, "static_zz_interaction")
-        # Qubex reports zeta in GHz and reads it back from props.yaml in GHz.
-        self.output_parameters["static_zz_interaction"].value = zeta
+        # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
+        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
 
         strength = None
         anharmonicities = self._optional_anharmonicities()
@@ -197,7 +198,7 @@ class CheckCouplingStrength(QubexTask):
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = strength
+        self.output_parameters["qubit_qubit_coupling_strength"].value = from_ghz(strength, Unit.MHz)
 
         figure = data.get("fig")
         output_parameters = dict(self.attach_execution_id(execution_id))

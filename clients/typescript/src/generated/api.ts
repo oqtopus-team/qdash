@@ -7,7 +7,7 @@
  */
 import type {
   AddMemberRequest,
-  AdminDeleteProject200,
+  AdminExecutionLockListResponse,
   AgentActionResponse,
   AgentCandidateCommitResponse,
   AgentCandidateSetCommitResponse,
@@ -15,6 +15,7 @@ import type {
   AgentChatShareResponse,
   AgentChatShareStatusResponse,
   AgentChatShareSummary,
+  AgentConfigResponse,
   AgentDecisionResponse,
   AgentInterventionResponse,
   AgentPreferences,
@@ -26,6 +27,8 @@ import type {
   AgentSystemPrompt,
   AllConfigResponse,
   ApplyAgentCandidateRequest,
+  ArchiveFlowRequest,
+  ArchiveFlowResponse,
   ArtifactPreviewResponse,
   BackendConfigResponse,
   BodyBulkImportUsers,
@@ -44,7 +47,6 @@ import type {
   CalibrationSessionResponse,
   CancelExecutionResponse,
   CandidateGateResponse,
-  ChangePassword200,
   ChipDatesResponse,
   ChipDeletionImpactResponse,
   ChipMetricsResponse,
@@ -55,7 +57,6 @@ import type {
   CommitAgentCandidateRequest,
   CommitAgentCandidateSetRequest,
   CompareExecutionsParams,
-  CompareSeedValues200,
   CompareSeedValuesParams,
   ConfigReloadResponse,
   CooldownCreateRequest,
@@ -84,18 +85,16 @@ import type {
   DashboardTemplatePreviewResponse,
   DashboardUpdateRequest,
   DegradationTrendsResponse,
-  DeleteAgentChatSession200,
+  DeleteAgentChatSessionResponse,
   DeleteChipNoteParams,
   DeleteChipParams,
   DeleteCouplingMetricNoteParams,
   DeleteCouplingNoteCommentParams,
   DeleteCouplingNoteParams,
-  DeleteFlow200,
   DeleteQubitMetricNoteParams,
   DeleteQubitNoteCommentParams,
   DeleteQubitNoteParams,
   DeleteScheduleResponse,
-  DeleteUser200,
   Device,
   DeviceTopologyRequest,
   DownloadArtifactByPathParams,
@@ -119,12 +118,18 @@ import type {
   ExecutionAvailabilityRequest,
   ExecutionAvailabilityResponse,
   ExecutionComparisonResponse,
+  ExecutionDiagnosisBundleResponse,
   ExecutionLockStatusResponse,
   ExecutionResponseDetail,
+  ExecutionTriageResponse,
+  ExecutionTriagesResponse,
+  FileContentResponse,
   FileTreeNode,
   FlowExecutionPlanResponse,
   FlowTemplate,
   FlowTemplateWithCode,
+  ForceReleaseExecutionLockRequest,
+  ForceReleaseExecutionLockResponse,
   FormatSourceRequest,
   FormatSourceResponse,
   ForumCategoryCreate,
@@ -137,7 +142,6 @@ import type {
   ForumPostCreate,
   ForumPostResponse,
   ForumPostUpdate,
-  GetAgentConfig200,
   GetAgentSessionAuditParams,
   GetAgentSourceFileParams,
   GetCalibrationPipelineCatalogParams,
@@ -150,19 +154,17 @@ import type {
   GetDegradationTrendsParams,
   GetExecutionActivityParams,
   GetFigureByPathParams,
-  GetFileContent200,
   GetFileContentParams,
   GetFileImageParams,
   GetFlowExecutionPlanParams,
   GetFlowResponse,
   GetForumPostRepliesParams,
-  GetGitStatus200,
   GetHistoricalCouplingTaskResultsParams,
   GetHistoricalQubitTaskResultsParams,
   GetLatestCouplingTaskResultsParams,
   GetLatestQubitTaskResultsParams,
-  GetMetricsConfig200,
   GetParameterHistoryParams,
+  GetProvenanceActivityLineageParams,
   GetProvenanceImpactParams,
   GetProvenanceLineageParams,
   GetQubitMetricHistoryParams,
@@ -173,10 +175,10 @@ import type {
   GetTaskEvaluationPromptsParams,
   GetTaskKnowledgeParams,
   GetTimeseriesTaskResultsParams,
-  GetTopologyById200,
-  GitPullConfig200,
-  GitPushConfig200,
+  GitPullResponse,
   GitPushRequest,
+  GitPushResponse,
+  GitStatusResponse,
   ImpactResponse,
   KnowledgeDraftResponse,
   LatestTaskResultResponse,
@@ -214,11 +216,14 @@ import type {
   ListEvaluationsResponse,
   ListExecutionGroupsParams,
   ListExecutionGroupsResponse,
+  ListExecutionTriagesParams,
+  ListExecutionTriagesResponse,
   ListExecutionsParams,
   ListExecutionsResponse,
   ListFlowSchedulesParams,
   ListFlowSchedulesResponse,
   ListFlowTemplatesParams,
+  ListFlowsParams,
   ListFlowsResponse,
   ListForumCategoriesParams,
   ListForumCategoriesResponse,
@@ -242,14 +247,12 @@ import type {
   ListTaskResponse,
   ListTaskResultsParams,
   ListTasksParams,
-  ListTopologies200,
   ListTopologiesParams,
   ListUserAvatarsParams,
-  Logout200,
   ManualEditsResponse,
   ManualParameterUpdateRequest,
   ManualParameterUpdateResponse,
-  MarkAllNotificationsRead200,
+  MarkNotificationsReadResponse,
   MemberInvite,
   MemberItem,
   MemberResponse,
@@ -264,6 +267,7 @@ import type {
   MetricScriptUpdateRequest,
   MetricScriptValidateRequest,
   MetricScriptValidateResponse,
+  MetricsConfig,
   MetricsSummaryResponse,
   MoveFlowRequest,
   MoveFlowResponse,
@@ -298,14 +302,15 @@ import type {
   RecalibrationRecommendationResponse,
   RecentChangesResponse,
   RecentExecutionsResponse,
+  ReconcileExecutionLockResponse,
   RecordAgentDecisionRequest,
   RecordAgentResumeOutcomeRequest,
   RecordCalibrationDecisionRequest,
-  RemoveProjectMemberAdmin200,
   RespondAgentInterventionRequest,
   RetryEvaluationRunResponse,
-  SaveFileContent200,
+  RunTriageState,
   SaveFileRequest,
+  SaveFileResponse,
   SaveFlowRequest,
   SaveFlowResponse,
   ScheduleFlowRequest,
@@ -313,6 +318,7 @@ import type {
   SearchAgentSourceParams,
   SearchNoteEventsParams,
   SearchSourceResponse,
+  SeedCompareResponse,
   SeedImportRequest,
   SeedImportResponse,
   SetEvaluationVerdictRequest,
@@ -331,6 +337,10 @@ import type {
   TaskResultResponse,
   TimeSeriesData,
   TokenResponse,
+  TopologyListResponse,
+  TopologyResponse,
+  TriageCalibrationSessionRunBody,
+  TriageExecutionBody,
   UnreadNotificationCountResponse,
   UpdateAgentChatSessionRequest,
   UpdateChipRequest,
@@ -353,11 +363,11 @@ import type {
   UserListResponse,
   UserProfileUpdate,
   UserWithToken,
-  ValidateFileContent200,
   ValidateFileRequest,
+  ValidateFileResponse,
   ValidatePipelineRequest,
   ValidatePipelineResponse
-} from '../../../../ui/src/schemas';
+} from './schemas';
 
 import { qdashRequest } from '../orval-request';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -477,14 +487,14 @@ const updateCurrentUserProfile = (
  *
  * Returns
  * -------
- * dict[str, str]
+ * SuccessResponse
  *     Success message confirming logout
  * @summary Logout user
  */
 const logout = (
 
- options?: SecondParameter<typeof qdashRequest<Logout200>>,) => {
-      return qdashRequest<Logout200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/auth/logout`, method: 'POST'
     },
       options);
@@ -504,14 +514,14 @@ const logout = (
  *
  * Returns
  * -------
- * dict[str, str]
+ * SuccessResponse
  *     Success message confirming password change
  * @summary Change user password
  */
 const changePassword = (
     passwordChange: PasswordChange,
- options?: SecondParameter<typeof qdashRequest<ChangePassword200>>,) => {
-      return qdashRequest<ChangePassword200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/auth/change-password`, method: 'POST',
       headers: {'Content-Type': 'application/json', },
       data: passwordChange
@@ -610,8 +620,8 @@ const updateUserSettings = (
  */
 const deleteUser = (
     username: string,
- options?: SecondParameter<typeof qdashRequest<DeleteUser200>>,) => {
-      return qdashRequest<DeleteUser200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/admin/users/${username}`, method: 'DELETE'
     },
       options);
@@ -654,8 +664,8 @@ const listAllProjects = (
  */
 const adminDeleteProject = (
     projectId: string,
- options?: SecondParameter<typeof qdashRequest<AdminDeleteProject200>>,) => {
-      return qdashRequest<AdminDeleteProject200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/admin/projects/${projectId}`, method: 'DELETE'
     },
       options);
@@ -697,8 +707,8 @@ const addProjectMemberAdmin = (
 const removeProjectMemberAdmin = (
     projectId: string,
     username: string,
- options?: SecondParameter<typeof qdashRequest<RemoveProjectMemberAdmin200>>,) => {
-      return qdashRequest<RemoveProjectMemberAdmin200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/admin/projects/${projectId}/members/${username}`, method: 'DELETE'
     },
       options);
@@ -713,6 +723,51 @@ const createProjectForUser = (
  options?: SecondParameter<typeof qdashRequest<UserDetailResponse>>,) => {
       return qdashRequest<UserDetailResponse>(
       {url: `/admin/users/${username}/project`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * List every project whose execution lock is held, with its claims and open executions.
+ * @summary List held execution locks
+ */
+const listAdminExecutionLocks = (
+
+ options?: SecondParameter<typeof qdashRequest<AdminExecutionLockListResponse>>,) => {
+      return qdashRequest<AdminExecutionLockListResponse>(
+      {url: `/admin/execution-locks`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * Release claims whose flow runs Prefect reports as ended; running claims are kept.
+ * @summary Reconcile an execution lock against Prefect
+ */
+const reconcileAdminExecutionLock = (
+    projectId: string,
+ options?: SecondParameter<typeof qdashRequest<ReconcileExecutionLockResponse>>,) => {
+      return qdashRequest<ReconcileExecutionLockResponse>(
+      {url: `/admin/execution-locks/${projectId}/reconcile`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+ *
+ * Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+ * returned as warnings and never block the release.
+ * @summary Force-release an execution lock
+ */
+const forceReleaseAdminExecutionLock = (
+    projectId: string,
+    forceReleaseExecutionLockRequest: ForceReleaseExecutionLockRequest,
+ options?: SecondParameter<typeof qdashRequest<ForceReleaseExecutionLockResponse>>,) => {
+      return qdashRequest<ForceReleaseExecutionLockResponse>(
+      {url: `/admin/execution-locks/${projectId}/release`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: forceReleaseExecutionLockRequest
     },
       options);
     }
@@ -1103,6 +1158,48 @@ const getExecution = (
     }
 
 /**
+ * Diagnose the execution's failed and warned task results with the Agent, read-only.
+ *
+ * The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+ * returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+ * one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+ * task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+ * task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+ * for this diagnosis; unset, the default chat model runs at its configured effort.
+ * ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+ * unset, the first available configured evaluation model is used, if any. Poll
+ * ``GET /executions/{execution_id}/triage`` for its progress.
+ * @summary Start a read-only AI diagnosis of an ended execution
+ */
+const triageExecution = (
+    executionId: string,
+    triageExecutionBody?: TriageExecutionBody,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriageResponse>>,) => {
+      return qdashRequest<ExecutionTriageResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageExecutionBody
+    },
+      options);
+    }
+
+/**
+ * Return the execution's recent diagnoses, newest first, of every scope.
+ *
+ * ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+ * qubit or task result is only in ``evaluations``.
+ * @summary Get the AI diagnoses of an execution
+ */
+const getExecutionTriage = (
+    executionId: string,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriagesResponse>>,) => {
+      return qdashRequest<ExecutionTriagesResponse>(
+      {url: `/executions/${executionId}/triage`, method: 'GET'
+    },
+      options);
+    }
+
+/**
  * Cancel a running or scheduled execution via Prefect.
  *
  * Sends a cancellation request to Prefect for the specified flow run.
@@ -1130,159 +1227,6 @@ const cancelExecution = (
  options?: SecondParameter<typeof qdashRequest<CancelExecutionResponse>>,) => {
       return qdashRequest<CancelExecutionResponse>(
       {url: `/executions/${flowRunId}/cancel`, method: 'POST'
-    },
-      options);
-    }
-
-/**
- * Download a raw data file from the server.
- *
- * Parameters
- * ----------
- * path : str
- *     Absolute file path to the file to download
- *
- * Returns
- * -------
- * FileResponse
- *     The file as a downloadable response
- * @summary Download file
- */
-const downloadFile = (
-    params: DownloadFileParams,
- options?: SecondParameter<typeof qdashRequest<void>>,) => {
-      return qdashRequest<void>(
-      {url: `/files/raw-data`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * Download a file or directory as a ZIP archive.
- *
- * Parameters
- * ----------
- * path : str
- *     Absolute path to the file or directory to archive
- *
- * Returns
- * -------
- * FileResponse
- *     ZIP archive as a downloadable response
- * @summary Download file or directory as zip
- */
-const downloadZipFile = (
-    params: DownloadZipFileParams,
- options?: SecondParameter<typeof qdashRequest<void>>,) => {
-      return qdashRequest<void>(
-      {url: `/files/zip`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Get file tree of the config directory
- */
-const getFileTree = (
-
- options?: SecondParameter<typeof qdashRequest<FileTreeNode[]>>,) => {
-      return qdashRequest<FileTreeNode[]>(
-      {url: `/config/files/tree`, method: 'GET'
-    },
-      options);
-    }
-
-/**
- * @summary Get config file content for editing
- */
-const getFileContent = (
-    params: GetFileContentParams,
- options?: SecondParameter<typeof qdashRequest<GetFileContent200>>,) => {
-      return qdashRequest<GetFileContent200>(
-      {url: `/config/files/content`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Save config file content
- */
-const saveFileContent = (
-    saveFileRequest: SaveFileRequest,
- options?: SecondParameter<typeof qdashRequest<SaveFileContent200>>,) => {
-      return qdashRequest<SaveFileContent200>(
-      {url: `/config/files/content`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: saveFileRequest
-    },
-      options);
-    }
-
-/**
- * @summary Get an image from the config directory
- */
-const getFileImage = (
-    params: GetFileImageParams,
- options?: SecondParameter<typeof qdashRequest<Blob>>,) => {
-      return qdashRequest<Blob>(
-      {url: `/config/files/image`, method: 'GET',
-        params,
-        responseType: 'blob'
-    },
-      options);
-    }
-
-/**
- * @summary Validate file content (YAML/JSON)
- */
-const validateFileContent = (
-    validateFileRequest: ValidateFileRequest,
- options?: SecondParameter<typeof qdashRequest<ValidateFileContent200>>,) => {
-      return qdashRequest<ValidateFileContent200>(
-      {url: `/config/files/validate`, method: 'POST',
-      headers: {'Content-Type': 'application/json', },
-      data: validateFileRequest
-    },
-      options);
-    }
-
-/**
- * @summary Get Git status of the config directory
- */
-const getGitStatus = (
-
- options?: SecondParameter<typeof qdashRequest<GetGitStatus200>>,) => {
-      return qdashRequest<GetGitStatus200>(
-      {url: `/config/files/git/status`, method: 'GET'
-    },
-      options);
-    }
-
-/**
- * @summary Pull the latest config from its Git repository
- */
-const gitPullConfig = (
-
- options?: SecondParameter<typeof qdashRequest<GitPullConfig200>>,) => {
-      return qdashRequest<GitPullConfig200>(
-      {url: `/config/files/git/pull`, method: 'POST'
-    },
-      options);
-    }
-
-/**
- * @summary Open a pull request with the config changes
- */
-const gitPushConfig = (
-    gitPushRequest: GitPushRequest,
- options?: SecondParameter<typeof qdashRequest<GitPushConfig200>>,) => {
-      return qdashRequest<GitPushConfig200>(
-      {url: `/config/files/git/push`, method: 'POST',
-      headers: {'Content-Type': 'application/json', },
-      data: gitPushRequest
     },
       options);
     }
@@ -1870,8 +1814,8 @@ const getAvailableSeedParameters = (
 const compareSeedValues = (
     chipId: string,
     params?: CompareSeedValuesParams,
- options?: SecondParameter<typeof qdashRequest<CompareSeedValues200>>,) => {
-      return qdashRequest<CompareSeedValues200>(
+ options?: SecondParameter<typeof qdashRequest<SeedCompareResponse>>,) => {
+      return qdashRequest<SeedCompareResponse>(
       {url: `/calibrations/seed-compare/${chipId}`, method: 'GET',
         params
     },
@@ -2112,6 +2056,28 @@ const getCalibrationSessionRun = (
     }
 
 /**
+ * Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
+ *
+ * The run's flow run must have ended (read from Prefect now). The deterministic gate runs
+ * first, and the Agent chat only for flagged tasks; both run in the background, so the
+ * response is the triage as started (``evaluating_gate``). Without a body the triage is
+ * ``triage_only``. A run triaged before is triaged again.
+ * @summary Start a post-run Agent triage of an ended run
+ */
+const triageCalibrationSessionRun = (
+    calibrationSessionId: string,
+    runId: string,
+    triageCalibrationSessionRunBody?: TriageCalibrationSessionRunBody,
+ options?: SecondParameter<typeof qdashRequest<RunTriageState>>,) => {
+      return qdashRequest<RunTriageState>(
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}/triage`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: triageCalibrationSessionRunBody
+    },
+      options);
+    }
+
+/**
  * End work on the objective; no new run can start in it.
  *
  * Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
@@ -2201,18 +2167,18 @@ const exportCalibrationSessionAudit = (
  * Retrieves the Agent configuration from YAML, including:
  * - enabled: Whether Agent is enabled
  * - chat_models: The planner models the UI offers
- * - evaluation_models: The calibration evaluation model
+ * - evaluation_models: The calibration evaluation models the UI offers
  *
  * Returns
  * -------
- * dict[str, Any]
- *     Agent configuration dictionary
+ * AgentConfigResponse
+ *     Agent configuration
  * @summary Get Agent configuration
  */
 const getAgentConfig = (
 
- options?: SecondParameter<typeof qdashRequest<GetAgentConfig200>>,) => {
-      return qdashRequest<GetAgentConfig200>(
+ options?: SecondParameter<typeof qdashRequest<AgentConfigResponse>>,) => {
+      return qdashRequest<AgentConfigResponse>(
       {url: `/agent/config`, method: 'GET'
     },
       options);
@@ -2298,8 +2264,8 @@ const updateAgentChatSession = (
  */
 const deleteAgentChatSession = (
     sessionId: string,
- options?: SecondParameter<typeof qdashRequest<DeleteAgentChatSession200>>,) => {
-      return qdashRequest<DeleteAgentChatSession200>(
+ options?: SecondParameter<typeof qdashRequest<DeleteAgentChatSessionResponse>>,) => {
+      return qdashRequest<DeleteAgentChatSessionResponse>(
       {url: `/agent/chat/sessions/${sessionId}`, method: 'DELETE'
     },
       options);
@@ -2540,6 +2506,8 @@ const listChips = (
  * HTTPException
  *     If chip_id already exists, size is invalid, or the configuration
  *     source cannot be used
+ * HTTP 500 with code ``chip_create_failed``
+ *     If the chip cannot be created for an unexpected reason
  * @summary Create a new chip
  */
 const createChip = (
@@ -3674,6 +3642,9 @@ const downloadFiguresAsZip = (
  * for progress. Entities without an evaluable result are reported as skipped.
  * With `knowledge_draft_id` the run reads that uploaded draft instead of the
  * task's shared knowledge.
+ *
+ * The handler stays async because ``launch`` schedules the run on the event loop;
+ * the database and draft reads before it run in a worker thread.
  * @summary Start a bulk calibration evaluation run
  */
 const createEvaluationRun = (
@@ -3741,6 +3712,54 @@ const cancelEvaluationRun = (
  options?: SecondParameter<typeof qdashRequest<EvaluationRunSummary>>,) => {
       return qdashRequest<EvaluationRunSummary>(
       {url: `/evaluations/runs/${runId}/cancel`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * List the project's read-only AI diagnoses of executions, newest first.
+ *
+ * Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+ * `limit` neither repeats nor drops one.
+ * @summary List AI diagnoses of executions
+ */
+const listExecutionTriages = (
+    params?: ListExecutionTriagesParams,
+ options?: SecondParameter<typeof qdashRequest<ListExecutionTriagesResponse>>,) => {
+      return qdashRequest<ListExecutionTriagesResponse>(
+      {url: `/evaluations/executions`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+ *
+ * A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+ * @summary Get one AI diagnosis of an execution
+ */
+const getExecutionDiagnosis = (
+    evaluationId: string,
+ options?: SecondParameter<typeof qdashRequest<ExecutionTriageResponse>>,) => {
+      return qdashRequest<ExecutionTriageResponse>(
+      {url: `/evaluations/executions/${evaluationId}`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+ *
+ * Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+ * the Agent was given and the ordered trace of its tool calls, for post-analysis.
+ * @summary Get the evidence bundle of one AI diagnosis of an execution
+ */
+const getExecutionDiagnosisBundle = (
+    evaluationId: string,
+ options?: SecondParameter<typeof qdashRequest<ExecutionDiagnosisBundleResponse>>,) => {
+      return qdashRequest<ExecutionDiagnosisBundleResponse>(
+      {url: `/evaluations/executions/${evaluationId}/bundle`, method: 'GET'
     },
       options);
     }
@@ -4186,14 +4205,15 @@ const saveFlow = (
     }
 
 /**
- * List all Flows for the current project.
+ * List the Flows of the current project; archived Flows only with ``include_archived``.
  * @summary List all flows
  */
 const listFlows = (
-
+    params?: ListFlowsParams,
  options?: SecondParameter<typeof qdashRequest<ListFlowsResponse>>,) => {
       return qdashRequest<ListFlowsResponse>(
-      {url: `/flows`, method: 'GET'
+      {url: `/flows`, method: 'GET',
+        params
     },
       options);
     }
@@ -4331,8 +4351,8 @@ const getFlow = (
  */
 const deleteFlow = (
     name: string,
- options?: SecondParameter<typeof qdashRequest<DeleteFlow200>>,) => {
-      return qdashRequest<DeleteFlow200>(
+ options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
+      return qdashRequest<SuccessResponse>(
       {url: `/flows/${name}`, method: 'DELETE'
     },
       options);
@@ -4364,7 +4384,8 @@ const getFlowExecutionPlan = (
  * (refused before launch if that session cannot take it); otherwise an automatic session
  * created for it. Every step execution of the run
  * carries the run ID, and the session ID when it has one. ``idempotency_key`` makes a retry
- * return the recorded run instead of starting another.
+ * return the recorded run instead of starting another. ``triage`` opts the run into a
+ * post-run Agent triage of its failed and borderline tasks.
  * @summary Execute a flow
  */
 const executeFlow = (
@@ -4391,6 +4412,30 @@ const moveFlow = (
       {url: `/flows/${name}/folder`, method: 'PATCH',
       headers: {'Content-Type': 'application/json', },
       data: moveFlowRequest
+    },
+      options);
+    }
+
+/**
+ * Archive or restore a Flow.
+ *
+ * An archived Flow is hidden from the default list and is read-only: it cannot be saved,
+ * moved, executed or scheduled until it is restored. Archiving records the archive, then
+ * pauses the active cron schedules of its deployment and cancels its scheduled one-time runs;
+ * if Prefect fails while stopping them, the request fails with 503 and the Flow's existing
+ * archive state is preserved. Archiving an archived Flow stops its schedules again
+ * and keeps its ``archived_at``, so a retry converges. Restoring does not resume paused
+ * schedules or recreate cancelled runs, and restoring an active Flow changes nothing.
+ * @summary Archive or restore a flow
+ */
+const archiveFlow = (
+    name: string,
+    archiveFlowRequest: ArchiveFlowRequest,
+ options?: SecondParameter<typeof qdashRequest<ArchiveFlowResponse>>,) => {
+      return qdashRequest<ArchiveFlowResponse>(
+      {url: `/flows/${name}/archive`, method: 'PATCH',
+      headers: {'Content-Type': 'application/json', },
+      data: archiveFlowRequest
     },
       options);
     }
@@ -4434,8 +4479,8 @@ const listFlowSchedules = (
  *
  * Returns
  * -------
- * dict[str, Any]
- *     Dictionary with metrics configuration including:
+ * MetricsConfig
+ *     Metrics configuration including:
  *     - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
  *     - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
  *     - color_scale: Color scale configuration for heatmap visualization
@@ -4443,8 +4488,8 @@ const listFlowSchedules = (
  */
 const getMetricsConfig = (
 
- options?: SecondParameter<typeof qdashRequest<GetMetricsConfig200>>,) => {
-      return qdashRequest<GetMetricsConfig200>(
+ options?: SecondParameter<typeof qdashRequest<MetricsConfig>>,) => {
+      return qdashRequest<MetricsConfig>(
       {url: `/metrics/config`, method: 'GET'
     },
       options);
@@ -4965,8 +5010,8 @@ const markNotificationRead = (
  */
 const markAllNotificationsRead = (
 
- options?: SecondParameter<typeof qdashRequest<MarkAllNotificationsRead200>>,) => {
-      return qdashRequest<MarkAllNotificationsRead200>(
+ options?: SecondParameter<typeof qdashRequest<MarkNotificationsReadResponse>>,) => {
+      return qdashRequest<MarkNotificationsReadResponse>(
       {url: `/notifications/read-all`, method: 'PATCH'
     },
       options);
@@ -5449,13 +5494,13 @@ const evaluateMetricScript = (
  *
  * Returns:
  * -------
- *     dict: List of topology summaries with id, name, and num_qubits
+ *     TopologyListResponse: Topology summaries with id, name, and num_qubits
  * @summary List available topologies
  */
 const listTopologies = (
     params?: ListTopologiesParams,
- options?: SecondParameter<typeof qdashRequest<ListTopologies200>>,) => {
-      return qdashRequest<ListTopologies200>(
+ options?: SecondParameter<typeof qdashRequest<TopologyListResponse>>,) => {
+      return qdashRequest<TopologyListResponse>(
       {url: `/topology/list`, method: 'GET',
         params
     },
@@ -5471,7 +5516,7 @@ const listTopologies = (
  *
  * Returns:
  * -------
- *     dict: Complete topology definition with qubits, couplings and the
+ *     TopologyResponse: Complete topology definition with qubits, couplings and the
  *     normalized ``muxes`` (MUX ID to member qubits in local slot order).
  *     Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
  *     normalized too, and ``muxes_source`` says which format the template
@@ -5482,8 +5527,8 @@ const listTopologies = (
  */
 const getTopologyById = (
     topologyId: string,
- options?: SecondParameter<typeof qdashRequest<GetTopologyById200>>,) => {
-      return qdashRequest<GetTopologyById200>(
+ options?: SecondParameter<typeof qdashRequest<TopologyResponse>>,) => {
+      return qdashRequest<TopologyResponse>(
       {url: `/topology/${topologyId}`, method: 'GET'
     },
       options);
@@ -5563,6 +5608,49 @@ const getProvenanceLineage = (
  options?: SecondParameter<typeof qdashRequest<LineageResponse>>,) => {
       return qdashRequest<LineageResponse>(
       {url: `/provenance/lineage/${entityId}`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * Get the lineage of a task run, starting from its activity.
+ *
+ * Follows the ``used`` relations of the task to the parameter versions it consumed, then
+ * ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+ * of earlier executions. A failed task that produced no parameter still has this lineage.
+ *
+ * Parameters
+ * ----------
+ * ctx : ProjectContext
+ *     Project context with user and project information
+ * service : ProvenanceService
+ *     Provenance service instance
+ * execution_id : str
+ *     Execution that ran the task
+ * task_id : str
+ *     Task identifier
+ * max_depth : int
+ *     Maximum traversal depth (1-20)
+ *
+ * Returns
+ * -------
+ * LineageResponse
+ *     Lineage graph whose origin is the task's activity node
+ *
+ * Raises
+ * ------
+ * HTTPException
+ *     404 if the project has no provenance activity for the task
+ * @summary Get the input lineage of a task run
+ */
+const getProvenanceActivityLineage = (
+    executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams,
+ options?: SecondParameter<typeof qdashRequest<LineageResponse>>,) => {
+      return qdashRequest<LineageResponse>(
+      {url: `/provenance/activities/${executionId}/${taskId}/lineage`, method: 'GET',
         params
     },
       options);
@@ -5653,6 +5741,8 @@ const compareExecutions = (
  *     Qubit or coupling identifier (e.g., "Q0", "Q0-Q1")
  * limit : int
  *     Maximum number of versions to return
+ * chip_id : str | None
+ *     Chip to scope the history to, or None for every chip
  *
  * Returns
  * -------
@@ -5891,7 +5981,160 @@ const listUserAvatars = (
       options);
     }
 
-return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,cancelExecution,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars}};
+/**
+ * Download a raw data file from the server.
+ *
+ * Parameters
+ * ----------
+ * path : str
+ *     Absolute file path to the file to download
+ *
+ * Returns
+ * -------
+ * FileResponse
+ *     The file as a downloadable response
+ * @summary Download file
+ */
+const downloadFile = (
+    params: DownloadFileParams,
+ options?: SecondParameter<typeof qdashRequest<void>>,) => {
+      return qdashRequest<void>(
+      {url: `/files/raw-data`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * Download a file or directory as a ZIP archive.
+ *
+ * Parameters
+ * ----------
+ * path : str
+ *     Absolute path to the file or directory to archive
+ *
+ * Returns
+ * -------
+ * FileResponse
+ *     ZIP archive as a downloadable response
+ * @summary Download file or directory as zip
+ */
+const downloadZipFile = (
+    params: DownloadZipFileParams,
+ options?: SecondParameter<typeof qdashRequest<void>>,) => {
+      return qdashRequest<void>(
+      {url: `/files/zip`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * @summary Get file tree of the config directory
+ */
+const getFileTree = (
+
+ options?: SecondParameter<typeof qdashRequest<FileTreeNode[]>>,) => {
+      return qdashRequest<FileTreeNode[]>(
+      {url: `/config/files/tree`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * @summary Get config file content for editing
+ */
+const getFileContent = (
+    params: GetFileContentParams,
+ options?: SecondParameter<typeof qdashRequest<FileContentResponse>>,) => {
+      return qdashRequest<FileContentResponse>(
+      {url: `/config/files/content`, method: 'GET',
+        params
+    },
+      options);
+    }
+
+/**
+ * @summary Save config file content
+ */
+const saveFileContent = (
+    saveFileRequest: SaveFileRequest,
+ options?: SecondParameter<typeof qdashRequest<SaveFileResponse>>,) => {
+      return qdashRequest<SaveFileResponse>(
+      {url: `/config/files/content`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: saveFileRequest
+    },
+      options);
+    }
+
+/**
+ * @summary Get an image from the config directory
+ */
+const getFileImage = (
+    params: GetFileImageParams,
+ options?: SecondParameter<typeof qdashRequest<Blob>>,) => {
+      return qdashRequest<Blob>(
+      {url: `/config/files/image`, method: 'GET',
+        params,
+        responseType: 'blob'
+    },
+      options);
+    }
+
+/**
+ * @summary Validate file content (YAML/JSON)
+ */
+const validateFileContent = (
+    validateFileRequest: ValidateFileRequest,
+ options?: SecondParameter<typeof qdashRequest<ValidateFileResponse>>,) => {
+      return qdashRequest<ValidateFileResponse>(
+      {url: `/config/files/validate`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: validateFileRequest
+    },
+      options);
+    }
+
+/**
+ * @summary Get Git status of the config directory
+ */
+const getGitStatus = (
+
+ options?: SecondParameter<typeof qdashRequest<GitStatusResponse>>,) => {
+      return qdashRequest<GitStatusResponse>(
+      {url: `/config/files/git/status`, method: 'GET'
+    },
+      options);
+    }
+
+/**
+ * @summary Pull the latest config from its Git repository
+ */
+const gitPullConfig = (
+
+ options?: SecondParameter<typeof qdashRequest<GitPullResponse>>,) => {
+      return qdashRequest<GitPullResponse>(
+      {url: `/config/files/git/pull`, method: 'POST'
+    },
+      options);
+    }
+
+/**
+ * @summary Open a pull request with the config changes
+ */
+const gitPushConfig = (
+    gitPushRequest: GitPushRequest,
+ options?: SecondParameter<typeof qdashRequest<GitPushResponse>>,) => {
+      return qdashRequest<GitPushResponse>(
+      {url: `/config/files/git/push`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: gitPushRequest
+    },
+      options);
+    }
+
+return {login,registerUser,getCurrentUser,updateCurrentUserProfile,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listAdminExecutionLocks,reconcileAdminExecutionLock,forceReleaseAdminExecutionLock,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,retryAgentInterventionNotification,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationPipelineCatalog,validateCalibrationPipeline,executeCalibrationPipeline,createCalibrationPipelinePlan,getCalibrationPipelinePlan,executeCalibrationPipelinePlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,getExecutionDiagnosisBundle,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceActivityLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig}};
 export type LoginResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['login']>>>
 export type RegisterUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['registerUser']>>>
 export type GetCurrentUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUser']>>>
@@ -5911,6 +6154,9 @@ export type ListProjectMembersAdminResult = NonNullable<Awaited<ReturnType<Retur
 export type AddProjectMemberAdminResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['addProjectMemberAdmin']>>>
 export type RemoveProjectMemberAdminResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['removeProjectMemberAdmin']>>>
 export type CreateProjectForUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createProjectForUser']>>>
+export type ListAdminExecutionLocksResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listAdminExecutionLocks']>>>
+export type ReconcileAdminExecutionLockResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['reconcileAdminExecutionLock']>>>
+export type ForceReleaseAdminExecutionLockResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['forceReleaseAdminExecutionLock']>>>
 export type ListProjectsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listProjects']>>>
 export type CreateProjectResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createProject']>>>
 export type GetProjectResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProject']>>>
@@ -5932,17 +6178,9 @@ export type ListExecutionGroupsResult = NonNullable<Awaited<ReturnType<ReturnTyp
 export type GetAgentSessionGraphResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentSessionGraph']>>>
 export type GetExecutionActivityResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionActivity']>>>
 export type GetExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecution']>>>
+export type TriageExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['triageExecution']>>>
+export type GetExecutionTriageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionTriage']>>>
 export type CancelExecutionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['cancelExecution']>>>
-export type DownloadFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadFile']>>>
-export type DownloadZipFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadZipFile']>>>
-export type GetFileTreeResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileTree']>>>
-export type GetFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileContent']>>>
-export type SaveFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['saveFileContent']>>>
-export type GetFileImageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileImage']>>>
-export type ValidateFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['validateFileContent']>>>
-export type GetGitStatusResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getGitStatus']>>>
-export type GitPullConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['gitPullConfig']>>>
-export type GitPushConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['gitPushConfig']>>>
 export type CreateAgentSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createAgentSession']>>>
 export type ListAgentSessionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listAgentSessions']>>>
 export type GetAgentSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getAgentSession']>>>
@@ -5987,6 +6225,7 @@ export type CreateCalibrationSessionResult = NonNullable<Awaited<ReturnType<Retu
 export type ListCalibrationSessionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listCalibrationSessions']>>>
 export type GetCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationSession']>>>
 export type GetCalibrationSessionRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCalibrationSessionRun']>>>
+export type TriageCalibrationSessionRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['triageCalibrationSessionRun']>>>
 export type CloseCalibrationSessionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['closeCalibrationSession']>>>
 export type RecordCalibrationDecisionResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['recordCalibrationDecision']>>>
 export type ListCalibrationDecisionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listCalibrationDecisions']>>>
@@ -6060,6 +6299,9 @@ export type ListEvaluationRunsResult = NonNullable<Awaited<ReturnType<ReturnType
 export type GetEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getEvaluationRun']>>>
 export type RetryEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['retryEvaluationRun']>>>
 export type CancelEvaluationRunResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['cancelEvaluationRun']>>>
+export type ListExecutionTriagesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listExecutionTriages']>>>
+export type GetExecutionDiagnosisResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionDiagnosis']>>>
+export type GetExecutionDiagnosisBundleResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getExecutionDiagnosisBundle']>>>
 export type ListEvaluationsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listEvaluations']>>>
 export type SetEvaluationVerdictResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['setEvaluationVerdict']>>>
 export type GetEvaluationFigureResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getEvaluationFigure']>>>
@@ -6103,6 +6345,7 @@ export type DeleteFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof 
 export type GetFlowExecutionPlanResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFlowExecutionPlan']>>>
 export type ExecuteFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['executeFlow']>>>
 export type MoveFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['moveFlow']>>>
+export type ArchiveFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['archiveFlow']>>>
 export type ScheduleFlowResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['scheduleFlow']>>>
 export type ListFlowSchedulesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listFlowSchedules']>>>
 export type GetMetricsConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getMetricsConfig']>>>
@@ -6174,6 +6417,7 @@ export type GetTopologyByIdResult = NonNullable<Awaited<ReturnType<ReturnType<ty
 export type GetConfigAllResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getConfigAll']>>>
 export type GetProvenanceEntityResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProvenanceEntity']>>>
 export type GetProvenanceLineageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProvenanceLineage']>>>
+export type GetProvenanceActivityLineageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProvenanceActivityLineage']>>>
 export type GetProvenanceImpactResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getProvenanceImpact']>>>
 export type CompareExecutionsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['compareExecutions']>>>
 export type GetParameterHistoryResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getParameterHistory']>>>
@@ -6185,3 +6429,13 @@ export type GetRecalibrationRecommendationsResult = NonNullable<Awaited<ReturnTy
 export type GetCurrentUserAvatarResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUserAvatar']>>>
 export type UpdateCurrentUserAvatarResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['updateCurrentUserAvatar']>>>
 export type ListUserAvatarsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listUserAvatars']>>>
+export type DownloadFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadFile']>>>
+export type DownloadZipFileResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadZipFile']>>>
+export type GetFileTreeResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileTree']>>>
+export type GetFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileContent']>>>
+export type SaveFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['saveFileContent']>>>
+export type GetFileImageResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getFileImage']>>>
+export type ValidateFileContentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['validateFileContent']>>>
+export type GetGitStatusResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getGitStatus']>>>
+export type GitPullConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['gitPullConfig']>>>
+export type GitPushConfigResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['gitPushConfig']>>>

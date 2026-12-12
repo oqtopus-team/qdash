@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 from git import Repo
@@ -24,12 +24,16 @@ class TestSyncLocalRepo:
         _sync_local_repo = self._import_sync()
         logger = MagicMock(spec=logging.Logger)
 
-        with patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path):
+        with patch(
+            "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+            return_value=tmp_path,
+        ):
             _sync_local_repo("main", logger)
 
         logger.info.assert_not_called()
         logger.warning.assert_not_called()
         logger.error.assert_not_called()
+        logger.exception.assert_not_called()
 
     def test_calls_fetch_and_reset(self, tmp_path: Path):
         """Should fetch and reset --hard when .git exists."""
@@ -41,7 +45,10 @@ class TestSyncLocalRepo:
 
         mock_repo = MagicMock(spec=Repo)
         with (
-            patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path),
+            patch(
+                "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+                return_value=tmp_path,
+            ),
             patch("qdash.workflow.worker.tasks.push_github.Repo", return_value=mock_repo),
         ):
             _sync_local_repo("main", logger)
@@ -58,7 +65,10 @@ class TestSyncLocalRepo:
 
         mock_repo = MagicMock(spec=Repo)
         with (
-            patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path),
+            patch(
+                "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+                return_value=tmp_path,
+            ),
             patch("qdash.workflow.worker.tasks.push_github.Repo", return_value=mock_repo),
         ):
             _sync_local_repo("develop", logger)
@@ -75,7 +85,10 @@ class TestSyncLocalRepo:
         mock_repo.remotes.origin.fetch.side_effect = GitCommandError("fetch", "network error")
 
         with (
-            patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path),
+            patch(
+                "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+                return_value=tmp_path,
+            ),
             patch("qdash.workflow.worker.tasks.push_github.Repo", return_value=mock_repo),
         ):
             _sync_local_repo("main", logger)
@@ -90,7 +103,10 @@ class TestSyncLocalRepo:
         (tmp_path / ".git").mkdir()
 
         with (
-            patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path),
+            patch(
+                "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+                return_value=tmp_path,
+            ),
             patch(
                 "qdash.workflow.worker.tasks.push_github.Repo",
                 side_effect=InvalidGitRepositoryError("bad repo"),
@@ -107,7 +123,10 @@ class TestSyncLocalRepo:
         (tmp_path / ".git").mkdir()
 
         with (
-            patch("qdash.workflow.worker.tasks.push_github.QUBEX_CONFIG_BASE", tmp_path),
+            patch(
+                "qdash.workflow.worker.tasks.push_github._default_local_repo_path",
+                return_value=tmp_path,
+            ),
             patch(
                 "qdash.workflow.worker.tasks.push_github.Repo",
                 side_effect=OSError("disk error"),
@@ -115,8 +134,8 @@ class TestSyncLocalRepo:
         ):
             _sync_local_repo("main", logger)
 
-        logger.error.assert_called_once()
-        assert "Unexpected error" in logger.error.call_args[0][0]
+        logger.exception.assert_called_once()
+        assert "Unexpected error" in logger.exception.call_args[0][0]
 
 
 class TestGitHubPushConfigDefaults:
@@ -190,6 +209,7 @@ class TestGitHubIntegrationPushFilesSync:
         from qdash.workflow.service.github import GitHubIntegration
 
         integration = GitHubIntegration.__new__(GitHubIntegration)
+        integration.backend_name = "qubex"
         integration.logger = MagicMock()
         return integration
 
@@ -226,7 +246,9 @@ class TestGitHubIntegrationPushFilesSync:
             "calib_note": "abc12345",
             "all_params": {"commit": "def67890", "files": ["params.yaml"]},
         }
-        sync_local.assert_called_once_with("develop", integration.logger)
+        sync_local.assert_called_once_with(
+            "develop", integration.logger, integration.layout.config_base
+        )
 
     def test_does_not_sync_local_repo_when_later_push_fails(self):
         """Do not discard local params changes when a grouped push reports an error."""
@@ -261,6 +283,7 @@ class TestGitHubIntegrationPushFilesSync:
         integration.chip_id = "chip-1"
         integration.execution_id = "20260819-001"
         integration.project_id = "proj-1"
+        integration.backend_name = "qubex"
         integration.logger = MagicMock()
         note_repo = MagicMock()
         note_repo.find_latest_master.return_value = SimpleNamespace(note={"actor": "alice"})
@@ -271,7 +294,9 @@ class TestGitHubIntegrationPushFilesSync:
                 "qdash.repository.MongoCalibrationNoteRepository",
                 return_value=note_repo,
             ),
-            patch("qdash.workflow.service.github.get_qubex_paths", return_value=paths),
+            patch.object(
+                GitHubIntegration, "layout", new_callable=PropertyMock, return_value=paths
+            ),
             patch(
                 "qdash.workflow.worker.tasks.push_github.push_github",
                 return_value="abc123",
@@ -298,11 +323,14 @@ class TestGitHubIntegrationPushFilesSync:
         integration.chip_id = "chip-1"
         integration.execution_id = "20260819-001"
         integration.project_id = "shared-project"
+        integration.backend_name = "qubex"
         integration.logger = MagicMock()
         paths = SimpleNamespace(props_yaml=lambda _chip_id: tmp_path / "props.yaml")
 
         with (
-            patch("qdash.workflow.service.github.get_qubex_paths", return_value=paths),
+            patch.object(
+                GitHubIntegration, "layout", new_callable=PropertyMock, return_value=paths
+            ),
             patch(
                 "qdash.workflow.worker.flows.push_props.create_props.create_chip_properties"
             ) as create_properties,
@@ -324,6 +352,7 @@ class TestGitHubIntegrationPushFilesSync:
             target_path=str(tmp_path / "props.yaml"),
             chip_id="chip-1",
             project_id="shared-project",
+            backend_name="qubex",
         )
 
     def test_does_not_sync_local_repo_when_nothing_changed(self):
@@ -363,6 +392,7 @@ class TestSelectParamYamlFiles:
         from qdash.workflow.service.github import GitHubIntegration
 
         integration = GitHubIntegration.__new__(GitHubIntegration)
+        integration.backend_name = "qubex"
         integration.logger = MagicMock()
         return integration
 

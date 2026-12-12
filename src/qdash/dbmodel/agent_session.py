@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
+from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -31,6 +30,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionStopRecord,
 )
 from qdash.datamodel.calibration_session import CalibrationAdmission  # noqa: TC001
+from qdash.dbmodel.odm import Document
 
 
 class AgentSessionDocument(Document):
@@ -314,6 +314,17 @@ class AgentActionDocument(Document):
                     ("session_id", ASCENDING),
                     ("created_at", ASCENDING),
                 ]
+            ),
+            # Resolve the action that dispatched an operation or an execution.
+            # Partial, not sparse: a compound sparse index still holds every row with a
+            # project_id, and most actions never dispatch.
+            IndexModel(
+                [("project_id", ASCENDING), ("operation_id", ASCENDING)],
+                partialFilterExpression={"operation_id": {"$type": "string"}},
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("execution_id", ASCENDING)],
+                partialFilterExpression={"execution_id": {"$type": "string"}},
             ),
         ]
 

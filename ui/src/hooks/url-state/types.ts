@@ -7,6 +7,7 @@ export const URL_DEFAULTS = {
   SHOW_ERROR_RATE: false,
 } as const;
 
-export type TimeRange = "1d" | "7d" | "30d" | "custom";
-export type SelectionMode = "latest" | "best" | "average";
-export type MetricType = "qubit" | "coupling";
+export const SELECTION_MODES = ["latest", "best", "average"] as const;
+export type SelectionMode = (typeof SELECTION_MODES)[number];
+export const METRIC_TYPES = ["qubit", "coupling"] as const;
+export type MetricType = (typeof METRIC_TYPES)[number];

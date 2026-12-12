@@ -102,17 +102,18 @@ def _run_terminal_hook(
         project_id = params.get("project_id")
         flow_run_id = str(flow_run.id)
 
-        from qdash.dbmodel.initialize import initialize
+        from qdash.repository.initialize import initialize_repository
 
-        initialize()
+        initialize_repository()
 
         if not project_id:
             # Direct callers may let CalibService resolve the project. Use the
             # recorded execution, not a user's default that may have changed.
-            from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+            from qdash.repository.execution_history import MongoExecutionHistoryRepository
 
-            executions = ExecutionHistoryDocument.find({"note.flow_run_id": flow_run_id}).run()
-            projects = {execution.project_id for execution in executions if execution.project_id}
+            projects = MongoExecutionHistoryRepository().list_project_ids_by_flow_run_id(
+                flow_run_id
+            )
             if len(projects) != 1:
                 _logger.warning(
                     "%s: cannot identify one project for flow run %s", hook_name, flow_run_id
@@ -132,7 +133,7 @@ def _run_terminal_hook(
             release_lock=release_lock,
         )
     except Exception:
-        _logger.error("%s failed", hook_name, exc_info=True)
+        _logger.exception("%s failed", hook_name)
 
 
 def on_flow_cancellation(flow: Any, flow_run: Any, state: Any) -> None:

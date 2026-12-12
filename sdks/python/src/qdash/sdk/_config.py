@@ -18,11 +18,11 @@ from __future__ import annotations
 
 import configparser
 import os
+import tomllib
 import warnings
 from pathlib import Path
 from typing import Any
 
-import tomllib
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from qdash.sdk.errors import QDashConfigDeprecationWarning, QDashConfigError

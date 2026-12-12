@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 import pytest
 
-from qdash.api.services.flow_service.execution import EXECUTION_IN_PROGRESS_DETAIL
-from qdash.api.services.flow_service.prefect_gateway import SystemDeployment
+from qdash.api.services.flow.execution import EXECUTION_IN_PROGRESS_DETAIL
+from qdash.api.services.orchestration import SystemDeployment
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT, APPROVED_PLAN_CONTRACT_KEY
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 CHIP = "64Qv3"
 OTHER_CHIP = "16Qv1"
-GATEWAY = "qdash.api.services.flow_service.prefect_gateway.PrefectGateway"
+GATEWAY = "qdash.api.adapters.prefect.gateway.PrefectGateway"
 
 
 def _user(username: str, token: str) -> UserDocument:
@@ -194,7 +194,7 @@ def _run(
 
 
 def _release_locks() -> None:
-    ExecutionLockDocument.get_motor_collection().delete_many({})
+    ExecutionLockDocument.get_collection().delete_many({})
 
 
 def _step_execution(
@@ -208,7 +208,7 @@ def _step_execution(
 ) -> None:
     """An execution the pipeline flow records for one calibration step (replacing the row
     QDash pre-created for it, as the flow's adoption does)."""
-    ExecutionHistoryDocument.get_motor_collection().delete_many(
+    ExecutionHistoryDocument.get_collection().delete_many(
         {"project_id": project_id, "execution_id": execution_id}
     )
     ExecutionHistoryDocument(
@@ -223,9 +223,9 @@ def _step_execution(
             "pipeline": {
                 "name": "coarse-then-coherence",
                 "steps": [
-                    {"index": 1, "name": "OneQubitCheck", "type": "OneQubitCheck"},
+                    {"index": 1, "name": "one_qubit_check", "type": "OneQubit"},
                     {"index": 2, "name": "FilterByStatus", "kind": "transform"},
-                    {"index": 3, "name": "coherence", "type": "CustomOneQubit"},
+                    {"index": 3, "name": "coherence", "type": "OneQubit"},
                 ],
             },
         },
@@ -491,7 +491,7 @@ class TestPipelineRuns:
         assert create.await_count == 1
 
     def test_a_claim_taken_after_the_preflight_still_refuses_the_launch(self, test_client, lab):
-        from qdash.api.services.flow_service.execution import ExecutionCoordinator
+        from qdash.api.services.flow.execution import ExecutionCoordinator
 
         with prefect(["flow-run-busy", "flow-run-a"]) as create:
             assert _run(test_client, None, key=None).status_code == 202
@@ -518,7 +518,7 @@ class TestPipelineRuns:
         assert create.await_count == 2
 
     def test_missing_deployment_is_a_refusal(self, test_client, lab):
-        from qdash.api.services.flow_service.prefect_gateway import SystemDeploymentUnavailable
+        from qdash.api.services.orchestration import SystemDeploymentUnavailable
 
         session_id = _create_session(test_client)
         with patch(
@@ -704,10 +704,7 @@ POLICY = {"qids": ["0"], "allowed_tasks": ["CheckRabi"]}
 
 
 def _session_doc(session_id: str) -> CalibrationSessionDocument:
-    doc = cast(
-        "CalibrationSessionDocument | None",
-        CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run(),
-    )
+    doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc
 
@@ -716,7 +713,7 @@ def _age_reservations(session_id: str, minutes: int = 10) -> None:
     """Make every pending reservation of the session older than a request takes."""
     doc = _session_doc(session_id)
     for index in range(len(doc.pending_children)):
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id},
             {"$set": {f"pending_children.{index}.reserved_at": now() - timedelta(minutes=minutes)}},
         )
@@ -737,7 +734,7 @@ def _close_directly(session_id: str, *, acknowledge: bool = False):
 
 def _create_agent_directly(session_id: str):
     from qdash.api.schemas.agent_session import CreateAgentSessionRequest
-    from qdash.api.services.agent_session_service import AgentSessionService
+    from qdash.api.services.agent_session import AgentSessionService
 
     return AgentSessionService().create_session(
         project_id="lab-a",
@@ -938,7 +935,7 @@ class TestPipelineStartReservation:
     def test_a_crashed_request_before_launch_is_recovered_as_not_started(self, test_client, lab):
         session_id = _create_session(test_client)
         old = now() - timedelta(minutes=30)
-        CalibrationSessionDocument.get_motor_collection().update_one(
+        CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id},
             {
                 "$inc": {"child_count": 1},
@@ -1074,7 +1071,7 @@ class TestEndedAgentInFlight:
     def test_an_ended_session_dispatching_a_measurement_blocks_the_close(self, test_client, lab):
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id}, {"$set": {"status": AgentSessionStatus.COMPLETED.value}}
         )
         # It passed the gate before the end and has no execution yet.
@@ -1100,7 +1097,7 @@ class TestEndedAgentInFlight:
 
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id}, {"$set": {"expires_at": now() - timedelta(minutes=1)}}
         )
         _agent_action(agent_id, "queued", operation_id="flow-run-q")
@@ -1111,7 +1108,7 @@ class TestEndedAgentInFlight:
         expired = AgentSessionDocument.find_one({"session_id": agent_id}).run()
         assert expired is not None and expired.status == AgentSessionStatus.EXPIRED
 
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": f"action-{agent_id}"}, {"$set": {"execution_status": "completed"}}
         )
         closed = test_client.post(close, headers=_headers(), json={})
@@ -1119,16 +1116,13 @@ class TestEndedAgentInFlight:
 
 
 def _agent_doc(session_id: str) -> AgentSessionDocument:
-    doc = cast(
-        "AgentSessionDocument | None",
-        AgentSessionDocument.find_one({"session_id": session_id}).run(),
-    )
+    doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
     assert doc is not None
     return doc
 
 
 def _only_agent() -> AgentSessionDocument:
-    [agent] = cast("list[AgentSessionDocument]", AgentSessionDocument.find_all().to_list())
+    [agent] = AgentSessionDocument.find_all().to_list()
     return agent
 
 
@@ -1243,7 +1237,7 @@ class TestAgentAdmission:
             expires_at=now() + timedelta(hours=1),
             calibration_session_id=session_id,
         ).insert()
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": "legacy"},
             {"$unset": {"calibration_admission": "", "calibration_reservation_id": ""}},
         )
@@ -1322,7 +1316,7 @@ class TestAgentAdmission:
         session_id = _create_session(test_client)
         with (
             patch(
-                "qdash.api.services.agent_session_service.admit_calibration_child",
+                "qdash.api.services.agent_session.lifecycle.admit_calibration_child",
                 side_effect=RuntimeError("crash after finalize"),
             ),
             pytest.raises(RuntimeError),
@@ -1427,3 +1421,133 @@ class TestAgentAdmission:
         )
         assert refused.status_code == 409
         assert "may still start after the close" in refused.json()["detail"]
+
+
+class TestRunTriageTrigger:
+    """``POST .../runs/{run_id}/triage`` starts a triage of an ended run in the background."""
+
+    AGENT = "qdash.api.services.run_triage_service.load_agent_config"
+    READER = "qdash.api.services.calibration_session_lifecycle.read_prefect_flow_states"
+    EXECUTE = "qdash.api.services.run_triage_service.RunTriageService.execute"
+
+    def _launched(self, test_client) -> tuple[str, str]:
+        session_id = _create_session(test_client)
+        with prefect(["fr-triage"]):
+            response = _run(test_client, session_id, "triage-run")
+        assert response.status_code == 202, response.text
+        _release_locks()
+        return session_id, str(response.json()["calibration_run_id"])
+
+    def _trigger(
+        self,
+        test_client,
+        session_id: str,
+        run_id: str,
+        *,
+        state: str | None = "COMPLETED",
+        agent_enabled: bool = True,
+        body: dict[str, Any] | None = None,
+        user: str = "owner",
+    ):
+        from qdash.agent.config import AgentConfig
+
+        states = {"fr-triage": state} if state is not None else {}
+        execute = AsyncMock(return_value=None)
+        with (
+            patch(self.AGENT, new=lambda: AgentConfig(enabled=agent_enabled)),
+            patch(self.READER, new=lambda ids: {i: states[i] for i in ids if i in states}),
+            patch(self.EXECUTE, new=execute),
+        ):
+            response = test_client.post(
+                f"/calibration-sessions/{session_id}/runs/{run_id}/triage",
+                headers=_headers(user),
+                **({"json": body} if body is not None else {}),
+            )
+        return response, execute
+
+    def test_an_ended_run_is_claimed_as_the_caller(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, user="colleague")
+
+        assert response.status_code == 202, response.text
+        body = response.json()
+        assert body["status"] == "evaluating_gate"
+        assert body["triggered_by"] == "colleague"
+        assert body["config"] == {
+            "enabled": True,
+            "mode": "triage_only",
+            "max_retries_per_qubit": 1,
+            "max_total_retries": 4,
+        }
+        execute.assert_awaited_once()
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
+        [run] = detail.json()["pipeline_runs"]
+        assert run["triage"]["status"] == "evaluating_gate"
+
+    def test_a_triage_already_running_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+        first, _ = self._trigger(test_client, session_id, run_id)
+
+        second, execute = self._trigger(test_client, session_id, run_id)
+
+        assert first.status_code == 202
+        assert second.status_code == 409
+        assert "already running" in second.json()["detail"]
+        execute.assert_not_awaited()
+
+    def test_a_run_still_running_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, state="RUNNING")
+
+        assert response.status_code == 409
+        assert "has not ended" in response.json()["detail"]
+        execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("state", ["CANCELLED", "CRASHED"])
+    def test_a_stopped_run_is_refused(self, test_client, lab, state):
+        session_id, run_id = self._launched(test_client)
+
+        response, execute = self._trigger(test_client, session_id, run_id, state=state)
+
+        assert response.status_code == 409
+        assert f"ended {state.lower()}" in response.json()["detail"]
+        execute.assert_not_awaited()
+        run = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
+        assert run is not None
+        assert run.triage is None
+
+    def test_a_launch_time_triage_still_pending_is_refused(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+        CalibrationPipelineRunDocument.get_collection().update_one(
+            {"run_id": run_id},
+            {"$set": {"triage": {"config": {"enabled": True}, "status": "pending"}}},
+        )
+
+        response, execute = self._trigger(test_client, session_id, run_id)
+
+        assert response.status_code == 409
+        assert "still pending" in response.json()["detail"]
+        execute.assert_not_awaited()
+
+    def test_every_conflict_is_documented(self, test_client):
+        operation = test_client.get("/openapi.json").json()["paths"][
+            "/calibration-sessions/{calibration_session_id}/runs/{run_id}/triage"
+        ]["post"]
+        described = operation["responses"]["409"]["description"]
+        for case in ("has not ended", "cancelled or crashed", "still pending", "already"):
+            assert case in described
+
+    def test_refusals_before_reading_the_run(self, test_client, lab):
+        session_id, run_id = self._launched(test_client)
+
+        disabled, _ = self._trigger(test_client, session_id, run_id, agent_enabled=False)
+        not_enabled, _ = self._trigger(test_client, session_id, run_id, body={"enabled": False})
+        missing, _ = self._trigger(test_client, session_id, "cpr-missing")
+        viewer, _ = self._trigger(test_client, session_id, run_id, user="viewer")
+
+        assert disabled.status_code == 400
+        assert not_enabled.status_code == 400
+        assert missing.status_code == 404
+        assert viewer.status_code == 403

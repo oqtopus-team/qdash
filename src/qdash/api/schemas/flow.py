@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.flow_targets import FlowTargetOverride, TargetMode
+from qdash.datamodel.run_triage import RunTriageConfig
 
 CALIBRATION_SESSION_FIELD = (
     "Add the run to this calibration session, which must exist, be open, be on the run's chip, "
@@ -102,6 +103,8 @@ class FlowSummary(BaseModel):
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
     file_exists: bool = Field(True, description="Whether the flow source file exists")
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
 
 
 class ListFlowsResponse(BaseModel):
@@ -142,6 +145,8 @@ class GetFlowResponse(BaseModel):
     folder: str = Field(
         "", description='Folder path inside the creator\'s space, e.g. "daily/t1" (empty = root)'
     )
+    is_archived: bool = Field(False, description="Whether the flow is archived (read-only)")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
 
 
 class ExecutionPlanIssue(BaseModel):
@@ -167,7 +172,7 @@ class ExecutionPlanStep(BaseModel):
     """One step of a CalibrationSession.run call, as the saved source states it."""
 
     index: int = Field(..., description="1-based position within its run")
-    type: str = Field(..., description="Step class, e.g. CustomOneQubit")
+    type: str = Field(..., description="Step class, e.g. OneQubit")
     name: str = Field(..., description="Step name and step_id")
     scope: Literal["qubit", "coupling", "none"] = Field(
         ..., description="What one target of the step is"
@@ -247,6 +252,28 @@ class MoveFlowResponse(BaseModel):
     message: str = Field(..., description="Success message")
 
 
+class ArchiveFlowRequest(BaseModel):
+    """Request to archive or restore a Flow."""
+
+    archived: bool = Field(..., description="True archives the flow; false restores it")
+
+
+class ArchiveFlowResponse(BaseModel):
+    """Response after archiving or restoring a flow."""
+
+    name: str = Field(..., description="Flow name")
+    is_archived: bool = Field(..., description="Whether the flow is now archived")
+    archived_at: datetime | None = Field(None, description="When the flow was archived")
+    paused_schedules: int = Field(
+        0,
+        description=(
+            "Number of schedules stopped by this archive: active cron schedules paused plus"
+            " scheduled one-time runs cancelled"
+        ),
+    )
+    message: str = Field(..., description="Success message")
+
+
 class ExecuteFlowRequest(BaseModel):
     """Request to execute a Flow."""
 
@@ -268,6 +295,14 @@ class ExecuteFlowRequest(BaseModel):
     )
     idempotency_key: str | None = Field(
         default=None, min_length=1, max_length=128, description=IDEMPOTENCY_KEY_FIELD
+    )
+    triage: RunTriageConfig | None = Field(
+        default=None,
+        description=(
+            "Opt-in post-run Agent triage. When enabled, QDash checks the run's task results "
+            "once its flow run ends and opens an Agent chat only for failed or borderline "
+            "tasks. Refused (400) when the Agent is disabled or the run names no chip."
+        ),
     )
 
     model_config = ConfigDict(

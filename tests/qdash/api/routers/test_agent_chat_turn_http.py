@@ -29,8 +29,9 @@ from qdash.api.dependencies import (
 from qdash.api.lib import auth
 from qdash.api.lib.sse import sse_event
 from qdash.api.routers import agent
+from qdash.api.routers.agent import chat as agent_chat_routes
 from qdash.api.schemas.auth import UserInDB
-from qdash.api.services import chat_turn_runs, pi_chat_service
+from qdash.api.services import chat_turn_runs, pi_chat
 from qdash.api.services.chat_transcript import transcript_digest
 from qdash.datamodel.project import ProjectRole
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
@@ -80,15 +81,15 @@ def runtime(monkeypatch: pytest.MonkeyPatch) -> Runtime:
         for name in ("alice", "bob")
     }
     monkeypatch.setattr(auth, "get_user_by_token", users.get)
-    monkeypatch.setattr(agent, "load_agent_config", lambda: AgentConfig(enabled=True))
+    monkeypatch.setattr(agent_chat_routes, "load_agent_config", lambda: AgentConfig(enabled=True))
     monkeypatch.setattr(chat_turn_runs, "PROGRESS_INTERVAL", 0.0)
     fake = Runtime()
-    monkeypatch.setattr(pi_chat_service, "stream", fake.stream)
+    monkeypatch.setattr(pi_chat, "stream", fake.stream)
 
     async def not_running(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         return {"running": False}
 
-    monkeypatch.setattr(pi_chat_service, "active_runtime_turn", not_running)
+    monkeypatch.setattr(pi_chat, "active_runtime_turn", not_running)
     return fake
 
 
@@ -343,7 +344,7 @@ async def test_only_an_explicit_stop_ends_a_disconnected_turn_as_stopped(
         runtime.end(kwargs["turn_request_id"])
         return "stopped"
 
-    monkeypatch.setattr(pi_chat_service, "abort_runtime_turn", abort)
+    monkeypatch.setattr(pi_chat, "abort_runtime_turn", abort)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
     async with client:
         await client.post(
@@ -471,7 +472,7 @@ async def test_a_turn_without_a_model_choice_and_no_model_with_a_key_is_refused(
     """The default model is the first one with a key; with none, the turn says so."""
     _projects()
     monkeypatch.setattr(
-        agent,
+        agent_chat_routes,
         "load_agent_config",
         lambda: AgentConfig(
             enabled=True, chat_models=[ModelConfig(provider="openai", name="gpt-6-sol")]
@@ -481,7 +482,7 @@ async def test_a_turn_without_a_model_choice_and_no_model_with_a_key_is_refused(
     async def none_available() -> set[tuple[str, str]]:
         return set()
 
-    monkeypatch.setattr(pi_chat_service, "available_chat_models", none_available)
+    monkeypatch.setattr(pi_chat, "available_chat_models", none_available)
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
     async with client:
         created = await client.post(

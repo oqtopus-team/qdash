@@ -20,7 +20,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_fine.create_drag_pi_pulse import 
 from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 RABI_INPUTS = {

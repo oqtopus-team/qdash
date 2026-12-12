@@ -1,0 +1,175 @@
+---
+title: "Operations"
+description: "Commands to start, stop, inspect, restart, and troubleshoot a Docker Compose deployment."
+---
+
+Run these commands from the repository root to operate a Docker Compose deployment.
+
+## Start QDash
+
+```bash
+docker compose up -d --build
+```
+
+`task deploy-local` also updates the configured knowledge repository. For host-side processes,
+use [developer setup](/developer-guide/setup/).
+
+## Check Service Health
+
+Run `docker compose ps`, then open QDash at [http://localhost:5714/login](http://localhost:5714/login), API docs at
+[http://localhost:5714/api/docs](http://localhost:5714/api/docs), or Prefect at [http://localhost:5714/prefect/dashboard](http://localhost:5714/prefect/dashboard).
+Use your configured host and port if different.
+
+## Inspect Logs
+
+```bash
+docker compose logs -f api
+```
+
+Replace `api` with `caddy`, `ui`, `user-flow-worker`, `prefect-server`, or
+`agent-runtime`. Ctrl+C stops following the log, not the service.
+
+## Restart a Service
+
+Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
+`docker compose up -d api`; after source or dependency changes, add `--build`.
+
+## Upgrade Calibration Session Support
+
+<Steps>
+
+1. Stop new requests, schedules, and external writers; let running work finish.
+2. Confirm API and workers use the same MongoDB host, port, and database.
+3. Replace all API instances, UI, runtime, and workers with the same release before reopening
+   access. Mixed versions can ignore session or retry fields and start unrecorded work.
+4. Check startup logs, existing executions, and **Execution → Calibration sessions**.
+5. Resume access and update independently installed clients.
+
+</Steps>
+
+Keep existing volumes, collections, and indexes. Older executions remain readable without being
+backfilled into sessions.
+
+Before rollback, stop new requests and agent conversations while the new API is available.
+Wait for measurements, commits, and pipeline runs to settle, then resolve pending admissions
+and unknown launch outcomes. Closing a session does not cancel admitted work. If an outcome
+cannot be established, keep the new API and investigate. Reopen access only after every service
+uses the selected release. See [deployment compatibility](/developer-guide/agent/calibration-sessions/#deployment-compatibility).
+
+## Open a Database Shell
+
+Databases expose no host port. Use their container credentials:
+
+```bash
+docker compose exec mongo sh -c 'mongosh --username "$MONGO_INITDB_ROOT_USERNAME" --password "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'
+docker compose exec postgres sh -c 'psql --username "$POSTGRES_USER" "$POSTGRES_DB"'
+```
+
+## Stop QDash
+
+```bash
+docker compose down
+```
+
+This preserves data.
+
+<Aside type="danger" title="--volumes deletes persistent state">
+Add `--volumes` only to delete persistent service state. Deleting `agent-runtime-state` loses
+conversations and unfinished AI work.
+</Aside>
+
+## Resolve Common Failures
+
+### Investigate an Error ID
+
+Some file and workflow errors display **Error ID** after the message.
+
+<Steps>
+
+1. Copy the message and ID, and record the operation and approximate time. If you do not operate
+   the deployment, send these details to its operator.
+2. As the operator, run `docker compose logs --since 30m api`, adjusting the time window as needed,
+   and locate the exact ID. The matching entry includes the underlying error and traceback.
+3. Resolve the cause, then check the file or workflow's saved state before retrying a write.
+
+</Steps>
+
+Not every error has an ID. For those errors, use the operation and time to locate the API logs.
+
+### Release a Stuck Execution Lock
+
+Use this when new executions stay blocked by a lock whose run is no longer active, for example
+after a worker crash. You need the system admin role.
+
+<Steps>
+
+1. Open **Admin**, select the **System** tab, and find the project under **Execution locks**.
+   Check its claims and open executions against the Prefect dashboard.
+2. Select **Reconcile**. It releases only the claims whose Prefect flow runs have ended; claims
+   of runs that are still active stay held.
+3. If the lock is still held and you have confirmed that its run is stuck, select **Release** on
+   one claim, or **Force release** to clear every claim on the project, and confirm.
+4. Read the result. QDash asks Prefect to cancel the active flow runs, marks the open executions
+   and their tasks `failed`, and clears the claims. A warning means Prefect could not be reached
+   or did not cancel a run.
+
+</Steps>
+
+<Aside type="caution" title="Check the hardware before restarting">
+Force release does not stop hardware control that is still running. Confirm that the
+measurement hardware is idle before starting a new execution; otherwise the two can overlap.
+</Aside>
+
+### Other Failures
+
+Open the symptom you see.
+
+<a id="a-page-shows-no-data"></a>
+
+<Collapsible title="A Page Shows No Data">
+
+Check the active project, chip, time range, and filters. If requests fail, inspect `caddy` and
+`api` logs.
+
+</Collapsible>
+
+<a id="a-workflow-run-reports-a-missing-work-pool"></a>
+
+<Collapsible title="A Workflow Run Reports a Missing Work Pool">
+
+```bash
+docker compose restart user-flow-worker
+```
+
+The worker creates the missing work pool at startup, and the API creates it on the next flow save.
+
+</Collapsible>
+
+<a id="task-figures-do-not-render"></a>
+
+<Collapsible title="Task Figures Do Not Render">
+
+Check `CALIB_DATA_PATH` in `.env`, then recreate with `docker compose up -d`. Existing figures
+remain in the old directory when the path changes.
+
+</Collapsible>
+
+<a id="configuration-pages-report-a-missing-path"></a>
+
+<Collapsible title="Configuration Pages Report a Missing Path">
+
+Check `CONFIG_PATH` against the [Qubex tree](/user-guide/setup/qubex-backend/#place-the-qubex-configuration),
+then recreate with `docker compose up -d`.
+
+</Collapsible>
+
+<a id="files-are-missing-from-a-configuration-zip"></a>
+
+<Collapsible title="Files Are Missing from a Configuration ZIP">
+
+**Download as ZIP** skips symbolic links to directories, files outside the configuration
+tree, and cyclic links. Links to regular files inside the tree are included. If a required file is missing,
+place a regular copy inside the configuration tree and download again. Check the API logs
+for skipped links.
+
+</Collapsible>

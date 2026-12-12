@@ -1,10 +1,14 @@
 """Project repository implementation."""
 
-from typing import Any, cast
+from typing import Any, TypeAlias
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project import ProjectDocument
+
+# The stored project this repository returns and accepts. Services name it through this alias
+# so they depend on the repository's contract, not on the persistence model.
+ProjectRecord: TypeAlias = ProjectDocument
 
 
 class MongoProjectRepository:
@@ -30,7 +34,7 @@ class MongoProjectRepository:
         Returns:
             ProjectDocument if found, None otherwise
         """
-        return cast("ProjectDocument | None", ProjectDocument.find_one(query).run())
+        return ProjectDocument.find_one(query).run()
 
     def find(self, query: dict[str, Any]) -> list[ProjectDocument]:
         """Find projects by query.
@@ -66,6 +70,14 @@ class MongoProjectRepository:
             project: Project document to delete
         """
         project.delete()
+
+    def count(self) -> int:
+        """Count every project."""
+        return ProjectDocument.find_all().count()
+
+    def list_page(self, *, skip: int, limit: int) -> list[ProjectDocument]:
+        """List projects in storage order, one page at a time."""
+        return list(ProjectDocument.find_all().skip(skip).limit(limit).run())
 
     def create_project(
         self,

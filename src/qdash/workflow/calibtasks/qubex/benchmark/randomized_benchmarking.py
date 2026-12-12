@@ -12,6 +12,7 @@ from qdash.datamodel.task import (
     RunParameterSpec,
     TaskDocumentation,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -22,7 +23,6 @@ from qdash.workflow.calibtasks.qubex.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class RandomizedBenchmarking(QubexTask):
@@ -38,7 +38,7 @@ class RandomizedBenchmarking(QubexTask):
         ),
         when_to_use=(
             "Run it after fine calibration to benchmark single-qubit gates as a whole; use "
-            "X90InterleavedRandomizedBenchmarking for the X90 gate alone."
+            "X90InterleavedRandomizedBenchmarkingV2 for the X90 gate alone."
         ),
         prerequisites=(
             (

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createCodeBlockSpec } from "@blocknote/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { withCodeBlockCopyButton } from "../codeBlockCopyButton";
 

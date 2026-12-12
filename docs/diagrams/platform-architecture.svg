@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 620" role="img" aria-label="QDash runs as containers: the browser talks to the UI, the UI calls the API, the API registers flows through the deployment service and starts runs on the Prefect server, and the user flow worker picks up runs from Prefect and writes results to MongoDB and calib_data.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 620" role="img" aria-label="QDash runs as containers: the browser talks to the UI, the UI calls the API, the API registers flows and starts runs on the Prefect server, and the user flow worker picks up runs from Prefect and writes results to MongoDB and calib_data.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
@@ -27,13 +27,9 @@
     <!-- Row 2: UI -->
     <rect x="435" y="100" width="170" height="56" rx="8" class="qd-ui"/>
     <text x="520" y="124" class="qd-title">UI</text>
-    <text x="520" y="142" class="qd-sub">Next.js · React</text>
+    <text x="520" y="142" class="qd-sub">Vite · React</text>
 
-    <!-- Row 3: deployment service, API, agent runtime -->
-    <rect x="25" y="210" width="170" height="56" rx="8" class="qd-wf"/>
-    <text x="110" y="234" class="qd-title">Deployment service</text>
-    <text x="110" y="252" class="qd-sub">registers user flows</text>
-
+    <!-- Row 3: API, agent runtime -->
     <rect x="435" y="210" width="170" height="56" rx="8" class="qd-api"/>
     <text x="520" y="234" class="qd-title">API</text>
     <text x="520" y="252" class="qd-sub">FastAPI</text>
@@ -77,17 +73,11 @@
     <line x1="520" y1="156" x2="520" y2="208" class="qd-edge" marker-end="url(#qd-arch-arrow)"/>
     <text x="530" y="187" class="qd-label">REST (OpenAPI)</text>
 
-    <line x1="435" y1="238" x2="197" y2="238" class="qd-edge" marker-end="url(#qd-arch-arrow)"/>
-    <text x="316" y="230" class="qd-label" text-anchor="middle">save &amp; register flow</text>
-
     <line x1="607" y1="238" x2="843" y2="238" class="qd-edge qd-dash" marker-start="url(#qd-arch-arrow)" marker-end="url(#qd-arch-arrow)"/>
     <text x="725" y="230" class="qd-label" text-anchor="middle">chat · tool calls</text>
 
-    <line x1="150" y1="266" x2="262" y2="338" class="qd-edge" marker-end="url(#qd-arch-arrow)"/>
-    <text x="196" y="314" class="qd-label" text-anchor="end">create deployment</text>
-
     <line x1="475" y1="266" x2="360" y2="338" class="qd-edge" marker-end="url(#qd-arch-arrow)"/>
-    <text x="432" y="314" class="qd-label">run · cancel</text>
+    <text x="412" y="298" class="qd-label" text-anchor="end">register · run · cancel</text>
 
     <line x1="520" y1="266" x2="520" y2="338" class="qd-edge" marker-start="url(#qd-arch-arrow)" marker-end="url(#qd-arch-arrow)"/>
     <text x="530" y="306" class="qd-label">read · write</text>

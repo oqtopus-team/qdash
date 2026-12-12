@@ -21,10 +21,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  GetTopologyById200,
   HTTPValidationError,
-  ListTopologies200,
-  ListTopologiesParams
+  ListTopologiesParams,
+  TopologyListResponse,
+  TopologyResponse
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -58,7 +58,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
  *
  * Returns:
  * -------
- *     dict: List of topology summaries with id, name, and num_qubits
+ *     TopologyListResponse: Topology summaries with id, name, and num_qubits
  * @summary List available topologies
  */
 export const listTopologies = (
@@ -67,7 +67,7 @@ export const listTopologies = (
 ) => {
 
 
-      return customInstance<ListTopologies200>(
+      return customInstance<TopologyListResponse>(
       {url: `/topology/list`, method: 'GET',
         params, signal
     },
@@ -160,7 +160,7 @@ export function useListTopologies<TData = Awaited<ReturnType<typeof listTopologi
  *
  * Returns:
  * -------
- *     dict: Complete topology definition with qubits, couplings and the
+ *     TopologyResponse: Complete topology definition with qubits, couplings and the
  *     normalized ``muxes`` (MUX ID to member qubits in local slot order).
  *     Qubits that no MUX lists are standalone. Legacy ``mux`` templates are
  *     normalized too, and ``muxes_source`` says which format the template
@@ -175,7 +175,7 @@ export const getTopologyById = (
 ) => {
 
 
-      return customInstance<GetTopologyById200>(
+      return customInstance<TopologyResponse>(
       {url: `/topology/${topologyId}`, method: 'GET', signal
     },
       options);

@@ -4,8 +4,11 @@ import { test } from "node:test";
 
 // The server runs in its own process with a mocked runtime whose sessions are
 // real durable harnesses over one SQLite store and a scripted model.
-test("steer and continue over HTTP: same open harness, owner and project checks, settled report", { timeout: 60_000 }, () => {
-  const script = `
+test(
+  "steer and continue over HTTP: same open harness, owner and project checks, settled report",
+  { timeout: 60_000 },
+  () => {
+    const script = `
     import assert from "node:assert/strict";
     import { once } from "node:events";
     import { Server } from "node:http";
@@ -19,7 +22,7 @@ test("steer and continue over HTTP: same open harness, owner and project checks,
     import { tmpdir } from "node:os";
     import { join } from "node:path";
     import { Type } from "typebox";
-    import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat-control.ts";
+    import { CHAT_QUEUE_SETTINGS, readSteerReceipt } from "../src/chat/chat-control.ts";
 
     let server;
     const listen = Server.prototype.listen;
@@ -374,10 +377,11 @@ test("steer and continue over HTTP: same open harness, owner and project checks,
       rmSync(dir, { recursive: true, force: true });
     }
   `;
-  const result = spawnSync("bun", ["--eval", script], {
-    cwd: new URL(".", import.meta.url),
-    encoding: "utf8",
-    timeout: 60_000,
-  });
-  assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
-});
+    const result = spawnSync("bun", ["--eval", script], {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
+  },
+);

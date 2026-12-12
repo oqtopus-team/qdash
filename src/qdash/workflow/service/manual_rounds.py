@@ -26,26 +26,34 @@ from qdash.common.manual_rounds import (
     qubit_candidate_issues,
     qubit_round_issues,
 )
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.engine.scheduler.wiring import default_wiring_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 MANUAL_STAGE_RESULT = "1q_manual"
 
 
-def chip_wiring(chip_id: str, mux_mapping: MuxMapping | None = None) -> list[dict[str, Any]]:
+def chip_wiring(
+    chip_id: str,
+    mux_mapping: MuxMapping | None = None,
+    *,
+    backend_name: str | None = None,
+) -> list[dict[str, Any]]:
     """The MUX entries of the chip's wiring.yaml, as the schedulers read it.
 
-    A topology without any MUX needs no wiring: its qubits are all standalone.
+    The file is the one ``backend_name`` (default: the deployment's default
+    backend) declares. A topology without any MUX needs no wiring: its qubits
+    are all standalone.
     """
     if not needs_wiring(mux_mapping):
         return []
-    return load_wiring_entries(get_qubex_paths().wiring_yaml(chip_id), chip_id)
+    return load_wiring_entries(default_wiring_path(chip_id, backend_name), chip_id)
 
 
 def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
@@ -71,7 +79,9 @@ def check_qubit_rounds(
     topology raises ``MuxMappingError`` before any target runs.
     """
     mapping = session.mux_mapping
-    issues = qubit_round_issues(rounds, chip_wiring(session.chip_id, mapping), mapping)
+    issues = qubit_round_issues(
+        rounds, chip_wiring(session.chip_id, mapping, backend_name=session.backend_name), mapping
+    )
     if candidates is not None:
         issues.extend(qubit_candidate_issues(rounds, candidates))
     if issues:
@@ -92,7 +102,7 @@ def check_pair_rounds(
     mapping = session.mux_mapping
     issues = pair_round_issues(
         rounds,
-        chip_wiring(session.chip_id, mapping),
+        chip_wiring(session.chip_id, mapping, backend_name=session.backend_name),
         chip_coupling_ids(session.project_id, session.chip_id),
         mapping,
     )
@@ -109,7 +119,7 @@ def run_qubit_rounds(
     plan: StepCalls,
     candidates: Sequence[str],
     step: str,
-) -> dict[str, Any]:
+) -> StageResultsMap:
     """Check, then run each round's qubits in parallel and the rounds in order.
 
     Returns ``{"round_1": {qid: result, ...}, ...}``.
@@ -121,9 +131,9 @@ def run_qubit_rounds(
     check_qubit_rounds(session, rounds, step=step, candidates=candidates)
     logger = get_run_logger()
     worker = session.worker_spec()
-    results: dict[str, Any] = {}
+    results: StageResultsMap = {}
     for number, round_ in enumerate(rounds, start=1):
-        logger.info(f"[{step}] manual round {number}/{len(rounds)}: {', '.join(round_)}")
+        logger.info("[%s] manual round %s/%s: %s", step, number, len(rounds), ", ".join(round_))
         results[f"round_{number}"] = run_qubit_calibrations_parallel(
             qids=list(round_), plan=plan, worker=worker
         )
@@ -138,7 +148,7 @@ def run_pair_rounds(
     plan: StepCalls,
     candidates: Sequence[str],
     step: str,
-) -> dict[str, Any]:
+) -> TargetResultsMap:
     """Check, then run each round's pairs in parallel and the rounds in order.
 
     Returns ``{"control-target": result, ...}``.
@@ -150,10 +160,12 @@ def run_pair_rounds(
     check_pair_rounds(session, rounds, step=step, candidates=candidates)
     logger = get_run_logger()
     worker = session.worker_spec()
-    results: dict[str, Any] = {}
+    results: TargetResultsMap = {}
     for number, round_ in enumerate(rounds, start=1):
         coupling_ids = [f"{control}-{target}" for control, target in round_]
-        logger.info(f"[{step}] manual round {number}/{len(rounds)}: {', '.join(coupling_ids)}")
+        logger.info(
+            "[%s] manual round %s/%s: %s", step, number, len(rounds), ", ".join(coupling_ids)
+        )
         results.update(
             run_coupling_calibrations_parallel(coupling_qids=coupling_ids, plan=plan, worker=worker)
         )

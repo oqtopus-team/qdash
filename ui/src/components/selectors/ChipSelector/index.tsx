@@ -1,22 +1,10 @@
-"use client";
-
 import { useMemo } from "react";
 
-import Select from "react-select";
-
-import type { SingleValue } from "react-select";
-
 import { useListChips } from "@/client/chip/chip";
-import { useSelectStyles } from "@/hooks/useSelectStyles";
+import { Combobox } from "@/components/ui/Combobox";
+import type { SelectOption } from "@/components/ui/selectOptions";
 import { sortChipsByDefaultPriority } from "@/lib/utils/chips";
 import { formatDate } from "@/lib/utils/datetime";
-
-interface ChipOption {
-  value: string;
-  label: string;
-  installed_at?: string | null;
-  activity_status: "active" | "inactive";
-}
 
 interface ChipSelectorProps {
   selectedChip: string;
@@ -34,7 +22,7 @@ export function ChipSelector({ selectedChip, onChipSelect, inputId }: ChipSelect
   // Use lightweight endpoint (~0.2KB vs ~300KB with embedded data)
   const { data: chips, isLoading, isError } = useListChips();
 
-  const sortedOptions = useMemo(() => {
+  const sortedOptions = useMemo<SelectOption[]>(() => {
     if (!chips?.data?.chips) return [];
 
     return sortChipsByDefaultPriority(chips.data.chips).map((chip) => {
@@ -45,13 +33,9 @@ export function ChipSelector({ selectedChip, onChipSelect, inputId }: ChipSelect
       return {
         value: chip.chip_id,
         label: [chip.chip_id, installedAt, inactiveLabel].filter(Boolean).join(" "),
-        installed_at: chip.installed_at,
-        activity_status: activityStatus,
       };
     });
   }, [chips]);
-
-  const styles = useSelectStyles<ChipOption>();
 
   if (isLoading) {
     return (
@@ -65,19 +49,14 @@ export function ChipSelector({ selectedChip, onChipSelect, inputId }: ChipSelect
     return <div className="text-error text-sm">Failed to load chips</div>;
   }
 
-  const handleChange = (option: SingleValue<ChipOption>) => {
-    onChipSelect(option ? option.value : "");
-  };
-
   return (
-    <Select<ChipOption>
+    <Combobox
       options={sortedOptions}
-      value={sortedOptions.find((option) => option.value === selectedChip) ?? null}
-      onChange={handleChange}
+      value={selectedChip || null}
+      onValueChange={(chipId) => onChipSelect(chipId ?? "")}
       placeholder={PLACEHOLDER}
-      className="text-base-content"
-      styles={styles}
-      inputId={inputId}
+      id={inputId}
+      aria-label={inputId ? undefined : "Chip"}
     />
   );
 }

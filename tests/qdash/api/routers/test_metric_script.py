@@ -8,8 +8,7 @@ from typing import Any, cast
 import pytest
 from pymongo.errors import NetworkTimeout, OperationFailure
 
-from qdash.api.metric_runtime import executor
-from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError
+from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError, dispatch
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.api.schemas.metric_script import MAX_REVISIONS
 from qdash.api.services import metric_script_service
@@ -140,7 +139,7 @@ def test_templates_and_catalog_are_readable_by_viewers(test_client, users):
     qubit = {entry["name"]: entry for entry in catalog["qubit_metrics"]}
     coupling = {entry["name"]: entry for entry in catalog["coupling_metrics"]}
     assert qubit["qubit_anharmonicity"]["unit"] == "MHz"
-    assert qubit["qubit_anharmonicity"]["scale"] == 1000
+    assert qubit["qubit_anharmonicity"]["scale"] == 1
     assert coupling["zx90_gate_fidelity"]["unit"] == "%"
     assert coupling["zx90_gate_fidelity"]["title"] == "ZX90 Gate Fidelity"
 
@@ -330,7 +329,7 @@ CONFLICT = "Script was changed by another save; reload it before saving"
 
 def _stored(script_id: str) -> dict[str, Any] | None:
     """The raw stored script document."""
-    stored: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    stored: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return stored
@@ -561,9 +560,7 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = cast(
-        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
-    )
+    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
     assert doc is not None
     return doc
 
@@ -888,7 +885,7 @@ def test_queue_full_returns_429(test_client, users, monkeypatch):
     def full(*_args: Any, **_kwargs: Any) -> Any:
         raise QueueFullError("full")
 
-    monkeypatch.setattr(executor, "run_worker", full)
+    monkeypatch.setattr(dispatch, "run_worker", full)
     response = test_client.post(
         "/metric-scripts/evaluate",
         json={"source": RATIO, "metric_id": "scaled_frequency", "chip_id": "chip-1"},
@@ -909,7 +906,7 @@ def test_runner_unavailable_returns_503_and_records_nothing(
     def down(*_args: Any, **_kwargs: Any) -> Any:
         raise RunnerUnavailableError("The metric script runner is not available")
 
-    monkeypatch.setattr(executor, "run_worker", down)
+    monkeypatch.setattr(dispatch, "run_worker", down)
     # Template sources are cached after their first validation; start cold.
     monkeypatch.setattr(metric_script_service, "_template_validation_cache", {})
 
@@ -1216,13 +1213,17 @@ def test_ambiguous_dashboard_write_preserves_pins(
         raise error("write outcome unknown")
 
     monkeypatch.setattr(MongoDashboardRepository, operation, uncertain)
-    with pytest.raises(error):
+
+    def write() -> None:
         if operation == "insert":
             _post_dashboard(test_client, owner, [panel])
         elif operation == "delete":
             test_client.delete(f"/dashboards/{dashboard_id}", headers=owner)
         else:
             test_client.patch(f"/dashboards/{dashboard_id}", json={"panels": []}, headers=owner)
+
+    with pytest.raises(error):
+        write()
     # Even a noncommitted write cannot be distinguished from a lost acknowledgement.
     assert _stored_doc(script_id).pins
     delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
@@ -1270,11 +1271,15 @@ def test_pin_release_failures_preserve_live_references(
         raise NetworkTimeout("pin release acknowledgement lost")
 
     monkeypatch.setattr(MongoMetricScriptRepository, operation, interrupted)
-    with pytest.raises(NetworkTimeout):
+
+    def release() -> None:
         if operation == "narrow_pin":
             test_client.patch(f"/dashboards/{first}", json={"panels": []}, headers=owner)
         else:
             test_client.delete(f"/dashboards/{first}", headers=owner)
+
+    with pytest.raises(NetworkTimeout):
+        release()
     assert _stored_doc(script_id).pins[second].revisions == [1]
     delete_response = test_client.delete(f"/metric-scripts/{script_id}", headers=owner)
     assert delete_response.status_code == 409
@@ -1312,7 +1317,8 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
         raise NetworkTimeout("insert acknowledgement lost")
 
     monkeypatch.setattr(MongoDashboardRepository, "insert", committed)
-    with pytest.raises(NetworkTimeout):
+
+    def create() -> None:
         if mode == "duplicate":
             test_client.post(f"/dashboards/{dashboard_id}/duplicate", headers=owner)
         else:
@@ -1321,6 +1327,9 @@ def test_lost_insert_acknowledgement_protects_every_creation_path(
                 json={"name": "Template", "template_id": "frequency-collision-map"},
                 headers=owner,
             )
+
+    with pytest.raises(NetworkTimeout):
+        create()
     assert len(persisted) == 1
     for panel in persisted[0].panels:
         if panel.type == "metric_script":
@@ -1429,7 +1438,7 @@ def test_non_integer_evaluate_revision_is_rejected(test_client, users, runtime, 
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [
         ("script_revision", False),
         ("script_revision", 1.5),

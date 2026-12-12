@@ -1,6 +1,6 @@
 """Tests for ExecutionModel datetime handling."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -30,7 +30,7 @@ class TestExecutionModelDatetimeValidation:
 
     def test_start_at_from_datetime(self, minimal_execution_data: dict[str, Any]) -> None:
         """Test start_at accepts datetime object."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         model = ExecutionModel(**minimal_execution_data, start_at=now)
         assert model.start_at is not None
         assert model.start_at.tzinfo is not None
@@ -39,7 +39,7 @@ class TestExecutionModelDatetimeValidation:
         self, minimal_execution_data: dict[str, Any]
     ) -> None:
         """Test naive datetime is converted to timezone-aware UTC."""
-        naive_dt = datetime(2024, 1, 15, 10, 30, 0)
+        naive_dt = datetime(2024, 1, 15, 10, 30, 0)  # noqa: DTZ001 - naive on purpose
         model = ExecutionModel(**minimal_execution_data, start_at=naive_dt)
         assert model.start_at is not None
         assert model.start_at.tzinfo is not None
@@ -51,7 +51,7 @@ class TestExecutionModelDatetimeValidation:
 
     def test_end_at_from_datetime(self, minimal_execution_data: dict[str, Any]) -> None:
         """Test end_at accepts datetime object."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         model = ExecutionModel(**minimal_execution_data, end_at=now)
         assert model.end_at is not None
         assert model.end_at.tzinfo is not None
@@ -99,8 +99,8 @@ class TestExecutionModelDatetimeSerialization:
             status="completed",
             tags=[],
             chip_id="chip-001",
-            start_at=datetime(2024, 1, 15, 10, 30, 0, tzinfo=timezone.utc),
-            end_at=datetime(2024, 1, 15, 12, 0, 0, tzinfo=timezone.utc),
+            start_at=datetime(2024, 1, 15, 10, 30, 0, tzinfo=UTC),
+            end_at=datetime(2024, 1, 15, 12, 0, 0, tzinfo=UTC),
             elapsed_time=timedelta(hours=1, minutes=30),
             message="",
             system_info=SystemInfoModel(),

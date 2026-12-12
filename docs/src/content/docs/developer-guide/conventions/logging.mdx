@@ -1,0 +1,79 @@
+---
+title: "Logging"
+description: "How the API configures and writes structured logs, and how to read and filter them."
+---
+
+The API writes structured JSON logs with a request ID to stdout and a rotating file.
+
+## Configuration
+
+`src/qdash/api/logging_config.py` initializes logging at startup. `LOG_LEVEL` defaults to `INFO`;
+noisy server and database loggers use `WARNING`.
+
+Each record includes timestamp, logger name, level, message, and `request_id`.
+`src/qdash/api/middleware/request_id.py` uses the incoming `X-Request-ID` or generates one,
+adds it to logs, and returns it in the response header.
+
+## Request Timing
+
+`src/qdash/api/middleware/timing.py` adds a `Server-Timing` header to every API response, for
+example `app;dur=42.3, db;dur=12.1;desc="queries=3"`. `app` is the time until the response
+starts; `db` sums the MongoDB commands the request ran, counted by the `RequestDbTimingListener`
+registered in `src/qdash/api/db/session.py`. Browser developer tools show both under the request's
+timing.
+
+A request whose `app` time exceeds `QDASH_SLOW_REQUEST_MS` (default `500`) logs a warning with
+`method`, `path`, `status_code`, `total_ms`, `db_queries`, and `db_ms`. A value of `0` or less
+turns the warning off. Streamed responses such as SSE are timed to their first byte, so a long
+stream is not reported as slow.
+
+## OpenTelemetry
+
+FastAPI's built-in OpenTelemetry support exports a server span per request, child spans for
+dependencies, the endpoint, and serialization, and the `http.server.request.duration` metric.
+It stays off unless the OpenTelemetry SDK is installed and configured, so `Server-Timing` and
+the logs above are the default view.
+
+To export over OTLP, install the `otel` extra of `qdash-api` and set the environment of the
+API process:
+
+```bash
+uv sync --package qdash-api --extra otel
+export FASTAPI_OTEL_AUTO_CONFIGURE=true
+export OTEL_SERVICE_NAME=qdash-api
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+```
+
+FastAPI then adds OTLP exporters for traces, metrics, and logs at startup. It supports only the
+`http/protobuf` protocol; set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, or
+`OTEL_LOGS_EXPORTER` to `none` to skip a signal. A failed setup logs a warning and the API starts
+without telemetry. The image built from `src/qdash/api/Dockerfile` does not install the extra.
+
+## Adding Logging to New Modules
+
+Use a module logger and structured fields; request correlation is automatic:
+
+```python
+import logging
+
+logger = logging.getLogger(__name__)
+logger.info("Processing started", extra={"item_id": "123"})
+```
+
+Do not log credentials or sensitive request bodies.
+
+## Log File Access
+
+Docker writes `/app/logs/api.log` in the `api-logs` volume. When that path is unavailable,
+logging falls back to `${XDG_STATE_HOME:-$HOME/.local/state}/qdash/logs/`, then a temporary
+directory if needed. Files rotate at 10 MB with five backups.
+
+## Filtering & Querying {#filtering-querying}
+
+```bash
+docker compose logs -f api
+docker compose logs --no-log-prefix api | jq 'select(.request_id == "a1b2c3d4")'
+```
+
+When changing logging, verify both output handlers and that the same request ID reaches the
+response and its log records.

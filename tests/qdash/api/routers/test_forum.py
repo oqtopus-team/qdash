@@ -9,7 +9,7 @@ from bson import ObjectId
 from pymongo.errors import AutoReconnect, DuplicateKeyError, WriteError
 from starlette.exceptions import HTTPException
 
-from qdash.api.services import forum_service
+from qdash.api.services.forum import ForumService, media, taxonomy
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.forum import ForumLabelDocument, ForumPostDocument
@@ -268,8 +268,7 @@ def test_deleted_default_forum_labels_are_not_recreated(test_client, init_db):
     assert _label_keys(test_client, headers) == [custom]
     # A fresh service instance (as after an API restart) does not reseed either.
     assert [
-        label.key
-        for label in forum_service.ForumService().list_labels(project_id="test_project").labels
+        label.key for label in ForumService().list_labels(project_id="test_project").labels
     ] == [custom]
     rejected = _create_post(test_client, headers, title="old default", labels=["agent"])
     assert rejected.status_code == 422
@@ -291,7 +290,7 @@ def test_default_label_rejected_insert_is_retried_by_a_later_request(
 
     monkeypatch.setattr(ForumLabelDocument, "insert", reject_question)
     with pytest.raises(WriteError):
-        forum_service.ForumService._ensure_default_labels("test_project")
+        taxonomy.ensure_default_labels("test_project")
     monkeypatch.undo()
 
     assert _label_keys(test_client, headers) == DEFAULT_LABEL_KEYS
@@ -315,7 +314,7 @@ def test_default_label_ambiguous_insert_failure_is_retried_without_duplicates(
 
     monkeypatch.setattr(ForumLabelDocument, "insert", write_then_lose_connection)
     with pytest.raises(AutoReconnect):
-        forum_service.ForumService._ensure_default_labels("test_project")
+        taxonomy.ensure_default_labels("test_project")
     monkeypatch.undo()
 
     assert _label_keys(test_client, headers) == DEFAULT_LABEL_KEYS
@@ -327,7 +326,7 @@ def test_default_label_ambiguous_insert_failure_is_retried_without_duplicates(
 def _label_rows(key: str) -> list[dict[str, Any]]:
     """Return every stored row for a label key in the test project, deleted ones included."""
     return list(
-        ForumLabelDocument.get_motor_collection().find({"project_id": "test_project", "key": key})
+        ForumLabelDocument.get_collection().find({"project_id": "test_project", "key": key})
     )
 
 
@@ -352,7 +351,7 @@ def _pause_default_insert(monkeypatch, key, on_pause):
 
 def _fail_reads(monkeypatch):
     """Make every later find or find_one on any collection raise a connection error."""
-    collection_type = type(ForumLabelDocument.get_motor_collection())
+    collection_type = type(ForumLabelDocument.get_collection())
 
     def lost(*args, **kwargs):
         raise AutoReconnect("connection lost")
@@ -399,7 +398,7 @@ def test_delayed_seeder_cannot_undo_default_delete_even_when_reads_fail(
 
     _pause_default_insert(monkeypatch, "agent", other_requests_run)
 
-    forum_service.ForumService._ensure_default_labels("test_project")
+    taxonomy.ensure_default_labels("test_project")
     monkeypatch.undo()
 
     [row] = _label_rows("agent")
@@ -432,14 +431,14 @@ def test_delayed_seeder_preserves_explicitly_recreated_default_and_its_threads(
 
     _pause_default_insert(monkeypatch, "agent", other_requests_run)
 
-    forum_service.ForumService._ensure_default_labels("test_project")
+    taxonomy.ensure_default_labels("test_project")
     monkeypatch.undo()
 
     [row] = _label_rows("agent")
     assert (row["is_deleted"], row["color"]) == (False, "#aa0011")
     fetched = test_client.get(f"/forum/posts/{thread['id']}", headers=headers)
     assert fetched.json()["labels"] == ["agent", "question"]
-    stored = ForumPostDocument.get_motor_collection().find_one({"title": thread["title"]})
+    stored = ForumPostDocument.get_collection().find_one({"title": thread["title"]})
     assert stored is not None
     assert stored["labels"] == ["agent", "question"]
 
@@ -456,7 +455,7 @@ def test_delayed_seeder_keeps_default_renamed_during_stall(test_client, init_db,
         assert renamed.status_code == 200, renamed.text
 
     _pause_default_insert(monkeypatch, "agent", other_requests_run)
-    forum_service.ForumService._ensure_default_labels("test_project")
+    taxonomy.ensure_default_labels("test_project")
     monkeypatch.undo()
 
     [row] = _label_rows("agent")
@@ -538,9 +537,9 @@ def test_recreate_falls_back_to_new_key_when_deleted_row_was_restored_first(
     delete_response = test_client.delete("/forum/labels/agent", headers=headers)
     assert delete_response.status_code == 200
     monkeypatch.setattr(
-        forum_service.ForumService,
-        "_restore_deleted_label",
-        staticmethod(lambda doc, key: False),
+        taxonomy,
+        "restore_deleted_label",
+        lambda doc, key: False,
     )
 
     created = test_client.post(
@@ -1459,7 +1458,7 @@ def test_forum_post_defaults_content_blocks_to_empty(test_client, init_db):
 
 def test_upload_and_serve_forum_image(test_client, init_db, tmp_path, monkeypatch):
     """Forum images can be uploaded by members and served for markdown rendering."""
-    monkeypatch.setattr(forum_service, "FORUM_IMAGE_DIR", tmp_path / "forum")
+    monkeypatch.setattr(media, "FORUM_IMAGE_DIR", tmp_path / "forum")
     _create_user("owner", "owner_token", ProjectRole.OWNER)
     _create_project()
 
@@ -1656,7 +1655,7 @@ def test_make_label_key_random_exhaustion_raises(monkeypatch):
     """A non-ASCII name whose random keys always collide fails with a 500."""
     monkeypatch.setattr(secrets, "token_hex", lambda _n: "abcdef")
     with pytest.raises(HTTPException) as exc_info:
-        forum_service.ForumService._make_label_key("日本語", {"label-abcdef"})
+        taxonomy.make_label_key("日本語", {"label-abcdef"})
     assert exc_info.value.status_code == 500
 
 
@@ -1664,7 +1663,7 @@ def test_make_label_key_suffix_exhaustion_raises():
     """A slug whose numeric suffixes are all taken fails with a 500."""
     existing = {"dup", *(f"dup-{n}" for n in range(2, 1000))}
     with pytest.raises(HTTPException) as exc_info:
-        forum_service.ForumService._make_label_key("dup", existing)
+        taxonomy.make_label_key("dup", existing)
     assert exc_info.value.status_code == 500
 
 

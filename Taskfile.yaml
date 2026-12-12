@@ -27,6 +27,7 @@ tasks:
     dotenv: [.env]
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
+      - task: generate-triage-report-contract
       - |
         OPENAPI_TMP="$(mktemp)"
         ENV=test uv run python -c 'import json, os; from dotenv import load_dotenv; load_dotenv(".env"); os.environ["ENV"] = "test"; from qdash.api.main import app; print(json.dumps(app.openapi(), ensure_ascii=False, indent=2))' > "$OPENAPI_TMP"
@@ -34,14 +35,25 @@ tasks:
       - task: generate-python-schema
       - task: generate-python-sdk
       - task: generate-typescript-sdk
-      - cd clients/typescript && bun run generate:ui
+      - task: generate-ui-client
       - cd clients/typescript && bun run generate
       - cd ui && bun run fmt
       - cd ui && bun run lint:fix
     desc: Generate the OpenAPI document, the Python client and SDK, the TypeScript SDK, and the TypeScript clients
 
+  generate-ui-client:
+    desc: Generate the UI's React Query client and schemas from the OpenAPI document
+    dir: ui
+    cmds:
+      - bun run generate:api
+
+  generate-triage-report-contract:
+    desc: Generate pi-qdash's triage report contract from the Python triage report datamodel
+    cmds:
+      - uv run python scripts/generate_triage_report_contract.py
+
   generate-task-catalog:
-    desc: Generate task metadata catalog from workflow classes
+    desc: Generate the API's built-in task catalog manifest from the workflow task sources
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py
 
@@ -162,9 +174,15 @@ tasks:
   dev-services:
     desc: Start Caddy and the services behind the development API and UI
     cmds:
+      # Pending database migrations run first, in a one-off container of the api
+      # image, as the API container does at startup. Not on the host: they rewrite
+      # stored artifact paths under CALIB_DATA_PATH, which must stay the container
+      # path (/app/calib_data) the worker reads. The api service itself never starts.
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --wait mongo
+      - docker compose -f compose.yaml -f compose.dev-local.yaml run --rm --no-deps api python -m qdash.dbmodel.migration run --execute
       # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
-      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server deployment-service user-flow-worker agent-runtime caddy
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server user-flow-worker agent-runtime caddy
 
   dev-local-down:
     desc: Stop host API/UI processes and Docker Compose services started for development
@@ -226,14 +244,15 @@ tasks:
     desc: Install dependencies and tools needed by local development
     cmds:
       - .devcontainer/install-lychee.sh
-      - uv sync --locked --all-groups --all-packages
+      - uv sync --locked --all-groups --all-packages --all-extras
       - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
-      - bun install --cwd ui --frozen-lockfile
+      # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
+      - bun install --frozen-lockfile
 
   upgrade-uv-lock:
     desc: Upgrade qubex and related qx packages in uv.lock
     cmds:
-      - uv sync --all-groups --all-packages --no-cache --upgrade
+      - uv sync --all-groups --all-packages --all-extras --no-cache --upgrade
 
   dev-api-local:
     desc: Start the API with hot reload behind the development Caddy
@@ -243,19 +262,20 @@ tasks:
       # Caddy reaches this listener at QDASH_DEV_HOST (see compose.dev-local.yaml):
       # host loopback through Docker Desktop or OrbStack on macOS, the Docker host
       # gateway on Linux, and custom_net in the DevContainer. QDASH_DEV_BIND overrides.
+      # This API is not in the api container, so it cannot reach the socket of the
+      # metric-runner container: run metric scripts as local subprocesses (development only).
+      # Keep apostrophes out of the single-quoted script below; one ends the quoted string.
       - |
         /bin/sh -c '
         mkdir -p .tmp
         echo "$$" > .tmp/dev-api-local.pid
-        # This API is not in the api container, so it cannot reach the metric-runner
-        # container's socket: run metric scripts as local subprocesses (development only).
         export METRIC_RUNNER_MODE="${METRIC_RUNNER_MODE:-local}"
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ]; then
           bind="${QDASH_DEV_BIND:-0.0.0.0}"
-          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api DEPLOYMENT_SERVICE_URL=http://deployment-service:8001 PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST=mongo PREFECT_API_URL=http://prefect-server:4200/api PI_AGENT_RUNTIME_URL="http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}"
         else
           if [ "$(uname -s)" = Darwin ]; then bind="${QDASH_DEV_BIND:-127.0.0.1}"; else bind="${QDASH_DEV_BIND:-0.0.0.0}"; fi
-          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" DEPLOYMENT_SERVICE_URL="http://127.0.0.1:${DEPLOYMENT_SERVICE_PORT:-4006}" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
+          export MONGO_HOST="${MONGO_HOST:-localhost}" PREFECT_API_URL="http://127.0.0.1:${PREFECT_PORT:-4200}/api" PI_AGENT_RUNTIME_URL="http://127.0.0.1:${AGENT_RUNTIME_PORT:-8002}"
         fi
         if [ -z "${AGENT_RUNTIME_TOKEN:-}" ]; then
           AGENT_RUNTIME_TOKEN="$(docker compose -f compose.yaml -f compose.dev-local.yaml exec -T agent-runtime cat /run/agent-runtime-auth/token 2>/dev/null)" \
@@ -266,19 +286,19 @@ tasks:
         '
 
   dev-ui-local:
-    desc: Start the Next.js dev server behind the development Caddy
+    desc: Start the Vite dev server behind the development Caddy
     dir: ui
     dotenv: [../.env]
     silent: true
     cmds:
-      # Browsers use Caddy on UI_PORT; Next.js listens on UI_DEV_PORT. The bind
+      # Browsers use Caddy on UI_PORT; Vite listens on UI_DEV_PORT. The bind
       # follows dev-api-local.
       - |
         /bin/sh -c '
         mkdir -p ../.tmp
         echo "$$" > ../.tmp/dev-ui-local.pid
         if [ "${QDASH_DEV_HOST:-}" = devcontainer ] || [ "$(uname -s)" != Darwin ]; then bind="${QDASH_DEV_BIND:-0.0.0.0}"; else bind="${QDASH_DEV_BIND:-127.0.0.1}"; fi
-        PORT="${UI_DEV_PORT:-5713}" exec bun run dev --hostname "$bind"
+        exec bun run dev --host "$bind" --port "${UI_DEV_PORT:-5713}"
         '
 
   dev-local:
@@ -336,10 +356,9 @@ tasks:
     method: checksum
     sources:
       - clients/typescript/src/**/*
-      # The bundled declarations inline the UI's generated schemas.
-      - ui/src/schemas/**/*
       - clients/typescript/package.json
       - clients/typescript/tsconfig*.json
+      - clients/typescript/vite.config.ts
       # build:client is defined in the root package.json.
       - package.json
       - bun.lock
@@ -358,6 +377,7 @@ tasks:
       - sdks/typescript/src/**/*
       - sdks/typescript/package.json
       - sdks/typescript/tsconfig*.json
+      - sdks/typescript/vite.config.ts
       - package.json
       - bun.lock
     status:
@@ -447,10 +467,19 @@ tasks:
   build-docs:
     dir: docs
     # check-docs-links and check-docs-mermaid run in one invocation share one build
-    # instead of writing .vitepress/dist concurrently.
+    # instead of writing dist concurrently.
     run: once
     cmds:
       - bun run docs:build
+
+  check-docs:
+    desc: Build docs, then run the Nimbus checks, the authoring lint, and the Astro type check
+    deps: [build-docs]
+    dir: docs
+    cmds:
+      - bun run docs:check
+      - bun run docs:lint
+      - bun run docs:typecheck
 
   check-docs-mermaid:
     desc: Build docs and render every Mermaid diagram in headless Chromium
@@ -468,17 +497,19 @@ tasks:
         LYCHEE_ROOT_DIR="$(mktemp -d)"
         trap 'rm -rf "${LYCHEE_ROOT_DIR}"' EXIT
         mkdir "${LYCHEE_ROOT_DIR}/source" "${LYCHEE_ROOT_DIR}/site"
-        ln -s "$(pwd)/docs/index.md" "${LYCHEE_ROOT_DIR}/source/index.md"
-        for asset in docs/public/*; do
-          ln -s "$(pwd)/${asset}" "${LYCHEE_ROOT_DIR}/source/$(basename "${asset}")"
+        # Pages link to site paths without the base (/user-guide/...) and embed assets with it
+        # (/qdash/images/...); resolve both against the built site.
+        for entry in docs/dist/*; do
+          ln -s "$(pwd)/${entry}" "${LYCHEE_ROOT_DIR}/source/$(basename "${entry}")"
         done
-        for section in developer-guide user-guide reference; do
-          ln -s "$(pwd)/docs/${section}" "${LYCHEE_ROOT_DIR}/source/${section}"
-        done
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/source/qdash"
+        # Matches isDocsMarkdown in .github/scripts/docs-link-inputs.mjs.
         git ls-files --cached --others --exclude-standard docs |
           while IFS= read -r file; do
             case "${file}" in
-              *.md)
+              docs/src/content/docs/*.md | docs/src/content/docs/*.mdx | \
+                docs/src/content/docs-*/*.md | docs/src/content/docs-*/*.mdx | docs/demos/*.md | \
+                docs/CONTRIBUTING.md | docs/CODE_OF_CONDUCT.md | docs/SECURITY.md)
                 if [ -f "${file}" ]; then
                   printf '%s\n' "${file}"
                 fi
@@ -487,19 +518,20 @@ tasks:
           done > "${LYCHEE_ROOT_DIR}/inputs"
         lychee --config lychee.toml --root-dir "${LYCHEE_ROOT_DIR}/source" \
           --files-from "${LYCHEE_ROOT_DIR}/inputs"
-        ln -s "$(pwd)/docs/.vitepress/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
+        ln -s "$(pwd)/docs/dist" "${LYCHEE_ROOT_DIR}/site/qdash"
         lychee --config lychee.toml --offline --scheme file --include-fragments=full \
-          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/.vitepress/dist/**/*.html'
+          --root-dir "${LYCHEE_ROOT_DIR}/site" -- 'docs/dist/**/*.html'
 
   # =============================================================================
   # Linting & Formatting (local development - auto-fix)
   # =============================================================================
 
   lint:
-    desc: Run all linting and formatting (Python + UI)
+    desc: Run all linting and formatting (Python + UI + TypeScript packages)
     cmds:
       - task: lint-python
       - task: lint-ui
+      - task: lint-ts
 
   lint-python:
     desc: Run Python linting and formatting (auto-fix)
@@ -513,6 +545,12 @@ tasks:
     cmds:
       - bun run fmt
       - bun run lint:fix
+
+  lint-ts:
+    desc: Run linting and formatting of the TypeScript packages outside ui/ (auto-fix)
+    cmds:
+      - bun run fmt:ts
+      - bun run lint:ts:fix
 
   # =============================================================================
   # Secret Scanning
@@ -642,7 +680,7 @@ tasks:
   check-lane-python-after-sync:
     internal: true
     # The lint and generator checks and the slow Fern checks run beside the tests and ty.
-    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
+    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated, ci-cli]
 
   check-lint-python:
     internal: true
@@ -682,7 +720,7 @@ tasks:
 
   check-lane-typescript-after-build:
     internal: true
-    deps: [test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
+    deps: [ci-ts-lint, test-client-ts, check-sdk-ts-package, ci-pi-packages, ci-agent-runtime]
 
   # =============================================================================
   # CI Checks (check-only, no auto-fix)
@@ -703,6 +741,15 @@ tasks:
       - task: check-python-sdk-generated
       - uv run ruff check .
       - uv run ruff format --check .
+
+  ci-cli:
+    desc: Type-check and test the qdash setup CLI (cli/) in its own locked environment
+    cmds:
+      # cli/ is a standalone uv project (Typer, Rich), outside the root workspace and the
+      # root ty run; --frozen keeps cli/uv.lock as committed. Ruff covers cli/ from the root.
+      - uv run --project cli --frozen ty check cli/src cli/tests
+      - uv run --project cli --frozen pytest cli/tests -q --tb=short
+      - sh -n cli/install.sh
 
   ci-typecheck:
     desc: Run ty type checking
@@ -747,9 +794,9 @@ tasks:
     internal: true
     dir: ui
     cmds:
-      # next typegen writes .next/types for the typecheck; Vitest reads neither .next/ nor its
-      # output.
-      - bunx next typegen
+      # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does
+      # not import it.
+      - bun run routes:generate
       # tsgo, the native TypeScript compiler preview, checks the same project several times
       # faster than tsc.
       - bun run typecheck
@@ -757,9 +804,16 @@ tasks:
       - bun run fmt:check
       - bun run knip
       # Bun <1.4 cannot read the current lockfile format, even when other UI commands succeed.
+      # The audit covers every package in the root bun.lock, not only the UI's.
       # The wrapper adds time-limited advisory exceptions and fails once any of them expires.
       - node --test ../.github/scripts/audit-exceptions.test.mjs
       - node ../.github/scripts/audit-exceptions.mjs -- bunx bun@1.4.0 audit
+
+  ci-ts-lint:
+    desc: Check linting and formatting of the TypeScript packages outside ui/ (no auto-fix)
+    cmds:
+      - bun run fmt:ts:check
+      - bun run lint:ts
 
   ci-pi-packages:
     desc: Typecheck and test the independently published pi packages
@@ -788,11 +842,6 @@ tasks:
     dir: ui
     cmds:
       - bun run build
-
-  tbls-docs:
-    cmds:
-      - tbls doc -c .tbls.yml -f
-    desc: Generate DB Schema Docs
 
   check-lock-api:
     cmds:
@@ -824,7 +873,7 @@ tasks:
   build-workflow:
     cmds:
       - task check-lock-workflow
-      - docker compose build --no-cache user-flow-worker deployment-service
+      - docker compose build --no-cache user-flow-worker
 
   deploy-local:
     cmds:
@@ -849,7 +898,7 @@ tasks:
   dev-ui:
     cmds:
       - task: dev-ui-local
-    desc: Start the Next.js dev server behind the development Caddy (alias of dev-ui-local)
+    desc: Start the Vite dev server behind the development Caddy (alias of dev-ui-local)
 
   deploy:
     dotenv: [.env]

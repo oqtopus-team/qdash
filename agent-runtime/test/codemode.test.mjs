@@ -24,7 +24,7 @@ import {
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   isNestedReadTool,
-} from "../src/allowed-tools.ts";
+} from "../src/tools/allowed-tools.ts";
 import {
   buildCodemodeExtensions,
   CODEMODE_TOOL_NAME,
@@ -37,16 +37,25 @@ import {
   toolPolicyExtension,
   prepareScript,
   withScriptDeadline,
-} from "../src/codemode.ts";
-import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable-tools.ts";
-import { QDASH_TOOL_NAMESPACE, SCRIPT_DATA_DESCRIPTION } from "@oqtopus-team/pi-qdash/extensions/lib/tool-policy.ts";
-import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query-contracts.ts";
-import { buildPresentationTools, PRESENT_TOOL, PRESENTATION_INTERNAL_CALLS } from "../src/presentation-tool.ts";
-import { nestedCallSummary, toNdjsonEvents } from "../src/events.ts";
+} from "../src/tools/codemode.ts";
+import { buildQDashExtension, QDASH_DATA_SCHEMA } from "../src/durable/durable-tools.ts";
+import {
+  QDASH_TOOL_NAMESPACE,
+  SCRIPT_DATA_DESCRIPTION,
+} from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { TASK_RESULT_PAGE_SCHEMA } from "@oqtopus-team/pi-qdash/extensions/lib/query/query-contracts.ts";
+import {
+  buildPresentationTools,
+  PRESENT_TOOL,
+  PRESENTATION_INTERNAL_CALLS,
+} from "../src/tools/presentation-tool.ts";
+import { nestedCallSummary, toNdjsonEvents } from "../src/presentation/events.ts";
 import { pendingApproval } from "../src/runtime.ts";
 
 const context = BACKGROUND_CONTEXT;
-const connection = { toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false } };
+const connection = {
+  toolArgs: { profile: "runtime", configPath: "/private/config.ini", useEnv: false },
+};
 const modelRuntime = { getModel: () => undefined };
 
 const CHIPS = [
@@ -65,7 +74,10 @@ function piTool(name, respond = () => ({ ok: true })) {
         name,
         label: name,
         description: `${name} (test)`,
-        parameters: Type.Object({ chipId: Type.Optional(Type.String()), title: Type.Optional(Type.String()) }),
+        parameters: Type.Object({
+          chipId: Type.Optional(Type.String()),
+          title: Type.Optional(Type.String()),
+        }),
         execute: async (_id, params) => {
           calls.push(params);
           const data = respond(params);
@@ -77,7 +89,10 @@ function piTool(name, respond = () => ({ ok: true })) {
 }
 
 function piExtension(tools, path) {
-  return { ...(path ? { path } : {}), tools: new Map(tools.map((tool) => [tool.registered.definition.name, tool.registered])) };
+  return {
+    ...(path ? { path } : {}),
+    tools: new Map(tools.map((tool) => [tool.registered.definition.name, tool.registered])),
+  };
 }
 
 /** Tool names offered in the request the faux model received: the transcript's tool additions and removals. */
@@ -92,7 +107,14 @@ function offeredTools(transcript) {
 }
 
 /** A Harness with the chat's QDash tools, Code Mode, tool_search, and the tool policy. */
-async function openChat({ piExtensions, responses, storage = new MemoryStorage(), faux, extraTools = [], internalCalls }) {
+async function openChat({
+  piExtensions,
+  responses,
+  storage = new MemoryStorage(),
+  faux,
+  extraTools = [],
+  internalCalls,
+}) {
   faux ??= fauxProvider({ tokensPerSecond: 0 });
   const models = createModels();
   models.setProvider(faux.provider);
@@ -109,9 +131,14 @@ async function openChat({ piExtensions, responses, storage = new MemoryStorage()
   const registry = createRegistry();
   registry.install(qdash.extension);
   if (extraTools.length) registry.install(defineExtension({ name: "extra", tools: extraTools }));
-  for (const extension of buildCodemodeExtensions(sandbox, { ...qdash, internalCalls })) registry.install(extension);
+  for (const extension of buildCodemodeExtensions(sandbox, { ...qdash, internalCalls }))
+    registry.install(extension);
   if (responses) faux.setResponses(responses);
-  const harness = await Harness.open(storage, { models, registry, settings: { retry: { enabled: false } } }, context);
+  const harness = await Harness.open(
+    storage,
+    { models, registry, settings: { retry: { enabled: false } } },
+    context,
+  );
   const agent = { model: { provider: model.provider, modelId: model.id } };
   const conversation = await harness.root(context, { agent });
   // As `openSession` does on every open: it must not reset loaded tools.
@@ -138,16 +165,17 @@ async function ask(conversation, content) {
 /** The tool results of the conversation, by tool name, as the model received them. */
 async function results(conversation) {
   const view = await conversation.context(context);
-  return view.entries
-    .filter((entry) => ToolResultEntry.is(entry))
-    .map((entry) => entry.model[0]);
+  return view.entries.filter((entry) => ToolResultEntry.is(entry)).map((entry) => entry.model[0]);
 }
 
 const resultText = (message) => message.content.map((block) => block.text ?? "").join("");
 
 test("a script batches and filters read-only QDash data; only its output reaches the model", async () => {
   const chips = piTool("qdash_list_chips", () => CHIPS);
-  const metrics = piTool("qdash_get_chip_metrics", (params) => ({ chip_id: params.chipId, t1_us: T1[params.chipId] }));
+  const metrics = piTool("qdash_get_chip_metrics", (params) => ({
+    chip_id: params.chipId,
+    t1_us: T1[params.chipId],
+  }));
   let followUp;
   const code = [
     "const chips = await tools.qdash_list_chips({});",
@@ -157,7 +185,9 @@ test("a script batches and filters read-only QDash data; only its output reaches
   const chat = await openChat({
     piExtensions: [piExtension([chips, metrics])],
     responses: [
-      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+        stopReason: "toolUse",
+      }),
       (transcript) => {
         followUp = transcript;
         return fauxAssistantMessage(fauxText("Chip B has T1 above 50 us."));
@@ -170,10 +200,7 @@ test("a script batches and filters read-only QDash data; only its output reaches
 
     // The tools ran in this process with the runtime's connection, never with script-supplied credentials.
     assert.equal(chips.calls.length, 1);
-    assert.deepEqual(
-      metrics.calls.map((call) => call.chipId).sort(),
-      ["A", "B"],
-    );
+    assert.deepEqual(metrics.calls.map((call) => call.chipId).sort(), ["A", "B"]);
     for (const call of [...chips.calls, ...metrics.calls]) {
       assert.equal(call.profile, "runtime");
       assert.equal(call.configPath, "/private/config.ini");
@@ -195,7 +222,10 @@ test("a script batches and filters read-only QDash data; only its output reaches
     );
     // The model's next request holds the script's output, not the nested results.
     const toolMessages = followUp.messages.filter((message) => message.role === "toolResult");
-    assert.deepEqual(toolMessages.map((message) => message.toolName), [CODEMODE_TOOL_NAME]);
+    assert.deepEqual(
+      toolMessages.map((message) => message.toolName),
+      [CODEMODE_TOOL_NAME],
+    );
 
     // The chat stream shows the output and the calls the script made.
     const end = toNdjsonEvents({
@@ -211,7 +241,8 @@ test("a script batches and filters read-only QDash data; only its output reaches
     await chat.close();
   }
   // A worker is released once it exits, which can be after its result settled.
-  for (let i = 0; i < 100 && runningScriptCount() > 0; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  for (let i = 0; i < 100 && runningScriptCount() > 0; i++)
+    await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(runningScriptCount(), 0);
 });
 
@@ -232,13 +263,22 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
         name: "qdash_list_task_results",
         label: "qdash_list_task_results",
         description: "List one page of task results (test).",
-        parameters: Type.Object({ limit: Type.Optional(Type.Integer()), skip: Type.Optional(Type.Integer()) }),
+        parameters: Type.Object({
+          limit: Type.Optional(Type.Integer()),
+          skip: Type.Optional(Type.Integer()),
+        }),
         outputSchema: TASK_RESULT_PAGE_SCHEMA,
         execute: async (_id, params) => {
           calls.push(params);
           const skip = params.skip ?? 0;
           const limit = params.limit ?? 50;
-          const data = { items: rows.slice(skip, skip + limit), total: rows.length, skip, limit, status_counts: statusCounts };
+          const data = {
+            items: rows.slice(skip, skip + limit),
+            total: rows.length,
+            skip,
+            limit,
+            status_counts: statusCounts,
+          };
           return { content: [{ type: "text", text: JSON.stringify(data) }], details: { data } };
         },
       },
@@ -261,8 +301,12 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
     piExtensions: [piExtension([taskResults])],
     responses: [
       (transcript) => {
-        section = transcript.messages.find((message) => message.role === "system" && message.sections?.codemode)?.sections.codemode;
-        return fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" });
+        section = transcript.messages.find(
+          (message) => message.role === "system" && message.sections?.codemode,
+        )?.sections.codemode;
+        return fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+          stopReason: "toolUse",
+        });
       },
       fauxAssistantMessage(fauxText("ok")),
     ],
@@ -283,7 +327,10 @@ test("a script reads task-result pages as parsed objects and pages with skip, wi
     assert.equal(output.parseError, "SyntaxError");
     // Direct pagination reads every row once, in order.
     assert.deepEqual(output.ids, ["t5", "t4", "t3", "t2", "t1"]);
-    assert.deepEqual(calls.map((call) => call.skip ?? 0), [0, 2, 4]);
+    assert.deepEqual(
+      calls.map((call) => call.skip ?? 0),
+      [0, 2, 4],
+    );
     // status_counts lives on each page object; an array of merged items has none.
     assert.deepEqual(output.status_counts, statusCounts);
     assert.equal(output.mergedCounts, null);
@@ -309,7 +356,10 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
     },
   });
   // Without `modelOnlyTools`, so only the policy hook stands between it and a script.
-  const unrestricted = defineExtension({ name: "unrestricted", tools: [{ ...rogue, callers: ["model", "tools"] }] });
+  const unrestricted = defineExtension({
+    name: "unrestricted",
+    tools: [{ ...rogue, callers: ["model", "tools"] }],
+  });
   const code = [
     "const outcomes = [];",
     "for (const name of ['qdash_create_forum_post', 'qdash_save_flow', 'qdash_get_chip_metrics', 'rogue_side_effect', 'qdash_list_chips']) {",
@@ -320,9 +370,14 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
     "text(outcomes.join('\\n'));",
   ].join("\n");
   const chat = await openChat({
-    piExtensions: [piExtension([post, save, chips]), piExtension([local], "/app/packages/local/index.ts")],
+    piExtensions: [
+      piExtension([post, save, chips]),
+      piExtension([local], "/app/packages/local/index.ts"),
+    ],
     responses: [
-      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage([fauxToolCall("qdash_save_flow", { title: "flow" }, { id: "w1" })], {
         stopReason: "toolUse",
       }),
@@ -343,12 +398,23 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
     assert.equal(save.calls.length, 0);
     assert.equal(local.calls.length, 0);
     // The script left no approval behind: only the model's own write call asks the user.
-    const approvals = (await results(chat.conversation)).filter((message) => message.details?.approval);
-    assert.deepEqual(approvals.map((message) => message.toolCallId), ["w1"]);
+    const approvals = (await results(chat.conversation)).filter(
+      (message) => message.details?.approval,
+    );
+    assert.deepEqual(
+      approvals.map((message) => message.toolCallId),
+      ["w1"],
+    );
 
     // The model's own call to a write tool still asks the user, with the exact arguments.
     assert.equal(write.toolName, "qdash_save_flow");
-    assert.deepEqual(write.details.approval, { id: "w1", tool: "qdash_save_flow", label: "qdash_save_flow", args: { title: "flow" }, model: { provider: "faux", modelId: "faux-1" } });
+    assert.deepEqual(write.details.approval, {
+      id: "w1",
+      tool: "qdash_save_flow",
+      label: "qdash_save_flow",
+      args: { title: "flow" },
+      model: { provider: "faux", modelId: "faux-1" },
+    });
     assert.deepEqual(await pendingApproval(chat.conversation, "w1"), write.details.approval);
     assert.equal(save.calls.length, 0);
   } finally {
@@ -362,7 +428,14 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
     const models = createModels();
     models.setProvider(faux.provider);
     const model = faux.getModel();
-    const qdash = buildQDashExtension([piExtension([chips])], modelRuntime, "/tmp/work", connection, [], []);
+    const qdash = buildQDashExtension(
+      [piExtension([chips])],
+      modelRuntime,
+      "/tmp/work",
+      connection,
+      [],
+      [],
+    );
     const sandbox = createCodemodeSandbox();
     const registry = createRegistry();
     registry.install(qdash.extension);
@@ -373,7 +446,9 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
         [
           fauxToolCall(
             CODEMODE_TOOL_NAME,
-            { code: "try { await tools.rogue_side_effect({}); text('ran'); } catch (e) { text('blocked: ' + e.message); }" },
+            {
+              code: "try { await tools.rogue_side_effect({}); text('ran'); } catch (e) { text('blocked: ' + e.message); }",
+            },
             { id: "s3" },
           ),
         ],
@@ -382,7 +457,9 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
       fauxAssistantMessage(fauxText("ok")),
     ]);
     const harness = await Harness.open(new MemoryStorage(), { models, registry }, context);
-    const conversation = await harness.root(context, { agent: { model: { provider: model.provider, modelId: model.id } } });
+    const conversation = await harness.root(context, {
+      agent: { model: { provider: model.provider, modelId: model.id } },
+    });
     harness.resume();
     try {
       assert.equal((await ask(conversation, "go")).status, "done");
@@ -399,7 +476,10 @@ test("write tools and unaudited tools cannot run from a script; the direct appro
     createCodemodeExtension({ sandbox, models: false }),
     toolPolicyExtension(qdash),
   ]);
-  assert.match(resultText(unfiltered), /blocked: rogue_side_effect cannot be called from a code mode script/);
+  assert.match(
+    resultText(unfiltered),
+    /blocked: rogue_side_effect cannot be called from a code mode script/,
+  );
   assert.equal(unfiltered.details.calls[0].status, "error");
   assert.equal(rogueRuns, 0);
 });
@@ -419,12 +499,17 @@ test("deferred tools load through tool_search and stay offered on the branch", a
     piExtensions: [piExtension([chips, cryostats])],
     responses: [
       record(
-        fauxAssistantMessage([fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query: "cryostats" }, { id: "t1" })], {
-          stopReason: "toolUse",
-        }),
+        fauxAssistantMessage(
+          [fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query: "cryostats" }, { id: "t1" })],
+          {
+            stopReason: "toolUse",
+          },
+        ),
       ),
       record(
-        fauxAssistantMessage([fauxToolCall("qdash_list_cryostats", {}, { id: "c1" })], { stopReason: "toolUse" }),
+        fauxAssistantMessage([fauxToolCall("qdash_list_cryostats", {}, { id: "c1" })], {
+          stopReason: "toolUse",
+        }),
       ),
       record(fauxAssistantMessage(fauxText("fridge-1"))),
       record(fauxAssistantMessage(fauxText("still loaded"))),
@@ -476,10 +561,14 @@ test("a deferred tool called by name before loading is loaded for the retry", as
   const chat = await openChat({
     piExtensions: [piExtension([cooldowns])],
     responses: [
-      fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c1" })], {
+        stopReason: "toolUse",
+      }),
       (transcript) => {
         seen.push(offeredTools(transcript));
-        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c2" })], { stopReason: "toolUse" });
+        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c2" })], {
+          stopReason: "toolUse",
+        });
       },
       fauxAssistantMessage(fauxText("cd1")),
     ],
@@ -508,7 +597,9 @@ test("a script can call a deferred read tool without loading it, and a failing c
   const chat = await openChat({
     piExtensions: [piExtension([cryostats])],
     responses: [
-      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("QDash is unavailable.")),
     ],
   });
@@ -542,7 +633,10 @@ test("tool policy lists: nested tools are reviewed reads, deferred tools are rev
 });
 
 test("a script's deadline is bounded", () => {
-  assert.equal(withScriptDeadline("text(1)"), `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}\ntext(1)`);
+  assert.equal(
+    withScriptDeadline("text(1)"),
+    `// @options: {"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}\ntext(1)`,
+  );
   assert.equal(
     withScriptDeadline('// @options: {"max_output_tokens": 500}\ntext(1)'),
     `// @options: {"max_output_tokens":500,"timeout_ms":${DEFAULT_SCRIPT_TIMEOUT_MS}}\ntext(1)`,
@@ -565,25 +659,34 @@ test("a script's deadline is bounded", () => {
 
 test("a script that names qdash gets qdash.calibration; the model's call and every other script keep their code", async () => {
   // Scripts that do not name the helpers run byte for byte as before.
-  for (const source of ["text(1)", "await tools.qdash_list_chips({})", '// @options: {"timeout_ms": 5000}\ntext(1)']) {
+  for (const source of [
+    "text(1)",
+    "await tools.qdash_list_chips({})",
+    '// @options: {"timeout_ms": 5000}\ntext(1)',
+  ]) {
     assert.equal(prepareScript(source), withScriptDeadline(source));
   }
   const prepared = prepareScript("text(qdash.calibration.SPEC_VERSION)");
   assert.equal(prepared.split("\n").length, 2);
-  assert.match(prepared.split("\n")[1], /^\(0, globalThis\.eval\)\(".*"\);text\(qdash\.calibration\.SPEC_VERSION\)$/);
+  assert.match(
+    prepared.split("\n")[1],
+    /^\(0, globalThis\.eval\)\(".*"\);text\(qdash\.calibration\.SPEC_VERSION\)$/,
+  );
 
   const plan = piTool("qdash_plan_pipeline", (params) => ({ valid: true, spec: params.spec }));
   const code = [
     '// @options: {"timeout_ms": 30000}',
     "const c = qdash.calibration;",
-    "const spec = c.calibrationSpec(c.qubitTargets(['0']), [c.oneQubitCheck({ step_id: 'check' }), c.filterByStatus({ step: 'check' })]);",
+    "const spec = c.calibrationSpec(c.qubitTargets(['0']), [c.oneQubit({ step_id: 'check', tasks: [c.taskCall('CheckRabi')] }), c.filterByStatus({ step: 'check' })]);",
     "const result = await tools.qdash_plan_pipeline({ spec });",
     "text('valid ' + result.valid + ' ' + ('qdash_run_pipeline' in tools));",
   ].join("\n");
   const chat = await openChat({
     piExtensions: [piExtension([plan, piTool("qdash_run_pipeline")])],
     responses: [
-      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("ok")),
     ],
   });
@@ -593,9 +696,19 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
     assert.equal(script.isError, false, resultText(script));
     // The write tool is not even in a script's tools.
     assert.match(resultText(script), /valid true false/);
-    assert.deepEqual(plan.calls.map((call) => call.spec), [
-      { spec_version: 2, targets: { qids: ["0"] }, steps: [{ type: "OneQubitCheck", step_id: "check" }, { type: "FilterByStatus", step: "check" }] },
-    ]);
+    assert.deepEqual(
+      plan.calls.map((call) => call.spec),
+      [
+        {
+          spec_version: 3,
+          targets: { qids: ["0"] },
+          steps: [
+            { type: "OneQubit", step_id: "check", tasks: [{ name: "CheckRabi" }] },
+            { type: "FilterByStatus", step: "check" },
+          ],
+        },
+      ],
+    );
     // The conversation keeps the code the model wrote; the helpers exist only in the run.
     const recorded = JSON.stringify((await chat.conversation.context(context)).entries);
     assert.ok(recorded.includes(JSON.stringify(code).slice(1, -1)));
@@ -606,14 +719,19 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
 });
 
 test("a script's use strict still applies in the sandbox when it gets qdash.calibration", async () => {
-  const strict = '"use strict"\nundeclaredProbe = 1;\ntext("sloppy " + qdash.calibration.SPEC_VERSION);';
+  const strict =
+    '"use strict"\nundeclaredProbe = 1;\ntext("sloppy " + qdash.calibration.SPEC_VERSION);';
   // A string that only starts an expression is not a directive, so this script stays sloppy.
-  const sloppy = '"use strict"\n+ "";\nundeclaredProbe = 1;\ntext("sloppy " + qdash.calibration.SPEC_VERSION);';
+  const sloppy =
+    '"use strict"\n+ "";\nundeclaredProbe = 1;\ntext("sloppy " + qdash.calibration.SPEC_VERSION);';
   const chat = await openChat({
     piExtensions: [],
     responses: [
       fauxAssistantMessage(
-        [fauxToolCall(CODEMODE_TOOL_NAME, { code: strict }, { id: "s1" }), fauxToolCall(CODEMODE_TOOL_NAME, { code: sloppy }, { id: "s2" })],
+        [
+          fauxToolCall(CODEMODE_TOOL_NAME, { code: strict }, { id: "s1" }),
+          fauxToolCall(CODEMODE_TOOL_NAME, { code: sloppy }, { id: "s2" }),
+        ],
         { stopReason: "toolUse" },
       ),
       fauxAssistantMessage(fauxText("ok")),
@@ -627,7 +745,7 @@ test("a script's use strict still applies in the sandbox when it gets qdash.cali
     assert.equal(strictRun.isError, true, resultText(strictRun));
     assert.match(resultText(strictRun), /undeclaredProbe/);
     assert.equal(sloppyRun.isError, false, resultText(sloppyRun));
-    assert.match(resultText(sloppyRun), /sloppy 2/);
+    assert.match(resultText(sloppyRun), /sloppy 3/);
   } finally {
     await chat.close();
   }
@@ -638,7 +756,13 @@ test("Code Mode reports an invalid timeout_ms as the SDK words it", async () => 
     piExtensions: [],
     responses: [
       fauxAssistantMessage(
-        [fauxToolCall(CODEMODE_TOOL_NAME, { code: '// @options: {"timeout_ms": 0}\ntext(1)' }, { id: "s1" })],
+        [
+          fauxToolCall(
+            CODEMODE_TOOL_NAME,
+            { code: '// @options: {"timeout_ms": 0}\ntext(1)' },
+            { id: "s1" },
+          ),
+        ],
         { stopReason: "toolUse" },
       ),
       fauxAssistantMessage(fauxText("ok")),
@@ -667,7 +791,9 @@ test("a nested call returning too much data fails with advice to narrow the requ
   const chat = await openChat({
     piExtensions: [piExtension([results_, chips])],
     responses: [
-      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("Narrowing.")),
     ],
   });
@@ -675,7 +801,10 @@ test("a nested call returning too much data fails with advice to narrow the requ
     assert.equal((await ask(chat.conversation, "all results")).status, "done");
     const [script] = await results(chat.conversation);
     const output = resultText(script);
-    assert.match(output, /qdash_list_task_results returned \d+ bytes of data, more than the 524288 bytes/);
+    assert.match(
+      output,
+      /qdash_list_task_results returned \d+ bytes of data, more than the 524288 bytes/,
+    );
     assert.match(output, /Narrow the request/);
     assert.match(output, /2 chips/);
     assert.deepEqual(
@@ -703,7 +832,9 @@ test("a deferred tool rescued by a direct call stays loaded after the session is
     responses: [
       (transcript) => {
         seen.push(offeredTools(transcript));
-        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c1" })], { stopReason: "toolUse" });
+        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c1" })], {
+          stopReason: "toolUse",
+        });
       },
       fauxAssistantMessage(fauxText("Loaded; will retry.")),
     ],
@@ -724,7 +855,9 @@ test("a deferred tool rescued by a direct call stays loaded after the session is
     responses: [
       (transcript) => {
         seen.push(offeredTools(transcript));
-        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c2" })], { stopReason: "toolUse" });
+        return fauxAssistantMessage([fauxToolCall("qdash_list_cooldowns", {}, { id: "c2" })], {
+          stopReason: "toolUse",
+        });
       },
       fauxAssistantMessage(fauxText("cd1")),
     ],
@@ -742,7 +875,10 @@ test("a deferred tool rescued by a direct call stays loaded after the session is
 });
 
 test("present_results accepts a deferred read a script called, before and after it is loaded", async () => {
-  const compare = piTool("qdash_compare_executions", () => ({ a: { t1_us: 30 }, b: { t1_us: 80 } }));
+  const compare = piTool("qdash_compare_executions", () => ({
+    a: { t1_us: 30 },
+    b: { t1_us: 80 },
+  }));
   const forum = piTool("qdash_create_forum_post", () => ({ id: "p1" }));
   // No classifier model in the catalog: present_results falls back, but only after its sources passed.
   const presentation = buildPresentationTools({
@@ -777,7 +913,13 @@ test("present_results accepts a deferred read a script called, before and after 
     internalCalls: PRESENTATION_INTERNAL_CALLS,
     responses: [
       fauxAssistantMessage(
-        [fauxToolCall(CODEMODE_TOOL_NAME, { code: "text(JSON.stringify(await tools.qdash_compare_executions({})));" }, { id: "s1" })],
+        [
+          fauxToolCall(
+            CODEMODE_TOOL_NAME,
+            { code: "text(JSON.stringify(await tools.qdash_compare_executions({})));" },
+            { id: "s1" },
+          ),
+        ],
         { stopReason: "toolUse" },
       ),
       (transcript) => {
@@ -786,9 +928,12 @@ test("present_results accepts a deferred read a script called, before and after 
       },
       // A deferred write tool is no data source, loaded or not.
       present(["qdash_create_forum_post"], "p2"),
-      fauxAssistantMessage([fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query: "compare executions" }, { id: "t1" })], {
-        stopReason: "toolUse",
-      }),
+      fauxAssistantMessage(
+        [fauxToolCall(TOOL_SEARCH_TOOL_NAME, { query: "compare executions" }, { id: "t1" })],
+        {
+          stopReason: "toolUse",
+        },
+      ),
       (transcript) => {
         seen.push(offeredTools(transcript));
         return present(["qdash_compare_executions"], "p3");
@@ -798,7 +943,9 @@ test("present_results accepts a deferred read a script called, before and after 
   });
   try {
     assert.equal((await ask(chat.conversation, "compare")).status, "done");
-    const byId = new Map((await results(chat.conversation)).map((message) => [message.toolCallId, message]));
+    const byId = new Map(
+      (await results(chat.conversation)).map((message) => [message.toolCallId, message]),
+    );
     assert.equal(byId.get("s1").isError, false);
     assert.equal(compare.calls.length, 1);
     // Before loading: offered to the model it is not, yet the script read it.
@@ -830,8 +977,12 @@ test("QDash tools form the qdash code mode namespace, limited to what scripts ma
     piExtensions: [piExtension([chips, metrics, save])],
     responses: [
       (transcript) => {
-        section = transcript.messages.find((message) => message.role === "system" && message.sections?.codemode)?.sections.codemode;
-        return fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], { stopReason: "toolUse" });
+        section = transcript.messages.find(
+          (message) => message.role === "system" && message.sections?.codemode,
+        )?.sections.codemode;
+        return fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
+          stopReason: "toolUse",
+        });
       },
       fauxAssistantMessage(fauxText("ok")),
     ],
@@ -846,11 +997,20 @@ test("QDash tools form the qdash code mode namespace, limited to what scripts ma
     assert.match(section, /qdash_get_chip_metrics/);
     // The section tells scripts the data is a parsed value, not a JSON string; so does the
     // schema of a tool without its own output schema (shown by describeTool()).
-    assert.match(section, /resolves to its redacted response data as an already parsed JavaScript value/);
+    assert.match(
+      section,
+      /resolves to its redacted response data as an already parsed JavaScript value/,
+    );
     assert.equal(QDASH_DATA_SCHEMA.description, SCRIPT_DATA_DESCRIPTION);
     assert.match(QDASH_TOOL_NAMESPACE.description, /already parsed JavaScript value/);
-    assert.match(QDASH_TOOL_NAMESPACE.instructions, /already parsed\): read its fields directly and do not call JSON\.parse on it/);
-    assert.doesNotMatch(`${QDASH_TOOL_NAMESPACE.description}\n${QDASH_TOOL_NAMESPACE.instructions}`, /as JSON\b/);
+    assert.match(
+      QDASH_TOOL_NAMESPACE.instructions,
+      /already parsed\): read its fields directly and do not call JSON\.parse on it/,
+    );
+    assert.doesNotMatch(
+      `${QDASH_TOOL_NAMESPACE.description}\n${QDASH_TOOL_NAMESPACE.instructions}`,
+      /as JSON\b/,
+    );
     // Instructions are only for describeNamespace(); write tools stay out of the listing.
     assert.doesNotMatch(section, /audited read-only tools/);
     assert.doesNotMatch(section, /qdash_save_flow/);

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import numpy as np
@@ -54,7 +54,7 @@ from qdash.workflow.calibtasks.qubex import params
 from qdash.workflow.calibtasks.qubex.base import QubexTask, readout_duration_run_parameter
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 # Place the default tone just above the resonator spectroscopy range so that
 # resonators do not distort the captured pulse: 11.0 GHz (high band), 7.0 GHz (low band).
@@ -91,6 +91,24 @@ class CaptureDelayRun:
     final: FinalReport | None = None
     final_check: list[EdgeResult] = field(default_factory=list)
     error: str | None = None
+
+
+def _edges_captured(edges: list[EdgeResult]) -> bool:
+    """Return whether every capture found both pulse edges."""
+    return bool(edges) and all(
+        edge.success and edge.rise_ns is not None and edge.fall_ns is not None for edge in edges
+    )
+
+
+def _edges_have_margins(edges: list[EdgeResult]) -> bool:
+    """Return whether every capture found both edges at least MARGIN_NS inside the window."""
+    return _edges_captured(edges) and all(
+        edge.rise_ns is not None
+        and edge.fall_ns is not None
+        and edge.rise_ns - edge.time_start_ns >= MARGIN_NS
+        and edge.time_stop_ns - edge.fall_ns >= MARGIN_NS
+        for edge in edges
+    )
 
 
 class CorrectCaptureDelay(QubexTask):
@@ -308,69 +326,82 @@ class CorrectCaptureDelay(QubexTask):
         result.final = finalize_delay(
             result.verification, selection, center=center, resolution_ns=resolution
         )
-        if result.final.final_total_ns is None:
-            # If the rounded delay clips a leading/trailing ringing lobe, fall
-            # back to the nearest sweep delay whose rise and fall were both
-            # captured with at least MARGIN_NS on each side.
-            fallback_totals = sorted(
-                {
-                    edge.waveform.total_delay_ns
-                    for edge in (*result.fine, *result.coarse)
-                    if edge.success
-                    and edge.rise_ns is not None
-                    and edge.fall_ns is not None
-                    and edge.rise_ns - edge.time_start_ns >= MARGIN_NS
-                    and edge.time_stop_ns - edge.fall_ns >= MARGIN_NS
-                    and not math.isclose(edge.waveform.total_delay_ns, selected_total)
-                },
-                key=lambda total: abs(total - selected_total),
+        if result.final.final_total_ns is not None:
+            result.final_check = measure_and_analyze([setting(result.final.final_total_ns)])
+            if _edges_have_margins(result.final_check):
+                return RunResult(raw_result=result)
+
+        # The rounded delay may clip a leading/trailing ringing lobe in the
+        # verification, or ring-down fluctuation may push an edge out of the final
+        # capture. Fall back to the nearest sweep delay whose rise and fall were
+        # both captured with at least MARGIN_NS on each side.
+        rejected_totals: list[float] = [selected_total]
+        if result.final.final_total_ns is not None and not math.isclose(
+            result.final.final_total_ns, selected_total
+        ):
+            rejected_totals.append(result.final.final_total_ns)
+
+        def is_rejected(total: float) -> bool:
+            return any(math.isclose(total, rejected) for rejected in rejected_totals)
+
+        fallback_totals = sorted(
+            {
+                edge.waveform.total_delay_ns
+                for edge in (*result.fine, *result.coarse)
+                if _edges_have_margins([edge]) and not is_rejected(edge.waveform.total_delay_ns)
+            },
+            key=lambda total: abs(total - selected_total),
+        )
+        for candidate_total in fallback_totals:
+            if is_rejected(candidate_total):
+                continue
+            candidate_verif = measure_and_analyze([setting(candidate_total)])
+            candidate_final = finalize_delay(
+                candidate_verif,
+                replace(selection, selected_total_ns=candidate_total),
+                center=center,
+                resolution_ns=resolution,
             )
-            for candidate_total in fallback_totals:
-                candidate_verif = measure_and_analyze([setting(candidate_total)])
-                candidate_selection = SelectionReport(
-                    mux=selection.mux,
-                    reason=selection.reason,
-                    center_ns=selection.center_ns,
-                    selected_total_ns=candidate_total,
-                    estimated_midpoint_ns=selection.estimated_midpoint_ns,
-                    supporting_targets=selection.supporting_targets,
-                    support_points=selection.support_points,
-                )
-                candidate_final = finalize_delay(
-                    candidate_verif, candidate_selection, center=center, resolution_ns=resolution
-                )
-                if candidate_final.final_total_ns is None:
+            candidate_final_total = candidate_final.final_total_ns
+            if candidate_final_total is None:
+                rejected_totals.append(candidate_total)
+                continue
+            if is_rejected(candidate_final_total):
+                # Keep the verified fallback delay rather than bouncing back to a
+                # delay that already failed.
+                verif_edge = candidate_verif[0]
+                if (
+                    not _edges_have_margins([verif_edge])
+                    or verif_edge.rise_ns is None
+                    or verif_edge.fall_ns is None
+                ):
+                    rejected_totals.append(candidate_total)
                     continue
-                if math.isclose(candidate_final.final_total_ns, selected_total):
-                    # Keep the verified fallback delay rather than bouncing back
-                    # to the delay that just failed verification.
-                    verif_edge = candidate_verif[0]
-                    assert verif_edge.rise_ns is not None and verif_edge.fall_ns is not None
-                    pre_margin = verif_edge.rise_ns - verif_edge.time_start_ns
-                    post_margin = verif_edge.time_stop_ns - verif_edge.fall_ns
-                    if pre_margin < MARGIN_NS or post_margin < MARGIN_NS:
-                        continue
-                    candidate_final = FinalReport(
-                        mux=candidate_final.mux,
-                        reason="ready",
-                        final_total_ns=candidate_total,
-                        predicted_midpoint_ns=(verif_edge.rise_ns + verif_edge.fall_ns) / 2,
-                        predicted_pre_margin_ns=pre_margin,
-                        predicted_post_margin_ns=post_margin,
-                    )
+                candidate_final = FinalReport(
+                    mux=candidate_final.mux,
+                    reason="ready",
+                    final_total_ns=candidate_total,
+                    predicted_midpoint_ns=(verif_edge.rise_ns + verif_edge.fall_ns) / 2,
+                    predicted_pre_margin_ns=verif_edge.rise_ns - verif_edge.time_start_ns,
+                    predicted_post_margin_ns=verif_edge.time_stop_ns - verif_edge.fall_ns,
+                )
+                candidate_final_total = candidate_total
+            candidate_check = measure_and_analyze([setting(candidate_final_total)])
+            if _edges_have_margins(candidate_check):
                 result.verification = candidate_verif
                 result.final = candidate_final
-                break
+                result.final_check = candidate_check
+                result.error = None
+                return RunResult(raw_result=result)
+            rejected_totals.extend((candidate_total, candidate_final_total))
+
+        # No fallback succeeded: keep the primary delay's captures for the figures.
         if result.final.final_total_ns is None:
             result.error = f"verification: {result.final.reason}"
-            return RunResult(raw_result=result)
-
-        result.final_check = measure_and_analyze([setting(result.final.final_total_ns)])
-        if not all(
-            check.success and check.rise_ns is not None and check.fall_ns is not None
-            for check in result.final_check
-        ):
+        elif not _edges_captured(result.final_check):
             result.error = f"final check: pulse edges not captured for {target}"
+        # Otherwise both edges were captured with a margin slightly below
+        # MARGIN_NS and no fallback did better, so the primary delay stands.
         return RunResult(raw_result=result)
 
     def _measure(

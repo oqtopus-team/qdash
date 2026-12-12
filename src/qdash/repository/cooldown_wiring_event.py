@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from bunnet import SortDirection
+from typing import TypeAlias
 
 from qdash.dbmodel.cooldown_wiring_event import CooldownWiringEventDocument
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
+
+# The stored wiring checkpoint this repository returns. Services name it through this alias
+# so they depend on the repository's contract, not on the persistence model.
+CooldownWiringEventRecord: TypeAlias = CooldownWiringEventDocument
 
 
 class MongoCooldownWiringEventRepository:
@@ -48,10 +53,7 @@ class MongoCooldownWiringEventRepository:
         skip: int = 0,
     ) -> list[CooldownWiringEventDocument]:
         return list(
-            CooldownWiringEventDocument.find(
-                CooldownWiringEventDocument.project_id == project_id,
-                CooldownWiringEventDocument.cooldown_id == cooldown_id,
-            )
+            CooldownWiringEventDocument.find({"project_id": project_id, "cooldown_id": cooldown_id})
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
             .limit(limit)

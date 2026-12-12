@@ -1,0 +1,48 @@
+# QDash Workflow
+
+This package holds the Prefect workflow engine, calibration tasks, and backends. Follow the
+repository-root `AGENTS.md` for shared policies, checks, and commits. Read
+[engine architecture](../../../docs/src/content/docs/developer-guide/workflow/engine-architecture.mdx),
+[parameter resolution](../../../docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx), and
+[workflow testing](../../../docs/src/content/docs/developer-guide/workflow/testing.mdx) before changing tasks or
+the engine.
+
+## Calibration tasks
+
+- The API serves task metadata from a generated manifest:
+  `scripts/generate_task_catalog.py` parses `calibtasks/` with `ast`, without importing it,
+  through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
+  parameter specs as literal declarations or recognized helper calls. Moving them behind an
+  unrecognized factory silently drops them from the catalog.
+- Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
+  `calibtasks/extensions.py`; keep its override and naming rules in step with
+  `src/qdash/api/lib/task_catalog/overlay.py`.
+- Run `task generate-task-catalog` after editing declarations and review
+  `src/qdash/api/lib/task_catalog/builtin_task_catalog.json`; a drift test fails until you do.
+- Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
+  `qdash.datamodel.parameter_spec` and the `ParameterDef` registry in
+  `calibtasks/qubex/params.py`; do not repeat a parameter's unit, type, or description.
+- Store values in the canonical units in
+  [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex
+  units only at the backend boundary.
+- Keep hardware calls in the run phase and publication policy in the engine.
+
+## Backends
+
+- `backends/` holds `BaseBackend`, the registry, and the `qubex` and `fake` backends. The engine
+  and `calibtasks/` depend on it; it never imports `calibtasks/`, and `engine/`, `service/`, and
+  `worker/` never import a concrete backend or its tasks
+  (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
+  `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
+- Every backend loads through an `adapter` in `config/app/backend.yaml`; keep the `qubex` and
+  `fake` entries equal to `_DEFAULT_ADAPTER_SPECS` in `backends/registry.py`.
+
+## Tests
+
+- The fake backend in `backends/fake/fake_qubex/` is split by domain (measurement,
+  calibration, characterization, two-qubit, simulation). Add fake behavior to the module that
+  owns its domain, and keep each module under its line limit.
+- Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
+  fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
+
+Run `task test-workflow` while iterating and the full `task check` before pushing.

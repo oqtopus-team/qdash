@@ -6,25 +6,18 @@ import logging
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import Response
-from fastapi.security import (
-    HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
-)
 
-from qdash.api.dependencies import (
-    get_calibration_session_service,
-    get_flow_service,
-    get_knowledge_draft_store,
-    get_task_file_service,
-    get_task_service,
+from qdash.api.dependencies.aliases import (
+    CalibrationSessionServiceDep,
+    FlowServiceDep,
+    KnowledgeDraftStoreDep,
+    TaskFileServiceDep,
+    TaskServiceDep,
 )
-from qdash.api.lib.auth import bearer_scheme
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.auth import BearerCredentialsDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task import (
     EvaluationPromptPreviewResponse,
@@ -35,21 +28,17 @@ from qdash.api.schemas.task import (
     TaskResultResponse,
 )
 from qdash.api.services.calibration_run_launch import launch_run
-from qdash.api.services.calibration_session_service import CalibrationSessionService
 from qdash.api.services.catalog_task_run import (
     resolve_catalog_task,
     run_catalog_task,
     validate_overrides,
 )
-from qdash.api.services.flow_service import FlowService
-from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore, task_archive
-from qdash.api.services.pi_chat_service import QDashAuth
+from qdash.api.services.knowledge_draft_service import task_archive
+from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.pi_evaluation_service import (
     EvaluationRuntimeError,
     preview_evaluation_prompts,
 )
-from qdash.api.services.task_file_service import TaskFileService
-from qdash.api.services.task_service import TaskService
 from qdash.datamodel.run import RunIdentity, RunKind
 from qdash.datamodel.task_knowledge import get_task_knowledge as lookup_task_knowledge
 
@@ -65,9 +54,11 @@ logger = logging.getLogger(__name__)
     operation_id="listTasks",
 )
 def list_tasks(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str | None = Query(None, description="Optional backend name to filter tasks by"),
+    ctx: ProjectContextDep,
+    service: TaskServiceDep,
+    backend: Annotated[
+        str | None, Query(description="Optional backend name to filter tasks by")
+    ] = None,
 ) -> ListTaskResponse:
     """List all tasks.
 
@@ -98,11 +89,11 @@ def list_tasks(
 async def quick_run_task(
     task_name: str,
     body: QuickRunTaskRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
-    task_file_service: Annotated[TaskFileService, Depends(get_task_file_service)],
-    task_service: Annotated[TaskService, Depends(get_task_service)],
-    sessions: Annotated[CalibrationSessionService, Depends(get_calibration_session_service)],
+    ctx: EditorProjectContextDep,
+    flow_service: FlowServiceDep,
+    task_file_service: TaskFileServiceDep,
+    task_service: TaskServiceDep,
+    sessions: CalibrationSessionServiceDep,
 ) -> ExecuteFlowResponse:
     """Execute one task without requiring a previous execution snapshot.
 
@@ -178,8 +169,8 @@ async def quick_run_task(
 )
 def get_task_result(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[TaskService, Depends(get_task_service)],
+    ctx: ProjectContextDep,
+    service: TaskServiceDep,
 ) -> TaskResultResponse:
     """Get task result by task_id.
 
@@ -208,7 +199,7 @@ def get_task_result(
     operation_id="listTaskKnowledge",
 )
 def list_task_knowledge(
-    service: Annotated[TaskService, Depends(get_task_service)],
+    service: TaskServiceDep,
 ) -> ListTaskKnowledgeResponse:
     """List all available task knowledge entries with summary info."""
     return service.list_task_knowledge()
@@ -228,7 +219,7 @@ def list_task_knowledge(
 )
 def get_task_knowledge_markdown(
     task_name: str,
-    service: Annotated[TaskService, Depends(get_task_service)],
+    service: TaskServiceDep,
 ) -> Response:
     """Get raw markdown content for a task knowledge entry.
 
@@ -277,15 +268,15 @@ def download_task_knowledge_archive(task_name: str) -> Response:
 )
 async def get_task_evaluation_prompts(
     task_name: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
-    with_examples: bool = Query(
-        False, description="Lay out the task's labeled examples, as an in-context evaluation"
-    ),
-    knowledge_draft_id: str | None = Query(
-        None, description="Build the prompts from this uploaded knowledge draft"
-    ),
+    ctx: ProjectContextDep,
+    credentials: BearerCredentialsDep,
+    drafts: KnowledgeDraftStoreDep,
+    with_examples: Annotated[
+        bool, Query(description="Lay out the task's labeled examples, as an in-context evaluation")
+    ] = False,
+    knowledge_draft_id: Annotated[
+        str | None, Query(description="Build the prompts from this uploaded knowledge draft")
+    ] = None,
 ) -> EvaluationPromptPreviewResponse:
     """The prompts the evaluation model would receive for a task.
 
@@ -326,8 +317,8 @@ async def get_task_evaluation_prompts(
 )
 def get_task_knowledge(
     task_name: str,
-    service: Annotated[TaskService, Depends(get_task_service)],
-    backend: str = Query("qubex", description="Backend name"),
+    service: TaskServiceDep,
+    backend: Annotated[str, Query(description="Backend name")] = "qubex",
 ) -> TaskKnowledgeResponse:
     """Get structured domain knowledge for a calibration task.
 

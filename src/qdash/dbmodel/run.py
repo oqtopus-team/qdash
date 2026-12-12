@@ -10,12 +10,11 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
-from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - Bunnet field
+from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - Pydantic field
 from qdash.datamodel.run import (
     CalibrationPipelineRunStatus,
     CalibrationRunKind,
@@ -24,6 +23,8 @@ from qdash.datamodel.run import (
     RunAssociation,
     RunFlowEndState,
 )
+from qdash.datamodel.run_triage import RunTriageState  # noqa: TC001 - Pydantic field
+from qdash.dbmodel.odm import Document
 
 RUN_COLLECTION = "calibration_pipeline_runs"
 # The unique index of the run scope (see ``RunDocument.idempotency_scope``).
@@ -142,6 +143,9 @@ class RunDocument(Document):
     # for the flow run it names, and never inferred from the step executions or the time.
     flow_end_state: RunFlowEndState | None = None
     flow_end_observed_at: datetime | None = None
+    # The post-run Agent triage the run was launched with (or started by hand); None for a
+    # run without one. Only its ``status`` transitions claim work, so one API process runs it.
+    triage: RunTriageState | None = None
     requested_at: datetime = Field(default_factory=now)
     updated_at: datetime = Field(default_factory=now)
 
@@ -173,4 +177,6 @@ class RunDocument(Document):
                 [("project_id", ASCENDING), ("agent_session_id", ASCENDING)],
                 sparse=True,
             ),
+            # The lifecycle sweep finds the runs whose triage waits for their flow run.
+            IndexModel([("triage.status", ASCENDING)], sparse=True),
         ]

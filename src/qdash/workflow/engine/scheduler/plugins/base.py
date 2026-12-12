@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any
 from typing_extensions import override
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.datamodel.chip import ChipModel
+    from qdash.repository.types import CalibrationEntity
 
 
 @dataclass
@@ -32,7 +35,7 @@ class FilterContext:
     grid_size: int
     qubit_frequency: dict[str, float] = field(default_factory=dict)
     qid_to_mux: dict[str, int] = field(default_factory=dict)
-    qubit_models: dict[str, Any] = field(default_factory=dict)
+    qubit_models: Mapping[str, CalibrationEntity] = field(default_factory=dict)
     topology_directions: set[str] | None = None
     standalone_qids: frozenset[str] = field(default_factory=frozenset)
 

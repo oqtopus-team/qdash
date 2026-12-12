@@ -329,14 +329,14 @@ export class AdminClient {
     public deleteUser(
         request: QDashApi.DeleteUserRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteUser(request, requestOptions));
     }
 
     private async __deleteUser(
         request: QDashApi.DeleteUserRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { username } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -361,7 +361,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -563,14 +563,14 @@ export class AdminClient {
     public deleteProject(
         request: QDashApi.AdminDeleteProjectRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteProject(request, requestOptions));
     }
 
     private async __deleteProject(
         request: QDashApi.AdminDeleteProjectRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { project_id: projectId } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -595,7 +595,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -802,14 +802,14 @@ export class AdminClient {
     public removeProjectMemberAdmin(
         request: QDashApi.RemoveProjectMemberAdminRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__removeProjectMemberAdmin(request, requestOptions));
     }
 
     private async __removeProjectMemberAdmin(
         request: QDashApi.RemoveProjectMemberAdminRequest,
         requestOptions?: AdminClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { project_id: projectId, username } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -834,7 +834,7 @@ export class AdminClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -934,6 +934,238 @@ export class AdminClient {
             _response.rawResponse,
             "POST",
             "/admin/users/{username}/project",
+        );
+    }
+
+    /**
+     * List every project whose execution lock is held, with its claims and open executions.
+     *
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.listAdminExecutionLocks()
+     */
+    public listAdminExecutionLocks(
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AdminExecutionLockListResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listAdminExecutionLocks(requestOptions));
+    }
+
+    private async __listAdminExecutionLocks(
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AdminExecutionLockListResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "admin/execution-locks",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.AdminExecutionLockListResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/admin/execution-locks");
+    }
+
+    /**
+     * Release claims whose flow runs Prefect reports as ended; running claims are kept.
+     *
+     * @param {QDashApi.ReconcileAdminExecutionLockRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.reconcileAdminExecutionLock({
+     *         project_id: "project_id"
+     *     })
+     */
+    public reconcileAdminExecutionLock(
+        request: QDashApi.ReconcileAdminExecutionLockRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ReconcileExecutionLockResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__reconcileAdminExecutionLock(request, requestOptions));
+    }
+
+    private async __reconcileAdminExecutionLock(
+        request: QDashApi.ReconcileAdminExecutionLockRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ReconcileExecutionLockResponse>> {
+        const { project_id: projectId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `admin/execution-locks/${core.url.encodePathParam(projectId, errors.ApiError)}/reconcile`,
+            ),
+            method: "POST",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ReconcileExecutionLockResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/admin/execution-locks/{project_id}/reconcile",
+        );
+    }
+
+    /**
+     * Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+     *
+     * Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+     * returned as warnings and never block the release.
+     *
+     * @param {QDashApi.ForceReleaseExecutionLockRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.forceReleaseAdminExecutionLock({
+     *         project_id: "project_id"
+     *     })
+     */
+    public forceReleaseAdminExecutionLock(
+        request: QDashApi.ForceReleaseExecutionLockRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ForceReleaseExecutionLockResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__forceReleaseAdminExecutionLock(request, requestOptions));
+    }
+
+    private async __forceReleaseAdminExecutionLock(
+        request: QDashApi.ForceReleaseExecutionLockRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ForceReleaseExecutionLockResponse>> {
+        const { project_id: projectId, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `admin/execution-locks/${core.url.encodePathParam(projectId, errors.ApiError)}/release`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.ForceReleaseExecutionLockResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/admin/execution-locks/{project_id}/release",
         );
     }
 }

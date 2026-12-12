@@ -108,15 +108,23 @@ function checkEvidenceArguments(taskId: unknown, options: unknown): void {
   const raw = (options ?? {}) as Record<string, unknown>;
   if (!isRecord(raw)) problems.push("options must be an object");
   else {
-    if (raw.cooldownId !== undefined && (typeof raw.cooldownId !== "string" || raw.cooldownId.trim() === "")) {
+    if (
+      raw.cooldownId !== undefined &&
+      (typeof raw.cooldownId !== "string" || raw.cooldownId.trim() === "")
+    ) {
       problems.push("cooldownId must be a non-empty string");
     }
-    const unknown = Object.keys(raw).filter((key) => raw[key] !== undefined && !EVIDENCE_OPTIONS.has(key));
+    const unknown = Object.keys(raw).filter(
+      (key) => raw[key] !== undefined && !EVIDENCE_OPTIONS.has(key),
+    );
     if (unknown.length > 0) {
-      problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of evidence`);
+      problems.push(
+        `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of evidence`,
+      );
     }
   }
-  if (problems.length > 0) throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
+  if (problems.length > 0)
+    throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
 }
 
 /** A failed read as a context part, keeping the error kind and HTTP status. */
@@ -150,21 +158,35 @@ export function outputParameterNames(result: TaskResultResponse): string[] {
 }
 
 /** The result's target kind: the execution task's `task_type` when it says, else a qid with `-` is a coupling. */
-export function targetKind(qid: string, task: Task | null): Pick<TargetContext, "kind" | "kindSource"> {
+export function targetKind(
+  qid: string,
+  task: Task | null,
+): Pick<TargetContext, "kind" | "kindSource"> {
   const type = task?.task_type;
-  if (type === "qubit" || type === "coupling") return { kind: type, kindSource: "execution_task_type" };
+  if (type === "qubit" || type === "coupling")
+    return { kind: type, kindSource: "execution_task_type" };
   return { kind: qid.includes("-") ? "coupling" : "qubit", kindSource: "qid_format" };
 }
 
-function executionContext(execution: ExecutionResponseDetail, result: TaskResultResponse): ExecutionContext {
+function executionContext(
+  execution: ExecutionResponseDetail,
+  result: TaskResultResponse,
+): ExecutionContext {
   if (!isRecord(execution)) {
-    throw new QDashApiError(`Unexpected GET /executions/${result.execution_id} response: not an object`, { body: execution });
+    throw new QDashApiError(
+      `Unexpected GET /executions/${result.execution_id} response: not an object`,
+      { body: execution },
+    );
   }
   const tasks = Array.isArray(execution.task) ? execution.task : [];
   const task = tasks.find((entry) => isRecord(entry) && entry.task_id === result.task_id) ?? null;
   const executionChip = text(execution.chip_id);
   const resultChip = text(result.chip_id);
-  return { execution, task, chipMatches: executionChip && resultChip ? executionChip === resultChip : null };
+  return {
+    execution,
+    task,
+    chipMatches: executionChip && resultChip ? executionChip === resultChip : null,
+  };
 }
 
 function targetContext(
@@ -172,7 +194,10 @@ function targetContext(
   kind: Pick<TargetContext, "kind" | "kindSource">,
   result: TaskResultResponse,
 ): TargetContext {
-  if (!isRecord(state)) throw new QDashApiError(`Unexpected ${kind.kind} response for ${result.qid}: not an object`, { body: state });
+  if (!isRecord(state))
+    throw new QDashApiError(`Unexpected ${kind.kind} response for ${result.qid}: not an object`, {
+      body: state,
+    });
   const data = isRecord(state.data) ? state.data : {};
   const outputs: Record<string, StoredOutput> = {};
   const outputsNotStored: string[] = [];
@@ -189,7 +214,8 @@ function targetContext(
 }
 
 function cooldownContext(cooldown: CooldownResponse, result: TaskResultResponse): CooldownContext {
-  if (!isRecord(cooldown)) throw new QDashApiError("Unexpected cooldown response: not an object", { body: cooldown });
+  if (!isRecord(cooldown))
+    throw new QDashApiError("Unexpected cooldown response: not an object", { body: cooldown });
   const chip = text(result.chip_id);
   const chips = Array.isArray(cooldown.chip_ids) ? cooldown.chip_ids : null;
   const at = Date.parse(text(result.start_at) ?? "");
@@ -219,23 +245,46 @@ export async function readTaskResultEvidence(
   checkEvidenceArguments(taskId, options);
   const id = taskId.trim();
   const { api, reads } = context;
-  const body: unknown = await readGet(reads, (requestOptions) => api.task.getTaskResult({ task_id: id }, requestOptions));
-  if (!isRecord(body)) throw new QDashApiError(`Unexpected GET /tasks/${id}/result response: not an object`, { body: body });
+  const body: unknown = await readGet(reads, (requestOptions) =>
+    api.task.getTaskResult({ task_id: id }, requestOptions),
+  );
+  if (!isRecord(body))
+    throw new QDashApiError(`Unexpected GET /tasks/${id}/result response: not an object`, {
+      body: body,
+    });
   if (body.task_id !== id) {
-    throw new QDashApiError(`The result read for ${id} has task_id ${JSON.stringify(body.task_id)}`, { body: body });
+    throw new QDashApiError(
+      `The result read for ${id} has task_id ${JSON.stringify(body.task_id)}`,
+      { body: body },
+    );
   }
   const result = body as unknown as TaskResultResponse;
 
   const executionId = text(result.execution_id);
   const execution: TaskResultContext<ExecutionContext> = executionId
-    ? await read(async () => executionContext(await readGet(reads, (requestOptions) => api.execution.getExecution({ execution_id: executionId }, requestOptions)), result))
+    ? await read(async () =>
+        executionContext(
+          await readGet(reads, (requestOptions) =>
+            api.execution.getExecution({ execution_id: executionId }, requestOptions),
+          ),
+          result,
+        ),
+      )
     : { status: "not_applicable", reason: "The task result names no execution." };
 
   const qid = text(result.qid);
   const chipId = text(result.chip_id);
   let target: TaskResultContext<TargetContext>;
-  if (!qid) target = { status: "not_applicable", reason: "The task result has no qubit or coupling target (empty qid)." };
-  else if (!chipId) target = { status: "not_applicable", reason: "The task result names no chip, so its target cannot be read." };
+  if (!qid)
+    target = {
+      status: "not_applicable",
+      reason: "The task result has no qubit or coupling target (empty qid).",
+    };
+  else if (!chipId)
+    target = {
+      status: "not_applicable",
+      reason: "The task result names no chip, so its target cannot be read.",
+    };
   else {
     const kind = targetKind(qid, execution.status === "ok" ? execution.value.task : null);
     target = await read(async () =>
@@ -244,7 +293,9 @@ export async function readTaskResultEvidence(
           ? await readGet(reads, (requestOptions) =>
               api.chip.getChipCoupling({ chip_id: chipId, coupling_id: qid }, requestOptions),
             )
-          : await readGet(reads, (requestOptions) => api.chip.getChipQubit({ chip_id: chipId, qid }, requestOptions)),
+          : await readGet(reads, (requestOptions) =>
+              api.chip.getChipQubit({ chip_id: chipId, qid }, requestOptions),
+            ),
         kind,
         result,
       ),
@@ -253,7 +304,14 @@ export async function readTaskResultEvidence(
 
   const cooldownId = options.cooldownId?.trim();
   const cooldown: TaskResultContext<CooldownContext> = cooldownId
-    ? await read(async () => cooldownContext(await readGet(reads, (requestOptions) => api.cooldown.getCooldown({ cooldown_id: cooldownId }, requestOptions)), result))
+    ? await read(async () =>
+        cooldownContext(
+          await readGet(reads, (requestOptions) =>
+            api.cooldown.getCooldown({ cooldown_id: cooldownId }, requestOptions),
+          ),
+          result,
+        ),
+      )
     : { status: "not_associated", reason: COOLDOWN_NOT_ASSOCIATED };
 
   return { taskId: id, result, execution, target, cooldown };

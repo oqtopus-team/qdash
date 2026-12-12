@@ -24,4 +24,8 @@ export interface FlowSummary {
     folder?: string | undefined;
     /** Whether the flow source file exists */
     file_exists?: boolean | undefined;
+    /** Whether the flow is archived (read-only) */
+    is_archived?: boolean | undefined;
+    /** When the flow was archived */
+    archived_at?: (string | null) | undefined;
 }

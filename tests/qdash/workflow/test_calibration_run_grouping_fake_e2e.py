@@ -15,9 +15,7 @@ claim runs on the in-memory database instead). No hardware is involved.
 
 from __future__ import annotations
 
-import importlib.util
 import sys
-import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +27,7 @@ from qdash.dbmodel.calibration_session import (
 )
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_fake_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
@@ -55,7 +54,7 @@ from prefect import flow
 
 from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService, resolve_calib_context
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import QubitTargets
 
 
@@ -74,13 +73,13 @@ def two_step_fake(
     return cal.run(
         QubitTargets(qids=qids or ["0"]),
         steps=[
-            CustomOneQubit(
-                step_name="bringup",
+            OneQubit(
+                step_id="bringup",
                 tasks=[TaskCall(name="FakeBringUp")],
                 execution_mode="sequential",
             ),
-            CustomOneQubit(
-                step_name="second",
+            OneQubit(
+                step_id="second",
                 tasks=[TaskCall(name=second_task)],
                 execution_mode="sequential",
             ),
@@ -117,7 +116,7 @@ def _run_as_worker(
 ) -> Any:
     """Run the saved entrypoint as the worker runs the flow run QDash or Prefect created."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import session as session_module
+    from qdash.workflow.service._internal.runtime import runtime as session_module
 
     flow_run = SimpleNamespace(
         id=flow_run_id,
@@ -138,10 +137,7 @@ def _run_as_worker(
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
-    spec = importlib.util.spec_from_file_location(f"user_flow_{uuid.uuid4().hex}", flow.file_path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load_saved_flow_module(flow.project_id, FLOW_NAME)
     entrypoint = getattr(module, FLOW_NAME)
     return getattr(entrypoint, "fn", entrypoint)(**run["parameters"])
 
@@ -154,7 +150,7 @@ def _claim_in_memory(_: Any, *, project_id: str, flow_run_id: str) -> str | None
     """
     from pymongo import ReturnDocument
 
-    doc = ExecutionHistoryDocument.get_motor_collection().find_one_and_update(
+    doc = ExecutionHistoryDocument.get_collection().find_one_and_update(
         {
             "project_id": project_id,
             "note.flow_run_id": flow_run_id,
@@ -327,10 +323,10 @@ def _without_session(run_id: str, dispatched: dict[str, Any]) -> None:
     """Remove a launched run's session, as a run recorded without one has none."""
     record = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
     assert record is not None and record.calibration_session_id is not None
-    CalibrationSessionDocument.get_motor_collection().delete_one(
+    CalibrationSessionDocument.get_collection().delete_one(
         {"calibration_session_id": record.calibration_session_id}
     )
-    CalibrationPipelineRunDocument.get_motor_collection().update_one(
+    CalibrationPipelineRunDocument.get_collection().update_one(
         {"run_id": run_id},
         {"$set": {"calibration_session_id": None, "association": "none"}},
     )
@@ -596,7 +592,7 @@ class TestRunClaims:
         body, run = self._launch(test_client, coordinator)
         # The launch's response was lost: the API recorded no flow run, and the outcome is
         # unknown. The flow run it created still starts, and proves itself with the token.
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": body["calibration_run_id"]},
             {"$set": {"flow_run_id": None, "status": "unknown"}},
         )
@@ -661,7 +657,7 @@ class TestLaunchChecks:
         coordinator: _RecordingCoordinator,  # noqa: F811
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        from qdash.api.services.flow_service.execution import FlowDispatchError
+        from qdash.api.services.flow.execution import FlowDispatchError
 
         async def lost(**_: Any) -> Any:
             raise FlowDispatchError("connection reset after the request was sent")
@@ -670,7 +666,11 @@ class TestLaunchChecks:
         monkeypatch.setattr(coordinator, "dispatch_run", lost)
         failed = self._execute(test_client, idempotency_key="click-1")
         assert failed.status_code == 500
-        assert "may have started anyway" in failed.json()["detail"]
+        body = failed.json()
+        assert "may have started anyway" in body["detail"]
+        assert body["code"] == "flow_dispatch_failed"
+        assert len(body["error_id"]) == 32
+        assert "connection reset" not in failed.text
         [run] = CalibrationPipelineRunDocument.find_all().to_list()
         assert run.status == "unknown"
 

@@ -1,7 +1,7 @@
 from typing import Any
 
-# ruff: noqa
 from qdash.workflow.calibtasks.base import BaseTask
+from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
 
 def is_mux_task(task_name: str, backend: str) -> bool:
@@ -20,6 +20,7 @@ def is_mux_task(task_name: str, backend: str) -> bool:
     Returns:
         True if the task is a MUX-level task, False otherwise
     """
+    ensure_backend_tasks_loaded(backend)
     backend_registry = BaseTask.registry.get(backend)
     if backend_registry is None:
         return False
@@ -38,6 +39,7 @@ def generate_task_instances(
 ) -> dict[str, BaseTask]:
     task_instances = {}
 
+    ensure_backend_tasks_loaded(backend)
     backend_registry = BaseTask.registry.get(backend)
     if backend_registry is None:
         raise ValueError(f"バックエンド '{backend}' のタスクレジストリが存在しません")

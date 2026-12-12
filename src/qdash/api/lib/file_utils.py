@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from urllib.parse import unquote
 
-from fastapi import HTTPException
+from qdash.api.lib.errors import ValidationError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -28,17 +28,17 @@ def validate_relative_path(relative_path: str, base_path: Path) -> Path:
 
     Raises:
     ------
-        HTTPException: If validation fails (path traversal or outside base)
+        ValidationError: If validation fails (path traversal or outside base)
 
     """
     decoded_path = unquote(relative_path)
 
     if ".." in decoded_path:
-        raise HTTPException(status_code=400, detail="Path traversal detected")
+        raise ValidationError("Path traversal detected")
 
     target_path = (base_path / decoded_path).resolve()
 
     if not target_path.is_relative_to(base_path.resolve()):
-        raise HTTPException(status_code=400, detail="Path outside allowed directory")
+        raise ValidationError("Path outside allowed directory")
 
     return target_path

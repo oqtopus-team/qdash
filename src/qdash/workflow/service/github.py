@@ -11,13 +11,17 @@ with the established merge strategy for props.yaml files.
 import os
 from enum import Enum
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from prefect import get_run_logger
 from pydantic import BaseModel, Field
 
 from qdash.common.config.loader import ConfigLoader
-from qdash.workflow.engine.backend.qubex_paths import get_qubex_paths
+from qdash.workflow.backends.registry import backend_class
+from qdash.workflow.service._internal.types import GitHubPushResultsDict
+
+if TYPE_CHECKING:
+    from qdash.workflow.backends.base import ConfigRepositoryLayout
 
 
 class ConfigFileType(Enum):
@@ -98,10 +102,15 @@ class GitHubIntegration:
     - push_props flow for props.yaml merge logic
     - push_github task for file uploads
 
+    The files come from the backend's ``synced_config_layout()``. A backend
+    without a layout, or whose ``supports_config_sync()`` is false, does not sync: :meth:`pull_config` returns ``None`` and
+    :meth:`push_files` pushes nothing.
+
     Attributes:
         username: Username for the calibration session
         chip_id: Target chip ID
         execution_id: Unique execution identifier
+        backend_name: Backend whose configuration files are synced
 
     Example:
         ```python
@@ -125,6 +134,8 @@ class GitHubIntegration:
         chip_id: str,
         execution_id: str,
         project_id: str | None = None,
+        *,
+        backend_name: str | None = None,
     ) -> None:
         """Initialize GitHub integration.
 
@@ -133,12 +144,32 @@ class GitHubIntegration:
             chip_id: Target chip ID
             execution_id: Unique execution identifier
             project_id: Project owning the shared calibration state
+            backend_name: Backend whose configuration files are synced; the
+                deployment's default backend if None
         """
         self.username = username
         self.chip_id = chip_id
         self.execution_id = execution_id
         self.project_id = project_id
+        self.backend_name = backend_name
         self.logger = get_run_logger()
+
+    def _layout_or_none(self) -> "ConfigRepositoryLayout | None":
+        return backend_class(self.backend_name).synced_config_layout()
+
+    @property
+    def layout(self) -> "ConfigRepositoryLayout":
+        """The backend's configuration repository files.
+
+        Raises:
+            RuntimeError: The backend does not sync configuration with GitHub.
+        """
+        layout = self._layout_or_none()
+        if layout is None:
+            label = self.backend_name if self.backend_name is not None else "default"
+            msg = f"Backend {label!r} does not sync configuration with GitHub"
+            raise RuntimeError(msg)
+        return layout
 
     @staticmethod
     def check_credentials() -> bool:
@@ -164,7 +195,7 @@ class GitHubIntegration:
 
         Args:
             target_dir: Directory where config files will be updated.
-                If None, uses the default Qubex config base path.
+                If None, uses the backend's configuration repository checkout.
 
         Returns:
             Commit SHA of the pulled configuration, or None if pull failed
@@ -177,19 +208,23 @@ class GitHubIntegration:
             ```
         """
         if target_dir is None:
-            target_dir = str(get_qubex_paths().config_base)
+            layout = self._layout_or_none()
+            if layout is None:
+                self.logger.info("Backend does not sync configuration; skipping GitHub pull")
+                return None
+            target_dir = str(layout.config_base)
 
         try:
             from qdash.workflow.worker.tasks.pull_github import pull_github
 
             commit_id = pull_github(target_dir=target_dir)
-            self.logger.info(f"Pulled config from GitHub: {commit_id}")
+            self.logger.info("Pulled config from GitHub: %s", commit_id)
             return str(commit_id) if commit_id else None
         except Exception as e:
-            self.logger.warning(f"Failed to pull from GitHub: {e}")
+            self.logger.warning("Failed to pull from GitHub: %s", e)
             return None
 
-    def push_files(self, push_config: GitHubPushConfig) -> dict[str, Any]:
+    def push_files(self, push_config: GitHubPushConfig) -> GitHubPushResultsDict:
         """Push calibration results to GitHub repository.
 
         This method handles different file types with appropriate strategies:
@@ -214,7 +249,11 @@ class GitHubIntegration:
             # {"calib_note": "abc123def", "props": "def456ghi"}
             ```
         """
-        results: dict[str, Any] = {}
+        results: GitHubPushResultsDict = {}
+        layout = self._layout_or_none()
+        if layout is None:
+            self.logger.info("Backend does not sync configuration; skipping GitHub push")
+            return results
         pushed_any = False
         had_error = False
 
@@ -236,15 +275,15 @@ class GitHubIntegration:
                     pushed_any = True
                 if isinstance(result, dict) and "error" in result:
                     had_error = True
-            except Exception as e:  # noqa: PERF203
-                self.logger.error(f"Failed to push {file_type.value}: {e}")
+            except Exception as e:
+                self.logger.exception("Failed to push %s", file_type.value)
                 results[file_type.value] = f"Error: {e}"
                 had_error = True
 
         if pushed_any and not had_error:
             from qdash.workflow.worker.tasks.push_github import _sync_local_repo
 
-            _sync_local_repo(push_config.branch, self.logger)
+            _sync_local_repo(push_config.branch, self.logger, layout.config_base)
 
         return results
 
@@ -297,15 +336,14 @@ class GitHubIntegration:
         master_note = latest_note.note
 
         # 2. Write to calibration/calib_note.json
-        qubex_paths = get_qubex_paths()
-        calib_note_path = qubex_paths.calib_note_json(self.chip_id)
+        calib_note_path = self.layout.calib_note_json(self.chip_id)
         calib_note_path.parent.mkdir(parents=True, exist_ok=True)
 
         source_path = str(calib_note_path)
         with Path(source_path).open("w", encoding="utf-8") as f:
             json.dump(master_note, f, indent=4, ensure_ascii=False, sort_keys=True)
 
-        self.logger.info(f"Wrote master note to {source_path}")
+        self.logger.info("Wrote master note to %s", source_path)
 
         # 3. Push to GitHub
         repo_subpath = f"{self.chip_id}/calibration/calib_note.json"
@@ -321,7 +359,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed calib_note.json: {commit_sha}")
+        self.logger.info("Pushed calib_note.json: %s", commit_sha)
         return str(commit_sha)
 
     def _push_props(self, config: GitHubPushConfig) -> str:
@@ -342,7 +380,7 @@ class GitHubIntegration:
         from qdash.workflow.worker.flows.push_props.create_props import create_chip_properties
         from qdash.workflow.worker.tasks.push_github import push_github
 
-        source_path = str(get_qubex_paths().props_yaml(self.chip_id))
+        source_path = str(self.layout.props_yaml(self.chip_id))
         repo_subpath = f"{self.chip_id}/params/props.yaml"
 
         # Use existing implementation to generate/merge props.yaml from ChipDocument
@@ -352,6 +390,7 @@ class GitHubIntegration:
             target_path=source_path,
             chip_id=self.chip_id,
             project_id=self.project_id,
+            backend_name=self.backend_name,
         )
 
         commit_message = (
@@ -366,7 +405,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed props.yaml: {commit_sha}")
+        self.logger.info("Pushed props.yaml: %s", commit_sha)
         return str(commit_sha)
 
     def _push_params_file(self, config: GitHubPushConfig) -> str:
@@ -383,7 +422,7 @@ class GitHubIntegration:
         """
         from qdash.workflow.worker.tasks.push_github import push_github
 
-        source_path = str(get_qubex_paths().params_yaml(self.chip_id))
+        source_path = str(self.layout.params_yaml(self.chip_id))
         repo_subpath = f"{self.chip_id}/params/params.yaml"
 
         if not Path(source_path).exists():
@@ -402,7 +441,7 @@ class GitHubIntegration:
             sync_local=False,
         )
 
-        self.logger.info(f"Pushed params.yaml: {commit_sha}")
+        self.logger.info("Pushed params.yaml: %s", commit_sha)
         return str(commit_sha)
 
     def _push_all_params(self, config: GitHubPushConfig) -> dict[str, Any]:
@@ -416,10 +455,10 @@ class GitHubIntegration:
         """
         from qdash.workflow.worker.tasks.push_github import push_github_batch
 
-        params_dir = get_qubex_paths().params_dir(self.chip_id)
+        params_dir = self.layout.params_dir(self.chip_id)
 
         if not params_dir.exists():
-            self.logger.warning(f"Params directory not found: {params_dir}")
+            self.logger.warning("Params directory not found: %s", params_dir)
             return {"error": f"Directory not found: {params_dir}"}
 
         # Collect yaml files. By default this preserves the historical ALL_PARAMS
@@ -448,10 +487,10 @@ class GitHubIntegration:
                 sync_local=False,
             )
             file_names = [Path(f[0]).name for f in files]
-            self.logger.info(f"Pushed {len(files)} param files in single commit: {commit_sha}")
+            self.logger.info("Pushed %s param files in single commit: %s", len(files), commit_sha)
             return {"commit": str(commit_sha), "files": file_names}
         except Exception as e:
-            self.logger.error(f"Failed to push params: {e}")
+            self.logger.exception("Failed to push params")
             return {"error": str(e)}
 
     def _select_param_yaml_files(
@@ -477,5 +516,5 @@ class GitHubIntegration:
             if yaml_file.exists():
                 files.append(yaml_file)
             else:
-                self.logger.warning(f"Configured params file not found, skipping: {yaml_file}")
+                self.logger.warning("Configured params file not found, skipping: %s", yaml_file)
         return files

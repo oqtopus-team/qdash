@@ -19,7 +19,7 @@ from qdash.agent.formatters.compact import (
 from qdash.agent.formatters.compact import (
     compact_timestamp as _compact_timestamp,
 )
-from qdash.agent.services.data_access import AgentDataAccess
+from qdash.agent.services.data_access import default_agent_data_access
 from qdash.agent.services.history_service import AgentHistoryLoader
 from qdash.agent.services.support_service import AgentSupportService
 from qdash.agent.services.task_context_service import TaskContextBuilder
@@ -29,6 +29,7 @@ from qdash.common.utils.json import sanitize_for_json
 if TYPE_CHECKING:
     from qdash.agent.config import AgentConfig
     from qdash.agent.contracts import TaskContextBundle
+    from qdash.repository.protocols import AgentContextRepository
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +40,8 @@ FALLBACK_QUERY_LIMIT = 500  # Max documents to scan for manual aggregation fallb
 class AgentRuntime:
     """Composes the loaders behind a task result's chat context."""
 
-    def __init__(self, data_access: AgentDataAccess | None = None) -> None:
-        self._data_access = data_access or AgentDataAccess(FALLBACK_QUERY_LIMIT)
+    def __init__(self, data_access: AgentContextRepository | None = None) -> None:
+        self._data_access = data_access or default_agent_data_access(FALLBACK_QUERY_LIMIT)
         self._support_service = AgentSupportService(
             data_access=self._data_access,
             logger=logger,

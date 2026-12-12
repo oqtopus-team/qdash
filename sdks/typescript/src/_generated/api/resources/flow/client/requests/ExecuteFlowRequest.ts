@@ -25,4 +25,6 @@ export interface ExecuteFlowRequest {
     calibration_session_id?: string | null;
     /** A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run. */
     idempotency_key?: string | null;
+    /** Opt-in post-run Agent triage. When enabled, QDash checks the run's task results once its flow run ends and opens an Agent chat only for failed or borderline tasks. Refused (400) when the Agent is disabled or the run names no chip. */
+    triage?: QDashApi.RunTriageConfig | null;
 }

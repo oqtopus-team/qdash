@@ -18,7 +18,8 @@ import type * as QDashApi from "../index.js";
  *         - "coupling": Use coupling qid as-is (for 2-qubit tasks)
  *     value: The parameter value.
  *     value_type: The type of the value (default: "float").
- *     error: The error/uncertainty of the value.
+ *     error: The error/uncertainty of the value; None when not reported, distinct from
+ *         a measured zero.
  *     unit: The unit of measurement.
  *     description: Description of the parameter.
  *     calibrated_at: When the calibration was performed.
@@ -32,7 +33,7 @@ export interface ParameterModel {
     required?: boolean | undefined;
     value?: (QDashApi.ParameterModelValue | null) | undefined;
     value_type?: string | undefined;
-    error?: number | undefined;
+    error?: (number | null) | undefined;
     unit?: string | undefined;
     description?: string | undefined;
     /** The time when the calibration was performed */

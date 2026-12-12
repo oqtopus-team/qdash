@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
@@ -13,11 +12,13 @@ from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
     TaskResultOutputParameter,
+    TaskWarning,
     validate_task_result_input_parameters,
     validate_task_result_output_parameters,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class TaskResultHistoryDocument(Document):
@@ -65,6 +66,13 @@ class TaskResultHistoryDocument(Document):
     quality_metrics: Annotated[
         dict[str, float],
         Field(default_factory=dict, description="Normalized quantitative result-quality metrics"),
+    ]
+    warnings: Annotated[
+        list[TaskWarning],
+        Field(
+            default_factory=list,
+            description="Borderline quality warnings emitted by task postprocess",
+        ),
     ]
     note: Annotated[dict[str, Any], Field(description="The note")]
     # NOTE: ``note`` above is the workflow's calibration metadata.
@@ -156,9 +164,23 @@ class TaskResultHistoryDocument(Document):
         indexes: ClassVar = [
             # Primary indexes
             IndexModel([("project_id", ASCENDING), ("task_id", ASCENDING)], unique=True),
-            IndexModel([("project_id", ASCENDING), ("execution_id", ASCENDING)]),
+            # Tasks of one execution in run order (fetch_execution_tasks).
             IndexModel(
-                [("project_id", ASCENDING), ("chip_id", ASCENDING), ("start_at", DESCENDING)]
+                [("project_id", ASCENDING), ("execution_id", ASCENDING), ("start_at", ASCENDING)]
+            ),
+            # Project-wide task results, newest first.
+            IndexModel([("project_id", ASCENDING), ("start_at", DESCENDING)]),
+            # Stable task result pagination with and without a chip filter.
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
+                    ("start_at", DESCENDING),
+                    ("task_id", ASCENDING),
+                ]
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("start_at", DESCENDING), ("task_id", ASCENDING)]
             ),
             # Index for latest task result queries (task_result.py: get_latest_*_task_results)
             IndexModel(
@@ -189,11 +211,11 @@ class TaskResultHistoryDocument(Document):
                     ("start_at", ASCENDING),
                 ]
             ),
-            # Index for metrics aggregation queries (metrics.py: aggregate_*_metrics)
+            # Metrics aggregation (repository _metric_match_stage)
             IndexModel(
                 [
+                    ("project_id", ASCENDING),
                     ("chip_id", ASCENDING),
-                    ("username", ASCENDING),
                     ("task_type", ASCENDING),
                     ("status", ASCENDING),
                     ("start_at", DESCENDING),
@@ -249,6 +271,7 @@ class TaskResultHistoryDocument(Document):
             output_parameter_names=task.output_parameter_names,
             run_parameters=task.run_parameters,
             quality_metrics=task.quality_metrics,
+            warnings=list(task.warnings),
             note=task.note,
             figure_path=task.figure_path,
             json_figure_path=task.json_figure_path,
@@ -273,10 +296,9 @@ class TaskResultHistoryDocument(Document):
     def upsert_document(
         cls, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> "TaskResultHistoryDocument":
-        doc = cast(
-            "TaskResultHistoryDocument | None",
-            cls.find_one({"project_id": execution_model.project_id, "task_id": task.task_id}).run(),
-        )
+        doc = cls.find_one(
+            {"project_id": execution_model.project_id, "task_id": task.task_id}
+        ).run()
         if doc is None:
             doc = cls.from_datamodel(task=task, execution_model=execution_model)
             doc.save()
@@ -294,6 +316,7 @@ class TaskResultHistoryDocument(Document):
         doc.output_parameter_names = task.output_parameter_names
         doc.run_parameters = task.run_parameters
         doc.quality_metrics = task.quality_metrics
+        doc.warnings = list(task.warnings)
         doc.note = task.note
         doc.figure_path = task.figure_path
         doc.json_figure_path = task.json_figure_path

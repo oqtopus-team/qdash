@@ -6,6 +6,10 @@ T1, T2Echo, and Ramsey for explicitly selected MUXes or qubits. The same step
 then applies the configuration again, re-measures Rabi, and runs Ramsey on a
 five times longer time scale with a smaller detuning.
 
+A failed coherence measurement does not stop a qubit's later measurements.
+A failed Configure or Rabi call stops the qubit's remaining calls, because the
+measurements after it depend on that configuration and pulse.
+
 Example:
     coherence_check(username="alice", chip_id="64Qv3", mux_ids=[0, 1])
 """
@@ -15,8 +19,8 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     MuxTargets,
+    OneQubit,
     QubitTargets,
     TaskCall,
     sweep,
@@ -60,10 +64,12 @@ def coherence_check(
         raise ValueError("mux_ids or qids is required; select targets before running this flow")
 
     steps = [
-        CustomOneQubit(
-            step_name="coherence_check",
+        OneQubit(
+            step_id="coherence_check",
             tasks=[
-                TaskCall(name="Configure", call_id="configure_initial"),
+                # Configure and Rabi are prerequisites, so they stay fail-fast for the
+                # target. The measurements are independent of each other and continue.
+                TaskCall(name="Configure", call_id="configure_initial", on_failure="stop"),
                 TaskCall(
                     name="CheckChevron",
                     run={
@@ -75,7 +81,7 @@ def coherence_check(
                     },
                     update_calibration_parameters=False,
                 ),
-                TaskCall(name="CheckRabi", call_id="rabi_initial"),
+                TaskCall(name="CheckRabi", call_id="rabi_initial", on_failure="stop"),
                 TaskCall(
                     name="CheckT1",
                     run={"time_range": sweep.logspace(math.log10(300), math.log10(500_000), 51)},
@@ -93,10 +99,10 @@ def coherence_check(
                     },
                 ),
                 # Configure and CheckRabi run again on fresh hardware state before the
-                # long Ramsey. A target that fails an earlier call stops here; other
-                # targets continue without waiting for every target's short pass.
-                TaskCall(name="Configure", call_id="configure_long_ramsey"),
-                TaskCall(name="CheckRabi", call_id="rabi_long_ramsey"),
+                # long Ramsey. A target that fails either one skips the long Ramsey;
+                # other targets continue without waiting for every target's short pass.
+                TaskCall(name="Configure", call_id="configure_long_ramsey", on_failure="stop"),
+                TaskCall(name="CheckRabi", call_id="rabi_long_ramsey", on_failure="stop"),
                 TaskCall(
                     name="CheckRamsey",
                     call_id="ramsey_long",
@@ -108,6 +114,7 @@ def coherence_check(
                 ),
             ],
             execution_mode="parallel_by_round",
+            continue_on_failure=True,
         ),
     ]
 

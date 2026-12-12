@@ -16,7 +16,7 @@ from qdash.calibration.sweep import (
     arange,
     linspace,
     logspace,
-    range,
+    range,  # noqa: A004 - public sweep.range helper
     values,
 )
 from qdash.datamodel.task import (

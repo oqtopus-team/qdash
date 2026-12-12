@@ -1,4 +1,14 @@
-"""Finalize executions and their tasks by Prefect flow_run_id."""
+"""Finalize executions and their tasks by Prefect flow_run_id.
+
+This module stays in ``qdash.repository`` on purpose. Both the API
+(``qdash.api.services.execution_reconciliation`` and
+``qdash.api.services.execution.cancellation``) and the workflow
+(``qdash.workflow.service._internal.lifecycle``) call it, and it writes
+directly to the execution history, task result history, and execution lock
+collections. Moving it under ``qdash.api.services`` or
+``qdash.workflow.service`` would make one of those packages import the other,
+so the shared persistence layer is its home.
+"""
 
 from __future__ import annotations
 
@@ -146,7 +156,7 @@ def finalize_executions_by_flow_run_id(
     lock_owner_ids.append(f"flow:{flow_run_id}")
     if release_lock and lock_owner_ids:
         try:
-            collection = ExecutionLockDocument.get_motor_collection()
+            collection = ExecutionLockDocument.get_collection()
             result = collection.update_one(
                 {"project_id": project_id},
                 {"$pull": {"claims": {"execution_id": {"$in": lock_owner_ids}}}},
@@ -262,3 +272,42 @@ def mark_executions_cancelling_by_flow_run_id(
         marked_count += 1
 
     return marked_count
+
+
+def fail_open_executions(
+    *,
+    project_id: str,
+    execution_ids: Sequence[str],
+    open_statuses: Sequence[str],
+    message: str,
+) -> list[str]:
+    """Fail each listed execution still in ``open_statuses``, then fail its open tasks.
+
+    Each execution is closed with its own conditional update, so one that finished in the
+    meantime is left untouched. Returns the IDs actually closed, sorted.
+    """
+    end_time = now()
+    closed: list[str] = []
+    for execution_id in execution_ids:
+        result = (
+            ExecutionHistoryDocument.find(
+                {
+                    "project_id": project_id,
+                    "status": {"$in": list(open_statuses)},
+                    "execution_id": execution_id,
+                }
+            )
+            .update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}})
+            .run()
+        )
+        if result and result.modified_count:
+            closed.append(execution_id)
+    if closed:
+        TaskResultHistoryDocument.find(
+            {
+                "project_id": project_id,
+                "execution_id": {"$in": closed},
+                "status": {"$in": list(OPEN_TASK_STATUSES)},
+            }
+        ).update_many({"$set": {"status": "failed", "end_at": end_time, "message": message}}).run()
+    return sorted(closed)

@@ -36,7 +36,7 @@ from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import ExecutionRuntime
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -63,6 +63,13 @@ class BringUp(CalibrationStep):
     explicit qubit targets run directly in parallel. The modes are described in
     :mod:`qdash.datamodel.one_qubit_execution_mode`.
 
+    ``continue_on_failure`` keeps a qubit's later calls running after one of its
+    calls fails. Bring-up calls usually feed each other, so the default stays
+    fail-fast; a call's ``on_failure`` overrides the step's policy for that call.
+    Under a continuing policy, a MUX member records a MUX call its representative
+    failed as skipped and runs its own later calls; set ``on_failure="stop"`` on
+    the MUX call to keep the members fail-fast.
+
     Provides: bringup
 
     Metrics extracted:
@@ -85,6 +92,7 @@ class BringUp(CalibrationStep):
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
+    continue_on_failure: bool = False
 
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
@@ -140,8 +148,10 @@ class BringUp(CalibrationStep):
         plan = self.step_calls(session)
 
         logger.info(
-            f"[{self.name}] Starting with execution_mode={self.execution_mode}, "
-            f"{len(plan.calls)} calls"
+            "[%s] Starting with execution_mode=%s, %s calls",
+            self.name,
+            self.execution_mode,
+            len(plan.calls),
         )
 
         from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
@@ -156,7 +166,11 @@ class BringUp(CalibrationStep):
             strategy = get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
         else:
-            qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+            qids = targets.to_qids(
+                session.chip_id,
+                mux_mapping=session.mux_mapping,
+                backend_name=session.backend_name,
+            )
             _, standalone_qids = session.mux_mapping.partition_qids(qids)
             if standalone_qids:
                 # Bring-up runs MUX-level tasks; a standalone qubit has no MUX.
@@ -183,9 +197,10 @@ class BringUp(CalibrationStep):
         total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
 
         logger.info(
-            f"[{self.name}] Completed. "
-            f"{executed_count} MUX(es) processed"
-            + (f" (out of {total_muxes} MUXes)" if total_muxes else "")
+            "[%s] Completed. %s MUX(es) processed%s",
+            self.name,
+            executed_count,
+            f" (out of {total_muxes} MUXes)" if total_muxes else "",
         )
         return ctx
 

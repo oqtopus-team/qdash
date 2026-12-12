@@ -47,8 +47,8 @@ from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import NOTE_TIMESTAMP
 from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
+    from qdash.workflow.backends.qubex import QubexBackend
     from qdash.workflow.calibtasks.results import PostProcessResult
-    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 SKILL = (
     Path(__file__).resolve().parents[3]
@@ -161,7 +161,8 @@ def test_checkcr_publishes_the_bounds_createzx90_inherits() -> None:
 
 
 def _note_time(delta: timedelta) -> str:
-    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)
+    # Qubex note timestamps are naive local time.
+    return (datetime.now() + delta).strftime(NOTE_TIMESTAMP_FORMAT)  # noqa: DTZ005
 
 
 def _checkcr_entry(cr_amplitude: float, ramptime: float = 16.0) -> dict[str, Any]:

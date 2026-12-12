@@ -23,7 +23,7 @@ Example:
 
 from typing import Any
 
-from qdash.calibration import CouplingTargets, CustomTwoQubit, TaskCall, TwoQubitCalibration
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 TWO_QUBIT_PAIRS_TASKS: list[TaskCall] = [
@@ -42,6 +42,11 @@ TWO_QUBIT_PAIRS_TASKS: list[TaskCall] = [
     TaskCall(name="CheckBellStateTomography"),
     TaskCall(name="Check2QGateCoherenceLimit"),
     TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    # Beta paired-IRB task; planned to be merged into v1 after evaluation:
+    # TaskCall(
+    #     name="ZX90InterleavedRandomizedBenchmarkingV2",
+    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    # ),
 ]
 
 
@@ -103,17 +108,18 @@ def two_qubit_pairs(
     # Define Pipeline Steps
     # =========================================================================
 
-    # The step groups exactly the target pairs at run time.
+    # The step groups exactly the target pairs at run time. A custom task list
+    # gets its own step_id so its results stay apart from the full calibration's.
+    # Keep explicit branches: the execution preview cannot read conditional expressions.
     if tasks is None:
-        # Full 2Q calibration
-        step: TwoQubitCalibration | CustomTwoQubit = TwoQubitCalibration(
+        step = TwoQubit(
+            step_id="two_qubit_calibration",
             tasks=TWO_QUBIT_PAIRS_TASKS,
             max_parallel_ops=max_parallel_ops,
         )
     else:
-        # Custom task list - use CustomTwoQubit
-        step = CustomTwoQubit(
-            step_name="two_qubit_pairs",
+        step = TwoQubit(
+            step_id="two_qubit_pairs",
             tasks=tasks,
             max_parallel_ops=max_parallel_ops,
         )

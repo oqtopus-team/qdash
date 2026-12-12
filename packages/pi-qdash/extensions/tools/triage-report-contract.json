@@ -1,0 +1,105 @@
+{
+  "$comment": "Generated from src/qdash/datamodel/triage_report.py by scripts/generate_triage_report_contract.py; do not edit.",
+  "schema_version": 1,
+  "limits": {
+    "maxFindings": 256,
+    "maxSubjectIdChars": 64,
+    "maxTaskIdChars": 128,
+    "maxTaskNameChars": 128,
+    "maxEvidenceTaskIds": 20,
+    "maxEvidenceGaps": 10,
+    "maxEvidenceGapChars": 300,
+    "maxSummaryChars": 400,
+    "maxEvidenceChars": 800,
+    "maxNextStepChars": 400,
+    "maxRationaleChars": 500,
+    "maxOverallSummaryChars": 1000,
+    "maxReportBytes": 200000
+  },
+  "subject_kinds": [
+    {
+      "value": "qubit",
+      "definition": "A single qubit, identified by its qid, such as \"46\"."
+    },
+    {
+      "value": "coupling",
+      "definition": "A qubit pair, identified by its coupling ID, such as \"0-1\"."
+    }
+  ],
+  "causes": [
+    {
+      "value": "false_alarm",
+      "definition": "The gate flagged a borderline metric, but the measurement and its fit are valid; never for a target that failed and recovered on a retry."
+    },
+    {
+      "value": "device",
+      "definition": "An intrinsic limitation of the qubit or coupling itself, such as an uncoupled qubit or a genuinely short T1 with a clean fit; needs positive evidence for it, and when the cause cannot be separated from the wiring or readout chain, use hardware or inconclusive instead."
+    },
+    {
+      "value": "hardware",
+      "definition": "A fault in the shared control, readout, or measurement path: wiring, attenuation, a cryostat line, crosstalk, or multiplexing, including a whole-MUX loss."
+    },
+    {
+      "value": "parameter",
+      "definition": "Recoverable by changing measurement parameters, such as the frequency range, power, amplitude, shots, or interval."
+    },
+    {
+      "value": "analysis",
+      "definition": "The raw data shows a real feature that the automated analysis or fit missed or misfit, even when the task has no offline reanalysis tool."
+    },
+    {
+      "value": "software",
+      "definition": "A software or framework exception, or an analysis code or contract defect, such as a traceback or a NaN crash."
+    },
+    {
+      "value": "inconclusive",
+      "definition": "The available evidence cannot separate the causes safely, for example without figures or task knowledge, or with conflicting history."
+    }
+  ],
+  "statuses": [
+    {
+      "value": "no_action_needed",
+      "definition": "Nothing further to do: a false_alarm, or a confirmed device cause with nothing to run."
+    },
+    {
+      "value": "resolved_by_reanalysis",
+      "definition": "Offline reanalysis during this triage fixed and verified the result."
+    },
+    {
+      "value": "resolved_by_retry",
+      "definition": "A bounded hardware retry during this triage recovered the target; only in auto_recover with a recovery session."
+    },
+    {
+      "value": "action_proposed",
+      "definition": "A concrete, machine-executable follow-up is ready for approval; requires proposed_action."
+    },
+    {
+      "value": "needs_human",
+      "definition": "A person must investigate or act, such as a wiring check or a code fix; put the guidance in next_step, with no proposed_action."
+    }
+  ],
+  "confidences": [
+    {
+      "value": "high",
+      "definition": "The evidence is direct and rules out the other causes."
+    },
+    {
+      "value": "medium",
+      "definition": "The evidence supports the cause but does not rule out every alternative."
+    },
+    {
+      "value": "low",
+      "definition": "The evidence is thin or missing; list what is missing in evidence_gaps."
+    }
+  ],
+  "action_kinds": [
+    {
+      "value": "run_task",
+      "definition": "Run task_name on the finding's subject with parameters, as a retry or a verification run."
+    },
+    {
+      "value": "reanalyze_result",
+      "definition": "Reanalyze a stored task result (task_id, else the finding's primary_task_id) offline with parameters, without hardware."
+    }
+  ]
+}

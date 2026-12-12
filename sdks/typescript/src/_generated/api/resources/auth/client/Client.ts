@@ -67,9 +67,7 @@ export class AuthClient {
         request: QDashApi.BodyLogin,
         requestOptions?: AuthClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.TokenResponse>> {
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -356,7 +354,7 @@ export class AuthClient {
      *
      * Returns
      * -------
-     * dict[str, str]
+     * SuccessResponse
      *     Success message confirming logout
      *
      * @param {AuthClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -368,16 +366,14 @@ export class AuthClient {
      * @example
      *     await client.auth.logout()
      */
-    public logout(requestOptions?: AuthClient.RequestOptions): core.HttpResponsePromise<Record<string, string>> {
+    public logout(requestOptions?: AuthClient.RequestOptions): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__logout(requestOptions));
     }
 
     private async __logout(
         requestOptions?: AuthClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -398,7 +394,7 @@ export class AuthClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -431,7 +427,7 @@ export class AuthClient {
      *
      * Returns
      * -------
-     * dict[str, str]
+     * SuccessResponse
      *     Success message confirming password change
      *
      * @param {QDashApi.PasswordChange} request
@@ -451,14 +447,14 @@ export class AuthClient {
     public changePassword(
         request: QDashApi.PasswordChange,
         requestOptions?: AuthClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__changePassword(request, requestOptions));
     }
 
     private async __changePassword(
         request: QDashApi.PasswordChange,
         requestOptions?: AuthClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -485,7 +481,7 @@ export class AuthClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {

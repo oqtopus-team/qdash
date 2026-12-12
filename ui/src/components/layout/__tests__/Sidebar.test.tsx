@@ -1,15 +1,15 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Sidebar } from "@/components/layout/Sidebar";
+import { renderWithRouter } from "@/test/router";
 
-const push = vi.fn();
-const mockPathname = vi.hoisted(() => vi.fn(() => "/overview"));
+/** The URL the sidebar is rendered at. */
+let currentUrl = "/overview";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
-  usePathname: () => mockPathname(),
-}));
+function renderSidebar() {
+  return renderWithRouter(<Sidebar />, { url: currentUrl });
+}
 
 const setMobileSidebarOpen = vi.fn();
 const toggleSidebar = vi.fn();
@@ -103,7 +103,7 @@ describe("Sidebar", () => {
     cleanup();
     vi.restoreAllMocks();
     vi.clearAllMocks();
-    mockPathname.mockReturnValue("/overview");
+    currentUrl = "/overview";
     sidebarState.isOpen = true;
     sidebarState.isMobileOpen = false;
     projectState.canEdit = false;
@@ -112,7 +112,7 @@ describe("Sidebar", () => {
 
   it("anchors the mobile More sheet to the bottom edge inside the safe areas", () => {
     sidebarState.isMobileOpen = true;
-    render(<Sidebar />);
+    renderSidebar();
 
     const sheet = getMobileSheet();
 
@@ -138,7 +138,7 @@ describe("Sidebar", () => {
 
   it("titles the mobile More sheet visibly", () => {
     sidebarState.isMobileOpen = true;
-    render(<Sidebar />);
+    renderSidebar();
 
     const title = within(getMobileSheet()).getByRole("heading", { name: "More" });
     expect(title.className).not.toContain("sr-only");
@@ -146,7 +146,7 @@ describe("Sidebar", () => {
 
   it.each([false, true])("marks Dashboards as Beta (mobile: %s)", (mobileOpen) => {
     sidebarState.isMobileOpen = mobileOpen;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
     const surface = mobileOpen ? getMobileSheet() : getAsides(container).desktop;
     const link = surface.querySelector('a[href="/dashboards"]');
 
@@ -156,20 +156,20 @@ describe("Sidebar", () => {
 
   it("omits the Beta badge from the collapsed rail", () => {
     sidebarState.isOpen = false;
-    render(<Sidebar />);
+    renderSidebar();
 
     expect(screen.queryByText("Beta")).toBeNull();
   });
 
   it("mounts the mobile More sheet only while it is open", () => {
-    render(<Sidebar />);
+    renderSidebar();
 
     expect(screen.queryByRole("dialog", { name: "More" })).toBeNull();
   });
 
   it("makes the menu rows fill the More sheet or rail instead of the widest label", () => {
     sidebarState.isMobileOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop, mobile } = getAsides(container);
     for (const aside of [desktop, mobile]) {
@@ -185,7 +185,7 @@ describe("Sidebar", () => {
   });
 
   it("shows the active-row indicator only in the section that owns the route", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
     const visible = desktop.querySelectorAll(
@@ -199,11 +199,10 @@ describe("Sidebar", () => {
     expect(indicator.getAttribute("data-motion")).toBe("fade");
   });
 
-  it("slides the indicator when the route moves within a section", () => {
-    const { container, rerender } = render(<Sidebar />);
+  it("slides the indicator when the route moves within a section", async () => {
+    const { container, setUrl } = renderSidebar();
 
-    mockPathname.mockReturnValue("/metrics");
-    rerender(<Sidebar />);
+    await setUrl("/metrics");
 
     const { desktop } = getAsides(container);
     const { link, indicator } = getSectionIndicator(desktop, "/metrics");
@@ -213,11 +212,10 @@ describe("Sidebar", () => {
     expect(indicator.getAttribute("data-motion")).toBe("slide");
   });
 
-  it("fades between sections instead of sliding across them", () => {
-    const { container, rerender } = render(<Sidebar />);
+  it("fades between sections instead of sliding across them", async () => {
+    const { container, setUrl } = renderSidebar();
 
-    mockPathname.mockReturnValue("/execution");
-    rerender(<Sidebar />);
+    await setUrl("/execution");
 
     const { desktop } = getAsides(container);
     const overview = getSectionIndicator(desktop, "/overview").indicator;
@@ -233,8 +231,8 @@ describe("Sidebar", () => {
   it.each(["/calibration-sessions", "/calibration-sessions/cs-1", "/execution/chip-1/exec-1"])(
     "keeps Execution as the one current row on %s",
     (pathname) => {
-      mockPathname.mockReturnValue(pathname);
-      const { container } = render(<Sidebar />);
+      currentUrl = pathname;
+      const { container } = renderSidebar();
 
       const { desktop } = getAsides(container);
       const current = desktop.querySelectorAll('[aria-current="page"]');
@@ -245,7 +243,7 @@ describe("Sidebar", () => {
 
   it("truncates a nav label instead of letting it grow the row", () => {
     sidebarState.isMobileOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { mobile } = getAsides(container);
     const label = within(mobile as HTMLElement).getByText("Knowledge");
@@ -255,7 +253,7 @@ describe("Sidebar", () => {
 
   it("keeps the desktop sidebar at w-48 when expanded", () => {
     sidebarState.isOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
 
@@ -265,7 +263,7 @@ describe("Sidebar", () => {
 
   it("collapses the desktop sidebar to w-16 when closed", () => {
     sidebarState.isOpen = false;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
 
@@ -275,7 +273,7 @@ describe("Sidebar", () => {
 
   it("closes the mobile More sheet from the Close menu button", () => {
     sidebarState.isMobileOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { mobile } = getAsides(container);
     fireEvent.click(within(mobile as HTMLElement).getByRole("button", { name: "Close menu" }));
@@ -285,7 +283,7 @@ describe("Sidebar", () => {
 
   it("pairs the title with the close button in the mobile More sheet header", () => {
     sidebarState.isMobileOpen = true;
-    render(<Sidebar />);
+    renderSidebar();
 
     const title = within(getMobileSheet()).getByRole("heading", { name: "More" });
     const header = within(title.parentElement as HTMLElement);
@@ -294,7 +292,7 @@ describe("Sidebar", () => {
   });
 
   it("pairs the logo and product name with the collapse button on the expanded rail", () => {
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
     const header = desktop.querySelector('[data-testid="sidebar-desktop-header"]') as HTMLElement;
@@ -308,7 +306,7 @@ describe("Sidebar", () => {
 
   it("shows only the expand button in the collapsed rail header", () => {
     sidebarState.isOpen = false;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
     const header = desktop.querySelector('[data-testid="sidebar-desktop-header"]') as HTMLElement;
@@ -320,7 +318,7 @@ describe("Sidebar", () => {
 
   it("renders one home logo in the desktop rail, none in its nav or the More sheet", () => {
     sidebarState.isMobileOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop, mobile } = getAsides(container);
 
@@ -331,7 +329,7 @@ describe("Sidebar", () => {
 
   it("closes the mobile More sheet when a nav link is clicked", () => {
     sidebarState.isMobileOpen = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { mobile } = getAsides(container);
     fireEvent.click(within(mobile as HTMLElement).getByRole("link", { name: "Home" }));
@@ -341,7 +339,7 @@ describe("Sidebar", () => {
 
   it("links Prefect to the same-origin /prefect/dashboard path", () => {
     projectState.canEdit = true;
-    const { container } = render(<Sidebar />);
+    const { container } = renderSidebar();
 
     const { desktop } = getAsides(container);
     const prefectLink = within(desktop as HTMLElement).getByRole("link", { name: "Prefect" });
@@ -353,7 +351,7 @@ describe("Sidebar", () => {
     it("lists the destinations the tab bar does not show", () => {
       projectState.canEdit = true;
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       const sheet = within(getMobileSheet());
       const nav = within(sheet.getByRole("navigation", { name: "More navigation" }));
@@ -371,14 +369,14 @@ describe("Sidebar", () => {
     it("shows Admin only to system admins", () => {
       sidebarState.isMobileOpen = true;
       authState.role = "admin";
-      render(<Sidebar />);
+      renderSidebar();
 
       expect(within(getMobileSheet()).getByRole("link", { name: "Admin" })).toBeTruthy();
     });
 
     it("keeps the project role visibility rules for menu destinations", () => {
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       const nav = within(getMobileSheet());
 
@@ -389,9 +387,9 @@ describe("Sidebar", () => {
     });
 
     it("marks a nested menu route as the current page", () => {
-      mockPathname.mockReturnValue("/task-results/abc");
+      currentUrl = "/task-results/abc";
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       const link = within(getMobileSheet()).getByRole("link", { name: "Task Results" });
 
@@ -400,7 +398,7 @@ describe("Sidebar", () => {
 
     it("closes on Escape through the Radix dialog", () => {
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       fireEvent.keyDown(getMobileSheet(), { key: "Escape" });
 
@@ -409,14 +407,14 @@ describe("Sidebar", () => {
 
     it("moves focus into the sheet when it opens", () => {
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       expect(getMobileSheet().contains(document.activeElement)).toBe(true);
     });
 
     it("keeps the profile actions reachable from the sheet", () => {
       sidebarState.isMobileOpen = true;
-      render(<Sidebar />);
+      renderSidebar();
 
       fireEvent.click(within(getMobileSheet()).getByRole("button", { name: /tester/ }));
 
@@ -440,7 +438,7 @@ describe("Sidebar", () => {
 
     it("uses a panel toggle that reports the rail state it controls", () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       const { desktop } = getAsides(container);
       const expand = within(desktop as HTMLElement).getByRole("button", {
@@ -461,7 +459,7 @@ describe("Sidebar", () => {
     });
 
     it("animates the rail width only when motion is allowed", () => {
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const { desktop } = getAsides(container);
 
@@ -473,7 +471,7 @@ describe("Sidebar", () => {
     it("drops native title tooltips from every sidebar control", () => {
       projectState.canEdit = true;
       sidebarState.isOpen = false;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       expect(container.querySelectorAll("aside [title]")).toHaveLength(0);
     });
@@ -481,7 +479,7 @@ describe("Sidebar", () => {
     it("names collapsed icon rows and shows a right-side tooltip on keyboard focus", () => {
       projectState.canEdit = true;
       sidebarState.isOpen = false;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const { desktop } = getAsides(container);
       for (const name of ["Home", "Metrics", "Docs", "Prefect"]) {
@@ -505,7 +503,7 @@ describe("Sidebar", () => {
     it("opens a collapsed row tooltip on hover after the shared delay", () => {
       vi.useFakeTimers();
       sidebarState.isOpen = false;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const docs = getDesktop(container).getByRole("link", { name: "Docs" });
       fireEvent.pointerMove(docs, { pointerType: "mouse" });
@@ -520,7 +518,7 @@ describe("Sidebar", () => {
 
     it("labels the collapsed profile button with a tooltip and dismisses it on open", () => {
       sidebarState.isOpen = false;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const profile = getDesktop(container).getByRole("button", { name: "Open user profile" });
       focus(profile);
@@ -534,7 +532,7 @@ describe("Sidebar", () => {
     it("keeps row and profile tooltips off while labels are visible", () => {
       vi.useFakeTimers();
       projectState.canEdit = true;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const desktop = getDesktop(container);
       const controls = [
@@ -556,7 +554,7 @@ describe("Sidebar", () => {
     it("never shows rail tooltips inside the mobile More sheet", () => {
       sidebarState.isOpen = false;
       sidebarState.isMobileOpen = true;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
 
       const { mobile } = getAsides(container);
       const sheet = within(mobile as HTMLElement);
@@ -572,7 +570,7 @@ describe("Sidebar", () => {
 
     it("explains the toggle in a tooltip and dismisses it once the rail toggles", () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       const expand = getDesktop(container).getByRole("button", { name: "Expand sidebar" });
       focus(expand);
@@ -591,7 +589,7 @@ describe("Sidebar", () => {
     it("holds tooltips back while the rail is still moving", () => {
       const now = vi.spyOn(performance, "now").mockReturnValue(1000);
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       sidebarState.isOpen = true;
       rerender(<Sidebar />);
@@ -620,7 +618,7 @@ describe("Sidebar", () => {
           }) as unknown as MediaQueryList,
       );
       sidebarState.isOpen = true;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       sidebarState.isOpen = false;
       rerender(<Sidebar />);
@@ -629,35 +627,33 @@ describe("Sidebar", () => {
       expect(screen.getByRole("tooltip").textContent).toBe("Expand sidebar");
     });
 
-    it("dismisses a stale toggle tooltip after navigation", () => {
+    it("dismisses a stale toggle tooltip after navigation", async () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, setUrl } = renderSidebar();
 
       focus(getDesktop(container).getByRole("button", { name: "Expand sidebar" }));
       expect(screen.getByRole("tooltip").textContent).toBe("Expand sidebar");
 
-      mockPathname.mockReturnValue("/metrics");
-      rerender(<Sidebar />);
+      await setUrl("/metrics");
 
       expect(screen.queryByRole("tooltip")).toBeNull();
     });
 
-    it("dismisses a stale row tooltip after navigation", () => {
+    it("dismisses a stale row tooltip after navigation", async () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, setUrl } = renderSidebar();
 
       focus(getDesktop(container).getByRole("link", { name: "Metrics" }));
       expect(screen.getByRole("tooltip").textContent).toBe("Metrics");
 
-      mockPathname.mockReturnValue("/metrics");
-      rerender(<Sidebar />);
+      await setUrl("/metrics");
 
       expect(screen.queryByRole("tooltip")).toBeNull();
     });
 
     it("dismisses a row tooltip and keeps focus on the row when the rail expands", () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       const home = getDesktop(container).getByRole("link", { name: "Home" });
       focus(home);
@@ -674,7 +670,7 @@ describe("Sidebar", () => {
 
     it("dismisses a row tooltip when the mobile More sheet opens", () => {
       sidebarState.isOpen = false;
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
 
       focus(getDesktop(container).getByRole("link", { name: "Home" }));
       expect(screen.getByRole("tooltip").textContent).toBe("Home");
@@ -697,7 +693,7 @@ describe("Sidebar", () => {
     }
 
     it("keeps rows, labels, headings, logo, and toggle mounted across rapid toggles", () => {
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const desktop = getDesktopAside(container);
       const toggle = within(desktop).getByRole("button", { name: "Collapse sidebar" });
       const home = within(desktop).getByRole("link", { name: "Home" });
@@ -721,7 +717,7 @@ describe("Sidebar", () => {
     });
 
     it("fades labels and headings out while keeping the row names", () => {
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const desktop = getDesktopAside(container);
       const label = within(desktop).getByText("Home");
       const heading = desktop.querySelector('[data-testid="sidebar-section-header"]');
@@ -740,7 +736,7 @@ describe("Sidebar", () => {
     });
 
     it("names each section list by its heading in both rail states", () => {
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const desktop = getDesktopAside(container);
       const overview = within(desktop).getByRole("list", { name: "Explore" });
 
@@ -753,7 +749,7 @@ describe("Sidebar", () => {
     });
 
     it("keeps the row geometry identical so icons hold their x position", () => {
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const desktop = getDesktopAside(container);
       const home = within(desktop).getByRole("link", { name: "Home" });
       const expandedClass = home.className;
@@ -767,7 +763,7 @@ describe("Sidebar", () => {
 
     it("makes the hidden logo and profile details inert to focus and assistive tech", () => {
       sidebarState.isOpen = false;
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
       const desktop = getDesktopAside(container);
       const logoSlot = desktop.querySelector('[data-testid="sidebar-desktop-logo"]');
       const details = desktop.querySelector('[data-testid="sidebar-profile-details"]');
@@ -780,7 +776,7 @@ describe("Sidebar", () => {
     });
 
     it("keeps the profile avatar one size across rail states", () => {
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const desktop = getDesktopAside(container);
       const avatarWidth = () => desktop.querySelector("button img")?.getAttribute("width");
       const expanded = avatarWidth();
@@ -792,7 +788,7 @@ describe("Sidebar", () => {
     });
 
     it("coordinates rail geometry and drops all motion when reduced", () => {
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
       const desktop = getDesktopAside(container);
       const header = desktop.querySelector('[data-testid="sidebar-desktop-header"]');
       const heading = desktop.querySelector('[data-testid="sidebar-section-header"]');
@@ -816,7 +812,7 @@ describe("Sidebar", () => {
     });
 
     it("pins the active pill with insets so it tracks the rail width", () => {
-      const { container } = render(<Sidebar />);
+      const { container } = renderSidebar();
       const { indicator } = getSectionIndicator(getDesktopAside(container), "/overview");
       const style = (indicator as HTMLElement).style;
 
@@ -828,7 +824,7 @@ describe("Sidebar", () => {
 
     it("reveals the active row after the rail settles, not when it toggles", () => {
       const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-      const { container, rerender } = render(<Sidebar />);
+      const { container, rerender } = renderSidebar();
       const nav = getDesktopAside(container).querySelector("nav") as HTMLElement;
       scroll.mockClear();
 
@@ -847,13 +843,12 @@ describe("Sidebar", () => {
       expect(scroll.mock.contexts[0]).toBe(within(nav).getByRole("link", { name: "Overview" }));
     });
 
-    it("still reveals the active row on navigation", () => {
+    it("still reveals the active row on navigation", async () => {
       const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-      const { rerender } = render(<Sidebar />);
+      const { setUrl } = renderSidebar();
       scroll.mockClear();
 
-      mockPathname.mockReturnValue("/metrics");
-      rerender(<Sidebar />);
+      await setUrl("/metrics");
 
       expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
     });

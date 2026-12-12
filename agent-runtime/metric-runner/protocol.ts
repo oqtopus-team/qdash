@@ -127,7 +127,8 @@ export function parseMetricRequest(
   line: string,
   limits: MetricRequestLimits,
 ): { request: MetricWorkerRequest } | { error: string } {
-  if (Buffer.byteLength(line, "utf8") > REQUEST_MAX_BYTES) return { error: "Request line is too long" };
+  if (Buffer.byteLength(line, "utf8") > REQUEST_MAX_BYTES)
+    return { error: "Request line is too long" };
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -135,15 +136,20 @@ export function parseMetricRequest(
     return { error: "Request is not valid JSON" };
   }
   if (!isRecord(parsed)) return { error: "Request must be a JSON object" };
-  if (parsed.v !== METRIC_PROTOCOL_VERSION) return { error: `Unsupported protocol version; expected v=${METRIC_PROTOCOL_VERSION}` };
+  if (parsed.v !== METRIC_PROTOCOL_VERSION)
+    return { error: `Unsupported protocol version; expected v=${METRIC_PROTOCOL_VERSION}` };
   const unknown = Object.keys(parsed).filter((key) => !KNOWN_FIELDS.has(key));
   if (unknown.length > 0) return { error: `Unknown request field: ${unknown[0]!.slice(0, 64)}` };
   const { mode, source, timeout_seconds: timeout, memory_mb: memory } = parsed;
-  if (mode !== "catalog" && mode !== "evaluate") return { error: "mode must be 'catalog' or 'evaluate'" };
+  if (mode !== "catalog" && mode !== "evaluate")
+    return { error: "mode must be 'catalog' or 'evaluate'" };
   if (typeof source !== "string") return { error: "source must be a string" };
-  if (Buffer.byteLength(source, "utf8") > SOURCE_MAX_BYTES) return { error: `source exceeds ${SOURCE_MAX_BYTES} bytes` };
-  if (typeof timeout !== "number" || !Number.isFinite(timeout)) return { error: "timeout_seconds must be a number" };
-  if (typeof memory !== "number" || !Number.isFinite(memory)) return { error: "memory_mb must be a number" };
+  if (Buffer.byteLength(source, "utf8") > SOURCE_MAX_BYTES)
+    return { error: `source exceeds ${SOURCE_MAX_BYTES} bytes` };
+  if (typeof timeout !== "number" || !Number.isFinite(timeout))
+    return { error: "timeout_seconds must be a number" };
+  if (typeof memory !== "number" || !Number.isFinite(memory))
+    return { error: "memory_mb must be a number" };
   const request: MetricWorkerRequest = {
     mode,
     source,
@@ -154,7 +160,9 @@ export function parseMetricRequest(
   for (const field of EVALUATE_FIELDS) {
     const value = parsed[field];
     if (typeof value !== "string" || value.length === 0 || value.length > ID_MAX_LENGTH) {
-      return { error: `${field} must be a non-empty string of at most ${ID_MAX_LENGTH} characters` };
+      return {
+        error: `${field} must be a non-empty string of at most ${ID_MAX_LENGTH} characters`,
+      };
     }
   }
   if (!isRecord(parsed.params)) return { error: "params must be a JSON object" };
@@ -163,9 +171,14 @@ export function parseMetricRequest(
     if (
       !Array.isArray(targets) ||
       targets.length > TARGETS_MAX ||
-      targets.some((target) => typeof target !== "string" || target.length === 0 || target.length > TARGET_MAX_LENGTH)
+      targets.some(
+        (target) =>
+          typeof target !== "string" || target.length === 0 || target.length > TARGET_MAX_LENGTH,
+      )
     ) {
-      return { error: `targets must be at most ${TARGETS_MAX} non-empty strings of at most ${TARGET_MAX_LENGTH} characters` };
+      return {
+        error: `targets must be at most ${TARGETS_MAX} non-empty strings of at most ${TARGET_MAX_LENGTH} characters`,
+      };
     }
   }
   return {
@@ -191,7 +204,8 @@ export function parseAnswer(line: string): WorkerAnswer | undefined {
   }
   if (!isRecord(parsed) || parsed.type !== "answer") return undefined;
   if (parsed.ok === true) return { ok: true, data: parsed.data ?? null };
-  if (parsed.ok === false && typeof parsed.error === "string") return { ok: false, error: parsed.error };
+  if (parsed.ok === false && typeof parsed.error === "string")
+    return { ok: false, error: parsed.error };
   return undefined;
 }
 
@@ -261,7 +275,8 @@ export class LineSplitter {
         return;
       }
       const tail = chunk.subarray(start, newline);
-      const line = this.pending.length === 0 ? tail : Buffer.concat([...this.pending, tail], length);
+      const line =
+        this.pending.length === 0 ? tail : Buffer.concat([...this.pending, tail], length);
       this.pending = [];
       this.pendingBytes = 0;
       start = newline + 1;

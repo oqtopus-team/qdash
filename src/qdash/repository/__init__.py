@@ -4,11 +4,15 @@ This module provides data access abstractions for both API and workflow componen
 """
 
 # MongoDB implementations
+from qdash.repository.agent_context import MongoAgentContextRepository
 from qdash.repository.backend import MongoBackendRepository
 from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.chip import MongoChipRepository
+from qdash.repository.chip_admin import MongoChipAdminRepository
 from qdash.repository.chip_history import MongoChipHistoryRepository
+from qdash.repository.chip_topology import MongoChipTopologyRepository
 from qdash.repository.cooldown import MongoCooldownRepository
+from qdash.repository.cooldown_wiring_event import MongoCooldownWiringEventRepository
 from qdash.repository.coupling import MongoCouplingCalibrationRepository
 from qdash.repository.cryostat import MongoCryostatRepository
 from qdash.repository.dashboard import MongoDashboardRepository
@@ -27,6 +31,7 @@ from qdash.repository.note_event import MongoNoteEventRepository
 from qdash.repository.project import MongoProjectRepository
 from qdash.repository.project_membership import MongoProjectMembershipRepository
 from qdash.repository.protocols import (
+    AgentContextRepository,
     CalibDataSaver,
     CalibrationNoteRepository,
     ChipHistoryRepository,
@@ -35,6 +40,7 @@ from qdash.repository.protocols import (
     ExecutionCounterRepository,
     ExecutionLockRepository,
     ExecutionRepository,
+    NetCDFArtifact,
     QubitCalibrationRepository,
     TaskRepository,
     TaskResultHistoryRepository,
@@ -52,10 +58,13 @@ from qdash.repository.tag import MongoTagRepository
 from qdash.repository.task import MongoTaskRepository
 from qdash.repository.task_definition import MongoTaskDefinitionRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 from qdash.repository.user import MongoUserRepository
+from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 __all__ = [
     # Protocols
+    "AgentContextRepository",
     "CalibDataSaver",
     "CalibrationNoteRepository",
     "ChipHistoryRepository",
@@ -69,11 +78,15 @@ __all__ = [
     # Provenance implementations
     "MongoActivityRepository",
     # MongoDB implementations
+    "MongoAgentContextRepository",
     "MongoBackendRepository",
     "MongoCalibrationNoteRepository",
+    "MongoChipAdminRepository",
     "MongoChipHistoryRepository",
     "MongoChipRepository",
+    "MongoChipTopologyRepository",
     "MongoCooldownRepository",
+    "MongoCooldownWiringEventRepository",
     "MongoCouplingCalibrationRepository",
     "MongoCryostatRepository",
     "MongoDashboardRepository",
@@ -93,7 +106,10 @@ __all__ = [
     "MongoTaskDefinitionRepository",
     "MongoTaskRepository",
     "MongoTaskResultHistoryRepository",
+    "MongoTaskResultRecordRepository",
+    "MongoUserAvatarRepository",
     "MongoUserRepository",
+    "NetCDFArtifact",
     "QubitCalibrationRepository",
     "TaskRepository",
     "TaskResultHistoryRepository",

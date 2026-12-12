@@ -8,7 +8,11 @@ and the configuration files. Because ``Unit`` is a ``StrEnum``, a Pydantic field
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+if TYPE_CHECKING:
+    from pydantic import GetJsonSchemaHandler
+    from pydantic_core import CoreSchema
 
 UnitFamily = Literal["frequency", "time"]
 
@@ -17,7 +21,7 @@ class Unit(StrEnum):
     """A canonical QDash unit label."""
 
     Hz = "Hz"
-    kHz = "kHz"
+    kHz = "kHz"  # noqa: N815 - canonical SI unit spelling
     MHz = "MHz"
     GHz = "GHz"
     s = "s"
@@ -28,7 +32,7 @@ class Unit(StrEnum):
     ns = "ns"
     au = "a.u."
     percent = "%"
-    dB = "dB"
+    dB = "dB"  # noqa: N815 - canonical unit spelling
     rad = "rad"
     MHz_per_au = "MHz/a.u."
     # QuEL-1 capture delay counts: ``ndelay`` steps of 128 ns and ``word`` steps of 8 ns.
@@ -36,6 +40,21 @@ class Unit(StrEnum):
     word = "word"
     samples = "samples"
     none = ""
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> dict[str, Any]:
+        """Name each value after its member, for client generators that need identifiers.
+
+        Values such as ``μs``, ``%`` and the empty string are not identifiers. Fern reads the
+        ``x-fern-enum`` names and datamodel-code-generator the ``x-enum-varnames`` list, in
+        ``enum`` order, instead of deriving names from the values.
+        """
+        schema = handler(core_schema)
+        schema["x-fern-enum"] = {member.value: {"name": member.name} for member in cls}
+        schema["x-enum-varnames"] = [member.name for member in cls]
+        return schema
 
 
 FREQUENCY_UNITS: Final[frozenset[Unit]] = frozenset({Unit.Hz, Unit.kHz, Unit.MHz, Unit.GHz})

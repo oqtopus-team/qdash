@@ -1,6 +1,6 @@
 import math
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -15,7 +15,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_rabi import CheckRab
 from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 def test_check_rabi_uses_r2_threshold_0_6() -> None:
@@ -127,7 +127,7 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
             return FitResult(
@@ -192,7 +192,7 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
             return None
 
     class DummyData:
-        data = {"iq": [0.0, 1.0]}
+        data: ClassVar = {"iq": [0.0, 1.0]}
 
         def fit(self):
             return FitResult(

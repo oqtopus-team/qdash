@@ -8,37 +8,44 @@ from git import Repo
 from git.exc import GitCommandError
 from prefect import get_run_logger, task
 
-from qdash.common.config.paths import QUBEX_CONFIG_BASE
+
+def _default_target_dir() -> Path:
+    """The default backend's configuration repository checkout."""
+    from qdash.workflow.backends.registry import backend_class
+
+    layout = backend_class().synced_config_layout()
+    if layout is None:
+        raise RuntimeError("The default backend does not sync configuration with GitHub")
+    return layout.config_base
 
 
 @task(task_run_name="Pull GitHub")
-def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
+def pull_github(target_dir: str | Path | None = None) -> str:
     """Update configuration files from the remote repository.
 
     Args:
     ----
         target_dir: The directory where configuration files will be updated.
-                   Defaults to "config" in the current working directory.
+                   Defaults to the default backend's configuration repository checkout.
 
     Raises:
     ------
-        RuntimeError: If required environment variables are missing or if there are
-                     issues with cloning/updating the repository.
+        RuntimeError: If required environment variables are missing, the default
+                     backend syncs no configuration, or there are issues with
+                     cloning/updating the repository.
 
     """
-    target_dir = Path(target_dir)
+    target_dir = Path(target_dir) if target_dir is not None else _default_target_dir()
     temp_dir = None
     logger = get_run_logger()
     repo_url = os.getenv("CONFIG_REPO_URL", "")
 
+    github_user = os.getenv("GITHUB_USER", "")
+    github_token = os.getenv("GITHUB_TOKEN", "")
+    if not all([github_user, github_token]):
+        raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
+
     try:
-        # Get authentication details from environment
-        github_user = os.getenv("GITHUB_USER", "")
-        github_token = os.getenv("GITHUB_TOKEN", "")
-
-        if not all([github_user, github_token]):
-            raise RuntimeError("Missing required environment variables: GITHUB_USER, GITHUB_TOKEN")
-
         # Parse and reconstruct URL with authentication
         parsed = urlparse(repo_url)
         auth_netloc = f"{github_user}:{github_token}@{parsed.netloc}"
@@ -74,8 +81,8 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         message = (
             current.message if isinstance(current.message, str) else current.message.decode("utf-8")
         )
-        logger.info(f"Updated to commit: {current.hexsha[:8]} - {message.strip()}")
-        logger.info(f"Config files updated successfully in: {target_dir}")
+        logger.info("Updated to commit: %s - %s", current.hexsha[:8], message.strip())
+        logger.info("Config files updated successfully in: %s", target_dir)
 
     except GitCommandError as e:
         # Mask credentials in error message
@@ -84,13 +91,14 @@ def pull_github(target_dir: str | Path = QUBEX_CONFIG_BASE) -> str:
         masked_url = urlunparse(
             (parsed_err.scheme, str(parsed_err.netloc).split("@")[-1], parsed_err.path, "", "", "")
         )
-        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}")
+        # Drop the raw GitCommandError: its message can carry the credentialed URL.
+        raise RuntimeError(f"Git operation failed for {masked_url}: {error_msg}") from None
 
     except Exception as e:
-        raise RuntimeError(f"Failed to update config: {e!s}")
+        raise RuntimeError(f"Failed to update config: {e!s}") from e
 
     finally:
         if temp_dir and Path(temp_dir).exists():
             shutil.rmtree(temp_dir)
 
-        return str(current.hexsha[:8]) if current else ""
+    return str(current.hexsha[:8])
