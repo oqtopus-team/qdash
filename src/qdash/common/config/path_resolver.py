@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import keyword
+import logging
 import os
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from qdash.plugin_sdk import resolve_runtime_base_path
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
 
+logger = logging.getLogger(__name__)
+
 
 def _env_path(name: str) -> Path | None:
     """Resolve the env var to an absolute Path, or None if it is unset."""
@@ -25,13 +28,28 @@ def _env_path(name: str) -> Path | None:
     return Path(value).expanduser().resolve() if value is not None and value != "" else None
 
 
-def _first_existing_env_path(*names: str) -> Path | None:
-    """Return the resolved path of the first env var whose path exists, or None."""
-    for name in names:
-        env_value = _env_path(name)
-        if env_value is not None and env_value.exists():
-            return env_value
-    return None
+# Files only the core qdash.workflow.calibtasks package holds; a task directory has none.
+_CORE_CALIBTASKS_MARKERS = ("__init__.py", "loader.py", "extensions.py")
+_CORE_CALIBTASKS_TAIL = ("qdash", "workflow", "calibtasks")
+_warned_core_calibtasks: set[Path] = set()
+
+
+def is_core_calibtasks_package(path: Path) -> bool:
+    """Return whether ``path`` is the core ``qdash.workflow.calibtasks`` package itself.
+
+    Releases before 1.12.0 kept the built-in tasks there, and their ``.env.example`` set
+    ``CALIB_TASKS_PATH`` to it (``/app/source/qdash/workflow/calibtasks`` in the API
+    container). The tasks now ship with the plugins, so that directory holds no backend
+    directory and would hide every built-in task. A directory with any backend directory,
+    or without the package's own modules, is a custom task directory.
+    """
+    if path.parts[-len(_CORE_CALIBTASKS_TAIL) :] != _CORE_CALIBTASKS_TAIL:
+        return False
+    if not all((path / marker).is_file() for marker in _CORE_CALIBTASKS_MARKERS):
+        return False
+    return not any(
+        child.is_dir() and is_extension_module_name(child.name) for child in path.iterdir()
+    )
 
 
 def resolve_custom_calibtasks_path() -> Path | None:
@@ -39,9 +57,27 @@ def resolve_custom_calibtasks_path() -> Path | None:
 
     ``CALIB_TASKS_PATH`` (or the legacy ``CALTASKS_PATH``) names it; a path that does not
     exist is ignored. Without one, the API serves the built-in task catalog manifest and
-    never reads the workflow task sources.
+    never reads the workflow task sources. The core task package an earlier release's
+    ``.env.example`` named is ignored with a warning, so it cannot hide the plugin tasks.
     """
-    return _first_existing_env_path("CALIB_TASKS_PATH", "CALTASKS_PATH")
+    for name in ("CALIB_TASKS_PATH", "CALTASKS_PATH"):
+        path = _env_path(name)
+        if path is None or not path.exists():
+            continue
+        if is_core_calibtasks_package(path):
+            if path not in _warned_core_calibtasks:
+                _warned_core_calibtasks.add(path)
+                logger.warning(
+                    "%s=%s names the core qdash.workflow.calibtasks package, which holds no "
+                    "tasks since 1.12.0; using the built-in plugin task catalog. Remove %s "
+                    "from .env, or set it to a directory of custom tasks.",
+                    name,
+                    path,
+                    name,
+                )
+            continue
+        return path
+    return None
 
 
 CALIB_TASKS_EXTRA_PATHS_ENV = "CALIB_TASKS_EXTRA_PATHS"
