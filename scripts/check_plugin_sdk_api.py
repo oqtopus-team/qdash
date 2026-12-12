@@ -26,6 +26,8 @@ import enum
 import functools
 import inspect
 import json
+import shutil
+import subprocess
 import sys
 import types
 import typing
@@ -36,7 +38,11 @@ from typing import Any
 import pydantic
 
 import qdash.plugin_sdk as sdk
-from qdash.plugin_sdk.compatibility import PluginCompatibilityError, is_sdk_api_compatible
+from qdash.plugin_sdk.compatibility import (
+    PluginCompatibilityError,
+    is_sdk_api_compatible,
+    parse_semver,
+)
 from qdash.plugin_sdk.stability import PUBLIC_API_STABILITY
 
 SCHEMA_VERSION = 1
@@ -594,6 +600,218 @@ def compatible_additions(baseline: Snapshot, current: Snapshot) -> list[str]:
     return sorted(set(current["symbols"]) - set(baseline["symbols"]))
 
 
+# Baseline loading.
+
+
+class BaselineError(Exception):
+    """A baseline that is missing, unreadable, or not a snapshot of this schema."""
+
+
+CLASS_KINDS = frozenset({"class", "enum", "typed_dict", "protocol", "pydantic_model", "dataclass"})
+DESCRIPTOR_KINDS = CLASS_KINDS | {"function", "constant", "type_alias"}
+METHOD_KINDS = frozenset({"method", "classmethod", "staticmethod"})
+# Field keys a snapshot may record, by the JSON type each must hold.
+_FIELD_KEY_TYPES: dict[str, tuple[type, ...]] = {
+    "required": (bool,),
+    "init": (bool,),
+    "kw_only": (bool,),
+    "default_present": (bool,),
+    "position": (int,),
+    "alias": (str, type(None)),
+}
+
+
+class _DescriptorShape:
+    """Checks one symbol descriptor against the structure ``describe_symbol`` emits."""
+
+    def __init__(self, source: str, symbol: str) -> None:
+        self.source = source
+        self.symbol = symbol
+
+    def require(self, ok: bool, path: str, expected: str) -> None:
+        if not ok:
+            msg = (
+                f"{self.source}: symbol {self.symbol!r} has a malformed descriptor: {path} "
+                f"must be {expected}"
+            )
+            raise BaselineError(msg)
+
+    def one_of(self, value: object, choices: Set[str] | Mapping[str, object], path: str) -> str:
+        """``value`` as one of ``choices``; checked as a string first, so ``{}`` cannot crash."""
+        options = f"one of {', '.join(sorted(choices))}"
+        self.require(isinstance(value, str) and value in choices, path, options)
+        return typing.cast("str", value)
+
+    def objects(self, value: object, path: str) -> dict[str, dict[str, Any]]:
+        self.require(isinstance(value, dict), path, "an object keyed by name")
+        mapping = typing.cast("dict[str, Any]", value)
+        for name, item in mapping.items():
+            self.require(isinstance(item, dict), f"{path}.{name}", "an object")
+        return typing.cast("dict[str, dict[str, Any]]", mapping)
+
+    def strings(self, value: object, path: str) -> None:
+        ok = isinstance(value, list) and all(isinstance(item, str) for item in value)
+        self.require(ok, path, "a list of strings")
+
+    def parameters(self, value: object, path: str) -> None:
+        self.require(isinstance(value, list), path, "a list of parameter objects")
+        for index, param in enumerate(typing.cast("list[object]", value)):
+            at = f"{path}[{index}]"
+            self.require(isinstance(param, dict), at, "an object")
+            param = typing.cast("dict[str, object]", param)
+            self.require(isinstance(param.get("name"), str), f"{at}.name", "a string")
+            self.one_of(param.get("kind"), _KIND_COMPATIBLE, f"{at}.kind")
+            self.require(isinstance(param.get("required"), bool), f"{at}.required", "a bool")
+
+    def flags(self, descriptor: dict[str, Any], *keys: str) -> None:
+        for key in keys:
+            self.require(isinstance(descriptor.get(key), bool), key, "a bool")
+
+    def check_class(self, descriptor: dict[str, Any], kind: str) -> None:
+        self.strings(descriptor.get("bases"), "bases")
+        self.strings(descriptor.get("abstract_methods"), "abstract_methods")
+        self.flags(descriptor, "is_protocol")
+        for name, method in self.objects(descriptor.get("methods"), "methods").items():
+            self.one_of(method.get("kind"), METHOD_KINDS, f"methods.{name}.kind")
+            self.require(
+                isinstance(method.get("abstract"), bool), f"methods.{name}.abstract", "a bool"
+            )
+            self.parameters(method.get("parameters"), f"methods.{name}.parameters")
+        for name, prop in self.objects(descriptor.get("properties"), "properties").items():
+            self.require(
+                isinstance(prop.get("abstract"), bool), f"properties.{name}.abstract", "a bool"
+            )
+        attributes = self.objects(descriptor.get("class_attributes"), "class_attributes")
+        for name, attribute in attributes.items():
+            present = attribute.get("value_present")
+            self.require(
+                isinstance(present, bool), f"class_attributes.{name}.value_present", "a bool"
+            )
+        if kind == "enum":
+            self.require(isinstance(descriptor.get("members"), dict), "members", "an object")
+        if kind in ("typed_dict", "dataclass", "pydantic_model"):
+            for name, field in self.objects(descriptor.get("fields"), "fields").items():
+                self.require(
+                    isinstance(field.get("required"), bool), f"fields.{name}.required", "a bool"
+                )
+                for key, types in _FIELD_KEY_TYPES.items():
+                    if key in field and key != "required":
+                        ok = isinstance(field[key], types) and not (
+                            key == "position" and isinstance(field[key], bool)
+                        )
+                        self.require(ok, f"fields.{name}.{key}", f"a {types[0].__name__}")
+        if kind in ("dataclass", "pydantic_model"):
+            self.flags(descriptor, "frozen")
+        if kind == "dataclass":
+            self.flags(descriptor, "kw_only")
+        if kind == "pydantic_model":
+            extra = descriptor.get("extra", ...)
+            self.require(extra is None or isinstance(extra, str), "extra", "a string or null")
+
+    def check(self, descriptor: dict[str, Any]) -> None:
+        kind = self.one_of(descriptor.get("kind"), DESCRIPTOR_KINDS, "kind")
+        stability = descriptor.get("stability", "stable")
+        self.require(isinstance(stability, str), "stability", "a string")
+        if kind == "function":
+            self.parameters(descriptor.get("parameters"), "parameters")
+        elif kind == "constant":
+            self.require(isinstance(descriptor.get("type"), str), "type", "a string")
+            if "members" in descriptor:
+                self.require(isinstance(descriptor["members"], list), "members", "a list")
+        elif kind == "type_alias":
+            self.require(isinstance(descriptor.get("alias_of"), str), "alias_of", "a string")
+            if "values" in descriptor:
+                self.require(isinstance(descriptor["values"], list), "values", "a list")
+        else:
+            self.check_class(descriptor, kind)
+
+
+def validate_snapshot(data: object, source: str) -> Snapshot:
+    """``data`` as a snapshot, or :class:`BaselineError` naming what is wrong with it."""
+    if not isinstance(data, dict):
+        msg = f"{source} is not a JSON object"
+        raise BaselineError(msg)
+    snapshot = typing.cast("Snapshot", data)
+    if snapshot.get("schema_version") != SCHEMA_VERSION:
+        msg = (
+            f"{source} has schema_version {snapshot.get('schema_version')!r}, not "
+            f"{SCHEMA_VERSION}; regenerate it with `task update-plugin-sdk-api-baseline`"
+        )
+        raise BaselineError(msg)
+    symbols = snapshot.get("symbols")
+    if not isinstance(symbols, dict) or not all(
+        isinstance(descriptor, dict) for descriptor in symbols.values()
+    ):
+        msg = f"{source} has no 'symbols' object mapping names to descriptors"
+        raise BaselineError(msg)
+    for name, descriptor in typing.cast("dict[str, dict[str, Any]]", symbols).items():
+        _DescriptorShape(source, name).check(descriptor)
+    try:
+        parse_semver(str(snapshot.get("sdk_api_version")))
+    except PluginCompatibilityError as err:
+        msg = f"{source} has no valid 'sdk_api_version' (expected MAJOR.MINOR.PATCH)"
+        raise BaselineError(msg) from err
+    return snapshot
+
+
+def parse_snapshot(text: str, source: str) -> Snapshot:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as err:
+        msg = f"{source} is not valid JSON: {err}"
+        raise BaselineError(msg) from err
+    return validate_snapshot(data, source)
+
+
+def load_snapshot(path: Path) -> Snapshot:
+    if not path.is_file():
+        msg = f"missing baseline {path}; create it with `task update-plugin-sdk-api-baseline`"
+        raise BaselineError(msg)
+    return parse_snapshot(path.read_text(encoding="utf-8"), str(path))
+
+
+def run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    git = shutil.which("git")
+    if git is None:
+        msg = "git is not on PATH; --base-ref needs it"
+        raise BaselineError(msg)
+    return subprocess.run(
+        [git, "-C", str(repo_root), *args], capture_output=True, text=True, check=False
+    )
+
+
+def resolve_commit(repo_root: Path, ref: str) -> str:
+    """The commit ``ref`` names in ``repo_root``, or :class:`BaselineError`."""
+    resolved = run_git(repo_root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if resolved.returncode != 0 or not resolved.stdout.strip():
+        msg = f"base ref {ref!r} is not a commit in {repo_root}; fetch it first"
+        raise BaselineError(msg)
+    return resolved.stdout.strip()
+
+
+def load_base_snapshot(repo_root: Path, commit: str, relpath: str) -> Snapshot | None:
+    """The baseline committed at ``commit``, or ``None`` when that commit has none yet."""
+    listed = run_git(repo_root, "ls-tree", commit, "--", relpath)
+    if listed.returncode != 0:
+        msg = f"cannot list {relpath} at {commit}: {listed.stderr.strip()}"
+        raise BaselineError(msg)
+    if not listed.stdout.strip():
+        return None
+    shown = run_git(repo_root, "show", f"{commit}:{relpath}")
+    if shown.returncode != 0:
+        msg = f"cannot read {relpath} at {commit}: {shown.stderr.strip()}"
+        raise BaselineError(msg)
+    return parse_snapshot(shown.stdout, f"{relpath} at {commit[:12]}")
+
+
+def _baseline_relpath(repo_root: Path, baseline_path: Path) -> str:
+    try:
+        return baseline_path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError as err:
+        msg = f"baseline {baseline_path} is outside the repository {repo_root}"
+        raise BaselineError(msg) from err
+
+
 # Command line.
 
 
@@ -601,42 +819,99 @@ def render_snapshot(snapshot: Snapshot) -> str:
     return json.dumps(snapshot, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
-def load_snapshot(path: Path) -> Snapshot:
-    return typing.cast("Snapshot", json.loads(path.read_text(encoding="utf-8")))
+def _fail(message: str) -> int:
+    sys.stderr.write(f"check_plugin_sdk_api: {message}\n")
+    return 1
 
 
-def _check(baseline_path: Path) -> int:
-    if not baseline_path.is_file():
-        sys.stderr.write(
-            f"check_plugin_sdk_api: missing baseline {baseline_path}; create it with "
-            "`task update-plugin-sdk-api-baseline`\n"
-        )
-        return 1
-    baseline = load_snapshot(baseline_path)
-    current = extract_stable_api_snapshot()
-    if baseline.get("schema_version") != SCHEMA_VERSION:
-        sys.stderr.write(
-            f"check_plugin_sdk_api: baseline schema {baseline.get('schema_version')} is not "
-            f"{SCHEMA_VERSION}; regenerate it with `task update-plugin-sdk-api-baseline`\n"
-        )
-        return 1
-    changes = compare_api_snapshots(baseline, current)
-    if changes:
-        lines = [
-            f"check_plugin_sdk_api: {len(changes)} breaking change(s) to the stable "
-            f"qdash.plugin_sdk API (baseline {baseline['sdk_api_version']}, current "
+def _breaking_report(
+    changes: list[ApiBreakingChange], baseline: Snapshot, current: Snapshot, against: str
+) -> str:
+    return "\n".join(
+        [
+            f"{len(changes)} breaking change(s) to the stable qdash.plugin_sdk API against "
+            f"{against} (baseline {baseline['sdk_api_version']}, current "
             f"{current['sdk_api_version']}):",
             *(f"  - {change}" for change in changes),
-            "Restore compatibility, or, for an intended break, raise the major "
-            "PLUGIN_SDK_API_VERSION and run `task update-plugin-sdk-api-baseline`.",
         ]
-        sys.stderr.write("\n".join(lines) + "\n")
-        return 1
+    )
+
+
+def _stale_symbols(baseline: Snapshot, current: Snapshot) -> list[str]:
+    """Protected names whose recorded contract differs from the current snapshot."""
+    old, new = baseline["symbols"], current["symbols"]
+    return sorted(name for name in set(old) | set(new) if old.get(name) != new.get(name))
+
+
+def _check_against_base(
+    current: Snapshot, repo_root: Path, base_ref: str, baseline_path: Path
+) -> int:
+    """Fail on a break relative to the baseline committed at ``base_ref``.
+
+    Comparing against the base commit, not just the candidate baseline, means a pull
+    request cannot hide a break by regenerating ``api_baseline.json`` in the same change.
+    """
+    commit = resolve_commit(repo_root, base_ref)
+    relpath = _baseline_relpath(repo_root, baseline_path)
+    base = load_base_snapshot(repo_root, commit, relpath)
+    if base is None:
+        sys.stdout.write(
+            f"check_plugin_sdk_api: {base_ref} has no {relpath} yet; bootstrapping from the "
+            "candidate baseline\n"
+        )
+        return 0
+    changes = compare_api_snapshots(base, current)
+    if changes:
+        report = _breaking_report(changes, base, current, f"the baseline at {base_ref}")
+        return _fail(
+            f"{report}\nRegenerating the baseline does not hide a break. Restore "
+            "compatibility; an intended break needs a reviewed major PLUGIN_SDK_API_VERSION "
+            "bump and an explicit maintainer decision."
+        )
+    return 0
+
+
+def _check(
+    baseline_path: Path,
+    *,
+    base_ref: str | None = None,
+    require_up_to_date: bool = False,
+    repo_root: Path = REPO_ROOT,
+) -> int:
+    try:
+        baseline = load_snapshot(baseline_path)
+    except BaselineError as err:
+        return _fail(str(err))
+    current = extract_stable_api_snapshot()
+    changes = compare_api_snapshots(baseline, current)
+    if changes:
+        report = _breaking_report(changes, baseline, current, "the committed baseline")
+        return _fail(
+            f"{report}\nRestore compatibility, or, for an intended break, raise the major "
+            "PLUGIN_SDK_API_VERSION and run `task update-plugin-sdk-api-baseline`."
+        )
+    if base_ref is not None:
+        try:
+            status = _check_against_base(current, repo_root, base_ref, baseline_path)
+        except BaselineError as err:
+            return _fail(str(err))
+        if status != 0:
+            return status
+    if require_up_to_date or base_ref is not None:
+        stale = _stale_symbols(baseline, current)
+        if stale or baseline["sdk_api_version"] != current["sdk_api_version"]:
+            return _fail(
+                f"the baseline does not record the current API (differs for: "
+                f"{', '.join(stale) or 'sdk_api_version'}); run "
+                "`task update-plugin-sdk-api-baseline` and commit the reviewed diff"
+            )
     additions = compatible_additions(baseline, current)
     summary = (
         f"check_plugin_sdk_api: {len(baseline['symbols'])} protected symbols compatible with "
         f"the baseline (SDK API {current['sdk_api_version']})"
     )
+    if base_ref is not None:
+        summary += f" and with {base_ref}"
     if additions:
         summary += (
             f"; {len(additions)} new protected symbol(s) not yet in the baseline: "
@@ -659,13 +934,31 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="rewrite the baseline from the installed SDK",
     )
+    parser.add_argument(
+        "--base-ref",
+        help="also fail on breaks against the baseline committed at this git ref, and require "
+        "an up-to-date baseline (for pull requests)",
+    )
+    parser.add_argument(
+        "--require-baseline-up-to-date",
+        action="store_true",
+        help="fail unless the baseline records exactly the current protected API",
+    )
     parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE, help=argparse.SUPPRESS)
+    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.update_baseline:
+        if args.base_ref or args.require_baseline_up_to_date:
+            parser.error("--base-ref and --require-baseline-up-to-date apply only to --check")
         args.baseline.write_text(render_snapshot(extract_stable_api_snapshot()), encoding="utf-8")
         sys.stdout.write(f"check_plugin_sdk_api: wrote {args.baseline}\n")
         return 0
-    return _check(args.baseline)
+    return _check(
+        args.baseline,
+        base_ref=args.base_ref,
+        require_up_to_date=args.require_baseline_up_to_date,
+        repo_root=args.repo_root,
+    )
 
 
 if __name__ == "__main__":

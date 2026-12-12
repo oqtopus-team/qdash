@@ -139,6 +139,10 @@ extend-immutable-calls = [
 "sdks/python/src/qdash/sdk/_cli.py" = ["T201"]  # CLI output
 "sdks/python/examples/**" = ["T201", "ERA001"]  # Example scripts; opt-in cells ship commented out
 "docs/demos/**" = ["T201", "S101"]  # Demo scripts print results and assert sanity checks
+# Fixed git subcommands without a shell; the dynamic arguments are git refs and repo paths.
+"scripts/check_plugin_sdk_api.py" = ["S603"]
+"scripts/check_frozen_plugin_fixtures.py" = ["S603"]
+"scripts/codegen/python_options.py" = ["S603"]
 "tests/**" = [
     "ANN",  # Test functions and fixtures stay unannotated
     "S101",
