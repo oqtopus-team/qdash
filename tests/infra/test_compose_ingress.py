@@ -643,16 +643,12 @@ def env_example_names(example: str) -> set[str]:
     return names
 
 
-# Settings only the prebuilt-image deployment exposes: image selection, the UI theme,
-# and host data paths that the repository compose.yaml fixes inside the checkout.
+# Settings only the prebuilt-image deployment exposes: image selection, the UI theme, and
+# extra task paths. Host data paths are in both, so one .env serves both stacks.
 DEPLOY_ONLY_ENV = {
     "QDASH_VERSION",
     "QDASH_IMAGE_REGISTRY",
     "DEFAULT_THEME",
-    "MONGO_DATA_PATH",
-    "POSTGRES_DATA_PATH",
-    "CALIB_DATA_PATH",
-    "CONFIG_PATH",
     "CALIB_TASKS_EXTRA_PATHS",
 }
 # Settings only a repository checkout uses, for its development tasks.
@@ -761,17 +757,27 @@ def test_containers_pin_their_data_and_config_paths(
     """The API and worker see the mount points, never the host paths .env names.
 
     Both read .env, where CALIB_DATA_PATH is the host directory mounted at
-    /app/calib_data, and both follow CALIB_DATA_PATH and QDASH_CONFIG_DIR when set.
+    /app/calib_data and QDASH_CONFIG_OVERRIDE_PATH the one mounted at
+    /app/config-override, and both follow CALIB_DATA_PATH, QDASH_CONFIG_DIR and
+    QDASH_CONFIG_OVERRIDE_DIR when set.
     """
     env = (REPO_ROOT / example).read_text()
     env += "CALIB_DATA_PATH=/srv/qdash/calib_data\nQDASH_CONFIG_DIR=/srv/qdash/config\n"
-    services = render(tmp_path, env, files=(REPO_ROOT / compose_file,))["services"]
+    env += "QDASH_CONFIG_OVERRIDE_PATH=/srv/qdash/config-override\n"
+    env += "QDASH_CONFIG_OVERRIDE_DIR=/srv/qdash/config-override\n"
+    services = render(tmp_path, env, "agent", files=(REPO_ROOT / compose_file,))["services"]
 
     for name in ("api", "user-flow-worker"):
         assert environment(services[name])["CALIB_DATA_PATH"] == "/app/calib_data", name
         assert environment(services[name])["QDASH_CONFIG_DIR"] == "/app/config", name
         volumes = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
         assert volumes["/app/calib_data"] == "/srv/qdash/calib_data", name
+    for name in ("api", "user-flow-worker", "agent-runtime"):
+        env_vars = environment(services[name])
+        assert env_vars["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config-override", name
+        volumes = {volume["target"]: volume for volume in services[name]["volumes"]}
+        assert volumes["/app/config-override"]["source"] == "/srv/qdash/config-override", name
+        assert volumes["/app/config-override"]["read_only"] is True, name
 
 
 def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:

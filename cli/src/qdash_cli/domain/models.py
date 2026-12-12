@@ -20,6 +20,8 @@ DEFAULT_UI_PORT = 5714
 DEFAULT_TIMEOUT = 600.0
 # compose.yaml's default CLIENT_URL; init leaves it unset unless asked for another.
 DEFAULT_CLIENT_URL = "http://localhost:${UI_PORT}"
+# compose.yaml's default QDASH_CONFIG_OVERRIDE_PATH, merged over the images' /app/config.
+DEFAULT_CONFIG_OVERRIDE_PATH = "./config"
 AI_SETTINGS = (
     EnvKey.OPENAI_API_KEY,
     EnvKey.ANTHROPIC_API_KEY,
@@ -61,6 +63,7 @@ class EnvConfig(_Frozen):
     mongo_version: str
     client_url: str
     config_path: str
+    config_override_path: str
     profiles: tuple[str, ...]
     tunnel_token_set: bool
     ai_configured: bool
@@ -89,6 +92,9 @@ class EnvConfig(_Frozen):
             mongo_version=get(EnvKey.MONGO_VERSION),
             client_url=expanded(EnvKey.CLIENT_URL),
             config_path=expanded(EnvKey.CONFIG_PATH, "./qubex-config"),
+            config_override_path=expanded(
+                EnvKey.QDASH_CONFIG_OVERRIDE_PATH, DEFAULT_CONFIG_OVERRIDE_PATH
+            ),
             profiles=tuple(compose_profiles(values)),
             tunnel_token_set=bool(get(EnvKey.TUNNEL_TOKEN)),
             ai_configured=any(get(key) for key in AI_SETTINGS),
@@ -107,9 +113,14 @@ class EnvConfig(_Frozen):
 
 
 class InitOptions(_Frozen):
-    """``qdash init``; None means "choose the default"."""
+    """``qdash init``; None means "choose the default".
+
+    ``source`` is a repository checkout run with its own compose.yaml; init then takes its
+    settings and points at its data in place instead of starting empty.
+    """
 
     directory: Path = Path()
+    source: Path | None = None
     name: str | None = None
     local: bool = False
     backend: Backend | None = None
@@ -213,7 +224,8 @@ class InitPlan(_Frozen):
 
     directory: Path
     env_name: str
-    backend: Backend
+    # A plugin backend's name taken from the --from checkout stays a plain string.
+    backend: Backend | str
     ui_port: int
     port_was_auto_selected: bool
     busy_default_port: bool
@@ -225,6 +237,11 @@ class InitPlan(_Frozen):
     directories_to_create: tuple[Path, ...]
     preserved_keys: tuple[str, ...]
     warnings: tuple[str, ...]
+    source: Path | None = None
+    # Host directories the installation uses in place, by .env key (init --from).
+    linked_paths: dict[str, Path] = Field(default_factory=dict)
+    # Files copied into config/, relative to it (init --from).
+    config_files: tuple[str, ...] = ()
 
 
 class InitResult(_Frozen):
@@ -239,7 +256,7 @@ class InitResult(_Frozen):
     env_path: Path
     data_dirs: tuple[str, ...]
     env_name: str
-    backend: Backend
+    backend: Backend | str
     ui_port: int
     qdash_version: str
     profiles: tuple[Profile, ...]
@@ -249,6 +266,9 @@ class InitResult(_Frozen):
     busy_default_port: bool = False
     preserved_keys: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+    source: Path | None = None
+    linked_paths: dict[str, Path] = Field(default_factory=dict)
+    config_files: tuple[str, ...] = ()
 
 
 class DoctorCheck(_Frozen):
@@ -360,6 +380,10 @@ class UpgradePlan(_Frozen):
     wait: bool
     # True when the target came from the latest GitHub release rather than --to.
     target_discovered: bool = False
+    # True when compose.yaml differs from this qdash-cli's template and is replaced.
+    compose_updated: bool = False
+    # The configuration override directory, created when missing.
+    config_override_dir: Path | None = None
 
 
 class UpgradeResult(_Frozen):
@@ -367,6 +391,7 @@ class UpgradeResult(_Frozen):
 
     plan: UpgradePlan
     exit_code: int
+    compose_updated: bool = False
     backup: BackupResult | None = None
     error: str | None = None
     failure: StartupFailure | None = None

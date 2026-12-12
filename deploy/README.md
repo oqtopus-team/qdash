@@ -63,14 +63,42 @@ The images include the default QDash configuration. Operators supply the rest:
   `CALIB_TASKS_PATH` setting in `api`. Because this directory replaces the built-in task catalog,
   populate it with a complete task tree for the deployed release (prefer `CALIB_TASKS_EXTRA_PATHS`
   above when adding custom tasks).
-- **Configuration overrides.** Mount single files over `/app/config/...`, as the commented
-  example in `api` shows. Mount agent settings over `/app/config/agent` in `agent-runtime`.
+- **Configuration overrides.** Put only the files you change under `./config`, at the path
+  they have in the image, such as `./config/app/settings.yaml` or `./config/agent/chat.yaml`.
+  `api`, `user-flow-worker`, and `agent-runtime` mount the directory read-only at
+  `/app/config-override` and merge each settings file over the image's file: keys you do not set
+  keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
+  `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in `.env`
+  to use another directory, and restart the services after a change.
 - **QuEL hardware credentials.** Uncomment the `quelware-client` mount in
   `user-flow-worker`.
 
+## Switch Between Source and Prebuilt Images in a Checkout
+
+In a repository checkout, the two stacks share `.env` and the host data directories, so you can
+switch between them without moving data. `task deploy-local` builds the images from source and
+mounts it (the repository-root `compose.yaml`); `task deploy-image` runs this `compose.yaml`
+with the repository root as the project directory:
+
+```bash
+task deploy-image    # prebuilt images, same .env and data
+task deploy-local    # back to the source stack
+```
+
+Keep `ENV`, `CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_PATH` set in `.env`, as the repository's
+`.env.example` does: the two files default the paths differently, and the same `ENV` makes
+each switch replace the other stack's containers instead of starting a second project. The
+source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the
+prebuilt images. Switching to a checkout older than the image release can fail when the newer
+release has already migrated the database.
+
+To leave the checkout for a standalone installation, use `qdash init --from` (see
+`cli/README.md`).
+
 ## Upgrade
 
-Set `QDASH_VERSION` in `.env` to the new release, then pull and restart:
+Replace `compose.yaml` with the one of the new release, keeping local changes in
+`compose.override.yaml`. Set `QDASH_VERSION` in `.env` to the new release, then pull and restart:
 
 ```bash
 docker compose pull
@@ -86,6 +114,6 @@ them up too. No volume holds flow files; the worker reads each flow's source fro
 it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
 
-A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`. The
-image ships its own `plugins.yaml`, so a file mounted over `/app/config/app/backend.yaml` is
-ignored after the upgrade: mount it over `/app/config/app/plugins.yaml` instead.
+A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`.
+Rename `./config/app/backend.yaml` to `./config/app/plugins.yaml`; the services refuse to start
+while only the legacy name exists.

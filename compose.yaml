@@ -21,6 +21,9 @@ x-workflow-environment: &workflow-environment
   # at /app/calib_data, and a host worker reads both variables instead of /app.
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
+  # Files under QDASH_CONFIG_OVERRIDE_PATH (default ./config-override, git-ignored) are
+  # merged over ./config, as deploy/compose.yaml merges them over the image's config.
+  QDASH_CONFIG_OVERRIDE_DIR: /app/config-override
 # agent-exec and metric-runner: no network, read-only root, root only to drop to per-user uids.
 x-isolated-runner: &isolated-runner
   restart: always
@@ -134,6 +137,7 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config-override}:/app/config-override:ro # Site config overrides
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
       - worker-logs:/app/logs
     command: python start_worker.py
@@ -154,6 +158,7 @@ services:
       - ./plugins/qdash-qubex-emulator/src/qdash_qubex_emulator:/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator # Qubex emulator plugin (qdash-qubex-emulator)
       - ./plugins/qdash-slack/src/qdash_slack:/app/plugins/qdash-slack/src/qdash_slack # Slack notification plugin (qdash-slack)
       - ./config:/app/config # QDash app/domain/agent config files
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config-override}:/app/config-override:ro # Site config overrides
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
@@ -203,6 +208,7 @@ services:
       - ./agent-runtime/src:/app/agent-runtime/src
       - ./agent-runtime/exec:/app/agent-runtime/exec # Hello protocol shared with agent-exec
       - ./config:/app/config # Read for agent language and model settings only
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config-override}:/app/config-override:ro # Site config overrides
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential
       - agent-exec-socket:/run/agent-exec:ro
@@ -222,6 +228,7 @@ services:
       - MODEL_STREAM_TIMEOUT_MS=${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
       # The runtime calls back with the user's token the API forwards; no shared API token.
       - QDASH_BASE_URL=http://api:${API_PORT:-5715}
+      - QDASH_CONFIG_OVERRIDE_DIR=/app/config-override
       # Browser-facing address for links in Agent answers.
       - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.

@@ -1,9 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
-
 import { createProvider, type ClassifierModel, type Provider } from "@earendil-works/pi-ai";
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { parse } from "yaml";
 
+import { mergeYamlTexts, readFileIfExists } from "./config-override.ts";
 import {
   CF_ACCESS_ENV,
   PROVIDER_ALIASES,
@@ -348,7 +347,10 @@ export function selectClassifierModel(
     : { model };
 }
 
-/** The file's text, or undefined when it does not exist: classifier.yaml is optional. */
-export function readClassifierConfig(path: string): string | undefined {
-  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+/**
+ * The file's text, or undefined when it does not exist: classifier.yaml is optional.
+ * The override layer's classifier.yaml, when given, is deep-merged over it.
+ */
+export function readClassifierConfig(path: string, overridePath?: string): string | undefined {
+  return mergeYamlTexts(readFileIfExists(path), readFileIfExists(overridePath));
 }

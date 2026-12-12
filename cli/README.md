@@ -45,15 +45,15 @@ Every command takes the installation directory as `DIR` (default: the current di
 
 | Command | Purpose |
 | --- | --- |
-| `qdash init [DIR]` | Write `compose.yaml` and `.env` (mode 600) and create data directories |
-| `qdash doctor [DIR]` | Validate Docker, Docker Compose, files, and `.env` settings (`--strict` fails on warnings) |
+| `qdash init [DIR]` | Write `compose.yaml` and `.env` (mode 600) and create data directories (`--from REPO_DIR` takes over a source checkout) |
+| `qdash doctor [DIR]` | Validate Docker, Docker Compose, files, `.env` settings, and configuration overrides (`--strict` fails on warnings) |
 | `qdash up [DIR]` | Start services with `docker compose up -d` and wait for `/api/health` |
 | `qdash down [DIR]` | Stop services with `docker compose down` (`--volumes` removes named volumes, keeping bind-mounted data) |
 | `qdash status [DIR]` | Show container status (`docker compose ps`; `--json` outputs service, state, health, and ports) |
 | `qdash ls` | List QDash installations on this host (`--json` outputs an array; alias: `qdash list`) |
 | `qdash logs [SERVICE]` | Stream `docker compose logs` (`-f`/`--follow`, `--tail N`, `--dir DIR`; no `--json`) |
 | `qdash backup [DIR]` | Copy `.env` and `compose.yaml` and write a compressed MongoDB archive |
-| `qdash upgrade [DIR] [--to VERSION]` | Back up, update `QDASH_VERSION`, pull, restart, and wait for the API |
+| `qdash upgrade [DIR] [--to VERSION]` | Back up, update `QDASH_VERSION` and `compose.yaml`, pull, restart, and wait for the API |
 | `qdash self-update` | Update `qdash-cli` via `uv tool upgrade` (`--version`, `--check`, `--dry-run`) |
 
 ### Command details
@@ -65,10 +65,16 @@ Every command takes the installation directory as `DIR` (default: the current di
   With `--force`, if existing database directories (`MONGO_DATA_PATH` / `POSTGRES_DATA_PATH`,
   default `./mongo_data/data/db` and `./postgres_data`) already hold data, `init` preserves those
   paths, `MONGO_VERSION`, database credentials, and the administrator password (with original
-  quoting) so existing data stays readable.
+  quoting) so existing data stays readable. `init` also creates `config/`, the configuration
+  override directory; see [Configuration overrides](#configuration-overrides).
+  `--from REPO_DIR` takes its settings from a source checkout instead; see
+  [Move from a source checkout](#move-from-a-source-checkout).
 - **`doctor`**: Checks for a unique valid `ENV`, remaining `change-me` values, `MONGO_VERSION`,
   `UI_PORT` conflicts, `TUNNEL_TOKEN` (when `tunnel` is enabled), AI credentials (when `agent` is
-  enabled), and `CONFIG_PATH` (for `qubex`).
+  enabled), and `CONFIG_PATH` (for `qubex`). It also parses every YAML file in the configuration
+  override directory: invalid YAML, a settings file such as `app/settings.yaml` whose root is not a
+  mapping, and a legacy `app/backend.yaml` without `app/plugins.yaml` fail; a missing directory and
+  a `COPILOT_CONFIG_PATH` in `.env` warn.
 - **`up`**: Waits until `/api/health` responds on `UI_PORT` (after database migrations finish),
   defaulting to `--timeout 600` (skip with `--no-wait`). Prints API logs and hints on failure or
   timeout.
@@ -81,12 +87,57 @@ Every command takes the installation directory as `DIR` (default: the current di
   `--non-interactive` is passed. Supports `--skip-backup`, `--dry-run`, `--no-wait`, and
   `--timeout`. Prints rollback steps on failure (stopping API and worker before restoring MongoDB),
   never modifies `MONGO_VERSION` (upgrade MongoDB separately), and refuses to run if the shell
-  exports a conflicting `QDASH_VERSION`.
+  exports a conflicting `QDASH_VERSION`. When `compose.yaml` differs from this CLI's template,
+  `upgrade` replaces it (the backup keeps the old copy, and a failed pull restores it); keep local
+  Compose changes in `compose.override.yaml`, which Docker Compose reads next to `compose.yaml`.
+  It also creates the configuration override directory when it is missing.
 - **`self-update`**: Prints manual instructions when `uv` is not on `PATH`.
 
 Every `docker compose` command runs with `-p` set to `ENV` from `.env`, so a `COMPOSE_PROJECT_NAME` or `ENV` exported in the shell cannot point it at another installation.
 
 Exit status is 0 on success, 1 when a command or check fails, and 2 on a usage error. `up`, `down`, `status`, and `logs` exit with the status of the `docker compose` command they run when it fails, and `upgrade` does the same when `docker compose up` fails.
+
+## Configuration overrides
+
+The images include QDash's default configuration. To change part of it, put only the files you
+change in `DIR/config/`, at the path they have under `config/` in the repository, such as
+`config/app/settings.yaml` or `config/agent/chat.yaml`. The services merge each settings file over
+the bundled one, so keys you leave out keep their defaults; a file under `domain/topologies/` or
+`app/logging/` replaces the bundled file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in
+`.env` to use another directory. Restart the stack after a change, and run `qdash doctor` to
+check the files.
+
+## Move from a source checkout
+
+`qdash init --from REPO_DIR` moves an installation started from a repository checkout with
+`docker compose up` to prebuilt images, without moving its data:
+
+```sh
+qdash init --from ~/src/qdash ~/qdash
+(cd ~/src/qdash && docker compose down)
+qdash doctor ~/qdash
+qdash up ~/qdash
+```
+
+`init --from` reads `REPO_DIR/.env` and writes a new `.env` that keeps:
+
+- `ENV`, `UI_PORT`, `CLIENT_URL`, `DEFAULT_BACKEND`, and `COMPOSE_PROFILES`, unless `--name`,
+  `--port`, `--client-url`, `--backend`, or `--profile` is passed. The same `ENV` keeps the named
+  volumes, such as the Agent's conversations.
+- `MONGO_VERSION`, the database accounts and passwords, the administrator account, and every other
+  non-empty setting, such as `TUNNEL_TOKEN` and `GITHUB_TOKEN`. The database accounts default to
+  the repository `compose.yaml`'s defaults when the checkout's `.env` leaves them unset.
+- `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, and `CONFIG_PATH` as absolute paths
+  into the checkout, so the new installation uses the same data in place.
+
+It copies the files the checkout added or changed under `config/` (found with `git status`;
+`config/caddy/` and `config/qubex-config/` are skipped) and the files of the checkout's
+`config-override/` into `DIR/config/`. Without git, it warns and leaves that copy to you.
+`--from` never prompts, and `--dry-run` shows the plan.
+
+To switch back, run `qdash down DIR` and then `docker compose up -d --build` in the checkout. Both
+stacks use the same data, but a checkout older than the image release may not read a database
+that the newer release has migrated.
 
 ## Automation and agents
 
@@ -126,7 +177,7 @@ qdash ls
 
 ## Development
 
-The CLI is a standalone uv project with its own environment (Typer, Pydantic, Rich, packaging) and lockfile, `cli/uv.lock`. It is not a member of the repository's uv workspace: a member would install its `qdash` script over the one from `qdash-sdk`. The repository-root `ty` run excludes `cli/`; Ruff uses the repository-root configuration. From the repository root:
+The CLI is a standalone uv project with its own environment (Typer, Pydantic, Rich, PyYAML, packaging) and lockfile, `cli/uv.lock`. It is not a member of the repository's uv workspace: a member would install its `qdash` script over the one from `qdash-sdk`. The repository-root `ty` run excludes `cli/`; Ruff uses the repository-root configuration. From the repository root:
 
 ```sh
 task ci-cli                  # ty, pytest, and `sh -n cli/install.sh`; part of `task check`

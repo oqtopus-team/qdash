@@ -3,7 +3,8 @@
 Text is never parsed as Rich markup, so values such as ``[::]:5714`` print as they are.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 from pydantic import BaseModel, TypeAdapter
 from rich.console import Console
@@ -137,11 +138,37 @@ class Renderer:
             self.line("Put your qubex configuration in qubex-config/ (or set CONFIG_PATH in .env).")
         if "tunnel" in result.profiles:
             self.line("Set TUNNEL_TOKEN in .env for the Cloudflare Tunnel.")
-        if "agent" in result.profiles:
+        if "agent" in result.profiles and result.source is None:
             self.line("Set an AI model key or endpoint in .env, such as ANTHROPIC_API_KEY.")
+        if result.source is not None:
+            self._migration(result.source, result.linked_paths, result.config_files)
         self.line("Next steps:")
+        if result.source is not None:
+            self.line(f"  (cd {result.source} && docker compose down)")
         self.line(f"  qdash doctor {result.directory}")
         self.line(f"  qdash up {result.directory}")
+        if result.source is not None:
+            self.line()
+            self.line(
+                f"To switch back to the source checkout: `qdash down {result.directory}`, then "
+                f"run `docker compose up -d --build` in {result.source}. Both stacks use the "
+                "same data; a checkout older than the image release may not read a database "
+                "the newer release has migrated."
+            )
+
+    def _migration(
+        self, source: Path, linked_paths: Mapping[str, Path], config_files: Sequence[str]
+    ) -> None:
+        self.line(f"Taken over from {source}; its data stays where it is:")
+        for key, path in linked_paths.items():
+            self.line(f"  {key}={path}")
+        if config_files:
+            self.line("Copied changed configuration into config/:")
+            for relative in config_files:
+                self.line(f"  config/{relative}")
+        else:
+            self.line("No changed configuration was copied into config/.")
+        self.line()
 
     def init_plan(self, plan: InitPlan) -> None:
         """List what ``init --dry-run`` would write."""
@@ -162,7 +189,9 @@ class Renderer:
         self.line(f"Administrator username: {plan.admin_username}")
         if plan.profiles:
             self.line(f"Profiles: {', '.join(plan.profiles)}")
-        if plan.preserved_keys:
+        if plan.source is not None:
+            self._migration(plan.source, plan.linked_paths, plan.config_files)
+        elif plan.preserved_keys:
             self.line(f"Kept from the existing .env: {', '.join(plan.preserved_keys)}")
         self.line("Passwords are generated when init runs without --dry-run.")
 
@@ -265,6 +294,11 @@ class Renderer:
         """Show the version change; ``MONGO_VERSION`` stays as it is."""
         self.line(f"QDASH_VERSION: {plan.previous_version} -> {plan.target_version}")
         self.line(f"MONGO_VERSION: {plan.mongo_version} (unchanged; upgrade MongoDB separately)")
+        if plan.compose_updated:
+            self.line(
+                "compose.yaml: differs from this qdash-cli's template and will be replaced; "
+                "keep local changes in compose.override.yaml"
+            )
 
     def upgrade(self, result: UpgradeResult, *, dry_run: bool) -> None:
         """Report an upgrade, or list its steps for ``--dry-run``."""
@@ -279,6 +313,13 @@ class Renderer:
                 f"[dry-run] .env: -QDASH_VERSION={plan.previous_version} "
                 f"+QDASH_VERSION={plan.target_version}"
             )
+            if plan.compose_updated:
+                self.line(
+                    "[dry-run] compose.yaml: replace with this qdash-cli's template "
+                    "(keep local changes in compose.override.yaml)"
+                )
+            if plan.config_override_dir is not None and not plan.config_override_dir.is_dir():
+                self.line(f"[dry-run] mkdir -p {plan.config_override_dir}")
             self.line(f"[dry-run] {plan.pull_display}")
             self.line(f"[dry-run] {plan.up_display}")
             if plan.wait:

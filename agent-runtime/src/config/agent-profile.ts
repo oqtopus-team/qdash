@@ -3,6 +3,15 @@ import { dirname, join, relative, isAbsolute } from "node:path";
 
 import { parse } from "yaml";
 
+import {
+  isDirectory,
+  isFile,
+  isRecord,
+  mergeYamlTexts,
+  readFileIfExists,
+  resolveConfigOverrideDir,
+} from "./config-override.ts";
+
 /**
  * Deployment-specific Agent model profiles.
  *
@@ -17,6 +26,13 @@ import { parse } from "yaml";
  *
  * The API applies the same rules in src/qdash/common/config/agent_profile.py;
  * keep the two in step.
+ *
+ * A configuration override directory (QDASH_CONFIG_OVERRIDE_DIR, see
+ * config-override.ts) may hold its own agent/ tree. Unless AGENT_CONFIG_PATH
+ * names config.yaml, each of its files is deep-merged over the bundled file of
+ * the same name; a profile file there replaces the bundled one, since a profile
+ * file holds a single list. classifier.yaml is layered the same way unless
+ * CLASSIFIER_CONFIG_PATH names it.
  *
  * The pre-rename names QDASH_COPILOT_PROFILE, COPILOT_CONFIG_PATH and a
  * config/copilot directory are still accepted for now (renamedEnvValue,
@@ -54,6 +70,10 @@ export interface AgentModelFiles {
   profile?: string;
   chatPath: string;
   evaluationPath: string;
+  /** A chat.yaml of the override layer, deep-merged over `chatPath`. */
+  chatOverridePath?: string;
+  /** An evaluation.yaml of the override layer, deep-merged over `evaluationPath`. */
+  evaluationOverridePath?: string;
 }
 
 /** The model YAML a runtime builds models.json and compaction budgets from. */
@@ -117,6 +137,12 @@ export function selectedAgentProfile(
 export interface AgentConfigPaths {
   configPath: string;
   classifierPath: string;
+  /** The override layer's agent/ directory, layered over config.yaml, the models and profiles. */
+  overrideAgentDir?: string;
+  /** The override layer's config.yaml, deep-merged over `configPath`. */
+  configOverridePath?: string;
+  /** The override layer's classifier.yaml, deep-merged over `classifierPath`. */
+  classifierOverridePath?: string;
 }
 
 /**
@@ -128,11 +154,17 @@ export interface AgentConfigPaths {
  * A configuration root that has only the pre-rename `copilot/` directory is
  * read from there, with a warning. A path given in a variable is used as is.
  * The API resolves config.yaml the same way in `resolve_agent_config_path`.
+ *
+ * `overrideRoot` (by default resolveConfigOverrideDir) adds the override
+ * layer's agent/ (or legacy copilot/) directory: its files are layered over the
+ * default files only, never over a file a variable names. The API applies the
+ * same rules in `resolve_agent_override_dir`.
  */
 export function resolveAgentConfigPaths(
   env: NodeJS.ProcessEnv,
   configRoot: string,
   warn: (message: string) => void = console.warn,
+  overrideRoot: string | undefined = resolveConfigOverrideDir(env, configRoot),
 ): AgentConfigPaths {
   const explicit = renamedEnvValue(env, AGENT_CONFIG_PATH_ENV, LEGACY_AGENT_CONFIG_PATH_ENV);
   if (explicit?.name === LEGACY_AGENT_CONFIG_PATH_ENV && explicit.value !== "") {
@@ -140,10 +172,34 @@ export function resolveAgentConfigPaths(
   }
   const needsDefault = !explicit?.value || env.CLASSIFIER_CONFIG_PATH === undefined;
   const defaultDir = needsDefault ? defaultAgentConfigDir(configRoot, warn) : "";
-  return {
+  const paths: AgentConfigPaths = {
     configPath: explicit?.value || join(defaultDir, "config.yaml"),
     classifierPath: env.CLASSIFIER_CONFIG_PATH ?? join(defaultDir, "classifier.yaml"),
   };
+  const overrideDir = needsDefault ? agentOverrideDir(overrideRoot, warn) : undefined;
+  if (overrideDir === undefined) return paths;
+  if (!explicit?.value) {
+    paths.overrideAgentDir = overrideDir;
+    paths.configOverridePath = existingFile(join(overrideDir, "config.yaml"));
+  }
+  if (env.CLASSIFIER_CONFIG_PATH === undefined) {
+    paths.classifierOverridePath = existingFile(join(overrideDir, "classifier.yaml"));
+  }
+  return paths;
+}
+
+/** The override root's agent/ (or legacy copilot/) directory, when it exists. */
+function agentOverrideDir(
+  overrideRoot: string | undefined,
+  warn: (message: string) => void,
+): string | undefined {
+  if (overrideRoot === undefined) return undefined;
+  const dir = defaultAgentConfigDir(overrideRoot, warn);
+  return isDirectory(dir) ? dir : undefined;
+}
+
+function existingFile(path: string): string | undefined {
+  return isFile(path) ? path : undefined;
 }
 
 /** `<configRoot>/agent`, or a legacy `<configRoot>/copilot` when only that exists. */
@@ -163,20 +219,30 @@ function defaultAgentConfigDir(configRoot: string, warn: (message: string) => vo
  * `agentConfigPath` is config/agent/config.yaml; profiles live next to it.
  * The `CHAT_CONFIG_PATH` and `EVALUATION_CONFIG_PATH` overrides apply to the
  * default files only, and conflict with a named profile; unset or empty means
- * the file next to config.yaml. The API applies the same rules in
- * `resolve_agent_model_files`.
+ * the file next to config.yaml. `overrideAgentDir` adds the same-named files of
+ * the override layer: a default file that a variable names is used alone, and
+ * a profile may live in either layer or both. The API applies the same rules
+ * in `resolve_agent_model_files`.
  */
 export function resolveAgentModelFiles(
   env: NodeJS.ProcessEnv,
   agentConfigPath: string,
+  overrideAgentDir?: string,
 ): AgentModelFiles {
   const agentDir = dirname(agentConfigPath);
   const profile = selectedAgentProfile(env);
   if (profile === undefined) {
-    return {
+    const files: AgentModelFiles = {
       chatPath: env.CHAT_CONFIG_PATH || join(agentDir, "chat.yaml"),
       evaluationPath: env.EVALUATION_CONFIG_PATH || join(agentDir, "evaluation.yaml"),
     };
+    if (overrideAgentDir !== undefined && !env.CHAT_CONFIG_PATH) {
+      files.chatOverridePath = existingFile(join(overrideAgentDir, "chat.yaml"));
+    }
+    if (overrideAgentDir !== undefined && !env.EVALUATION_CONFIG_PATH) {
+      files.evaluationOverridePath = existingFile(join(overrideAgentDir, "evaluation.yaml"));
+    }
+    return files;
   }
   const overrides = ["CHAT_CONFIG_PATH", "EVALUATION_CONFIG_PATH"].filter((name) => env[name]);
   if (overrides.length > 0) {
@@ -184,8 +250,15 @@ export function resolveAgentModelFiles(
       `${AGENT_PROFILE_ENV}=${profile} conflicts with ${overrides.join(" and ")}; set one or the other`,
     );
   }
-  const files = agentProfileFiles(agentDir, profile);
-  return { profile, chatPath: files.chat, evaluationPath: files.evaluation };
+  const layers = overrideAgentDir === undefined ? [agentDir] : [agentDir, overrideAgentDir];
+  const { chat, evaluation } = layeredAgentProfileFiles(layers, profile);
+  return {
+    profile,
+    chatPath: chat[0],
+    evaluationPath: evaluation[0],
+    ...(chat.length > 1 ? { chatOverridePath: chat[1] } : {}),
+    ...(evaluation.length > 1 ? { evaluationOverridePath: evaluation[1] } : {}),
+  };
 }
 
 /** The chat and evaluation files of a profile, which must exist inside its directory. */
@@ -193,40 +266,65 @@ export function agentProfileFiles(
   agentDir: string,
   profile: string,
 ): Record<ProfileFileKind, string> {
+  const { chat, evaluation } = layeredAgentProfileFiles([agentDir], profile);
+  return { chat: chat[0], evaluation: evaluation[0] };
+}
+
+/**
+ * The chat and evaluation files of a profile across layers, lowest layer first.
+ *
+ * The profile directory must exist in at least one layer, and each file in at
+ * least one of those. Every file found must resolve inside its own layer's
+ * profiles/. Mirrors `layered_agent_profile_files`.
+ */
+export function layeredAgentProfileFiles(
+  agentDirs: readonly string[],
+  profile: string,
+): Record<ProfileFileKind, string[]> {
   if (!PROFILE_NAME_PATTERN.test(profile)) {
     throw new AgentProfileError(`invalid Agent profile name ${JSON.stringify(profile)}`);
   }
-  const profileDir = join(agentDir, PROFILES_DIRNAME, profile);
-  if (!isDirectory(profileDir)) {
+  const candidates = agentDirs.map((agentDir) => ({
+    agentDir,
+    profileDir: join(agentDir, PROFILES_DIRNAME, profile),
+  }));
+  const present = candidates.filter(({ profileDir }) => isDirectory(profileDir));
+  if (present.length === 0) {
     // A profile added under the pre-rename config/copilot is not read from there.
     const legacyDir = join(
-      dirname(agentDir),
+      dirname(candidates[0].agentDir),
       LEGACY_AGENT_CONFIG_DIRNAME,
       PROFILES_DIRNAME,
       profile,
     );
     const hint = isDirectory(legacyDir) ? `; move ${legacyDir} there` : "";
+    const missing = candidates.map(({ profileDir }) => profileDir).join(" nor ");
     throw new AgentProfileError(
-      `Agent profile ${JSON.stringify(profile)} not found: ${profileDir} is not a directory (set by ${AGENT_PROFILE_ENV})${hint}`,
+      `Agent profile ${JSON.stringify(profile)} not found: ${missing} is not a directory (set by ${AGENT_PROFILE_ENV})${hint}`,
     );
   }
-  const profilesRoot = realpathSync(join(agentDir, PROFILES_DIRNAME));
-  const files = {} as Record<ProfileFileKind, string>;
+  const files = {} as Record<ProfileFileKind, string[]>;
   for (const kind of Object.keys(PROFILE_FILE_KEYS) as ProfileFileKind[]) {
-    const path = join(profileDir, `${kind}.yaml`);
-    if (!isFile(path)) {
+    const paths: string[] = [];
+    for (const { agentDir, profileDir } of present) {
+      const path = join(profileDir, `${kind}.yaml`);
+      if (!isFile(path)) continue;
+      const profilesRoot = realpathSync(join(agentDir, PROFILES_DIRNAME));
+      // A symlinked profile directory or file must still resolve under profiles/.
+      const inside = relative(profilesRoot, realpathSync(path));
+      if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+        throw new AgentProfileError(
+          `Agent profile ${JSON.stringify(profile)}: ${path} resolves outside ${profilesRoot}`,
+        );
+      }
+      paths.push(path);
+    }
+    if (paths.length === 0) {
       throw new AgentProfileError(
-        `Agent profile ${JSON.stringify(profile)} is missing ${path}; a profile needs both chat.yaml and evaluation.yaml`,
+        `Agent profile ${JSON.stringify(profile)} is missing ${join(present[0].profileDir, `${kind}.yaml`)}; a profile needs both chat.yaml and evaluation.yaml`,
       );
     }
-    // A symlinked profile directory or file must still resolve under profiles/.
-    const inside = relative(profilesRoot, realpathSync(path));
-    if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
-      throw new AgentProfileError(
-        `Agent profile ${JSON.stringify(profile)}: ${path} resolves outside ${profilesRoot}`,
-      );
-    }
-    files[kind] = path;
+    files[kind] = paths;
   }
   return files;
 }
@@ -236,17 +334,28 @@ export function agentProfileFiles(
  *
  * The default files keep their historic tolerance: a missing evaluation.yaml
  * is ignored with a warning. A profile's files are required and validated.
+ * A file of the override layer is deep-merged over its bundled file.
  */
 export function readAgentModelYaml(files: AgentModelFiles): AgentModelYaml {
   if (files.profile === undefined) {
+    const chatYaml = readFileSync(files.chatPath, "utf8");
     return {
-      chatYaml: readFileSync(files.chatPath, "utf8"),
-      evaluationYaml: readFileIfPresent(files.evaluationPath),
+      chatYaml: mergeYamlTexts(chatYaml, readFileIfExists(files.chatOverridePath)) ?? chatYaml,
+      evaluationYaml: mergeYamlTexts(
+        readFileIfPresent(files.evaluationPath),
+        readFileIfExists(files.evaluationOverridePath),
+      ),
     };
   }
+  const readOverride = (kind: ProfileFileKind, path: string | undefined) =>
+    path === undefined ? undefined : readProfileFile(kind, path);
+  const chatYaml = readProfileFile("chat", files.chatPath);
   return {
-    chatYaml: readProfileFile("chat", files.chatPath),
-    evaluationYaml: readProfileFile("evaluation", files.evaluationPath),
+    chatYaml: mergeYamlTexts(chatYaml, readOverride("chat", files.chatOverridePath)) ?? chatYaml,
+    evaluationYaml: mergeYamlTexts(
+      readProfileFile("evaluation", files.evaluationPath),
+      readOverride("evaluation", files.evaluationOverridePath),
+    ),
   };
 }
 
@@ -483,30 +592,10 @@ function readFileIfPresent(path: string): string | undefined {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function exists(path: string): boolean {
   try {
     statSync(path);
     return true;
-  } catch {
-    return false;
-  }
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-function isFile(path: string): boolean {
-  try {
-    return statSync(path).isFile();
   } catch {
     return false;
   }

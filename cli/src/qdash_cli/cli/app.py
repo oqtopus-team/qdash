@@ -211,6 +211,15 @@ def init(
         typer.Option(help="Enable an optional Compose profile; repeatable."),
     ] = None,
     force: Annotated[bool, typer.Option(help="Overwrite compose.yaml and .env.")] = False,
+    source: Annotated[
+        Path | None,
+        typer.Option(
+            "--from",
+            metavar="REPO_DIR",
+            help="Take over a repository checkout run with its compose.yaml: keep its .env "
+            "settings, use its data in place, and copy its changed config/ files.",
+        ),
+    ] = None,
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
 ) -> None:
@@ -219,6 +228,7 @@ def init(
     def action(state: AppState, render: Renderer) -> int:
         options = InitOptions(
             directory=directory,
+            source=source,
             name=name,
             local=local,
             backend=backend,
@@ -228,7 +238,8 @@ def init(
             profiles=tuple(profile or ()),
             force=force,
         )
-        if state.interactive(local, yes, non_interactive, json_output, dry_run):
+        # --from takes every answer from the checkout's .env.
+        if state.interactive(local, yes, non_interactive, json_output, dry_run, source is not None):
             ensure_writable(directory, force=force)
             options = ask_init(options, state.runtime, render.err)
         if dry_run:

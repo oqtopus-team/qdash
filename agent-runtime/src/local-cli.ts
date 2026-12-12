@@ -392,12 +392,12 @@ export function prepareLocalCli(
 
   const selection = overlayEnv(baseEnv, fileValues, SELECTION_ENV);
   // AGENT_CONFIG_PATH (or the legacy COPILOT_CONFIG_PATH) comes from the shell only.
-  const { configPath: agentConfigPath } = resolveAgentConfigPaths(
+  const { configPath: agentConfigPath, overrideAgentDir } = resolveAgentConfigPaths(
     baseEnv,
     join(repoRoot, "config"),
     (message) => console.warn(`[pi-local] ${message}`),
   );
-  const files = resolveAgentModelFiles(selection.env, agentConfigPath);
+  const files = resolveAgentModelFiles(selection.env, agentConfigPath, overrideAgentDir);
   const yaml = readAgentModelYaml(files);
   const { env, loaded } = overlayEnv(
     selection.env,

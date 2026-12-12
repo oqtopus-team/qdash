@@ -1,4 +1,11 @@
-"""Unified configuration loader for QDash."""
+"""Unified configuration loader for QDash.
+
+Configuration has two layers: the bundled base directory (``get_config_dir``) and an
+optional override directory (``get_config_override_dir``). A YAML file in the override
+directory is deep-merged over the base file of the same relative path: mappings merge key
+by key, and any other value, lists included, replaces the base value. Without an override
+directory, or with an empty one, every loader returns exactly the base configuration.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +17,21 @@ from typing import TYPE_CHECKING, Any
 import yaml
 
 from qdash.common.config.agent_profile import (
+    AgentModelFiles,
+    ProfileFileKind,
     load_agent_profile_file,
     resolve_agent_config_path,
     resolve_agent_model_files,
+    resolve_agent_override_dir,
 )
-from qdash.common.config.paths import CONFIG_DIR, CONFIG_DIR_ENV, LOCAL_CONFIG_DIR, env_dir
+from qdash.common.config.paths import (
+    CONFIG_DIR,
+    CONFIG_DIR_ENV,
+    CONFIG_OVERRIDE_DIR_ENV,
+    LOCAL_CONFIG_DIR,
+    env_dir,
+    resolve_config_override_dir,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,6 +73,7 @@ class ConfigLoader:
 
     _CONFIG_DIR: Path = CONFIG_DIR
     LOCAL_CONFIG_DIR: Path = LOCAL_CONFIG_DIR
+    _CONFIG_OVERRIDE_DIR: Path | None = None
 
     @classmethod
     def get_config_dir(cls) -> Path:
@@ -76,6 +94,24 @@ class ConfigLoader:
         return cls.LOCAL_CONFIG_DIR
 
     @classmethod
+    def get_config_override_dir(cls) -> Path | None:
+        """Get the configuration override directory, or None when there is none.
+
+        A ``_CONFIG_OVERRIDE_DIR`` set by a test or an embedding process wins, then
+        ``QDASH_CONFIG_OVERRIDE_DIR``. The container's ``/app/config-override`` is used
+        only when it exists and the base directory is the container's ``/app/config``, so
+        a replaced ``_CONFIG_DIR`` never picks up the host's override directory.
+        """
+        if cls._CONFIG_OVERRIDE_DIR is not None:
+            return cls._CONFIG_OVERRIDE_DIR
+        configured = env_dir(CONFIG_OVERRIDE_DIR_ENV)
+        if configured is not None:
+            return configured
+        if cls._CONFIG_DIR != CONFIG_DIR:
+            return None
+        return resolve_config_override_dir(cls.get_config_dir())
+
+    @classmethod
     def _load_yaml(cls, path: Path) -> dict[str, Any]:
         """Load a YAML file."""
         if not path.exists():
@@ -87,8 +123,15 @@ class ConfigLoader:
 
     @classmethod
     def _load_config(cls, filename: str) -> dict[str, Any]:
-        """Load a YAML file relative to the configuration directory."""
-        return cls._load_yaml(cls.get_config_dir() / filename)
+        """Load a YAML file relative to the configuration directory, with its override."""
+        config = cls._load_yaml(cls.get_config_dir() / filename)
+        override_dir = cls.get_config_override_dir()
+        if override_dir is None:
+            return config
+        override_path = override_dir / filename
+        if not override_path.is_file():
+            return config
+        return _deep_merge(config, cls._load_yaml(override_path))
 
     @classmethod
     @lru_cache(maxsize=1)
@@ -108,6 +151,11 @@ class ConfigLoader:
         return resolve_agent_config_path(cls.get_config_dir())
 
     @classmethod
+    def get_agent_override_dir(cls) -> Path | None:
+        """The override layer's ``agent/`` (see ``resolve_agent_override_dir``)."""
+        return resolve_agent_override_dir(cls.get_config_override_dir())
+
+    @classmethod
     @lru_cache(maxsize=1)
     def load_agent(cls) -> dict[str, Any]:
         """Load agent configuration.
@@ -116,44 +164,78 @@ class ConfigLoader:
         that ``AGENT_CONFIG_PATH`` names. The chat and evaluation models come
         from ``chat.yaml`` and ``evaluation.yaml`` next to it, or from the
         profile that ``QDASH_AGENT_PROFILE`` names (see ``agent_profile``).
+        Each file of the override layer's ``agent/`` is deep-merged over the
+        base file of the same name; ``AGENT_CONFIG_PATH`` disables that layer.
         The variables are read on every uncached load, so ``clear_cache``
         picks up the current selection.
         """
         config_path = cls.get_agent_config_path()
-        if not config_path.is_file():
+        override_dir = cls.get_agent_override_dir()
+        override_config = None if override_dir is None else override_dir / "config.yaml"
+        if not config_path.is_file() and (override_config is None or not override_config.is_file()):
             logger.warning("Agent config %s not found; using defaults", config_path)
         config = cls._load_yaml(config_path)
-        files = resolve_agent_model_files(config_path)
-        if files.profile is None:
-            for path in (files.chat, files.evaluation):
-                config = _deep_merge(config, cls._load_yaml(path))
-            return config
-        logger.info("Agent profile %s: %s", files.profile, files.chat.parent)
-        config = _deep_merge(config, load_agent_profile_file("chat", files.chat))
-        return _deep_merge(config, load_agent_profile_file("evaluation", files.evaluation))
+        if override_config is not None:
+            config = _deep_merge(config, cls._load_yaml(override_config))
+        files = resolve_agent_model_files(config_path, override_agent_dir=override_dir)
+        if files.profile is not None:
+            logger.info("Agent profile %s: %s", files.profile, files.chat.parent)
+        for layer in cls._agent_model_layers(files):
+            config = _deep_merge(config, layer)
+        return config
+
+    @classmethod
+    def _agent_model_layers(cls, files: AgentModelFiles) -> list[dict[str, Any]]:
+        """The chat and evaluation mappings, each with its override merged over it."""
+
+        def load(kind: ProfileFileKind, path: Path) -> dict[str, Any]:
+            if files.profile is None:
+                return cls._load_yaml(path)
+            return load_agent_profile_file(kind, path)
+
+        layers: list[dict[str, Any]] = []
+        for kind, base, override in (
+            ("chat", files.chat, files.chat_override),
+            ("evaluation", files.evaluation, files.evaluation_override),
+        ):
+            layer = load(kind, base)
+            if override is not None:
+                layer = _deep_merge(layer, load(kind, override))
+            layers.append(layer)
+        return layers
 
     @classmethod
     @lru_cache(maxsize=1)
     def load_plugins(cls) -> dict[str, Any]:
         """Load the deployment plugin configuration, ``app/plugins.yaml``.
 
-        Returns an empty dict when the file is absent or empty. A file whose YAML root is
-        not a mapping, such as a list, raises instead of reading as an empty configuration.
-        A legacy ``app/backend.yaml`` without ``app/plugins.yaml`` raises instead of
-        being read or ignored, so a deployment that has not renamed it fails
-        with a migration hint rather than silently running without plugins.
+        The override layer's ``app/plugins.yaml`` is deep-merged over the base file.
+        Returns an empty dict when neither layer has the file or both are empty. A file
+        whose YAML root is not a mapping, such as a list, raises instead of reading as an
+        empty configuration. A legacy ``app/backend.yaml`` without ``app/plugins.yaml``
+        in the same layer raises instead of being read or ignored, so a deployment that
+        has not renamed it fails with a migration hint rather than silently running
+        without plugins.
 
         Raises:
-            PluginsConfigError: The YAML root is not a mapping, or only the legacy file
-                exists.
+            PluginsConfigError: A YAML root is not a mapping, or a layer has only the
+                legacy file.
         """
-        config_dir = cls.get_config_dir()
+        config = cls._load_plugins_layer(cls.get_config_dir(), "config")
+        override_dir = cls.get_config_override_dir()
+        if override_dir is None:
+            return config
+        return _deep_merge(config, cls._load_plugins_layer(override_dir, str(override_dir)))
+
+    @classmethod
+    def _load_plugins_layer(cls, config_dir: Path, label: str) -> dict[str, Any]:
+        """Read ``app/plugins.yaml`` of one layer; ``label`` names the layer in errors."""
         path = config_dir / PLUGINS_CONFIG_FILE
         if not path.exists() and (config_dir / LEGACY_BACKEND_CONFIG_FILE).exists():
             msg = (
                 f"Legacy config '{LEGACY_BACKEND_CONFIG_FILE}' found without "
                 f"'{PLUGINS_CONFIG_FILE}' in {config_dir}. Rename "
-                f"'config/{LEGACY_BACKEND_CONFIG_FILE}' to 'config/{PLUGINS_CONFIG_FILE}'."
+                f"'{label}/{LEGACY_BACKEND_CONFIG_FILE}' to '{label}/{PLUGINS_CONFIG_FILE}'."
             )
             raise PluginsConfigError(msg)
         if not path.exists():
@@ -166,7 +248,7 @@ class ConfigLoader:
             expanded = _expand_env_vars(data)
             return expanded if isinstance(expanded, dict) else {}
         msg = (
-            f"'config/{PLUGINS_CONFIG_FILE}' must hold a mapping of settings, "
+            f"'{label}/{PLUGINS_CONFIG_FILE}' must hold a mapping of settings, "
             f"not a {type(data).__name__}"
         )
         raise PluginsConfigError(msg)

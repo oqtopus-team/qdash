@@ -6,7 +6,9 @@ import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash_cli.domain.enums import Backend, CheckStatus, Profile
+import yaml
+
+from qdash_cli.domain.enums import Backend, CheckStatus, EnvKey, Profile
 from qdash_cli.domain.models import (
     AI_SETTINGS,
     DoctorCheck,
@@ -27,6 +29,16 @@ if TYPE_CHECKING:
     from qdash_cli.infra.runtime import RuntimeContext
 
 OK, WARN, FAIL = CheckStatus.OK, CheckStatus.WARN, CheckStatus.FAIL
+
+# Override files QDash reads as a mapping of settings; another root breaks the service.
+MAPPING_CONFIGS = (
+    "app/plugins.yaml",
+    "app/settings.yaml",
+    "app/workflow.yaml",
+    "domain/metrics.yaml",
+    "agent/config.yaml",
+)
+OVERRIDE_CHECK = "config overrides"
 
 
 def _docker_checks(runtime: RuntimeContext) -> list[DoctorCheck]:
@@ -163,6 +175,61 @@ def _config_check(project: Project, config: EnvConfig) -> DoctorCheck:
     return DoctorCheck(name="CONFIG_PATH", status=OK, detail=str(path))
 
 
+def _yaml_problem(path: Path, relative: str) -> str | None:
+    """Why an override file cannot be used, or None; never quotes the file's text."""
+    try:
+        data: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as err:
+        return f"{relative}: cannot read: {err.__class__.__name__}"
+    except yaml.YAMLError as err:
+        if isinstance(err, yaml.MarkedYAMLError) and err.problem_mark is not None:
+            return f"{relative}: invalid YAML at line {err.problem_mark.line + 1}"
+        return f"{relative}: invalid YAML"
+    if relative in MAPPING_CONFIGS and data is not None and not isinstance(data, dict):
+        return f"{relative}: must hold a mapping of settings, not a {type(data).__name__}"
+    return None
+
+
+def _override_check(project: Project, config: EnvConfig) -> DoctorCheck:
+    """Check the configuration override directory the services mount at /app/config-override."""
+    directory = project.host_path(config.config_override_path)
+    if not directory.exists():
+        return DoctorCheck(
+            name=OVERRIDE_CHECK,
+            status=WARN,
+            detail=f"{directory} does not exist; create it before `qdash up`, or Docker creates "
+            "it owned by root (`qdash init` and `qdash upgrade` create it)",
+        )
+    if not directory.is_dir():
+        return DoctorCheck(
+            name=OVERRIDE_CHECK, status=FAIL, detail=f"{directory} is not a directory"
+        )
+    try:
+        files = sorted(
+            path
+            for path in directory.rglob("*")
+            if path.suffix in {".yaml", ".yml"} and path.is_file()
+        )
+    except OSError as err:
+        return DoctorCheck(
+            name=OVERRIDE_CHECK,
+            status=FAIL,
+            detail=f"cannot read {directory}: {err.strerror or err}",
+        )
+    problems = [
+        problem
+        for path in files
+        if (problem := _yaml_problem(path, path.relative_to(directory).as_posix())) is not None
+    ]
+    if (directory / "app/backend.yaml").exists() and not (directory / "app/plugins.yaml").exists():
+        problems.append("app/backend.yaml is the legacy name; rename it to app/plugins.yaml")
+    if problems:
+        return DoctorCheck(name=OVERRIDE_CHECK, status=FAIL, detail="; ".join(problems))
+    return DoctorCheck(
+        name=OVERRIDE_CHECK, status=OK, detail=f"{directory} ({len(files)} YAML file(s))"
+    )
+
+
 def _env_checks(
     runtime: RuntimeContext,
     project: Project,
@@ -221,6 +288,15 @@ def _env_checks(
 
     if config.backend == Backend.QUBEX:
         checks.append(_config_check(project, config))
+    checks.append(_override_check(project, config))
+    if config.raw.get(EnvKey.COPILOT_CONFIG_PATH, ""):
+        checks.append(
+            DoctorCheck(
+                name=EnvKey.COPILOT_CONFIG_PATH,
+                status=WARN,
+                detail="deprecated; rename it to AGENT_CONFIG_PATH in .env",
+            )
+        )
     return checks
 
 
