@@ -13,8 +13,9 @@ changes and upgrade steps. Back up affected data and preserve `.env`, configurat
 source changes. A code rollback does not undo data migrations.
 
 Before updating from a release older than v1.10.0, [pin the running MongoDB release](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release).
-If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
-later with FCV `9.0` before QDash v1.12.0 pins MongoDB 9.0 in `compose.yaml`.
+`compose.yaml` starts the MongoDB release that `MONGO_VERSION` in `.env` names, and a QDash update
+never changes it. Keep `MONGO_VERSION` at the running release while you update QDash, and upgrade
+MongoDB separately with the [MongoDB upgrade procedure](/user-guide/mongodb-upgrade/).
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
 Updating to the release that renames the Agent workspace service from `agent-exec` to
 `agent-sandbox` starts it with new, empty volumes. Run `docker compose up -d --remove-orphans`
@@ -23,18 +24,46 @@ once to stop the old container, then remove the old `agent-exec-workspace` and
 
 ## Update a CLI Installation
 
-Update the CLI first, then the installation:
+Upgrade the installation to the latest QDash release:
 
 ```bash
-qdash self-update
 qdash upgrade ~/qdash
 ```
 
-`upgrade` backs up MongoDB, sets `QDASH_VERSION` to the latest GitHub release (or `--to X.Y.Z`),
-replaces `compose.yaml` with the template bundled in the installed CLI, pulls the images, restarts
-the services, and waits for the API. An older CLI writes its older `compose.yaml` for the new
-images, so run `self-update` before moving to a newer release. When a step fails, `upgrade`
-prints the rollback steps. The next two sections cover a source checkout instead.
+`upgrade` backs up MongoDB, sets `QDASH_VERSION` to the latest GitHub release (or `--to X.Y.Z`;
+a leading `v`, as in `v1.12.0`, is dropped), replaces `compose.yaml` with that release's
+`deploy/compose.yaml` from GitHub, pulls the images, restarts the services, and waits for the API.
+When a step fails, `upgrade` prints the rollback steps.
+
+When GitHub cannot serve the target release's `compose.yaml`, `upgrade` stops before changing
+anything, so new images never run with a `compose.yaml` written for another release. Retry when
+GitHub is reachable, or pass `--use-bundled-compose` to continue with the template bundled in the
+installed CLI.
+
+`upgrade` refuses a release older than the current `QDASH_VERSION`, because database migrations
+are not reversed; pass `--allow-downgrade` only after restoring a backup taken before the upgrade.
+When the installation already runs the target release, `upgrade` changes nothing if
+`compose.yaml` already matches that release's file or the file cannot be fetched. If the
+release's file differs, `upgrade` replaces `compose.yaml` and restarts the services. To pull and
+restart the running release anyway, for example after a failed start, pass `--force`.
+
+The CLI versions separately from QDash, so it does not need an update before each upgrade. To
+update the CLI itself, run `qdash self-update`.
+
+`qdash upgrade` refuses a source checkout. Update a checkout with the next sections, or move it
+to a CLI installation with `qdash init --from` (see
+[Move from a source checkout](https://github.com/oqtopus-team/qdash/blob/develop/cli/README.md#move-from-a-source-checkout)).
+
+## Check a Source Checkout
+
+Before deploying a newer release from a source checkout, check these settings:
+
+| Setting | Change |
+| --- | --- |
+| `config/app/backend.yaml` | Rename it to `config/app/plugins.yaml`; QDash refuses to start with only the old file |
+| `SLACK_*` in `.env` | Rename to `QDASH_SLACK_*`, such as `QDASH_SLACK_BOT_TOKEN`; `SLACK_FORUM_CHANNEL_ID` has no replacement |
+| `DEFAULT_BACKEND=fake` in `.env` | Set `DEFAULT_BACKEND=qubex_emulator` |
+| `MONGO_VERSION` in `.env` | Keep the running release |
 
 ## Select a Version
 

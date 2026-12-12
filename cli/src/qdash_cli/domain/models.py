@@ -9,6 +9,7 @@ import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
@@ -18,6 +19,8 @@ from qdash_cli.domain.env import compose_profiles, expand, parse_env, parse_port
 DEFAULT_ENV_NAME = "qdash"
 DEFAULT_UI_PORT = 5714
 DEFAULT_TIMEOUT = 600.0
+# The image tag init writes when no release can be found on GitHub.
+DEFAULT_QDASH_VERSION = "latest"
 # compose.yaml's default CLIENT_URL; init leaves it unset unless asked for another.
 DEFAULT_CLIENT_URL = "http://localhost:${UI_PORT}"
 # compose.yaml's default QDASH_CONFIG_OVERRIDE_PATH, merged over the images' /app/config.
@@ -126,6 +129,9 @@ class EnvConfig(_Frozen):
 class InitOptions(_Frozen):
     """``qdash init``; None means "choose the default".
 
+    Without ``qdash_version`` init pins the latest QDash release on GitHub, or writes
+    ``latest`` when none can be found.
+
     ``source`` is a repository checkout run with its own compose.yaml; init then takes its
     settings and points at its data in place instead of starting empty.
     """
@@ -137,7 +143,7 @@ class InitOptions(_Frozen):
     backend: Backend | None = None
     port: int | None = None
     client_url: str | None = None
-    qdash_version: str = "latest"
+    qdash_version: str | None = None
     admin_username: str = "admin"
     profiles: tuple[Profile, ...] = ()
     force: bool = False
@@ -205,6 +211,13 @@ class UpgradeOptions(_Frozen):
     dry_run: bool = False
     wait: bool = True
     timeout: float = DEFAULT_TIMEOUT
+    # Database migrations cannot be reversed automatically, so moving back needs consent.
+    allow_downgrade: bool = False
+    # Without the target release's compose.yaml, moving to another version needs consent
+    # to run this qdash-cli's bundled template instead.
+    use_bundled_compose: bool = False
+    # Re-apply the target even when the installation already runs it.
+    force: bool = False
 
 
 class SelfUpdateOptions(_Frozen):
@@ -391,8 +404,16 @@ class UpgradePlan(_Frozen):
     wait: bool
     # True when the target came from the latest GitHub release rather than --to.
     target_discovered: bool = False
-    # True when compose.yaml differs from this qdash-cli's template and is replaced.
+    # True when compose.yaml differs from the target release's and is replaced.
     compose_updated: bool = False
+    # Where the target compose.yaml comes from: "release" (GitHub), "bundled" (this
+    # qdash-cli), or "installed" (kept, when a same-version upgrade cannot fetch it).
+    compose_source: Literal["release", "bundled", "installed"] = "bundled"
+    # The target compose.yaml itself; too long for --json, which names compose_source.
+    compose_text: str = Field(default="", exclude=True, repr=False)
+    # True when the installation already runs the target; nothing is changed.
+    already_up_to_date: bool = False
+    warnings: tuple[str, ...] = ()
     # The configuration override directory, created when missing.
     config_override_dir: Path | None = None
 
@@ -402,6 +423,7 @@ class UpgradeResult(_Frozen):
 
     plan: UpgradePlan
     exit_code: int
+    already_up_to_date: bool = False
     compose_updated: bool = False
     backup: BackupResult | None = None
     error: str | None = None

@@ -38,6 +38,13 @@ _STATUS_STYLE = {
 _INSTANCES = TypeAdapter(list[InstanceSummary])
 
 
+def _compose_origin(plan: UpgradePlan) -> str:
+    """Name where the upgrade's compose.yaml comes from."""
+    if plan.compose_source == "release":
+        return f"QDash {plan.target_version}'s compose.yaml from GitHub"
+    return "this qdash-cli's bundled template"
+
+
 def _console(*, stderr: bool) -> Console:
     return Console(stderr=stderr, markup=False, emoji=False, highlight=False)
 
@@ -295,17 +302,36 @@ class Renderer:
 
     def upgrade_plan(self, plan: UpgradePlan) -> None:
         """Show the version change; ``MONGO_VERSION`` stays as it is."""
+        for warning in plan.warnings:
+            self.warning(warning)
         self.line(f"QDASH_VERSION: {plan.previous_version} -> {plan.target_version}")
         self.line(f"MONGO_VERSION: {plan.mongo_version} (unchanged; upgrade MongoDB separately)")
         if plan.compose_updated:
             self.line(
-                "compose.yaml: differs from this qdash-cli's template and will be replaced; "
+                f"compose.yaml: differs from {_compose_origin(plan)} and will be replaced; "
                 "keep local changes in compose.override.yaml"
             )
 
     def upgrade(self, result: UpgradeResult, *, dry_run: bool) -> None:
         """Report an upgrade, or list its steps for ``--dry-run``."""
         plan = result.plan
+        if result.already_up_to_date:
+            compose = (
+                "its compose.yaml is current"
+                if plan.compose_source == "release"
+                else "its compose.yaml was kept"
+            )
+            self.line(
+                f"QDash in {plan.directory} is already at {plan.target_version} and "
+                f"{compose}; nothing changed."
+            )
+            directory = shlex.quote(str(plan.directory))
+            self.line(
+                f"If the services did not start last time, run `qdash up {directory}`; to pull "
+                f"and restart anyway, run `qdash upgrade --to {plan.target_version} --force "
+                f"{directory}`."
+            )
+            return
         if dry_run:
             self.line("[dry-run] Planned steps:")
             if plan.backup is None:
@@ -318,7 +344,7 @@ class Renderer:
             )
             if plan.compose_updated:
                 self.line(
-                    "[dry-run] compose.yaml: replace with this qdash-cli's template "
+                    f"[dry-run] compose.yaml: replace with {_compose_origin(plan)} "
                     "(keep local changes in compose.override.yaml)"
                 )
             if plan.config_override_dir is not None and not plan.config_override_dir.is_dir():

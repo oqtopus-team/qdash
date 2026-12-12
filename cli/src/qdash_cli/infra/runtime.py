@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from qdash_cli.infra.http import default_cache_dir, fetch_json
+from qdash_cli.infra.http import default_cache_dir, fetch_json, fetch_text
 from qdash_cli.infra.runner import CommandRunner, SubprocessRunner
 
 if TYPE_CHECKING:
@@ -58,4 +58,5 @@ class RuntimeContext:
     environ: Mapping[str, str] = field(default_factory=lambda: os.environ)
     # Returns None on any failure, so a lookup never breaks a command.
     fetch_json: Callable[[str], object | None] = fetch_json
+    fetch_text: Callable[[str], str | None] = fetch_text
     cache_dir: Path = field(default_factory=default_cache_dir)

@@ -1,11 +1,16 @@
 """``qdash init``: write ``compose.yaml`` and a ``.env`` with generated secrets.
 
+Without ``--qdash-version`` the installation pins the latest QDash release on GitHub, and
+``compose.yaml`` is that release's ``deploy/compose.yaml``; offline, init writes ``latest``
+and this qdash-cli's bundled template.
+
 With ``--from`` the settings and host data come from a repository checkout instead
 (see :mod:`qdash_cli.usecases.migrate`).
 """
 
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +28,7 @@ from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import (
     DEFAULT_CLIENT_URL,
     DEFAULT_ENV_NAME,
+    DEFAULT_QDASH_VERSION,
     DEFAULT_UI_PORT,
     EnvConfig,
     InitOptions,
@@ -31,7 +37,9 @@ from qdash_cli.domain.models import (
     sanitize_env_name,
     validate_env_name,
 )
+from qdash_cli.domain.versions import normalize_release_tag
 from qdash_cli.infra.docker import list_compose_projects, name_conflict
+from qdash_cli.infra.github import fetch_release_compose, latest_release_tag
 from qdash_cli.infra.project import Project
 from qdash_cli.infra.templates import compose_template, env_template
 from qdash_cli.usecases.migrate import CONFIG_DIR, Migration, read_migration
@@ -47,6 +55,7 @@ DATA_DIRS = ("mongo_data/data/db", "postgres_data", "calib_data", "qubex-config"
 LOCAL_ENV_NAME = "qdash-local"
 PORT_SCAN = 100
 NAME_RULE = "use lowercase letters, digits, '-' and '_', starting with a letter or digit"
+_RELEASE = re.compile(r"\d+\.\d+\.\d+")
 # Where the databases keep their files, with compose.yaml's defaults.
 DATABASE_PATHS = (
     (EnvKey.MONGO_DATA_PATH, "./mongo_data/data/db"),
@@ -85,6 +94,17 @@ def first_free_port(runtime: RuntimeContext, start: int = DEFAULT_UI_PORT) -> in
         if not runtime.port_in_use(port):
             return port
     return None
+
+
+def default_qdash_version(runtime: RuntimeContext) -> str:
+    """Return the latest QDash release on GitHub, or ``latest`` when none is found.
+
+    Only an ``X.Y.Z`` tag is pinned, so an unexpected tag never reaches ``.env``.
+    """
+    tag = latest_release_tag(runtime)
+    if tag is not None and _RELEASE.fullmatch(tag) is not None:
+        return tag
+    return DEFAULT_QDASH_VERSION
 
 
 def ensure_writable(directory: Path, *, force: bool) -> Project:
@@ -233,6 +253,33 @@ class _Prepared:
     migration: Migration | None = None
 
 
+def _compose_text(runtime: RuntimeContext, version: str, warnings: list[str]) -> str:
+    """Return the release's compose.yaml from GitHub, or the bundled template offline."""
+    fetched = fetch_release_compose(runtime, version)
+    if fetched is not None:
+        return fetched
+    warnings.append(
+        f"cannot fetch compose.yaml for QDash {version} from GitHub; wrote this qdash-cli's "
+        "bundled template, which may not match that release"
+    )
+    return compose_template()
+
+
+def _qdash_version(options: InitOptions, runtime: RuntimeContext) -> tuple[str, list[str]]:
+    """Return the image tag to write and any warning about how it was chosen."""
+    # An empty answer means the default, like no --qdash-version.
+    if options.qdash_version is not None and options.qdash_version != "":
+        return normalize_release_tag(options.qdash_version), []
+    version = default_qdash_version(runtime)
+    if version != DEFAULT_QDASH_VERSION:
+        return version, []
+    return version, [
+        f"cannot find the latest QDash release on GitHub; QDASH_VERSION is "
+        f"{DEFAULT_QDASH_VERSION}, which moves with each release. Pin a release later with "
+        "`qdash upgrade --to X.Y.Z`"
+    ]
+
+
 def _check_config_destinations(project: Project, relatives: Sequence[str]) -> None:
     """Fail unless every copy into ``config/`` stays inside it.
 
@@ -285,7 +332,11 @@ def _check_config_destinations(project: Project, relatives: Sequence[str]) -> No
 
 
 def _prepare_migration(
-    options: InitOptions, runtime: RuntimeContext, project: Project
+    options: InitOptions,
+    runtime: RuntimeContext,
+    project: Project,
+    version: str,
+    version_warnings: Sequence[str],
 ) -> _Prepared:
     """Decide every setting of ``init --from``, without writing anything."""
     migration = read_migration(options, runtime)
@@ -293,7 +344,7 @@ def _prepare_migration(
         raise CliError("--from must name the checkout, not the new installation directory")
     if options.name is not None and not validate_env_name(options.name):
         raise CliError(f"invalid --name {options.name!r}; {NAME_RULE}")
-    warnings = list(migration.warnings)
+    warnings = [*migration.warnings, *version_warnings]
     if parse_port(str(migration.ui_port)) is None:
         raise CliError(f"invalid port {migration.ui_port}; use 1-65535")
     if runtime.port_in_use(migration.ui_port):
@@ -311,7 +362,7 @@ def _prepare_migration(
         port_was_auto_selected=False,
         busy_default_port=False,
         client_url=migration.client_url or DEFAULT_CLIENT_URL,
-        qdash_version=options.qdash_version,
+        qdash_version=version,
         profiles=migration.profiles,
         admin_username=migration.values.get(EnvKey.QDASH_ADMIN_USERNAME, options.admin_username),
         files_to_write=(project.compose_path, project.env_path),
@@ -328,11 +379,12 @@ def _prepare_migration(
 def _prepare(options: InitOptions, runtime: RuntimeContext) -> _Prepared:
     """Validate ``options`` and decide every setting, without writing anything."""
     project = ensure_writable(options.directory, force=options.force)
+    version, version_warnings = _qdash_version(options, runtime)
     if options.source is not None:
-        return _prepare_migration(options, runtime, project)
+        return _prepare_migration(options, runtime, project, version, version_warnings)
     env_name = _env_name(options)
     backend = options.backend or (Backend.QUBEX_EMULATOR if options.local else Backend.QUBEX)
-    warnings: list[str] = []
+    warnings = list(version_warnings)
     port, busy_default_port = _port(options, runtime, warnings)
     _check_name_is_free(runtime, project, env_name, warnings)
     preserved = (
@@ -352,7 +404,7 @@ def _prepare(options: InitOptions, runtime: RuntimeContext) -> _Prepared:
         port_was_auto_selected=options.port is None,
         busy_default_port=busy_default_port,
         client_url=options.client_url or DEFAULT_CLIENT_URL,
-        qdash_version=options.qdash_version,
+        qdash_version=version,
         profiles=tuple(sorted(set(options.profiles))),
         admin_username=options.admin_username,
         files_to_write=(project.compose_path, project.env_path),
@@ -397,8 +449,11 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
         updates.update(migration.values)
         quotes.update(migration.quotes)
 
+    # Fetched before anything is written, so a slow or failed lookup leaves no partial files.
+    warnings = list(plan.warnings)
+    compose_text = _compose_text(runtime, plan.qdash_version, warnings)
     project.root.mkdir(parents=True, exist_ok=True)
-    project.compose_path.write_text(compose_template(), encoding="utf-8")
+    project.compose_path.write_text(compose_text, encoding="utf-8")
     # Create .env owner-only before any secret is written to it.
     project.env_path.touch(mode=0o600, exist_ok=True)
     project.env_path.chmod(0o600)
@@ -429,7 +484,7 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
         admin_password_stored_in=project.env_path,
         busy_default_port=plan.busy_default_port,
         preserved_keys=plan.preserved_keys,
-        warnings=plan.warnings,
+        warnings=tuple(warnings),
         source=plan.source,
         linked_paths=plan.linked_paths,
         config_files=plan.config_files,

@@ -3,11 +3,18 @@ from __future__ import annotations
 import json
 import stat
 
+import pytest
 from conftest import compose_ls
 
 from qdash_cli.domain.env import parse_env
+from qdash_cli.infra.github import (
+    LATEST_RELEASE_URL,
+    RELEASE_COMPOSE_URL_TEMPLATE,
+)
 from qdash_cli.infra.runner import CommandResult
 from qdash_cli.infra.templates import compose_template
+
+RELEASE_COMPOSE = compose_template() + "# from the release\n"
 
 
 def _mode(path):
@@ -226,3 +233,118 @@ def test_init_refuses_name_registered_without_config_files(harness, tmp_path):
 def test_init_rejects_name_with_trailing_newline(harness, tmp_path):
     assert harness("init", "--local", "--name", "lab\n", str(tmp_path)) == 1
     assert "invalid --name" in harness.err
+
+
+def test_init_pins_the_latest_release_and_its_compose(harness, web, tmp_path):
+    web.documents[LATEST_RELEASE_URL] = {"tag_name": "v1.4.0"}
+    web.texts[RELEASE_COMPOSE_URL_TEMPLATE.format(ref="v1.4.0")] = RELEASE_COMPOSE
+    target = tmp_path / "site"
+    assert harness("init", "--local", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "1.4.0"
+    assert (target / "compose.yaml").read_text() == RELEASE_COMPOSE
+    assert "Image tag: 1.4.0" in harness.out
+
+
+def test_init_offline_writes_latest_and_the_bundled_compose_with_warnings(harness, web, tmp_path):
+    web.texts.clear()
+    target = tmp_path / "site"
+    assert harness("init", "--local", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "latest"
+    assert (target / "compose.yaml").read_text() == compose_template()
+    assert LATEST_RELEASE_URL in web.requests
+    assert "warning: cannot find the latest QDash release on GitHub" in harness.err
+    assert "warning: cannot fetch compose.yaml for QDash latest from GitHub" in harness.err
+
+
+def test_init_json_reports_both_offline_warnings(harness, web, tmp_path):
+    web.texts.clear()
+    assert harness("init", "--local", "--json", str(tmp_path / "site")) == 0
+    warnings = json.loads(harness.out)["warnings"]
+    assert any("cannot find the latest QDash release" in w for w in warnings)
+    assert any("cannot fetch compose.yaml for QDash latest" in w for w in warnings)
+
+
+def test_init_drops_a_leading_v_from_the_version(harness, web, tmp_path):
+    web.requests.clear()
+    target = tmp_path / "site"
+    assert harness("init", "--local", "--qdash-version", "v1.2.3", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "1.2.3"
+    assert RELEASE_COMPOSE_URL_TEMPLATE.format(ref="v1.2.3") in web.requests
+    assert "warning:" not in harness.err
+
+
+def test_init_interactive_version_drops_a_leading_v(harness, tmp_path):
+    harness.is_tty = True
+    harness.input = "\n\n\n\nv1.2.3\n\n\n"
+    target = tmp_path / "site"
+    assert harness("init", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "1.2.3"
+
+
+def test_init_does_not_pin_a_release_tag_that_is_not_a_plain_version(harness, web, tmp_path):
+    web.documents[LATEST_RELEASE_URL] = {"tag_name": "v1.4.0-rc1"}
+    target = tmp_path / "site"
+    assert harness("init", "--local", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "latest"
+
+
+def test_init_explicit_version_fetches_that_releases_compose(harness, web, tmp_path):
+    web.texts[RELEASE_COMPOSE_URL_TEMPLATE.format(ref="v1.2.3")] = RELEASE_COMPOSE
+    target = tmp_path / "site"
+    assert harness("init", "--local", "--qdash-version", "1.2.3", str(target)) == 0
+    assert (target / "compose.yaml").read_text() == RELEASE_COMPOSE
+    assert LATEST_RELEASE_URL not in web.requests
+
+
+def test_init_ignores_a_fetched_compose_that_is_not_qdashs(harness, web, tmp_path):
+    web.texts[RELEASE_COMPOSE_URL_TEMPLATE.format(ref="v1.2.3")] = "services: {}\n"
+    target = tmp_path / "site"
+    assert harness("init", "--local", "--qdash-version", "1.2.3", str(target)) == 0
+    assert (target / "compose.yaml").read_text() == compose_template()
+    assert "warning: cannot fetch compose.yaml for QDash 1.2.3 from GitHub" in harness.err
+
+
+def test_init_dry_run_json_shows_the_pinned_release(harness, web, tmp_path):
+    web.documents[LATEST_RELEASE_URL] = {"tag_name": "v1.4.0"}
+    target = tmp_path / "site"
+    assert harness("init", "--local", "--dry-run", "--json", str(target)) == 0
+    assert json.loads(harness.out)["qdash_version"] == "1.4.0"
+    assert not target.exists()
+    assert not any("compose.yaml" in url for url in web.requests)
+
+
+@pytest.mark.parametrize("compose_online", [True, False])
+def test_init_interactive_accepting_the_latest_fallback_warns(
+    harness, web, tmp_path, compose_online
+):
+    if not compose_online:
+        web.texts.clear()
+    harness.is_tty = True
+    harness.input = "\n\n\n\n\n\n\n"
+    target = tmp_path / "site"
+    assert harness("init", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "latest"
+    assert "warning: cannot find the latest QDash release on GitHub" in harness.err
+    fetched_compose = "warning: cannot fetch compose.yaml" not in harness.err
+    assert fetched_compose is compose_online
+
+
+def test_init_interactive_accepting_a_found_release_does_not_warn(harness, web, tmp_path):
+    web.documents[LATEST_RELEASE_URL] = {"tag_name": "v1.4.0"}
+    web.texts[RELEASE_COMPOSE_URL_TEMPLATE.format(ref="v1.4.0")] = RELEASE_COMPOSE
+    harness.is_tty = True
+    harness.input = "\n\n\n\n\n\n\n"
+    target = tmp_path / "site"
+    assert harness("init", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "1.4.0"
+    assert "warning:" not in harness.err
+    assert web.requests.count(LATEST_RELEASE_URL) == 1
+
+
+def test_init_interactive_typed_version_does_not_warn(harness, tmp_path):
+    harness.is_tty = True
+    harness.input = "\n\n\n\n1.2.3\n\n\n"
+    target = tmp_path / "site"
+    assert harness("init", str(target)) == 0
+    assert parse_env((target / ".env").read_text())["QDASH_VERSION"] == "1.2.3"
+    assert "warning:" not in harness.err

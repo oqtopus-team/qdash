@@ -45,11 +45,10 @@ To run a command without installing, use `uvx qdash-cli <command>`, or
 
 <Collapsible title="Try the develop build">
 
-Pre-releases of `qdash-cli` and the `beta` images follow the `develop` branch. Install the newest
-pre-release and select the `beta` images when creating the installation:
+The `beta` images follow the `develop` branch. Select them when creating the installation;
+`init` then writes the `develop` branch's `compose.yaml`:
 
 ```bash
-uv tool install --upgrade --prerelease=allow qdash-cli
 qdash init --local --qdash-version beta ~/qdash
 ```
 
@@ -62,7 +61,8 @@ command and option.
 
 `qdash init` writes `compose.yaml` and `.env` with generated passwords into the directory and
 creates its data directories. It names the installation after the directory and picks the first
-free port from `5714`.
+free port from `5714`. It pins `QDASH_VERSION` to the latest QDash release and writes that
+release's `compose.yaml`; pass `--qdash-version` to choose another image tag.
 
 <Tabs syncKey="backend">
 <TabItem label="Qubex emulator">

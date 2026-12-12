@@ -9,8 +9,10 @@ import pytest
 from typer.testing import CliRunner
 
 from qdash_cli.cli.app import AppState, app
+from qdash_cli.infra.github import RELEASE_COMPOSE_URL_TEMPLATE
 from qdash_cli.infra.runner import CommandResult
 from qdash_cli.infra.runtime import RuntimeContext
+from qdash_cli.infra.templates import compose_template
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -81,19 +83,38 @@ class FakeRunner:
         return [call.raw for call in self.calls]
 
 
+# Refs whose deploy/compose.yaml FakeWeb serves by default, so upgrades between the test
+# releases find a compose.yaml; tests of the offline paths clear ``texts``.
+RELEASED_REFS = ("v1.2.3", "v1.4.0", "v2.0.0", "develop", "main")
+
+
+def released_composes() -> dict[str, str]:
+    """Each released ref's compose.yaml, identical to the bundled template."""
+    return {
+        RELEASE_COMPOSE_URL_TEMPLATE.format(ref=ref): compose_template() for ref in RELEASED_REFS
+    }
+
+
 @dataclass
 class FakeWeb:
-    """Serves ``documents`` by URL, records each request, and is offline for other URLs."""
+    """Serves JSON ``documents`` and ``texts`` by URL, records each request, and is offline
+    for other URLs. GitHub's latest-release lookup is offline unless a test adds it."""
 
     documents: dict[str, object] = field(default_factory=dict)
+    texts: dict[str, str] = field(default_factory=released_composes)
     requests: list[str] = field(default_factory=list)
 
     def __call__(self, url: str) -> object | None:
         self.requests.append(url)
         return self.documents.get(url)
 
+    def text(self, url: str) -> str | None:
+        self.requests.append(url)
+        return self.texts.get(url)
+
 
 def make_runtime(runner: FakeRunner, cache_dir: Path, web: FakeWeb | None = None) -> RuntimeContext:
+    web = web or FakeWeb()
     return RuntimeContext(
         runner=runner,
         port_in_use=lambda _port: False,
@@ -102,7 +123,8 @@ def make_runtime(runner: FakeRunner, cache_dir: Path, web: FakeWeb | None = None
         now=lambda: FIXED_NOW,
         environ={},
         # Never the network: an unknown URL is offline.
-        fetch_json=web or FakeWeb(),
+        fetch_json=web,
+        fetch_text=web.text,
         cache_dir=cache_dir,
     )
 

@@ -1,16 +1,15 @@
 name: Publish qdash-client
 
-# Publishes the Python packages qdash-client, qdash-sdk, qdash-cli, and qdash-plugin-sdk.
-# PyPI Trusted Publishing for all four must be registered for this filename, and PyPI does
+# Publishes the Python packages qdash-client, qdash-sdk, and qdash-plugin-sdk. qdash-cli
+# versions and publishes independently from cli-vX.Y.Z tags in publish-qdash-cli.yml.
+# PyPI Trusted Publishing for all three must be registered for this filename, and PyPI does
 # not support reusable workflows, so this stays a top-level workflow. It never computes a
 # publishable version itself: publish-typescript-packages.yml computes one QDash version
 # per run, publishes the npm client, and uploads a qdash-client-release record. When that
 # run completes, workflow_run builds every package from the same commit with the record's
-# PEP 440 version, publishes qdash-client, then qdash-sdk, then qdash-cli and qdash-plugin-sdk in
-# parallel. qdash-sdk and qdash-plugin-sdk are self-contained (neither depends on
-# qdash-client); all four carry the same version. qdash-cli and qdash-plugin-sdk publish
-# independently, so a failure in one never holds back the other, the client, or the SDK.
-# Pull requests and manual runs only validate.
+# PEP 440 version, publishes qdash-client, then qdash-sdk, then qdash-plugin-sdk.
+# qdash-sdk and qdash-plugin-sdk are self-contained (neither depends on qdash-client); all
+# three carry the same version. Pull requests and manual runs only validate.
 on:
   pull_request:
     branches: [develop]
@@ -20,7 +19,6 @@ on:
       - "sdks/plugin-python/**"
       - "scripts/check_plugin_sdk_api.py"
       - "scripts/codegen/**"
-      - "cli/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/scripts/client-release*"
@@ -52,7 +50,7 @@ jobs:
         github.event.workflow_run.event == 'workflow_dispatch'))
     outputs:
       channel: ${{ steps.release.outputs.channel }}
-    name: Build qdash-client, qdash-sdk, and qdash-cli
+    name: Build qdash-client, qdash-sdk, and qdash-plugin-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -132,11 +130,8 @@ jobs:
           uv build --package qdash-client --out-dir dist
           uv build --package qdash-sdk --out-dir dist
           uv build --package qdash-plugin-sdk --out-dir dist
-          # qdash-cli is a separate uv project outside the workspace.
-          uv build --project cli --out-dir dist
           test -f "dist/qdash_client-$CLIENT_VERSION-py3-none-any.whl"
           test -f "dist/qdash_sdk-$CLIENT_VERSION-py3-none-any.whl"
-          test -f "dist/qdash_cli-$CLIENT_VERSION-py3-none-any.whl"
           test -f "dist/qdash_plugin_sdk-$CLIENT_VERSION-py3-none-any.whl"
           unzip -p "dist/qdash_sdk-$CLIENT_VERSION-py3-none-any.whl" "qdash_sdk-$CLIENT_VERSION.dist-info/METADATA" \
             > sdk-metadata.txt
@@ -183,7 +178,6 @@ jobs:
           uv run --package qdash-client pytest clients/python/tests -v
           uv run --package qdash-sdk pytest sdks/python/tests -v
           uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests -v
-          uv run --project cli --frozen pytest cli/tests -v
 
       - name: Run lint and type checks
         working-directory: source
@@ -195,10 +189,6 @@ jobs:
           uv run --package qdash-client ruff format --check clients/python sdks/python
           uv run --package qdash-client ty check clients/python/src/qdash/client clients/python/tests
           uv run --package qdash-sdk ty check sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration sdks/python/tests
-          uv run --package qdash-client ruff check cli
-          uv run --package qdash-client ruff format --check cli
-          uv run --project cli --frozen ty check cli/src cli/tests
-          sh -n cli/install.sh
           uv run --package qdash-plugin-sdk ruff check sdks/plugin-python
           uv run --package qdash-plugin-sdk ruff format --check sdks/plugin-python
           # The stable plugin SDK API must stay compatible with its committed baseline and, in a
@@ -228,13 +218,6 @@ jobs:
         with:
           name: qdash-sdk-dist
           path: source/dist/qdash_sdk-*
-          if-no-files-found: error
-
-      - name: Upload qdash-cli artifact
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: qdash-cli-dist
-          path: source/dist/qdash_cli-*
           if-no-files-found: error
 
       - name: Upload qdash-plugin-sdk artifact
@@ -296,35 +279,8 @@ jobs:
           packages-dir: dist
           skip-existing: true
 
-  # qdash-cli publishes after qdash-sdk, so the client and SDK of a release never wait on
-  # it. Rerun the failed jobs to retry; skip-existing skips a version already on PyPI.
-  publish-cli:
-    name: Publish qdash-cli to PyPI
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    needs: [build, publish-sdk]
-    if: >-
-      github.event_name == 'workflow_run' &&
-      (needs.build.outputs.channel == 'latest' || needs.build.outputs.channel == 'beta')
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Download package artifact
-        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
-        with:
-          name: qdash-cli-dist
-          path: dist
-
-      - name: Publish package
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
-        with:
-          packages-dir: dist
-          skip-existing: true
-
-  # qdash-plugin-sdk publishes after qdash-sdk, in parallel with qdash-cli, so neither
-  # holds back the other. Rerun the failed jobs to retry; skip-existing skips a version
-  # already on PyPI.
+  # qdash-plugin-sdk publishes after qdash-sdk, so the client and SDK of a release never
+  # wait on it. Rerun the failed jobs to retry; skip-existing skips a version already on PyPI.
   publish-plugin-sdk:
     name: Publish qdash-plugin-sdk to PyPI
     runs-on: ubuntu-latest

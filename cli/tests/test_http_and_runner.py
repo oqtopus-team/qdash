@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import urllib.request
+from http.client import HTTPMessage
 
 import pytest
 
@@ -52,6 +53,55 @@ def test_fetch_json_returns_none_when_offline(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: Offline())
     assert http.fetch_json("https://example.test/x") is None
+
+
+def test_fetch_text_decodes_utf8_and_identifies_itself(monkeypatch):
+    seen = _serve(monkeypatch, "services:\n  api: {} # µ\n".encode())
+    assert http.fetch_text("https://example.test/compose.yaml") == "services:\n  api: {} # µ\n"
+    assert str(seen[0].get_header("User-agent")).startswith("qdash-cli/")
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [(b"\xff\xfe not utf-8", 200), (b"services: {}", 404), (b"x" * (http._MAX_BYTES + 1), 200)],
+)
+def test_fetch_text_returns_none_on_bad_answers(monkeypatch, body, status):
+    _serve(monkeypatch, body, status)
+    assert http.fetch_text("https://example.test/compose.yaml") is None
+
+
+def test_fetch_text_refuses_plain_http(monkeypatch):
+    seen = _serve(monkeypatch, b"services: {}")
+    assert http.fetch_text("http://example.test/compose.yaml") is None
+    assert seen == []
+
+
+def test_fetch_text_follows_only_https_redirects(monkeypatch):
+    handlers: list[object] = []
+
+    class Redirected:
+        def open(self, request, timeout):
+            redirect = next(h for h in handlers if isinstance(h, http.HttpsOnlyRedirects))
+            headers = HTTPMessage()
+            redirect.redirect_request(request, io.BytesIO(), 302, "Found", headers, "http://x/")
+            raise AssertionError("a plain HTTP redirect must not be followed")
+
+    def build_opener(*given):
+        handlers.extend(given)
+        return Redirected()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    assert http.fetch_text("https://example.test/compose.yaml") is None
+
+
+def test_https_only_redirects_allow_https_targets():
+    request = urllib.request.Request("https://example.test/a")
+    headers = HTTPMessage()
+    redirected = http.HttpsOnlyRedirects().redirect_request(
+        request, io.BytesIO(), 302, "Found", headers, "https://example.test/b"
+    )
+    assert redirected is not None
+    assert redirected.full_url == "https://example.test/b"
 
 
 def test_cache_dir_follows_xdg(monkeypatch, tmp_path):

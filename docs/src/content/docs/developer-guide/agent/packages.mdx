@@ -37,11 +37,13 @@ and SDK versions to `publish-qdash-client.yml`.
 | --- | --- |
 | PR to `develop` affecting package workflow paths | Validate and pack; no publication |
 | Push to `develop` affecting those paths | Publish beta packages |
-| QDash `vX.Y.Z` tag | Publish all eight packages as `X.Y.Z` |
+| QDash `vX.Y.Z` tag | Publish all seven packages as `X.Y.Z` |
 | Manual branch run | Validate only |
 | Manual tag run | Retry the stable release |
 
-No package-specific tag or routine manifest bump is needed. Packed dependencies use exact release
+`qdash-cli` is the exception: it versions independently, and a `cli-vX.Y.Z` tag runs
+`publish-qdash-cli.yml` to publish it as `X.Y.Z`; QDash tags and `develop` pushes do not publish
+it. No other package needs a package-specific tag or routine manifest bump. Packed dependencies use exact release
 versions instead of `workspace:*`. Beta pi packages use a run/attempt suffix. The packed pi-qdash extension pins the
 TypeScript SDK version published by the same release workflow.
 
@@ -60,7 +62,8 @@ Configure Trusted Publishing for organization `oqtopus-team`, repository `qdash`
 | Registry | Packages | Authorized workflow |
 | --- | --- | --- |
 | npm | Client, SDK, both pi packages | `publish-typescript-packages.yml` |
-| PyPI | `qdash-client`, `qdash-sdk`, `qdash-cli`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
+| PyPI | `qdash-client`, `qdash-sdk`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
+| PyPI | `qdash-cli` | `publish-qdash-cli.yml` |
 
 Authorize the calling npm workflow, not the reusable client workflow. Enable direct npm publishing.
 Create new packages/pending publishers before release; repository configuration alone does not

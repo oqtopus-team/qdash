@@ -24,10 +24,9 @@ uv tool install qdash-cli
 uvx qdash-cli --help             # or: uvx --from qdash-cli qdash --help
 ```
 
-To try the build of the `develop` branch, install the latest pre-release and run its images, which carry the `beta` tag:
+To try the build of the `develop` branch, run its images, which carry the `beta` tag; `init` then writes the `develop` branch's `deploy/compose.yaml`:
 
 ```sh
-uv tool install --upgrade --prerelease=allow qdash-cli
 qdash init --local --qdash-version beta ~/qdash
 ```
 
@@ -66,6 +65,10 @@ Every command takes the installation directory as `DIR` (default: the current di
   `--dry-run` is passed (`--dry-run` previews files, directories, port, and kept settings without
   writing or generating passwords). Supports `--name`/`--env`, `--backend qubex|qubex_emulator`,
   `--port`, `--client-url`, `--qdash-version`, repeatable `--profile agent|tunnel`, and `--force`.
+  Without `--qdash-version`, `init` pins `QDASH_VERSION` to the latest QDash release on GitHub,
+  or writes `latest` with a warning when GitHub is unreachable; a leading `v`, as in `v1.12.0`, is
+  dropped. It writes that release's `deploy/compose.yaml` from GitHub as `compose.yaml`, and this
+  CLI's bundled copy with a warning when the file cannot be fetched.
   With `--force`, if existing database directories (`MONGO_DATA_PATH` / `POSTGRES_DATA_PATH`,
   default `./mongo_data/data/db` and `./postgres_data`) already hold data, `init` preserves those
   paths, `MONGO_VERSION`, database credentials, and the administrator password (with original
@@ -88,13 +91,24 @@ Every command takes the installation directory as `DIR` (default: the current di
   before dumping if running services cannot be listed, and reports the saved backup path plus the
   `docker compose -p ENV start ...` recovery command if a writer fails to restart.
 - **`upgrade`**: Without `--to`, targets the latest GitHub release and prompts unless `--yes` or
-  `--non-interactive` is passed. Supports `--skip-backup`, `--dry-run`, `--no-wait`, and
-  `--timeout`. Prints rollback steps on failure (stopping API and worker before restoring MongoDB),
-  never modifies `MONGO_VERSION` (upgrade MongoDB separately), and refuses to run if the shell
-  exports a conflicting `QDASH_VERSION`. When `compose.yaml` differs from this CLI's template,
-  `upgrade` replaces it (the backup keeps the old copy, and a failed pull restores it); keep local
-  Compose changes in `compose.override.yaml`, which Docker Compose reads next to `compose.yaml`.
-  It also creates the configuration override directory when it is missing.
+  `--non-interactive` is passed; a leading `v` in `--to`, as in `v1.12.0`, is dropped. Supports
+  `--skip-backup`, `--dry-run`, `--no-wait`, `--timeout`, `--allow-downgrade`,
+  `--use-bundled-compose`, and `--force`. Prints rollback steps on failure (stopping API and worker
+  before restoring MongoDB), never modifies `MONGO_VERSION` (upgrade MongoDB separately), and
+  refuses to run if the shell exports a conflicting `QDASH_VERSION` or `DIR` is a QDash source
+  checkout (update a checkout with `git pull` and `task deploy`, or move it with `init --from`).
+  `upgrade` fetches the target release's `deploy/compose.yaml` from GitHub (the `vX.Y.Z` tag;
+  `develop` for `beta` and `main` for `latest`), so the CLI does not need a `self-update` before
+  each application upgrade. When that file cannot be fetched for another version, or for a moving
+  tag, `upgrade` stops before changing anything; `--use-bundled-compose` continues with this CLI's
+  bundled copy and a warning. When `compose.yaml` differs from the target's, `upgrade` replaces it
+  (the backup keeps the old copy, and a failed pull restores it); keep local Compose changes in
+  `compose.override.yaml`, which Docker Compose reads next to `compose.yaml`. It also creates the
+  configuration override directory when it is missing. When both versions are releases, `upgrade`
+  refuses a target older than `QDASH_VERSION`, because database migrations are not reversed,
+  unless `--allow-downgrade` is passed. When the target is the current version and `compose.yaml`
+  already matches the release's file, or that file cannot be fetched, `upgrade` reports that the
+  installation is up to date and changes nothing; `--force` pulls and restarts anyway.
 - **`self-update`**: Prints manual instructions when `uv` is not on `PATH`.
 
 Every `docker compose` command runs with `-p` set to `ENV` from `.env`, so a `COMPOSE_PROJECT_NAME` or `ENV` exported in the shell cannot point it at another installation.
@@ -195,7 +209,7 @@ uvx --no-cache --from ./cli qdash --help
 
 ### Release
 
-`qdash-cli` takes its version from Git with `hatch-vcs`, like `qdash-client` and `qdash-sdk`: a `vX.Y.Z` tag releases it as `X.Y.Z`, and a build outside a tagged checkout without metadata reports `0.0.0`. The `publish-qdash-client.yml` workflow builds and tests it with the other two Python packages and publishes it to PyPI after `qdash-sdk`, at the same version. Changes under `cli/` trigger that release pipeline. To check a build locally:
+`qdash-cli` versions independently of QDash releases. It takes its version from Git with `hatch-vcs`: a `cli-vX.Y.Z` tag releases it as `X.Y.Z`, and a build outside a tagged checkout without metadata reports `0.0.0`. QDash `vX.Y.Z` tags do not release the CLI. Pushing a `cli-vX.Y.Z` tag runs `publish-qdash-cli.yml`, which tests, lints, and builds the package, installs the built wheel to check `qdash --version`, and publishes it to PyPI. Pull requests that change `cli/`, `deploy/compose.yaml`, or `deploy/.env.example` run the same checks without publishing. To check a build locally:
 
 ```sh
 SETUPTOOLS_SCM_PRETEND_VERSION=0.1.0b1 uv build --project cli --out-dir /tmp/qdash-cli-dist

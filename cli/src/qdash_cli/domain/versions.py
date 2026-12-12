@@ -1,4 +1,4 @@
-"""PEP 440 release selection for update checks."""
+"""PEP 440 version comparison for update checks and upgrades."""
 
 from __future__ import annotations
 
@@ -45,3 +45,26 @@ def is_newer(candidate: str, current: str) -> bool:
     """Return whether ``candidate`` is a newer PEP 440 version than ``current``."""
     new, old = parse_version(candidate), parse_version(current)
     return new is not None and old is not None and new > old
+
+
+def compare_versions(left: str, right: str) -> int | None:
+    """Return -1, 0, or 1 as ``left`` is older than, equal to, or newer than ``right``.
+
+    None when either is not a PEP 440 version, such as the moving tags ``latest`` and
+    ``beta``, whose release is unknown.
+    """
+    old, new = parse_version(left), parse_version(right)
+    if old is None or new is None:
+        return None
+    return (old > new) - (old < new)
+
+
+def normalize_release_tag(text: str) -> str:
+    """Drop a leading ``v`` or ``V`` from a release tag such as ``v1.12.0``.
+
+    Image tags carry no ``v``, so ``v1.12.0`` means ``1.12.0``. Text whose remainder is not
+    a PEP 440 version, such as ``latest``, ``beta``, or ``vnotaversion``, is returned as is.
+    """
+    if text[:1] in ("v", "V") and parse_version(text[1:]) is not None:
+        return text[1:]
+    return text

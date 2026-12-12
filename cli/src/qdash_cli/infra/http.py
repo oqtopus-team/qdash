@@ -1,4 +1,4 @@
-"""Small, failure-tolerant JSON requests for update checks and release discovery."""
+"""Small, failure-tolerant HTTPS requests for update checks and release discovery."""
 
 from __future__ import annotations
 
@@ -46,13 +46,13 @@ class HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch_json(url: str, timeout: float = 2.0) -> object | None:
-    """Return the JSON document at ``url``, or None on any network or parse failure."""
+def _fetch_bytes(url: str, accept: str, timeout: float) -> bytes | None:
+    """Return the body at the HTTPS ``url``, or None on any failure or an oversized body."""
     if not url.startswith("https://"):
         return None
     request = urllib.request.Request(  # noqa: S310 - the scheme is checked above
         url,
-        headers={"User-Agent": f"qdash-cli/{__version__}", "Accept": "application/json"},
+        headers={"User-Agent": f"qdash-cli/{__version__}", "Accept": accept},
     )
     try:
         opener = urllib.request.build_opener(HttpsOnlyRedirects())
@@ -65,11 +65,30 @@ def fetch_json(url: str, timeout: float = 2.0) -> object | None:
         return None
     if not isinstance(body, bytes) or len(body) > _MAX_BYTES:
         return None
+    return body
+
+
+def fetch_json(url: str, timeout: float = 2.0) -> object | None:
+    """Return the JSON document at ``url``, or None on any network or parse failure."""
+    body = _fetch_bytes(url, "application/json", timeout)
+    if body is None:
+        return None
     try:
         document: object = json.loads(body)
     except ValueError:
         return None
     return document
+
+
+def fetch_text(url: str, timeout: float = 5.0) -> str | None:
+    """Return the UTF-8 text at ``url``, or None on any network or decoding failure."""
+    body = _fetch_bytes(url, "text/plain, */*", timeout)
+    if body is None:
+        return None
+    try:
+        return body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def default_cache_dir() -> Path:

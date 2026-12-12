@@ -22,6 +22,7 @@ from qdash_cli.domain.enums import Backend, ExitCode, Profile
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import (
     DEFAULT_CLIENT_URL,
+    DEFAULT_QDASH_VERSION,
     DEFAULT_TIMEOUT,
     DEFAULT_UI_PORT,
     BackupOptions,
@@ -205,7 +206,13 @@ def init(
     client_url: Annotated[
         str | None, typer.Option(help=f"Browser-facing URL. Default: {DEFAULT_CLIENT_URL}.")
     ] = None,
-    qdash_version: Annotated[str, typer.Option(help="Image tag of the qdash-* images.")] = "latest",
+    qdash_version: Annotated[
+        str | None,
+        typer.Option(
+            help="Image tag of the qdash-* images. Default: the latest QDash release, "
+            f"or {DEFAULT_QDASH_VERSION} when GitHub is unreachable."
+        ),
+    ] = None,
     profile: Annotated[
         list[Profile] | None,
         typer.Option(help="Enable an optional Compose profile; repeatable."),
@@ -404,6 +411,21 @@ def upgrade(
         ),
     ] = None,
     skip_backup: Annotated[bool, typer.Option(help="Do not back up first.")] = False,
+    allow_downgrade: Annotated[
+        bool,
+        typer.Option(help="Allow a target older than QDASH_VERSION; migrations are not reversed."),
+    ] = False,
+    use_bundled_compose: Annotated[
+        bool,
+        typer.Option(
+            help="When the target release's compose.yaml cannot be fetched from GitHub, "
+            "use this qdash-cli's bundled template instead of stopping."
+        ),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option(help="Pull and restart even when QDASH_VERSION already is the target."),
+    ] = False,
     dry_run: DryRunOption = False,
     wait: WaitOption = True,
     timeout: TimeoutOption = DEFAULT_TIMEOUT,
@@ -424,12 +446,16 @@ def upgrade(
             dry_run=dry_run,
             wait=wait,
             timeout=timeout,
+            allow_downgrade=allow_downgrade,
+            use_bundled_compose=use_bundled_compose,
+            force=force,
         )
         plan = plan_upgrade(options, state.runtime)
         if not json_output:
             render.upgrade_plan(plan)
         asks = state.interactive(yes, non_interactive, json_output, dry_run)
-        if plan.target_discovered and asks and not confirm_upgrade(plan, render.err):
+        confirm = plan.target_discovered and not plan.already_up_to_date and asks
+        if confirm and not confirm_upgrade(plan, render.err):
             render.line("Upgrade cancelled; nothing changed.")
             return ExitCode.OK
         result = run_upgrade(options, state.runtime, render, plan=plan)

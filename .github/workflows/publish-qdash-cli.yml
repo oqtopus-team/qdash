@@ -1,0 +1,139 @@
+name: Publish qdash-cli
+
+# Publishes qdash-cli, which versions independently of QDash releases: a cli-vX.Y.Z tag
+# publishes X.Y.Z, and an application release never publishes the CLI. `qdash upgrade`
+# fetches each release's deploy/compose.yaml from GitHub, so one CLI release serves many
+# application releases. PyPI Trusted Publishing for qdash-cli must be registered for this
+# filename. Pull requests and manual runs only validate, even when run on a cli-v* tag.
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - "cli/**"
+      - "deploy/compose.yaml"
+      - "deploy/.env.example"
+      - ".github/workflows/publish-qdash-cli.yml"
+  push:
+    tags:
+      - "cli-v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build qdash-cli
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: false
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Run tests
+        run: uv run --project cli --frozen pytest cli/tests -v
+
+      # Ruff reads the repository-root configuration, as in `task check`.
+      - name: Run lint and type checks
+        run: |
+          uv run --project cli --frozen ty check cli/src cli/tests
+          uv run ruff check cli
+          uv run ruff format --check cli
+          sh -n cli/install.sh
+
+      # Only a pushed cli-vX.Y.Z tag publishes X.Y.Z; pull requests and manual runs, even
+      # on such a tag, build a dev version and only validate.
+      - name: Set package version
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          release='^refs/tags/cli-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ "$EVENT_NAME" == "push" && "$REF" =~ $release ]]; then
+            version="${REF#refs/tags/cli-v}"
+            publish=true
+          else
+            version="0.0.0.dev0"
+            publish=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Build package
+        shell: bash
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ steps.version.outputs.version }}
+          CLI_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -n "$CLI_VERSION"
+          # qdash-cli is a separate uv project outside the workspace.
+          uv build --project cli --out-dir dist
+          test -f "dist/qdash_cli-$CLI_VERSION-py3-none-any.whl"
+          test -f "dist/qdash_cli-$CLI_VERSION.tar.gz"
+
+      # Install the wheel alone in a fresh environment, as `uv tool install` would.
+      - name: Verify the built wheel
+        shell: bash
+        env:
+          CLI_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          uv venv --python 3.11 "$RUNNER_TEMP/verify"
+          uv pip install --python "$RUNNER_TEMP/verify/bin/python" \
+            "dist/qdash_cli-$CLI_VERSION-py3-none-any.whl"
+          reported="$("$RUNNER_TEMP/verify/bin/qdash" --version)"
+          if [ "$reported" != "qdash-cli $CLI_VERSION" ]; then
+            echo "qdash --version reported '$reported', expected 'qdash-cli $CLI_VERSION'" >&2
+            exit 1
+          fi
+
+      - name: Upload qdash-cli artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: qdash-cli-dist
+          path: dist/qdash_cli-*
+          if-no-files-found: error
+
+  publish:
+    name: Publish qdash-cli to PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: build
+    if: github.event_name == 'push' && needs.build.outputs.publish == 'true'
+    permissions:
+      id-token: write
+    # Runs no repository code; it uploads only the artifact the build job verified.
+    steps:
+      - name: Download package artifact
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: qdash-cli-dist
+          path: dist
+
+      - name: Publish package
+        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        with:
+          packages-dir: dist
+          skip-existing: true

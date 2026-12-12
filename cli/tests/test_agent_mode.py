@@ -206,6 +206,7 @@ def test_upgrade_non_interactive_does_not_ask(harness, installed, web, flag):
 
 
 def test_upgrade_explicit_to_does_not_ask_or_query_github(harness, installed, web):
+    web.requests.clear()
     harness.is_tty = True
     assert harness("upgrade", "--to", "1.2.3", "--skip-backup", "--no-wait", str(installed)) == 0
     assert LATEST not in web.requests

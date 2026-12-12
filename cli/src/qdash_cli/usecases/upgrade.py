@@ -1,8 +1,15 @@
 """``qdash upgrade``: back up, move ``QDASH_VERSION`` to a new tag, pull, and restart.
 
-``compose.yaml`` is replaced by this qdash-cli's template when it differs, so the stack
-gets the services and mounts the new images expect; local changes belong in
+``compose.yaml`` is replaced by the target release's ``deploy/compose.yaml`` from GitHub
+when it differs, so the stack gets the services and mounts the new images expect; this
+qdash-cli's bundled template stands in when GitHub is unreachable. Local changes belong in
 ``compose.override.yaml``, which Docker Compose reads next to it.
+
+A downgrade between two concrete releases is refused unless asked for, since database
+migrations cannot be reversed automatically; an upgrade to the running release with an
+unchanged ``compose.yaml`` (or one that cannot be fetched) does nothing unless forced.
+Moving to another version without the target's ``compose.yaml`` is refused unless the
+bundled template is asked for. A QDash source checkout is never upgraded here.
 
 ``MONGO_VERSION`` is never changed here: a MongoDB upgrade must step through feature
 compatibility versions and is a separate, deliberate procedure.
@@ -12,13 +19,14 @@ from __future__ import annotations
 
 import re
 import shlex
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from qdash_cli.domain.enums import EnvKey
 from qdash_cli.domain.env import update_env_text
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import BackupOptions, UpgradeOptions, UpgradePlan, UpgradeResult
-from qdash_cli.infra.github import LATEST_RELEASE_URL, latest_release_tag
+from qdash_cli.domain.versions import compare_versions, normalize_release_tag
+from qdash_cli.infra.github import LATEST_RELEASE_URL, fetch_release_compose, latest_release_tag
 from qdash_cli.infra.project import Project
 from qdash_cli.infra.templates import compose_template
 from qdash_cli.usecases.backup import ARCHIVE, WRITER_SERVICES, execute_backup, plan_backup
@@ -32,6 +40,12 @@ if TYPE_CHECKING:
 
 # Docker's image tag grammar.
 _TAG = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+
+
+def is_source_checkout(project: Project) -> bool:
+    """Return whether ``project`` is a QDash repository checkout rather than an installation."""
+    root = project.root
+    return (root / "src" / "qdash").is_dir() and (root / "deploy" / "compose.yaml").is_file()
 
 
 def latest_release(runtime: RuntimeContext) -> str:
@@ -55,7 +69,8 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
 
     Without ``options.to`` the target is the latest QDash release on GitHub.
     """
-    target = options.to if options.to is not None else latest_release(runtime)
+    target = normalize_release_tag(options.to) if options.to is not None else None
+    target = target if target is not None else latest_release(runtime)
     if _TAG.fullmatch(target) is None:
         raise CliError(f"invalid image tag {target!r}")
     # Compose prefers the shell's QDASH_VERSION over .env, which would pull the wrong tag.
@@ -66,6 +81,13 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
             f"Docker Compose; run `unset QDASH_VERSION` and retry the upgrade to {target}"
         )
     project = Project.at(options.directory)
+    if is_source_checkout(project):
+        raise CliError(
+            f"{project.root} is a QDash source checkout, which qdash upgrade does not manage; "
+            "update it with `git pull` and `task deploy` (or `task deploy-local`), or move it "
+            "to a CLI-managed installation with `qdash init --from "
+            f"{shlex.quote(str(project.root))} <NEW_DIR>`"
+        )
     project.require_files()
     config = project.load_env_config()
     if not config.mongo_version:
@@ -80,15 +102,54 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
             f"(MONGO_VERSION={config.mongo_version}) for Docker Compose; run "
             "`unset MONGO_VERSION` and retry the upgrade"
         )
-    backup = (
-        None
-        if options.skip_backup
-        else plan_backup(BackupOptions(directory=options.directory), runtime)
-    )
+    previous = config.qdash_version or "latest"
+    order = compare_versions(target, previous)
+    if order is not None and order < 0 and not options.allow_downgrade:
+        raise CliError(
+            f"downgrading QDash from {previous} to {target} is blocked: database migrations "
+            "cannot be reversed automatically, so the older release may not read the data. "
+            "Restore a backup taken before the upgrade, or pass --allow-downgrade to override"
+        )
     try:
         current_compose = project.compose_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as err:
         raise CliError(f"cannot read {project.compose_path}: {err}") from err
+    warnings: list[str] = []
+    compose_source: Literal["release", "bundled", "installed"] = "release"
+    fetched = fetch_release_compose(runtime, target)
+    if fetched is not None:
+        compose_text = fetched
+    elif order == 0:
+        compose_source = "installed"
+        # The bundled template is no better a match for the running release than the
+        # installed compose.yaml, so a same-version upgrade keeps that file.
+        compose_text = current_compose
+        warnings.append(
+            f"cannot fetch compose.yaml for QDash {target} from GitHub; keeping the installed "
+            "compose.yaml"
+        )
+    elif options.use_bundled_compose:
+        compose_source = "bundled"
+        compose_text = compose_template()
+        warnings.append(
+            f"cannot fetch compose.yaml for QDash {target} from GitHub; using this "
+            "qdash-cli's bundled template (--use-bundled-compose), which may not match that "
+            "release"
+        )
+    else:
+        raise CliError(
+            f"cannot fetch compose.yaml for QDash {target} from GitHub, so the upgrade stopped "
+            "rather than run the new images with a compose.yaml that may not match them. "
+            "Check the network and the version, or pass --use-bundled-compose to continue "
+            "with this qdash-cli's bundled template"
+        )
+    compose_updated = current_compose != compose_text
+    already_up_to_date = order == 0 and not compose_updated and not options.force
+    backup = (
+        None
+        if options.skip_backup or already_up_to_date
+        else plan_backup(BackupOptions(directory=options.directory), runtime)
+    )
     # Unlike QDASH_VERSION, upgrade never writes this setting, so an export is simply the
     # directory Compose mounts, and that is the one to check and create.
     override_dir = project.host_path(config.effective_config_override_path(runtime.environ))
@@ -99,7 +160,7 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         )
     return UpgradePlan(
         directory=project.root,
-        previous_version=config.qdash_version or "latest",
+        previous_version=previous,
         target_version=target,
         mongo_version=config.mongo_version,
         backup=backup,
@@ -107,7 +168,11 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         up_display=project.describe(project.compose("up", "-d")),
         wait=options.wait,
         target_discovered=options.to is None,
-        compose_updated=current_compose != compose_template(),
+        compose_updated=compose_updated,
+        compose_source=compose_source,
+        compose_text=compose_text,
+        already_up_to_date=already_up_to_date,
+        warnings=tuple(warnings),
         config_override_dir=override_dir,
     )
 
@@ -125,7 +190,7 @@ def rollback_steps(
     if compose_updated and backup_dir is not None:
         steps.append(f"Restore compose.yaml from {backup_dir / 'compose.yaml'}")
     elif compose_updated:
-        steps.append("compose.yaml was replaced by the qdash-cli template; restore your own copy")
+        steps.append("compose.yaml was replaced by the upgrade; restore your own copy")
     if backup_dir is not None:
         archive = shlex.quote(str(backup_dir / ARCHIVE))
         # The API restarts on its own (restart: always) and would migrate again mid-restore.
@@ -164,6 +229,8 @@ def run_upgrade(
     """
     if plan is None:
         plan = plan_upgrade(options, runtime)
+    if plan.already_up_to_date:
+        return UpgradeResult(plan=plan, exit_code=0, already_up_to_date=True)
     if options.dry_run:
         return UpgradeResult(plan=plan, exit_code=0)
     project = Project.at(options.directory)
@@ -210,10 +277,15 @@ def run_upgrade(
         project.env_path.write_text(updated, encoding="utf-8")
         events.info(f"Set QDASH_VERSION={plan.target_version} in {project.env_path}")
         if plan.compose_updated:
-            project.compose_path.write_text(compose_template(), encoding="utf-8")
+            project.compose_path.write_text(plan.compose_text, encoding="utf-8")
+            origin = (
+                f"QDash {plan.target_version}'s compose.yaml"
+                if plan.compose_source == "release"
+                else "this qdash-cli's bundled template"
+            )
             events.info(
-                f"Replaced {project.compose_path} with this qdash-cli's template; keep local "
-                "changes in compose.override.yaml"
+                f"Replaced {project.compose_path} with {origin}; keep local changes in "
+                "compose.override.yaml"
             )
     except BaseException:
         # A write failed or was interrupted half-way: put both files back before reporting.

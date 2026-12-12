@@ -35,11 +35,11 @@ qdash-cli = "qdash_cli.main:entrypoint"
 requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
-# The same version source as qdash-client and qdash-sdk, so one release carries one
-# version; the release workflow sets SETUPTOOLS_SCM_PRETEND_VERSION.
+# qdash-cli versions independently of QDash releases, from its own cli-vX.Y.Z tags;
+# publish-qdash-cli.yml sets SETUPTOOLS_SCM_PRETEND_VERSION from the tag.
 [tool.hatch.version]
 source = "vcs"
-tag-pattern = "^v(?P<version>\\d+\\.\\d+\\.\\d+)$"
+tag-pattern = "^cli-v(?P<version>\\d+\\.\\d+\\.\\d+)$"
 fallback-version = "0.0.0"
 
 [tool.hatch.version.raw-options]
@@ -48,7 +48,7 @@ version_scheme = "no-guess-dev"
 local_scheme = "no-local-version"
 
 [tool.hatch.version.raw-options.scm.git]
-describe_command = "git describe --dirty --tags --long --match v[0-9]*"
+describe_command = "git describe --dirty --tags --long --match cli-v[0-9]*"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/qdash_cli"]

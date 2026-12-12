@@ -14,13 +14,19 @@ from qdash_cli.domain.env import parse_port
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import (
     DEFAULT_CLIENT_URL,
+    DEFAULT_QDASH_VERSION,
     DEFAULT_UI_PORT,
     InitOptions,
     UpgradePlan,
     validate_env_name,
 )
 from qdash_cli.infra.runtime import RuntimeContext
-from qdash_cli.usecases.init import NAME_RULE, default_env_name, first_free_port
+from qdash_cli.usecases.init import (
+    NAME_RULE,
+    default_env_name,
+    default_qdash_version,
+    first_free_port,
+)
 
 _NO_ANSWER = (
     "stdin closed before every question was answered; pass --non-interactive to use defaults"
@@ -81,7 +87,8 @@ def ask_init(options: InitOptions, runtime: RuntimeContext, console: Console) ->
             break
         _problem(console, "enter a port between 1 and 65535")
     client_url = _ask(console, "Browser-facing URL", options.client_url or DEFAULT_CLIENT_URL)
-    version = _ask(console, "QDash image tag", options.qdash_version)
+    suggested_version = options.qdash_version or default_qdash_version(runtime)
+    version = _ask(console, "QDash image tag", suggested_version)
     username = _ask(console, "Administrator username", options.admin_username)
     while True:
         answer = _ask(
@@ -102,7 +109,12 @@ def ask_init(options: InitOptions, runtime: RuntimeContext, console: Console) ->
             # Keep the automatic choice, so init still reports a busy default port.
             "port": None if options.port is None and port == suggested_port else port,
             "client_url": None if client_url == DEFAULT_CLIENT_URL else client_url,
-            "qdash_version": version,
+            # Accepting the fallback leaves init to choose it, so init warns that no release
+            # was found; a found release or a typed tag is pinned as given.
+            "qdash_version": None
+            if options.qdash_version is None
+            and version == suggested_version == DEFAULT_QDASH_VERSION
+            else version,
             "admin_username": username,
             "profiles": tuple(Profile(item) for item in chosen),
         }
