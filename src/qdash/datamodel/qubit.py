@@ -1,8 +1,9 @@
 import math
 from collections.abc import Mapping
-from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
+
+from qdash.datamodel.field_types import CalibrationData
 
 
 class QubitModel(BaseModel):
@@ -22,27 +23,7 @@ class QubitModel(BaseModel):
     qid: str = Field(..., description="The qubit ID")
     status: str = Field(default="pending", description="The status of the qubit")
     chip_id: str | None = Field(None, description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the qubit")
-
-    @field_validator("data", mode="before")
-    @classmethod
-    def sanitize_data(cls, v: object) -> dict[str, Any]:
-        """Read NaN and infinities in stored data as missing (``None``); a stored 0 stays 0."""
-
-        def replace_non_finite(obj: object) -> object:
-            if isinstance(obj, float) and not math.isfinite(obj):
-                return None
-            if isinstance(obj, dict):
-                return {k: replace_non_finite(val) for k, val in obj.items()}
-            if isinstance(obj, list):
-                return [replace_non_finite(val) for val in obj]
-            return obj
-
-        cleaned = replace_non_finite(v)
-        if not isinstance(cleaned, dict):
-            msg = "data must be a dictionary"
-            raise TypeError(msg)
-        return cleaned
+    data: CalibrationData = Field(..., description="The data of the qubit")
 
     def get_qubit_frequency(self) -> float | None:
         """The qubit frequency, or ``None`` when it is missing or not a finite number.

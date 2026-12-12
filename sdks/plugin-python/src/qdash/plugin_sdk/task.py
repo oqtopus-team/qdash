@@ -18,6 +18,7 @@ from qdash.plugin_sdk.parameters import (
     RunParameterSpec,
     TaskDocumentation,
     TaskTypes,
+    _is_bool_like,
     compatible_value_type,
 )
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
@@ -130,7 +131,7 @@ class BaseTask(ABC):
 
     def r2_is_lower_than_threshold(self, r2: float) -> bool:
         """Whether ``r2`` fails the threshold: at or below it, or not a finite number."""
-        if isinstance(r2, bool) or not math.isfinite(r2):
+        if _is_bool_like(r2) or not math.isfinite(r2):
             return True
         return r2 <= self.r2_threshold
 

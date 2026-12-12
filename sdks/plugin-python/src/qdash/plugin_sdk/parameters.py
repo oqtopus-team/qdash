@@ -10,6 +10,7 @@ import math
 import numbers
 from copy import deepcopy
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -381,6 +382,52 @@ class InputParameterSpec(ParameterSpec):
         )
 
 
+def _is_bool_like(value: object) -> bool:
+    """Whether ``value`` is a Python bool or a NumPy boolean scalar or array.
+
+    A NumPy bool is not a ``bool`` subclass, so its boolean dtype identifies it; NumPy is never
+    imported for the check.
+    """
+    if isinstance(value, bool):
+        return True
+    kind: object = getattr(getattr(value, "dtype", None), "kind", None)
+    return kind == "b"
+
+
+_NON_FINITE_MEASUREMENT = "Parameter measurement must be finite; use None for a missing measurement"
+
+
+def _measurement_problem(value: object) -> str | None:
+    """Why ``value`` cannot be a measured ``value`` or ``error``, or ``None`` when it can.
+
+    ``None`` (missing), finite numbers, and strings that are not numbers at all pass; Pydantic
+    rejects a non-numeric string on its own. A bool, a NaN or infinite number (including a
+    ``Decimal``), and a string that parses to one, such as ``"NaN"``, ``"-Infinity"``, or
+    ``"1e9999"``, do not.
+    """
+    if _is_bool_like(value):
+        return "Parameter measurement must be a number, not a bool"
+    if isinstance(value, numbers.Integral):
+        # Every integer is finite, even one too large to convert to a float.
+        return None
+    if isinstance(value, Decimal):
+        # Decimal is not a numbers.Real; float() would turn Decimal("1e9999") into inf.
+        return (
+            None if value.is_finite() and math.isfinite(float(value)) else _NON_FINITE_MEASUREMENT
+        )
+    number: float | None = None
+    if isinstance(value, numbers.Real | str):
+        try:
+            number = float(value)
+        except OverflowError:
+            number = math.inf
+        except ValueError:
+            number = None
+    if number is not None and not math.isfinite(number):
+        return _NON_FINITE_MEASUREMENT
+    return None
+
+
 class ParameterModel(BaseModel):
     """Common persisted metadata for resolved calibration parameters.
 
@@ -423,18 +470,37 @@ class ParameterModel(BaseModel):
     execution_id: str = ""
     task_id: str = ""
 
+    # Rejects NaN and infinities, including strings such as "inf" or "1e9999" that parse to
+    # them, after coercion as well as before.
+    model_config = ConfigDict(allow_inf_nan=False)
+
     @field_validator("value", "error", mode="before")
     @classmethod
     def reject_non_finite_measurement(cls, v: object) -> object:
-        """Reject NaN and infinities, so an invalid result is never stored as a measurement.
+        """Reject bools, NaN, and infinities, so an invalid result is never a measurement.
 
         ``0`` and ``0.0`` are valid measurements and ``None`` means missing; NaN used to be
-        coerced to ``0``, which made a failed fit look like a measured zero.
+        coerced to ``0``, which made a failed fit look like a measured zero, and ``True``
+        would become ``1``. A finite numeric string such as ``"5.25"`` is still converted.
 
         Raises:
-            ValueError: ``v`` is a non-finite real number.
+            ValueError: ``v`` is a bool, a non-finite real number, or a string that parses
+                to one.
         """
-        if isinstance(v, numbers.Real) and not isinstance(v, bool) and not math.isfinite(v):
+        problem = _measurement_problem(v)
+        if problem is not None:
+            raise ValueError(problem)
+        return v
+
+    @field_validator("value", "error", mode="after")
+    @classmethod
+    def require_finite_measurement(cls, v: float | None) -> float | None:
+        """Re-check the converted value, so no input path stores a non-finite number.
+
+        Raises:
+            ValueError: The converted value is not finite.
+        """
+        if isinstance(v, float) and not math.isfinite(v):
             msg = "Parameter measurement must be finite; use None for a missing measurement"
             raise ValueError(msg)
         return v

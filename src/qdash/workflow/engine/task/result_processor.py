@@ -6,6 +6,7 @@ validation of task outputs, R² checks, and fidelity validation.
 
 import logging
 import math
+import numbers
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
@@ -32,11 +33,22 @@ class OutputValueValidationError(TaskResultProcessingError):
     """Exception raised when an output value or uncertainty is not a finite number."""
 
 
-def _is_invalid_number(value: object) -> bool:
-    """Whether ``value`` is a bool or a non-finite number; ``None`` and finite values pass."""
-    if isinstance(value, bool):
+def is_invalid_measurement(value: object) -> bool:
+    """Whether ``value`` cannot be stored as a measurement; ``None`` (missing) passes.
+
+    A finite real number passes. A bool, NumPy bool, NaN, infinity, string (even ``"5.25"``,
+    since a validated model never holds one), or any other object does not; such a value
+    reaches here only by mutating or copying a model without validation.
+    """
+    if value is None:
+        return False
+    if isinstance(value, bool) or getattr(getattr(value, "dtype", None), "kind", None) == "b":
         return True
-    return isinstance(value, int | float) and not math.isfinite(value)
+    if not isinstance(value, numbers.Real):
+        return True
+    if isinstance(value, numbers.Integral):
+        return False
+    return not math.isfinite(value)
 
 
 class TaskResultProcessor:
@@ -101,7 +113,7 @@ class TaskResultProcessor:
         check_threshold = threshold if threshold is not None else self.r2_threshold
 
         # A NaN would pass ``<=`` and be accepted as a good fit.
-        if isinstance(r2_value, bool) or not math.isfinite(r2_value):
+        if is_invalid_measurement(r2_value):
             raise R2ValidationError(f"R² value is not finite for qid {qid}: {r2_value}")
         if r2_value <= check_threshold:
             raise R2ValidationError(
@@ -146,7 +158,7 @@ class TaskResultProcessor:
             if param.value is None:
                 continue
 
-            if _is_invalid_number(param.value):
+            if is_invalid_measurement(param.value):
                 raise FidelityValidationError(
                     f"Fidelity is not finite for {task_name}.{param_name}: {param.value}"
                 )
@@ -179,7 +191,7 @@ class TaskResultProcessor:
         """
         for param_name, param in output_parameters.items():
             for field_name, value in (("value", param.value), ("error", param.error)):
-                if _is_invalid_number(value):
+                if is_invalid_measurement(value):
                     raise OutputValueValidationError(
                         f"Output {field_name} is not a finite number for "
                         f"{task_name}.{param_name}: {value!r}"

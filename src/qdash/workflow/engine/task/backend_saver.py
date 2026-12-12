@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.datamodel.task import TaskResultOutputParameter
 from qdash.plugin_sdk import OutputParameterSpec
+from qdash.workflow.engine.task.result_processor import is_invalid_measurement
 
 if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
@@ -90,6 +91,35 @@ def resolve_publish_targets(
         )
         publish_targets[output_name] = declared_targets or (output_name,)
     return publish_targets
+
+
+def _measured_fields(parameter: TaskResultOutputParameter) -> tuple[object, object]:
+    """The ``value`` and ``error`` of a parameter model, dict, or bare value."""
+    if isinstance(parameter, Mapping):
+        return parameter.get("value"), parameter.get("error")
+    if hasattr(parameter, "model_dump"):
+        return getattr(parameter, "value", None), getattr(parameter, "error", None)
+    return parameter, None
+
+
+def _require_publishable(task_name: str, output_name: str, parameter: object) -> None:
+    """Refuse an output whose ``value`` or ``error`` is not a finite number or ``None``.
+
+    The task result processor validates outputs before they are stored, but the task result
+    can still be changed afterward, so the calibration database and backend parameter files
+    check again before they are written.
+
+    Raises:
+        ValueError: The output holds a bool, a non-finite number, or a non-numeric value.
+    """
+    value, error = _measured_fields(parameter)
+    for field_name, item in (("value", value), ("error", error)):
+        if is_invalid_measurement(item):
+            msg = (
+                f"Refusing to publish {task_name}.{output_name}: its {field_name} {item!r} is "
+                "not a finite number"
+            )
+            raise ValueError(msg)
 
 
 def _as_parameter_dict(parameter: TaskResultOutputParameter) -> dict[str, Any]:
@@ -361,13 +391,15 @@ class BackendSaver:
         Raises
         ------
         ValueError
-            If two outputs publish to the same calibration parameter name.
+            If two outputs publish to the same calibration parameter name, or an output's
+            ``value`` or ``error`` is not a finite number or ``None``.
         """
         outputs = dict(output_parameters)
         publish_targets = resolve_publish_targets(task, outputs)
         persisted_parameters: dict[str, Any] = {}
 
         for output_name, parameter in outputs.items():
+            _require_publishable(task.get_name(), output_name, parameter)
             targets = publish_targets[output_name]
             for target in targets:
                 if target in persisted_parameters:

@@ -4,8 +4,6 @@ These classes are used for communication between task preprocessing,
 execution, and postprocessing phases.
 """
 
-import math
-import numbers
 from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -17,23 +15,35 @@ from qdash.plugin_sdk.parameters import (
     ParameterModel,
     RunParameterModel,
     TaskWarning,
+    _is_bool_like,
+    _measurement_problem,
 )
 
 _MEASURED_FIELDS = ("value", "error")
 
 
+def _revalidation_input(parameter: Any) -> Any:
+    """``parameter`` as field data to validate again, so a value changed after validation is seen.
+
+    Serializer warnings are silenced because a value set after validation (for example a
+    string or NaN) is reported by the validation that follows, not by the dump.
+    """
+    return (
+        parameter.model_dump(warnings=False) if isinstance(parameter, ParameterModel) else parameter
+    )
+
+
 def _without_non_finite(parameter: Any) -> Any:
-    """``parameter`` with a non-finite ``value`` or ``error`` replaced by ``None`` (missing)."""
-    data = parameter.model_dump() if isinstance(parameter, ParameterModel) else parameter
+    """``parameter`` with an invalid ``value`` or ``error`` replaced by ``None`` (missing).
+
+    Invalid means a bool, a NaN or infinite number, or a string that parses to one, such as
+    ``"NaN"`` or ``"1e9999"``.
+    """
+    data = _revalidation_input(parameter)
     if not isinstance(data, dict):
         return parameter
     return {
-        key: None
-        if key in _MEASURED_FIELDS
-        and isinstance(item, numbers.Real)
-        and not isinstance(item, bool)
-        and not math.isfinite(item)
-        else item
+        key: None if key in _MEASURED_FIELDS and _measurement_problem(item) is not None else item
         for key, item in data.items()
     }
 
@@ -57,10 +67,7 @@ class PreProcessResult(BaseModel):
     def convert_input_models(cls, values: Any) -> Any:
         """Accept persisted base models while normalizing to the input role."""
         if isinstance(values, dict):
-            return {
-                name: value.model_dump() if isinstance(value, ParameterModel) else value
-                for name, value in values.items()
-            }
+            return {name: _revalidation_input(value) for name, value in values.items()}
         return values
 
 
@@ -116,10 +123,7 @@ class PostProcessResult(BaseModel):
     def convert_output_models(cls, values: Any) -> Any:
         """Accept persisted base models while normalizing to the output role."""
         if isinstance(values, dict):
-            return {
-                name: value.model_dump() if isinstance(value, ParameterModel) else value
-                for name, value in values.items()
-            }
+            return {name: _revalidation_input(value) for name, value in values.items()}
         return values
 
 
@@ -134,11 +138,12 @@ class RunResult(BaseModel):
     def _reject_bool_r2(cls, values: Any) -> Any:
         """Reject a boolean R² before Pydantic coerces ``True``/``False`` to ``1.0``/``0.0``.
 
-        A coerced ``True`` would pass every threshold as a perfect fit. ``None`` and non-finite
-        floats pass through, so the result processor reports them as a missing or failed fit.
+        A coerced ``True`` would pass every threshold as a perfect fit. NumPy bools are
+        rejected too. ``None`` and non-finite floats pass through, so the result processor
+        reports them as a missing or failed fit.
         """
         booleans = (
-            sorted(str(qid) for qid, value in values.items() if isinstance(value, bool))
+            sorted(str(qid) for qid, value in values.items() if _is_bool_like(value))
             if isinstance(values, dict)
             else []
         )

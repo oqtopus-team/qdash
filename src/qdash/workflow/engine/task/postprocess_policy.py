@@ -8,7 +8,6 @@ as arguments so the executor keeps ownership of state and persistence.
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -16,6 +15,7 @@ from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
 from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
     TaskResultProcessingError,
+    is_invalid_measurement,
 )
 
 if TYPE_CHECKING:
@@ -82,7 +82,7 @@ def evaluate_r2(
     try:
         result_processor.validate_r2(run_result.r2, qid, task.r2_threshold)
     except R2ValidationError:
-        if isinstance(r2_value, bool) or not math.isfinite(r2_value):
+        if is_invalid_measurement(r2_value):
             logger.warning(
                 "R² validation failed for task=%s qid=%s: value %r is not finite",
                 task_name,
