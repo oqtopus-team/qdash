@@ -12,46 +12,57 @@ The plugin imports only `qdash.plugin_sdk` from QDash and registers through the
 
 ## Python versions and environments
 
-The plugin works today in two separate environments. A full QDash workflow worker that runs
-these tasks against tergite-tuner is not possible yet, because the two Python ranges do not
-overlap.
+QDash supports Python `>=3.11,<3.14`. The base package requires Python `>=3.11` and does not
+depend on tergite-tuner, so the API can discover the backend and list its tasks on any of them.
+The `backend` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
+`>=3.13,<3.14`, so only a Python 3.13 worker runs the tasks.
 
 | Environment | Python | Installs | What works |
 | --- | --- | --- | --- |
-| QDash API and development | 3.11, 3.12 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the unit, conformance, and integration tests on the in-memory Tergite double |
-| Standalone Tergite | 3.13 | `qdash-plugin-sdk` and `qdash-tergite-emulator[backend]`, no QDash server | Real tergite-tuner 2026.10.0 dummy runs through the backend and tasks, and `tests/test_real_tergite.py` |
-| QDash workflow worker with Tergite | no overlap | QDash and the extra together | Not supported yet; see below |
+| QDash API, or a worker that does not run these tasks | 3.11 to 3.13 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the tests on the in-memory Tergite double |
+| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[backend]` | Everything above, plus the tasks on real tergite-tuner 2026.10.0 in dummy mode |
 
-The base package requires Python `>=3.11` and does not depend on tergite-tuner, so the API can
-discover the backend and list its tasks. The `backend` extra pins
-`tergite-tuner>=2026.10.0,<2027`, which requires Python `>=3.13,<3.14`.
+tergite-tuner 2026.6.0, the last release for Python 3.12, is not supported: it keeps the device
+state in an external Redis server with Lua scripting and has no dummy dataset for the T1 node.
 
-The compatibility boundary is unresolved. The `qdash` package, which holds the API and the
-workflow worker, requires Python `>=3.11,<3.13`, and tergite-tuner 2026.10.0 requires
-`>=3.13,<3.14`, so no single interpreter can host both. The older tergite-tuner 2026.6.0 runs on
-Python 3.12 but keeps the device state in an external Redis server with Lua scripting and has no
-dummy dataset for the T1 node, so this plugin does not support it. Running these tasks inside a
-QDash worker needs QDash to support Python 3.13, or tergite-tuner to support Python 3.12 without
-Redis.
+### Dependencies shared with QDash
+
+In a Python 3.13 environment from `uv sync --locked --python 3.13 --all-groups --all-packages`,
+installing the extra adds about 90 packages (tergite-tuner, quantify-scheduler 0.22.3,
+quantify-core 0.8.1, qblox-instruments 0.14.2, qcodes 0.49.0, xarray, h5netcdf, lmfit) and keeps
+QDash's numpy, pydantic, netCDF4, matplotlib, and scipy versions. tergite-tuner pins two shared
+packages below what QDash's lockfile resolves:
+
+| Package | Locked by QDash | With the extra | Pin in tergite-tuner 2026.10.0 | Environment |
+| --- | --- | --- | --- | --- |
+| networkx | 3.7 | 3.4.2 | `networkx~=3.4.2` | with or without the `qubex` extra |
+| scikit-learn | 1.9.1 | 1.5.2 | `scikit-learn~=1.5.2` | with the `qubex` extra (qubex requires `scikit-learn>=1.0`) |
+
+Both downgraded versions satisfy every other installed requirement, including qubex's
+`networkx>=2.7` and `scikit-learn>=1.0`, and the plugin's tests and the `qdash-qubex` and
+`qdash-qubex-emulator` test suites pass in a Python 3.13 environment with the `qubex` extra and
+this extra installed together. `uv pip install` changes the environment outside the lockfile, so
+a later `uv sync` restores networkx and scikit-learn and removes the extra; reinstall it after
+each sync.
 
 ## Install
 
-In the QDash API or development environment (Python 3.11 or 3.12), install the package
-without the extra:
+In the API environment, or any environment that does not run the tasks:
 
 ```bash
 uv pip install -e plugins/qdash-tergite-emulator
 ```
 
-In a separate Python 3.13 environment, install the plugin SDK and the extra:
+In a Python 3.13 QDash workflow worker environment:
 
 ```bash
-uv venv --python 3.13 .venv-tergite
-uv pip install --python .venv-tergite -e sdks/plugin-python \
-  -e 'plugins/qdash-tergite-emulator[backend]'
+UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
 ```
 
-Connecting the backend without tergite-tuner raises an `ImportError` that names the extra.
+Add `--all-extras` (or `--extra qubex`) to the sync for a worker that also runs the Qubex
+backends. Connecting the backend without tergite-tuner, as on a Python 3.11 or 3.12 worker,
+raises an `ImportError` that names the extra.
 
 ## Configure
 
@@ -104,10 +115,8 @@ wire them.
 
 ## Run a dummy calibration
 
-Once a QDash worker can load tergite-tuner (see
-[Python versions and environments](#python-versions-and-environments)), a flow that selects the
-backend runs the tasks in order on a chip of the `tergite_emulator` backend. Until then, a flow
-on the Python 3.12 worker fails when the backend connects, with the `ImportError` above:
+On a Python 3.13 worker with the extra installed, a flow that selects the backend runs the
+tasks in order on a chip of the `tergite_emulator` backend:
 
 ```python
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
@@ -205,8 +214,9 @@ config that matches its wiring, and is out of scope.
 - Only the five one-qubit nodes above are wrapped. Couplers and two-qubit nodes are not.
 - Stored frequencies far from the device priors (beyond the Qblox IF range of a few hundred
   MHz) fail to compile; supply a `device_config` and `cluster_config` that match the chip.
-- tergite-tuner pins its own scientific stack (for example quantify-scheduler 0.22 and
-  xarray), so install the extra in a dedicated Python 3.13 environment.
+- tergite-tuner pins networkx and scikit-learn below QDash's lockfile (see
+  [Dependencies shared with QDash](#dependencies-shared-with-qdash)), and `uv sync` undoes the
+  extra, so reinstall it after every sync of the worker environment.
 - Qblox's dummy transport writes `tmp.q1asm` and `tmp.hex` into the current directory, so each
   run changes the process's working directory to its own run folder while it holds the lock.
   Code on other threads that relies on the working directory during a run sees that folder.
@@ -214,8 +224,9 @@ config that matches its wiring, and is out of scope.
 
 ## Develop
 
-The tests replace the Tergite session with an in-memory double, so they run in the QDash
-development environment (Python 3.11 or 3.12) without tergite-tuner. From the repository root:
+The tests replace the Tergite session with an in-memory double, so they run in the default
+QDash development environment (Python 3.11 under `nix develop`) without tergite-tuner. From the
+repository root:
 
 ```bash
 nix develop -c env PYTHONPATH=plugins/qdash-tergite-emulator/src \
@@ -225,7 +236,18 @@ nix develop -c sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.
 ```
 
 `tests/test_real_tergite.py` runs the tasks on real tergite-tuner in dummy mode and is skipped
-without it. Run it on Python 3.13 with the extra:
+without it; its QDash factory and task loader test also needs the QDash server. Run the whole
+suite in a Python 3.13 QDash environment with the extra, then remove it:
+
+```bash
+UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
+.venv-py313/bin/python -m pytest plugins/qdash-tergite-emulator/tests -q
+rm -rf .venv-py313
+```
+
+The real-Tergite tests also run with only the plugin SDK, without the QDash server; the tests
+that need it skip themselves:
 
 ```bash
 uv run --no-project --python 3.13 --with pytest \

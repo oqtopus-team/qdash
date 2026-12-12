@@ -317,3 +317,54 @@ def test_rabi_records_the_pulse_duration_it_ran_with(store, tmp_path, node_confi
         backend.disconnect()
     assert rabi.output_parameters["pi_duration"].value == pytest.approx(expected_ns)
     assert store.data["A"]["pi_duration"]["value"] == pytest.approx(expected_ns)
+
+
+def test_the_qdash_factory_and_task_loader_run_real_tergite(store, tmp_path, monkeypatch):
+    # Needs the QDash server next to tergite-tuner: a Python 3.13 QDash worker environment.
+    factory = pytest.importorskip("qdash.workflow.backends.factory")
+    loader = pytest.importorskip("qdash.workflow.calibtasks.loader")
+    from qdash.common.config.loader import ConfigLoader
+    from qdash.common.config.plugins import clear_cache
+    from qdash.plugin_sdk import BaseTask
+
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "plugins.yaml").write_text(
+        textwrap.dedent(
+            f"""
+            default_backend: tergite_emulator
+            backends:
+              tergite_emulator:
+                adapter: "qdash_tergite_emulator.backend:TergiteEmulatorBackend"
+                task_modules:
+                  - qdash_tergite_emulator.tasks
+                options:
+                  data_dir: {str(tmp_path / "out")!r}
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(loader, "_loaded_backends", set())
+    clear_cache()
+    try:
+        backend = factory.create_backend("tergite_emulator", {"chip_id": "emu"})
+        assert isinstance(backend, TergiteEmulatorBackend)
+        assert backend.options.data_dir == str(tmp_path / "out")
+        backend.bind_calibration_data_provider(store)
+        loader.ensure_backend_tasks_loaded("tergite_emulator")
+        registered = BaseTask.registry["tergite_emulator"]
+        resonator_hz, f01_hz = runtime.qubit_priors("q00")
+        try:
+            _, resonator = execute(registered["CheckResonatorSpectroscopy"], backend, store, "0")
+            _, qubit = execute(registered["CheckQubitSpectroscopy"], backend, store, "0")
+        finally:
+            backend.disconnect()
+    finally:
+        clear_cache()
+    assert resonator.output_parameters["readout_frequency"].value == pytest.approx(
+        resonator_hz / 1e9, abs=1e-3
+    )
+    assert qubit.output_parameters["qubit_frequency"].value == pytest.approx(f01_hz / 1e9, abs=1e-3)
+    assert_figure(qubit)
+    assert list((tmp_path / "out").iterdir()) == []

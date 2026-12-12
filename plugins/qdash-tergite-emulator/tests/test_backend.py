@@ -26,7 +26,7 @@ HAS_TERGITE = importlib.util.find_spec("tergite_tuner") is not None
 
 
 def test_backend_passes_the_registry_contract():
-    # The Python 3.13 environment of the real-Tergite run has only the SDK, not the server.
+    # An SDK-only environment (no QDash server) skips this check.
     registry = pytest.importorskip("qdash.workflow.backends.registry")
     validate_backend_name = registry.validate_backend_name
     validate_backend_target = registry.validate_backend_target
@@ -172,6 +172,8 @@ def test_connect_without_tergite_asks_for_the_backend_extra():
         backend.connect()
     assert not backend.is_connected
     assert "Python >=3.13,<3.14" in MISSING_TERGITE_MESSAGE
+    assert "QDash worker environment" in MISSING_TERGITE_MESSAGE
+    assert "<3.13" not in MISSING_TERGITE_MESSAGE
     assert backend.version() == "tergite-tuner (not installed)"
 
 
