@@ -4,8 +4,8 @@ description: "What the Qubex emulator backend simulates and how to create a chip
 ---
 
 The Qubex emulator backend (`qubex_emulator`) simulates calibration without hardware. It still
-saves results and calibration values. Start with `.env.example` as described in
-[Setup](/user-guide/setup/).
+saves results and calibration values. Create an installation for it with
+`qdash init --local` as described in [Setup](/user-guide/setup/).
 
 ## What the Qubex Emulator Runs
 
@@ -35,7 +35,8 @@ As a project editor:
 
 In this default **Create new** mode, every emulator chip uses the same 16-qubit, 4-MUX virtual
 device and **Square Lattice with MUX** topology. QDash creates virtual configuration under
-`CONFIG_PATH` (the example uses `./config/qubex-config`), preserving an existing chip directory.
+`CONFIG_PATH` (default `./qubex-config`, or `./config/qubex-config` in a source checkout),
+preserving an existing chip directory.
 Creation is blocked if this configuration tree is not mounted.
 
 When `CONFIG_PATH` already contains chip directories, select **Use existing config** instead to

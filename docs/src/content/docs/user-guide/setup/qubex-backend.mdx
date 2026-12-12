@@ -5,8 +5,38 @@ description: "How to place Qubex configuration files, add a new chip, and use a 
 
 Prepare Qubex hardware configuration before starting a lab deployment.
 
-Copy `.env.example` to `.env` as in [Setup](/user-guide/setup/), set `DEFAULT_BACKEND="qubex"`,
-and set `CONFIG_PATH` to the configuration root when it is not the default `./config/qubex-config`.
+## Prepare a Qubex Installation
+
+Create the installation with `qdash init --backend qubex ~/qdash` as in [Setup](/user-guide/setup/),
+then, before starting it:
+
+<Steps>
+
+1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/qubex-config/`, or set
+   `CONFIG_PATH` in `.env` to its directory. `qdash doctor` fails when the directory is missing
+   and warns when it is empty.
+2. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
+   default mode.
+3. For QuEL hardware, mount the `quelware-client` credentials into the worker in
+   `~/qdash/compose.override.yaml`:
+
+   ```yaml title="compose.override.yaml"
+   services:
+     user-flow-worker:
+       volumes:
+         - ~/.config/quelware-client:/root/.config/quelware-client:ro
+   ```
+
+4. Optional: put the QDash configuration files you change, such as `app/settings.yaml`, under
+   `~/qdash/config/` at the path they have in QDash's `config/`; each file is merged over the
+   bundled one.
+5. Run `qdash doctor ~/qdash`, then `qdash up ~/qdash`.
+
+</Steps>
+
+In a [source checkout](/user-guide/setup/#run-from-a-source-checkout), set
+`DEFAULT_BACKEND="qubex"` in `.env` instead. The tree defaults to `./config/qubex-config`, and
+`compose.yaml` already mounts `~/.config/quelware-client`, or `QUELWARE_CLIENT_PATH` when set.
 
 ## Place the Qubex Configuration
 

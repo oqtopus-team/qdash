@@ -32,7 +32,17 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
-Try QDash with the Qubex emulator — no quantum hardware required.
+Try QDash with the Qubex emulator — no quantum hardware required. With Docker running, install
+the `qdash` CLI and start QDash from prebuilt images:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/main/cli/install.sh | sh
+qdash init --local ~/qdash
+qdash up ~/qdash
+```
+
+Open http://localhost:5714 (or the port `qdash init` reports) and sign in with the administrator
+password it prints.
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)

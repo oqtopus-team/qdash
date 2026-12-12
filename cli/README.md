@@ -2,15 +2,12 @@
 
 `qdash` sets up and operates a QDash installation that runs from prebuilt images with Docker Compose. It writes `compose.yaml` and a `.env` with generated passwords, checks the host, starts and stops the stack, backs up MongoDB, and upgrades to a new image tag. It is built on Typer, Pydantic, and Rich.
 
-> [!WARNING]
-> **Under construction.** Prebuilt QDash images and PyPI packages for `qdash-cli` are not published yet; see `deploy/README.md`. Until they are, `qdash up` cannot pull the `qdash-*` images, and the CLI should be installed from a checkout or Git URL.
-
 ## Install
 
-The installer installs [uv](https://docs.astral.sh/uv/) when it is missing, then installs the CLI as a uv tool:
+The installer installs [uv](https://docs.astral.sh/uv/) when it is missing, then installs the CLI from PyPI as a uv tool:
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/develop/cli/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/main/cli/install.sh | sh
 ```
 
 The installer reads two environment variables:
@@ -20,11 +17,18 @@ The installer reads two environment variables:
 | `QDASH_CLI_SOURCE` | `qdash-cli` | What `uv tool install` installs: a PyPI name, a local path such as `./cli`, or a Git URL such as `git+https://github.com/oqtopus-team/qdash.git#subdirectory=cli` |
 | `QDASH_CLI_VERSION` | unset | A version to pin when the source is a PyPI name, such as `0.1.0` |
 
-With uv already installed, install or run the CLI directly:
+With uv already installed, install the CLI, or run it once without installing. The package installs two equivalent commands, `qdash` and `qdash-cli`:
 
 ```sh
-uv tool install --upgrade "git+https://github.com/oqtopus-team/qdash.git#subdirectory=cli"
-uvx --from "git+https://github.com/oqtopus-team/qdash.git#subdirectory=cli" qdash --help
+uv tool install qdash-cli
+uvx qdash-cli --help             # or: uvx --from qdash-cli qdash --help
+```
+
+To try the build of the `develop` branch, install the latest pre-release and run its images, which carry the `beta` tag:
+
+```sh
+uv tool install --prerelease=allow qdash-cli
+qdash init --local --qdash-version beta ~/qdash
 ```
 
 From a repository checkout, run `uvx --from ./cli qdash --help`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 # Install or upgrade the QDash CLI (`qdash`) as a uv tool, installing uv first if needed.
 #
-#   curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/develop/cli/install.sh | sh
+#   curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/main/cli/install.sh | sh
 #
 # QDASH_CLI_SOURCE  what `uv tool install` installs: a PyPI name (default qdash-cli), a
 #                   local path such as ./cli, or a URL such as

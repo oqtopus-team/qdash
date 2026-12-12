@@ -1,5 +1,3 @@
-# UNDER CONSTRUCTION: prebuilt ghcr.io/oqtopus-team/qdash-* images are not published yet.
-# Use the repository-root compose.yaml until image publishing is enabled.
 # QDash from prebuilt images. Copy this directory to the host, copy .env.example to
 # .env, and run `docker compose up -d`; see README.md. It needs no repository
 # checkout and builds nothing. The repository-root compose.yaml is the development
