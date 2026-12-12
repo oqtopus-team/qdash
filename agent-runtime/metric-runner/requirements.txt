@@ -6,3 +6,5 @@
 numpy>=2,<3
 scipy>=1.14,<2
 pint>=0.24,<1
+# qdash.plugin_sdk.units, which defines the canonical unit labels, validates with it.
+pydantic>=2.7,<3

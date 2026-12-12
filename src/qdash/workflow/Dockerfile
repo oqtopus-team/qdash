@@ -45,6 +45,14 @@ COPY plugins/qdash-qubex-emulator/README.md plugins/qdash-qubex-emulator/README.
 COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/pyproject.toml
 COPY plugins/qdash-slack/README.md plugins/qdash-slack/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
+# hatchling writes the .pth of an editable install only for a package that holds a file, and
+# the plugin sources are copied after uv sync so that editing them keeps its layer cached. An
+# empty __init__.py stands in for each package; the image copies the real one to the same path,
+# where the .pth in the virtual environment points.
+RUN for package in qdash-qubex/src/qdash_qubex qdash-qubex-emulator/src/qdash_qubex_emulator \
+    qdash-slack/src/qdash_slack; do \
+    mkdir -p "plugins/${package}" && touch "plugins/${package}/__init__.py"; \
+    done
 # Extras of qdash-workflow to install. Build with --build-arg WORKFLOW_UV_EXTRAS="" for a
 # worker that runs only custom backends and must not install Qubex or the Slack plugin.
 ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"

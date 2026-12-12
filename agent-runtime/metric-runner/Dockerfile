@@ -23,14 +23,16 @@ COPY src/qdash/api/metric_runtime/__init__.py \
      /app/metric-runtime/qdash/api/metric_runtime/
 # The SDK package imports only the standard library, pint, qdash.common.units and itself.
 COPY src/qdash/api/metric_runtime/sdk/*.py /app/metric-runtime/qdash/api/metric_runtime/sdk/
-# The SDK normalizes unit labels with qdash.common.units, which needs only pint. The
-# real qdash/common/__init__.py imports the config loaders, so an empty one replaces it.
+# The SDK normalizes unit labels with qdash.common.units, which needs pint and the
+# canonical Unit labels of qdash.plugin_sdk.units, which need pydantic. The real
+# qdash/common/__init__.py imports the config loaders and qdash/plugin_sdk/__init__.py the
+# whole plugin SDK, so empty ones replace them.
 COPY src/qdash/common/units/__init__.py \
      src/qdash/common/units/convert.py \
-     src/qdash/common/units/types.py \
      /app/metric-runtime/qdash/common/units/
+COPY sdks/plugin-python/src/qdash/plugin_sdk/units.py /app/metric-runtime/qdash/plugin_sdk/
 RUN touch /app/metric-runtime/qdash/__init__.py /app/metric-runtime/qdash/api/__init__.py \
-    /app/metric-runtime/qdash/common/__init__.py \
+    /app/metric-runtime/qdash/common/__init__.py /app/metric-runtime/qdash/plugin_sdk/__init__.py \
     && command -v setpriv
 ENV PYTHONDONTWRITEBYTECODE=1 \
     BUN_RUNTIME_TRANSPILER_CACHE_PATH=/tmp/bun-cache \
