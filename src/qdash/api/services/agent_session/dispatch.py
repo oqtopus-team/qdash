@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
 
 from qdash.api.services.agent_session.mappers import action_response, typed_overrides
 from qdash.api.services.agent_session.records import (
@@ -19,6 +18,7 @@ from qdash.api.services.agent_session.records import (
     session_run_tasks,
 )
 from qdash.api.services.agent_session_gate import (
+    action_repo,
     autonomous_session_refusal,
     given,
     load_agent_session,
@@ -31,20 +31,17 @@ from qdash.api.services.run_ledger import RunLedger
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
 from qdash.datamodel.calibration_session import CalibrationAdmission
-from qdash.dbmodel.agent_session import AgentActionDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import AgentActionResponse, ExecuteAgentActionRequest
     from qdash.api.services.flow import FlowService
     from qdash.api.services.task_file_service import TaskFileService
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 
-def _dispatchable_action(project_id: str, session_id: str, action_id: str) -> AgentActionDocument:
+def _dispatchable_action(project_id: str, session_id: str, action_id: str) -> AgentActionRecord:
     """The action to dispatch, refused unless it is an authorized run_task."""
-    action = AgentActionDocument.find_one(
-        {"project_id": project_id, "session_id": session_id, "action_id": action_id}
-    ).run()
+    action = action_repo.find(project_id, session_id, action_id)
     if action is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Agent action {action_id} not found"
@@ -62,7 +59,7 @@ def _dispatchable_action(project_id: str, session_id: str, action_id: str) -> Ag
     return action
 
 
-def _admitted_parent(session: AgentSessionDocument) -> str | None:
+def _admitted_parent(session: AgentSessionRecord) -> str | None:
     """The calibration session the agent session was admitted to, or None."""
     if (
         given(session.calibration_session_id)
@@ -121,49 +118,17 @@ async def execute_action(
     input_overrides = typed_overrides(task, action.parameter_overrides)
 
     token = str(uuid4())
-    actions = AgentActionDocument.get_collection()
-    reserved = actions.find_one_and_update(
-        {
-            "project_id": project_id,
-            "session_id": session_id,
-            "action_id": action_id,
-            "execution_status": "not_started",
-        },
-        {
-            "$set": {
-                "execution_status": "dispatching",
-                "dispatch_token": token,
-                "dispatch_confirmed": False,
-                "dispatch_reserved_at": now(),
-            }
-        },
-        return_document=ReturnDocument.AFTER,
-    )
-    if reserved is None:
-        latest = AgentActionDocument.find_one(
-            {"project_id": project_id, "session_id": session_id, "action_id": action_id}
-        ).run()
+    if not action_repo.reserve_dispatch(project_id, session_id, action_id, token=token, at=now()):
+        latest = action_repo.find(project_id, session_id, action_id)
         if latest is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Agent action not found"
             )
         return action_response(latest)
 
-    reservation = {"action_id": action_id, "dispatch_token": token}
-
     def release() -> None:
         # Nothing was dispatched; the action stays authorized for a later dispatch.
-        actions.update_one(
-            {**reservation, "dispatch_confirmed": False},
-            {
-                "$set": {
-                    "execution_status": "not_started",
-                    "dispatch_token": None,
-                    "dispatch_confirmed": None,
-                    "dispatch_reserved_at": None,
-                }
-            },
-        )
+        action_repo.release_dispatch(action_id, token)
 
     if not pass_execution_gate(project_id, session_id):
         # Paused or ended after the reservation.
@@ -190,12 +155,7 @@ async def execute_action(
                     "is still running; an autonomous step waits for its result"
                 ),
             )
-    confirmed = actions.find_one_and_update(
-        {**reservation, "execution_status": "dispatching", "dispatch_confirmed": False},
-        {"$set": {"dispatch_confirmed": True}},
-        return_document=ReturnDocument.AFTER,
-    )
-    if confirmed is None:
+    if not action_repo.confirm_dispatch(action_id, token):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="The dispatch reservation was released as abandoned; retry the action",
@@ -241,14 +201,10 @@ async def execute_action(
     except Exception as exc:
         if run_claim is not None:
             RunLedger.settle_agent_action_run(run_claim, error=exc)
-        actions.update_one(
-            reservation,
-            {
-                "$set": {
-                    "execution_status": "failed",
-                    "metadata.execution_error": str(exc),
-                }
-            },
+        action_repo.set_for_dispatch(
+            action_id,
+            token,
+            {"execution_status": "failed", "metadata.execution_error": str(exc)},
         )
         raise
 
@@ -261,8 +217,8 @@ async def execute_action(
     if given(body.source_execution_id):
         # Provenance only: the run reads the current calibration state.
         queued["metadata.source_execution_id"] = body.source_execution_id
-    actions.update_one(reservation, {"$set": queued})
-    dispatched = AgentActionDocument.find_one({"action_id": action_id}).run()
+    action_repo.set_for_dispatch(action_id, token, queued)
+    dispatched = action_repo.find_by_id(action_id)
     if dispatched is None:
         raise HTTPException(status_code=500, detail="Agent action record disappeared")
     return action_response(refresh_action_execution(dispatched))

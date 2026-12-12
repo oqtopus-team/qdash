@@ -8,7 +8,10 @@ from ..core.pydantic_utilities import UniversalBaseModel
 
 class ChatModelSelection(UniversalBaseModel):
     """
-    A configured chat model (one of ``chat_models``) selected to run a diagnosis.
+    A configured model selected for a diagnosis, by provider and name.
+
+    It names one of ``chat_models`` as ``chat_model`` and one of ``evaluation_models`` as
+    ``evaluation_model``.
     """
 
     provider: str

@@ -13,12 +13,14 @@ import re
 from typing import TYPE_CHECKING, TypedDict
 
 from qdash.datamodel.agent_session import AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument
+from qdash.repository.agent_session import MongoAgentSessionRepository
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import CreateAgentInterventionRequest
     from qdash.datamodel.agent_session import AgentPlanCheckpoint
-    from qdash.dbmodel.agent_session import AgentSessionDocument
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
+
+_sessions = MongoAgentSessionRepository()
 
 
 class PlanIdentity(TypedDict):
@@ -36,7 +38,7 @@ class PlanIdentity(TypedDict):
 
 
 class PlanBinding(TypedDict):
-    """``AgentSessionDocument.plan_binding``: the plan and the history it has recorded."""
+    """``AgentSessionRecord.plan_binding``: the plan and the history it has recorded."""
 
     identity: PlanIdentity
     node_path: list[str]
@@ -101,10 +103,10 @@ def plan_binding(checkpoint: AgentPlanCheckpoint, intervention_id: str) -> PlanB
 class PlanHistory:
     """What QDash itself recorded of one plan: its run_task actions, by node and visit."""
 
-    def __init__(self, checkpoint: AgentPlanCheckpoint, actions: list[AgentActionDocument]) -> None:
+    def __init__(self, checkpoint: AgentPlanCheckpoint, actions: list[AgentActionRecord]) -> None:
         """Attribute every run_task action of the session to a node visit of the plan."""
         self.visits: dict[str, int] = {}
-        self.actions: dict[str, tuple[AgentActionDocument, int]] = {}
+        self.actions: dict[str, tuple[AgentActionRecord, int]] = {}
         self.errors: list[str] = []
         prefix = f"{checkpoint.idempotency_prefix}-node-"
         for action in actions:
@@ -140,15 +142,11 @@ class PlanHistory:
             self.actions[action.action_id] = (action, index)
 
     @classmethod
-    def load(cls, session: AgentSessionDocument, checkpoint: AgentPlanCheckpoint) -> PlanHistory:
+    def load(cls, session: AgentSessionRecord, checkpoint: AgentPlanCheckpoint) -> PlanHistory:
         """Read the session's actions from QDash."""
-        actions = AgentActionDocument.find(
-            {
-                "project_id": session.project_id,
-                "session_id": session.session_id,
-                "action_type": AgentActionType.RUN_TASK.value,
-            }
-        ).run()
+        actions = _sessions.list_actions_of_type(
+            session.project_id, session.session_id, AgentActionType.RUN_TASK.value
+        )
         return cls(checkpoint, actions)
 
     def node_visits(self, checkpoint: AgentPlanCheckpoint) -> dict[str, int]:

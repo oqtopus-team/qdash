@@ -4,6 +4,7 @@ export type { CreateEvaluationRunRequest } from "./CreateEvaluationRunRequest.js
 export type { DownloadKnowledgeDraftArchiveRequest } from "./DownloadKnowledgeDraftArchiveRequest.js";
 export type { GetEvaluationFigureRequest } from "./GetEvaluationFigureRequest.js";
 export type { GetEvaluationRunRequest } from "./GetEvaluationRunRequest.js";
+export type { GetExecutionDiagnosisBundleRequest } from "./GetExecutionDiagnosisBundleRequest.js";
 export type { GetExecutionDiagnosisRequest } from "./GetExecutionDiagnosisRequest.js";
 export type { GetKnowledgeDraftKnowledgeRequest } from "./GetKnowledgeDraftKnowledgeRequest.js";
 export type { GetKnowledgeDraftRequest } from "./GetKnowledgeDraftRequest.js";

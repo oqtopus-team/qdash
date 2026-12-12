@@ -41,6 +41,9 @@ Run migrations with:
     python -m qdash.dbmodel.migration prepare-run-scope          # dry-run (optional cleanup)
     python -m qdash.dbmodel.migration prepare-run-scope --execute --writers-quiesced
 
+    python -m qdash.dbmodel.migration import-user-flows          # dry-run
+    python -m qdash.dbmodel.migration import-user-flows --execute  # execute (outside the ledger)
+
     python -m qdash.dbmodel.migration run          # dry-run all pending migrations
     python -m qdash.dbmodel.migration run --execute  # execute all pending migrations
 """
@@ -87,6 +90,10 @@ from qdash.dbmodel.migration.runner import (
     run_pending_database_migrations,
     run_pending_migrations_from_environment,
 )
+from qdash.dbmodel.migration.user_flows import (
+    IMPORT_USER_FLOWS_MIGRATION_ID,
+    migrate_import_user_flows,
+)
 from qdash.dbmodel.migration.users import USER_ID_FIELD_MIGRATIONS, migrate_backfill_user_id
 
 __all__ = [
@@ -94,6 +101,7 @@ __all__ = [
     "AGENT_CANDIDATE_SET_COMMITS_COLLECTION",
     "BATCH_SIZE",
     "DATABASE_MIGRATIONS",
+    "IMPORT_USER_FLOWS_MIGRATION_ID",
     "MIGRATED_METRIC_NOTES_MARKER",
     "MIGRATED_METRIC_NOTES_TO_LATEST_CD_MARKER",
     "MIGRATION_LOCK_LEASE",
@@ -107,6 +115,7 @@ __all__ = [
     "migrate_backfill_user_id",
     "migrate_fix_invalid_fidelity",
     "migrate_forum_status",
+    "migrate_import_user_flows",
     "migrate_legacy_target_notes_to_comments",
     "migrate_metric_notes_to_latest_cooldown_target_notes",
     "migrate_metric_notes_to_target_notes",

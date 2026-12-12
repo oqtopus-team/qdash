@@ -25,9 +25,21 @@
  * summarizer runs once more under the harness's own retry policy.
  */
 
-import type { AssistantMessage, Context as ModelContext, Message, Model, Api } from "@earendil-works/pi-ai";
+import type {
+  AssistantMessage,
+  Context as ModelContext,
+  Message,
+  Model,
+  Api,
+} from "@earendil-works/pi-ai";
 import type { Context } from "@earendil-works/chord/context";
-import { AgentDoc, CompactionTask, defineExtension, hook, type Extension } from "@earendil-works/pi-durable";
+import {
+  AgentDoc,
+  CompactionTask,
+  defineExtension,
+  hook,
+  type Extension,
+} from "@earendil-works/pi-durable";
 
 export const COMPACTION_EXTENSION = "qdash-compaction";
 
@@ -139,7 +151,10 @@ function serializeMessage(message: Message, attempt: Attempt): string | undefine
       c.type === "toolCall"
         ? [
             `${c.name}(${Object.entries(c.arguments ?? {})
-              .map(([key, value]) => `${key}=${truncate(JSON.stringify(value) ?? "", attempt.argumentChars)}`)
+              .map(
+                ([key, value]) =>
+                  `${key}=${truncate(JSON.stringify(value) ?? "", attempt.argumentChars)}`,
+              )
               .join(", ")})`,
           ]
         : [],
@@ -150,7 +165,9 @@ function serializeMessage(message: Message, attempt: Attempt): string | undefine
   if (message.role === "toolResult") {
     const text = contentText(message.content);
     if (!text) return undefined;
-    const label = message.isError ? `[Tool error ${message.toolName}]` : `[Tool result ${message.toolName}]`;
+    const label = message.isError
+      ? `[Tool error ${message.toolName}]`
+      : `[Tool result ${message.toolName}]`;
     return `${label}: ${truncate(text, attempt.toolResultChars)}`;
   }
   return undefined;
@@ -176,7 +193,10 @@ export function summaryRequest(
 ): { request: ModelContext; tokens: number } {
   const text = `<conversation>\n${source}\n</conversation>\n\n${summaryInstructions(targetTokens, instructions)}`;
   return {
-    request: { systemPrompt: SYSTEM_PROMPT, messages: [{ role: "user", content: [{ type: "text", text }], timestamp }] },
+    request: {
+      systemPrompt: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: [{ type: "text", text }], timestamp }],
+    },
     tokens: estimateTextTokens(SYSTEM_PROMPT) + estimateTextTokens(text),
   };
 }
@@ -210,7 +230,8 @@ export function summaryBudget(
 
 /** The summary of a clean stop with text and no tool call, as the built-in summarizer accepts it. */
 function summaryText(message: AssistantMessage): string | undefined {
-  if (message.stopReason !== "stop" || message.content.some((c) => c.type === "toolCall")) return undefined;
+  if (message.stopReason !== "stop" || message.content.some((c) => c.type === "toolCall"))
+    return undefined;
   const text = message.content
     .flatMap((c) => (c.type === "text" ? [c.text] : []))
     .join("\n")
@@ -220,7 +241,11 @@ function summaryText(message: AssistantMessage): string | undefined {
 
 /** Whether a failed attempt is worth the stricter one: the summary was cut off or never written. */
 function retryable(message: AssistantMessage): boolean {
-  return message.stopReason === "length" || message.stopReason === "stop" || message.stopReason === "toolUse";
+  return (
+    message.stopReason === "length" ||
+    message.stopReason === "stop" ||
+    message.stopReason === "toolUse"
+  );
 }
 
 export interface CompactionExtensionOptions {
@@ -250,7 +275,9 @@ export function buildCompactionExtension(options: CompactionExtensionOptions = {
           const name = `${ref.provider}/${ref.modelId}`;
           const budget = summaryBudget(model);
           if ("reason" in budget) {
-            log(`[agent-runtime] compaction summary of ${name} not sent (${budget.reason}); using the built-in summarizer`);
+            log(
+              `[agent-runtime] compaction summary of ${name} not sent (${budget.reason}); using the built-in summarizer`,
+            );
             return undefined;
           }
           const { maxTokens, inputTokens } = budget;
@@ -285,7 +312,9 @@ export function buildCompactionExtension(options: CompactionExtensionOptions = {
               });
             } catch (error) {
               if (context.abortSignal?.aborted) throw error;
-              log(`[agent-runtime] compaction summary of ${name} threw; using the built-in summarizer`);
+              log(
+                `[agent-runtime] compaction summary of ${name} threw; using the built-in summarizer`,
+              );
               return undefined;
             }
             // A stop or close: the harness aborts the task and keeps the context as it was.
@@ -296,14 +325,19 @@ export function buildCompactionExtension(options: CompactionExtensionOptions = {
                 `request~${tokens}/${inputTokens} tokens`,
             );
             const summary = summaryText(message);
-            if (summary !== undefined) return { kind: "summary", summary: await api.memo(memo, summary, context) };
+            if (summary !== undefined)
+              return { kind: "summary", summary: await api.memo(memo, summary, context) };
             if (!retryable(message)) return undefined;
           }
           if (sent === 0) {
-            log(`[agent-runtime] compaction summary of ${name}: whole transcript too large; using the built-in summarizer`);
+            log(
+              `[agent-runtime] compaction summary of ${name}: whole transcript too large; using the built-in summarizer`,
+            );
             return undefined;
           }
-          log(`[agent-runtime] compaction summary of ${name} failed; using the built-in summarizer`);
+          log(
+            `[agent-runtime] compaction summary of ${name} failed; using the built-in summarizer`,
+          );
           return undefined;
         },
       }),
@@ -322,5 +356,9 @@ export const COMPACTION_FAILED_MESSAGE = [
 
 /** Whether an unanswered turn failed because its compaction did. */
 export function isCompactionFailure(reason: string | undefined, detail: unknown): boolean {
-  return reason === "model_error" && typeof detail === "string" && detail.startsWith("Compaction failed:");
+  return (
+    reason === "model_error" &&
+    typeof detail === "string" &&
+    detail.startsWith("Compaction failed:")
+  );
 }

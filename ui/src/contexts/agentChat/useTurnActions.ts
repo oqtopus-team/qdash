@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback } from "react";
 import { buildHeaders } from "@/lib/agentChat/sseUtils";
 import { createRequestId } from "@/lib/utils/requestId";

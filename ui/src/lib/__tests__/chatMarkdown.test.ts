@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { escapeRawHtml } from "@/lib/chatMarkdown";
+import { chatUrlTransform, escapeRawHtml } from "@/lib/chatMarkdown";
 import { balanceHighlightedLines } from "@/lib/highlight";
 
 describe("escapeRawHtml", () => {
@@ -42,6 +42,20 @@ describe("escapeRawHtml", () => {
   it("keeps an angle-bracket link destination", () => {
     const md = "[doc](</path with space>)";
     expect(escapeRawHtml(md)).toBe(md);
+  });
+});
+
+describe("chatUrlTransform", () => {
+  it.each([
+    ["%E2%80%8C/task-results/123", "/task-results/123"],
+    ["\u200c/task-results/123", "/task-results/123"],
+    ["%EF%BB%BF/a%E2%80%8B%E2%81%A0b", "/ab"],
+    ["/x%C2%ADy", "/xy"],
+    ["/%E3%83%86%E3%82%B9%E3%83%88?q=a%20b", "/%E3%83%86%E3%82%B9%E3%83%88?q=a%20b"],
+    ["/bad%E2%80", "/bad%E2%80"],
+    ["/stray%FF%2f", "/stray%FF%2f"],
+  ])("turns %j into %j", (url, expected) => {
+    expect(chatUrlTransform(url)).toBe(expected);
   });
 });
 

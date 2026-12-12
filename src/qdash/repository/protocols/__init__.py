@@ -11,10 +11,12 @@ The protocols follow the Repository pattern, providing:
 Import protocols from this package; the submodule layout is an internal detail.
 """
 
+from qdash.repository.protocols.agent import AgentContextRepository
 from qdash.repository.protocols.calibration import (
     CalibDataSaver,
     CalibrationNoteRepository,
     CouplingCalibrationRepository,
+    NetCDFArtifact,
     QubitCalibrationRepository,
 )
 from qdash.repository.protocols.chip import ChipHistoryRepository, ChipRepository
@@ -28,6 +30,7 @@ from qdash.repository.protocols.task_result_history import TaskResultHistoryRepo
 from qdash.repository.protocols.user import UserRepository
 
 __all__ = [
+    "AgentContextRepository",
     "CalibDataSaver",
     "CalibrationNoteRepository",
     "ChipHistoryRepository",
@@ -36,6 +39,7 @@ __all__ = [
     "ExecutionCounterRepository",
     "ExecutionLockRepository",
     "ExecutionRepository",
+    "NetCDFArtifact",
     "QubitCalibrationRepository",
     "TaskRepository",
     "TaskResultHistoryRepository",

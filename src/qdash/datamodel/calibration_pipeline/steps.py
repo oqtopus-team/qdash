@@ -159,6 +159,10 @@ class BringUpStep(_StepBase):
             "experimental batch spectroscopy. Bring-up has no manual rounds."
         ),
     )
+    # Omitted from dumps when false so existing specs keep their plan digest.
+    continue_on_failure: bool = Field(
+        default=False, exclude_if=lambda value: not value, description=_CONTINUE_DESCRIPTION
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
 

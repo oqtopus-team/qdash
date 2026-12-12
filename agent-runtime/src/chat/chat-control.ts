@@ -339,7 +339,8 @@ export class ActiveChat {
   /** A steer this turn admitted before it stopped accepting, or a refusal. */
   async #known(requestId: string): Promise<SteerOutcome> {
     const id = this.steers.get(requestId);
-    const submission = id && this.#open ? await this.#open.harness.submission(id, this.context) : undefined;
+    const submission =
+      id && this.#open ? await this.#open.harness.submission(id, this.context) : undefined;
     if (!submission) return { status: "rejected", reason: "idle" };
     return steerOutcomeOf(await submission.status(this.context));
   }
@@ -420,7 +421,8 @@ export async function settleChat(
   // creation order) and placed earlier. A continue places no message of its
   // own, so for it the admission order alone is the boundary.
   let final: SettledSubmissionRecord = ownSettled;
-  let last = ownSettled.type === "input" && ownSettled.entry !== undefined ? Number(ownSettled.entry) : -1;
+  let last =
+    ownSettled.type === "input" && ownSettled.entry !== undefined ? Number(ownSettled.entry) : -1;
   for (const record of [...steers.values(), ...internal]) {
     if (record.type !== "input" || record.entry === undefined) continue;
     if (Number(record.id) <= Number(ownSettled.id)) continue;
@@ -479,7 +481,9 @@ export async function readSteerReceipt(
   conversationId: ConversationId = ROOT_CONVERSATION_ID,
 ): Promise<SteerOutcome | "wrong_project"> {
   if (!existsSync(path)) return { status: "not_found" };
-  const storage = await openNodeSqliteStorage(path, { busyTimeoutMs: STEER_RECEIPT_BUSY_TIMEOUT_MS });
+  const storage = await openNodeSqliteStorage(path, {
+    busyTimeoutMs: STEER_RECEIPT_BUSY_TIMEOUT_MS,
+  });
   try {
     const record = await storage.submissionByRequest(
       conversationId,
@@ -497,7 +501,9 @@ export async function readSteerReceipt(
         cursor,
         context,
       );
-      if (page.items.some((r) => r.requestId?.startsWith("steer:") && r.requestId.endsWith(suffix))) {
+      if (
+        page.items.some((r) => r.requestId?.startsWith("steer:") && r.requestId.endsWith(suffix))
+      ) {
         return "wrong_project";
       }
       cursor = page.next;
@@ -574,7 +580,11 @@ export type StoredTurn =
 /** A submission that starts a turn of its own: a request's input (not a steer) or a continue. */
 function startsTurn(record: SubmissionRecord): boolean {
   if (record.type === "continue") return true;
-  return record.type === "input" && typeof record.requestId === "string" && !record.requestId.startsWith("steer:");
+  return (
+    record.type === "input" &&
+    typeof record.requestId === "string" &&
+    !record.requestId.startsWith("steer:")
+  );
 }
 
 /**
@@ -587,7 +597,8 @@ function startsTurn(record: SubmissionRecord): boolean {
  * open, so the turn is `unknown`.
  */
 export function storedTurn(own: SubmissionRecord, later: readonly SubmissionRecord[]): StoredTurn {
-  if (own.type !== "input" || own.entry === undefined) return { status: "unknown", reason: "own_not_placed" };
+  if (own.type !== "input" || own.entry === undefined)
+    return { status: "unknown", reason: "own_not_placed" };
   const start = Number(own.entry);
   const members: SubmissionRecord[] = [];
   for (const record of later) {
@@ -640,7 +651,9 @@ export async function readStoredTurn(
   own: SubmissionRecord,
   context: Context,
 ): Promise<StoredTurn> {
-  const storage = await openNodeSqliteStorage(path, { busyTimeoutMs: STEER_RECEIPT_BUSY_TIMEOUT_MS });
+  const storage = await openNodeSqliteStorage(path, {
+    busyTimeoutMs: STEER_RECEIPT_BUSY_TIMEOUT_MS,
+  });
   try {
     const later: SubmissionRecord[] = [];
     let cursor: Parameters<typeof storage.scanSubmissions>[2];

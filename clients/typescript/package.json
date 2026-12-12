@@ -38,11 +38,11 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts src/models.ts src/generated/api.ts --format esm --dts --sourcemap --clean --out-dir dist",
-    "check": "tsgo --noEmit && vitest run",
+    "build": "vp pack",
+    "check": "tsgo --noEmit && vp test",
     "generate": "orval --config ./orval.config.cjs",
     "prepack": "bun run build",
-    "test": "vitest run"
+    "test": "vp test"
   },
   "dependencies": {
     "axios": "^1.0.0",
@@ -53,8 +53,7 @@
     "@types/node": "^24.0.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "orval": "8.22.0",
-    "tsup": "^8.5.0",
     "typescript": "^5.8.0",
-    "vitest": "^4.1.11"
+    "vite-plus": "1.10.0"
   }
 }

@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING, TypeVar
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-from qdash.api.lib.metrics_pdf.charts import create_cdf_chart, create_coupling_graph
+from qdash.api.lib.metrics_pdf.charts import (
+    create_cdf_chart,
+    create_coupling_graph,
+    create_qubit_heatmap,
+)
 from qdash.api.lib.metrics_pdf.pages import PageRenderer
 from qdash.api.lib.metrics_pdf.statistics import (
     calculate_statistics,
@@ -22,11 +26,10 @@ from qdash.api.lib.metrics_pdf.statistics import (
 )
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.topology import TopologyDefinition, load_topology
-from qdash.common.visualization.metrics_chart import (
+from qdash.common.visualization.chip_geometry import (
     ChipGeometry,
     build_chip_geometry,
     chip_geometry_from_topology,
-    create_qubit_heatmap,
 )
 
 if TYPE_CHECKING:

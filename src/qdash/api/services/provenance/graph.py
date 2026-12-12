@@ -55,11 +55,16 @@ def build_lineage_edges(raw_edges: list[LineageEdge]) -> list[LineageEdgeRespons
     ]
 
 
-def find_graph_origin(nodes: list[LineageNodeResponse], entity_id: str) -> LineageNodeResponse:
-    """The origin node if present, or a placeholder entity node otherwise."""
+def find_graph_origin(
+    nodes: list[LineageNodeResponse],
+    origin_id: str,
+    *,
+    node_type: str = "entity",
+) -> LineageNodeResponse:
+    """The origin node if present, or a placeholder node of ``node_type`` otherwise."""
     return next(
-        (node for node in nodes if node.node_id == entity_id),
-        LineageNodeResponse(node_type="entity", node_id=entity_id, depth=0),
+        (node for node in nodes if node.node_id == origin_id),
+        LineageNodeResponse(node_type=node_type, node_id=origin_id, depth=0),
     )
 
 

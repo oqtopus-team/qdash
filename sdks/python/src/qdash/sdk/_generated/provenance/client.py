@@ -149,6 +149,82 @@ class ProvenanceClient:
         )
         return _response.data
 
+    def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> LineageResponse:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LineageResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.provenance.get_provenance_activity_lineage(
+            execution_id="execution_id",
+            task_id="task_id",
+        )
+        """
+        _response = self._raw_client.get_provenance_activity_lineage(
+            execution_id, task_id, max_depth=max_depth, request_options=request_options
+        )
+        return _response.data
+
     def get_provenance_impact(
         self,
         entity_id: str,
@@ -804,6 +880,90 @@ class AsyncProvenanceClient:
         """
         _response = await self._raw_client.get_provenance_lineage(
             entity_id, max_depth=max_depth, request_options=request_options
+        )
+        return _response.data
+
+    async def get_provenance_activity_lineage(
+        self,
+        execution_id: str,
+        task_id: str,
+        *,
+        max_depth: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> LineageResponse:
+        """
+        Get the lineage of a task run, starting from its activity.
+
+        Follows the ``used`` relations of the task to the parameter versions it consumed, then
+        ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+        of earlier executions. A failed task that produced no parameter still has this lineage.
+
+        Parameters
+        ----------
+        ctx : ProjectContext
+            Project context with user and project information
+        service : ProvenanceService
+            Provenance service instance
+        execution_id : str
+            Execution that ran the task
+        task_id : str
+            Task identifier
+        max_depth : int
+            Maximum traversal depth (1-20)
+
+        Returns
+        -------
+        LineageResponse
+            Lineage graph whose origin is the task's activity node
+
+        Raises
+        ------
+        HTTPException
+            404 if the project has no provenance activity for the task
+
+        Parameters
+        ----------
+        execution_id : str
+            Execution identifier
+
+        task_id : str
+            Task identifier within the execution
+
+        max_depth : typing.Optional[int]
+            Maximum traversal depth
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LineageResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.provenance.get_provenance_activity_lineage(
+                execution_id="execution_id",
+                task_id="task_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_provenance_activity_lineage(
+            execution_id, task_id, max_depth=max_depth, request_options=request_options
         )
         return _response.data
 

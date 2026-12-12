@@ -17,15 +17,23 @@ async function fakeQDash(t) {
   const requests = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
-    requests.push({ path: url.pathname, search: url.search, query: url.searchParams, project: request.headers["x-project-id"] });
+    requests.push({
+      path: url.pathname,
+      search: url.search,
+      query: url.searchParams,
+      project: request.headers["x-project-id"],
+    });
     const send = (status, body, type = "application/json") => {
       response.writeHead(status, { "content-type": type });
       response.end(type === "application/json" ? JSON.stringify(body) : body);
     };
-    if (url.pathname === "/task-results") return send(200, { items: [], total: 0, skip: 0, limit: 50, status_counts: {} });
-    if (url.pathname === "/tasks/Check%20T1/knowledge/markdown") return send(200, MARKDOWN, "text/markdown; charset=utf-8");
+    if (url.pathname === "/task-results")
+      return send(200, { items: [], total: 0, skip: 0, limit: 50, status_counts: {} });
+    if (url.pathname === "/tasks/Check%20T1/knowledge/markdown")
+      return send(200, MARKDOWN, "text/markdown; charset=utf-8");
     if (url.pathname === "/agent-sessions") return send(200, { items: [] });
-    if (url.pathname === "/calibration-sessions") return send(200, { items: [], total: 0, skip: 0, limit: 20, has_more: false });
+    if (url.pathname === "/calibration-sessions")
+      return send(200, { items: [], total: 0, skip: 0, limit: 20, has_more: false });
     if (url.pathname === "/provenance/changes") return send(200, { changes: [], total_count: 0 });
     return send(404, { detail: `no ${url.pathname}` });
   });
@@ -55,7 +63,12 @@ async function fakeQDash(t) {
     QDash.prototype.fetch = passthrough;
   });
   const tools = new Map();
-  qdashExtension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on() {}, appendEntry() {} });
+  qdashExtension({
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on() {},
+    appendEntry() {},
+  });
   const run = (name, params) => tools.get(name).execute("t", { useEnv: true, ...params });
   return { requests, run };
 }
@@ -95,7 +108,10 @@ test("qdash_query task_results sends every filter through the generated task-res
   // startFrom and startTo win over the startAt and endAt aliases, as before.
   await run("qdash_query", { action: "task_results", startFrom: "a", startAt: "b", startTo: "c", endAt: "d" });
   assert.deepEqual(Object.fromEntries(requests.at(-1).query), { start_from: "a", start_to: "c" });
-  await assert.rejects(run("qdash_query", { action: "task_results", qid: "6", couplingId: "6-7" }), /give qid or couplingId, not both/);
+  await assert.rejects(
+    run("qdash_query", { action: "task_results", qid: "6", couplingId: "6-7" }),
+    /give qid or couplingId, not both/,
+  );
   assert.equal(requests.length, 2);
 });
 

@@ -62,6 +62,6 @@ export interface CalibrationPipelineRunResponse {
   pipeline?: CalibrationPipelineRunResponsePipeline;
   /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
   executions?: ExecutionResponseSummary[];
-  /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one */
+  /** The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it */
   triage?: CalibrationPipelineRunResponseTriage;
 }

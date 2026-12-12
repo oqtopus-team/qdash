@@ -51,16 +51,17 @@ the leak scan after those checks pass. Output is grouped by task, so long-runnin
 remain silent until they finish. For focused troubleshooting, `task check-lanes` runs only
 the parallel checks; it does not replace the full pre-push check.
 
-When `task check` fails and the installed Bun packages differ from `bun.lock` or
-`ui/bun.lock`, it prints the packages that differ and the `bun install --frozen-lockfile`
-command that syncs each affected workspace after the failing check output. It does not change
+When `task check` fails and the installed Bun packages differ from `bun.lock`, it prints the
+packages that differ and the `bun install --frozen-lockfile` command that syncs them after the
+failing check output. It does not change
 `node_modules`; run the printed command, then rerun the check. See [Install Dependencies](/developer-guide/setup/#refresh-dependencies).
 
 While you work, `task check-fast` checks only the files changed on your branch, including
 staged, unstaged, and untracked files, in seconds. Python files get Ruff, ty, and the test
 files that match them, such as `tests/qdash/api/services/test_execution_reconciliation.py` for
 `src/qdash/api/services/execution_reconciliation.py`. Files under `ui/` get the UI typecheck, lint, format
-check, and the Vitest tests that import them. A changed TypeScript package runs its own task.
+check, and the Vitest tests that import them. A changed TypeScript package outside `ui/` gets the
+root lint and format check (`bun run lint:ts` and `bun run fmt:ts:check`) and runs its own task.
 `task check-fast -- --dry-run` prints the checks without running them, and
 `task check-fast -- --base origin/main` compares with another branch. It does not replace
 `task check`, which every push still requires.

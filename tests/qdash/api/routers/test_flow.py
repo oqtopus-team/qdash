@@ -1,16 +1,17 @@
 """Tests for flow router endpoints."""
 
 import logging
+import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from typing_extensions import override
 
-from qdash.api.services.flow.deployment_client import DeploymentServiceClient
-from qdash.api.services.flow.prefect_gateway import SchedulePauseError
+from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
+from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.flow import FlowDocument
@@ -135,12 +136,8 @@ class TestFlowRouter:
         assert data["flows"][0]["folder"] == "daily/t1"
         assert data["flows"][0]["file_exists"] is False
 
-    def test_list_flows_marks_existing_files(
-        self, test_client, test_project, auth_headers, tmp_path
-    ):
-        """Test listing flows reports whether the source file still exists."""
-        flow_path = tmp_path / "existing_flow.py"
-        flow_path.write_text("from prefect import flow\n", encoding="utf-8")
+    def test_list_flows_marks_stored_sources(self, test_client, test_project, auth_headers):
+        """Test listing flows reports whether the flow's source is stored."""
         flow = FlowDocument(
             project_id="test_project",
             name="existing_flow",
@@ -148,7 +145,8 @@ class TestFlowRouter:
             chip_id="test_chip",
             description="An existing flow",
             flow_function_name="run_existing_flow",
-            file_path=str(flow_path),
+            file_path="test_project/existing_flow.py",
+            code="from prefect import flow\n",
             created_at=datetime.now(UTC),
             updated_at=datetime.now(UTC),
             tags=[],
@@ -274,7 +272,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -303,7 +301,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -373,7 +371,7 @@ class TestFlowExecution:
         create_flow_run = AsyncMock(return_value="test-flow-run-id")
 
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -432,7 +430,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="never")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -454,7 +452,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-1")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -475,7 +473,7 @@ class TestFlowExecutionRunRecording:
 
         create_flow_run = AsyncMock(return_value="flow-run-2")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             response = test_client.post(
@@ -496,7 +494,7 @@ class TestFlowExecutionRunRecording:
     ):
         create_flow_run = AsyncMock(return_value="flow-run-3")
         with patch(
-            "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+            "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
             new=create_flow_run,
         ):
             first = test_client.post(
@@ -534,7 +532,7 @@ class TestFlowExecutionRunRecording:
 class TestFlowExecutionTriage:
     """A flow launched with an enabled triage records it pending on its run."""
 
-    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run"
     AGENT = "qdash.api.services.calibration_run_launch.load_agent_config"
 
     @staticmethod
@@ -655,7 +653,7 @@ class TestFlowExecutionTriage:
 class TestFlowExecutionOnBusyHardware:
     """A saved flow whose chip is already claimed is refused before anything is recorded."""
 
-    CREATE = "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run"
+    CREATE = "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run"
 
     @staticmethod
     def _hold(chip_id: str, resources: tuple[str, ...] = (), exclusive: bool = True) -> None:
@@ -773,8 +771,8 @@ class TestFlowTemplates:
         assert "CheckT1Average" not in fine_tune_tasks_block
 
 
-class _RecordingDeploymentClient(DeploymentServiceClient):
-    """Deployment client stub that records registrations instead of calling the service."""
+class _RecordingDeploymentClient(PrefectDeploymentClient):
+    """Deployment client stub that records registrations instead of calling Prefect."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -784,7 +782,9 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
     async def register(
         self,
         *,
-        file_path: str,
+        project_id: str,
+        flow_name: str,
+        code: str,
         flow_function_name: str,
         deployment_name: str,
         old_deployment_id: str | None = None,
@@ -792,7 +792,8 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
         """Record the registration."""
         self.calls.append(
             {
-                "file_path": file_path,
+                "project_id": project_id,
+                "flow_name": flow_name,
                 "flow_function_name": flow_function_name,
                 "deployment_name": deployment_name,
                 "old_deployment_id": old_deployment_id,
@@ -803,22 +804,21 @@ class _RecordingDeploymentClient(DeploymentServiceClient):
 
 @pytest.fixture
 def flow_service_on_tmp(tmp_path, monkeypatch):
-    """Route /flows saves to a real flow service on a temporary flow tree."""
+    """Route /flows saves to a real flow service with a temporary save lock directory."""
     from qdash.api.dependencies import get_flow_repository, get_flow_service
     from qdash.api.main import app
+    from qdash.api.services.flow.save_lock import FlowSaveLock
     from qdash.api.services.flow.service import FlowService
-    from qdash.api.services.flow.source_store import FlowSourceStore
 
     deployment = _RecordingDeploymentClient()
-    store = FlowSourceStore(tmp_path / "user_flows")
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_flow_service] = lambda: FlowService(
         flow_repository=get_flow_repository(),
-        source_store=store,
+        save_lock=FlowSaveLock(tmp_path / "locks"),
         deployment_client=deployment,
     )
     try:
-        yield SimpleNamespace(deployment=deployment, store=store)
+        yield SimpleNamespace(deployment=deployment)
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous_overrides)
@@ -848,7 +848,10 @@ class TestFlowCreateOnly:
         assert first.status_code == 200
         stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
-        file_path = Path(stored.file_path)
+        assert stored.code == FLOW_SOURCE
+        assert stored.file_path == "test_project/first_calibration.py"
+        assert flow_service_on_tmp.deployment.calls[0]["project_id"] == "test_project"
+        assert flow_service_on_tmp.deployment.calls[0]["flow_name"] == "first_calibration"
 
         second = test_client.post(
             "/flows",
@@ -864,7 +867,7 @@ class TestFlowCreateOnly:
         assert after is not None
         assert after.chip_id == "chip-1"
         assert after.deployment_id == stored.deployment_id
-        assert file_path.read_text(encoding="utf-8") == FLOW_SOURCE
+        assert after.code == FLOW_SOURCE
         assert len(flow_service_on_tmp.deployment.calls) == 1
 
     def test_save_without_create_only_overwrites_as_before(
@@ -884,7 +887,7 @@ class TestFlowCreateOnly:
         after = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert after is not None
         assert after.chip_id == "chip-2"
-        assert Path(after.file_path).read_text(encoding="utf-8").endswith("# edited\n")
+        assert after.code.endswith("# edited\n")
 
 
 UNFORMATTED_FLOW = "from prefect import flow\n@flow\ndef first_calibration( ):\n  pass\n"
@@ -903,9 +906,6 @@ class TestFlowFormat:
         assert response.status_code == 200
         assert response.json() == {"status": "formatted", "source": FLOW_SOURCE, "diagnostic": None}
         assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
-        assert not flow_service_on_tmp.store.exists(
-            flow_service_on_tmp.store.path_for("test_project", "first_calibration")
-        )
         assert flow_service_on_tmp.deployment.calls == []
 
     def test_format_reports_a_syntax_error_with_the_input(
@@ -960,7 +960,7 @@ class TestFlowFormat:
         assert response.json()["code"] == FLOW_SOURCE
         stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
-        assert Path(stored.file_path).read_text(encoding="utf-8") == FLOW_SOURCE
+        assert stored.code == FLOW_SOURCE
 
     def test_save_still_rejects_a_syntax_error(
         self, test_client, test_project, auth_headers, flow_service_on_tmp
@@ -997,12 +997,10 @@ def run_manual(username, chip_id):
 
 
 @pytest.fixture
-def manual_flow(test_project, tmp_path):
-    """A saved flow with manual rounds, its source file and its chip."""
+def manual_flow(test_project):
+    """A saved flow with manual rounds, its stored source and its chip."""
     from qdash.dbmodel.chip import ChipDocument
 
-    path = tmp_path / "manual_flow.py"
-    path.write_text(MANUAL_FLOW, encoding="utf-8")
     ChipDocument(
         chip_id="test_chip",
         username="test_user",
@@ -1016,7 +1014,8 @@ def manual_flow(test_project, tmp_path):
         username="test_user",
         chip_id="test_chip",
         flow_function_name="run_manual",
-        file_path=str(path),
+        file_path="test_project/manual_flow.py",
+        code=MANUAL_FLOW,
         deployment_id="manual-deployment",
     )
     flow.insert()
@@ -1078,41 +1077,41 @@ class TestFlowExecutionPlan:
 
 
 class TestFlowSourceFailures:
-    """Unexpected flow file failures return a safe message and the ID of the logged cause."""
+    """Unexpected flow storage failures return a safe message and the ID of the logged cause."""
 
     def _save(self, test_client, auth_headers):
         body = {"name": "first_calibration", "code": FLOW_SOURCE, "chip_id": "chip-1"}
         return test_client.post("/flows", json=body, headers=auth_headers)
 
-    def test_read_failure_returns_code_message_and_logged_error_id(
-        self, test_client, test_project, auth_headers, flow_service_on_tmp, caplog
+    def test_a_flow_without_stored_source_answers_404(
+        self, test_client, test_project, auth_headers
     ):
-        """A flow file that cannot be read answers 500 without the path or exception text."""
-        assert self._save(test_client, auth_headers).status_code == 200
-        stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
-        assert stored is not None
-        file_path = Path(stored.file_path)
-        file_path.unlink()
-        file_path.mkdir()  # exists, but reading it raises IsADirectoryError
+        """A flow whose source was never imported is reported as not found, with guidance."""
+        FlowDocument(
+            project_id="test_project",
+            name="first_calibration",
+            username="test_user",
+            chip_id="chip-1",
+            flow_function_name="first_calibration",
+            file_path="/app/qdash/workflow/user_flows/test_project/first_calibration.py",
+        ).insert()
 
-        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
-            response = test_client.get("/flows/first_calibration", headers=auth_headers)
+        response = test_client.get("/flows/first_calibration", headers=auth_headers)
 
-        assert_operation_failure(
-            response,
-            caplog,
-            code="flow_source_read_failed",
-            message="Failed to read the flow file",
-            cause=IsADirectoryError,
-            hidden=(str(file_path), str(flow_service_on_tmp.store.base_dir), "Errno"),
-        )
+        assert response.status_code == 404
+        assert "has no stored source" in response.json()["detail"]
+        assert "/app/qdash" not in response.json()["detail"]
 
-    def test_write_failure_returns_code_message_and_logged_error_id(
-        self, test_client, test_project, auth_headers, flow_service_on_tmp, caplog
+    def test_metadata_write_failure_returns_code_message_and_logged_error_id(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp, monkeypatch, caplog
     ):
-        """A flow file that cannot be written answers 500 and registers no deployment."""
-        file_path = flow_service_on_tmp.store.path_for("test_project", "first_calibration")
-        file_path.mkdir()
+        """A flow document that cannot be written answers 500 without the database error."""
+        from qdash.repository import MongoFlowRepository
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError("mongo at mongodb://internal:27017 is down")
+
+        monkeypatch.setattr(MongoFlowRepository, "create_flow", refuse)
 
         with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
             response = self._save(test_client, auth_headers)
@@ -1120,12 +1119,11 @@ class TestFlowSourceFailures:
         assert_operation_failure(
             response,
             caplog,
-            code="flow_source_write_failed",
-            message="Failed to save the flow file",
-            cause=IsADirectoryError,
-            hidden=(str(file_path), "Errno"),
+            code="flow_metadata_save_failed",
+            message="Failed to save the metadata of flow 'first_calibration'",
+            cause=RuntimeError,
+            hidden=("mongodb://internal", "is down"),
         )
-        assert flow_service_on_tmp.deployment.calls == []
         assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
 
     def test_expected_errors_and_success_keep_their_payloads(
@@ -1145,10 +1143,98 @@ class TestFlowSourceFailures:
         assert fetched.status_code == 200
         assert fetched.json()["code"] == FLOW_SOURCE
 
+    def test_registration_failure_returns_code_and_logged_error_id(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp, monkeypatch, caplog
+    ):
+        """A deployment the worker refuses answers 500 without the upstream response."""
+        upstream = "500: worker at http://prefect-internal:4200 is down"
 
-PAUSE_SCHEDULES = (
-    "qdash.api.services.flow.prefect_gateway.PrefectGateway.pause_deployment_schedules"
-)
+        async def refuse(**_kwargs):
+            raise DeploymentRegistrationError(upstream)
+
+        monkeypatch.setattr(flow_service_on_tmp.deployment, "register", refuse)
+
+        with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+            response = self._save(test_client, auth_headers)
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="flow_deployment_register_failed",
+            message="Failed to register the deployment of flow 'first_calibration'",
+            cause=DeploymentRegistrationError,
+            hidden=("prefect-internal", "is down"),
+        )
+        assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
+
+    def test_registration_failure_logs_one_traceback(
+        self, test_client, test_project, auth_headers, tmp_path, caplog
+    ):
+        """The real deployment client leaves logging the refused registration to the handler."""
+        import httpx
+
+        from qdash.api.dependencies import get_flow_repository, get_flow_service
+        from qdash.api.main import app
+        from qdash.api.services.flow.save_lock import FlowSaveLock
+        from qdash.api.services.flow.service import FlowService
+
+        request = httpx.Request("POST", "http://prefect-server/api/deployments/")
+        refused = httpx.HTTPStatusError(
+            "refused",
+            request=request,
+            response=httpx.Response(
+                500, text="worker at http://prefect-internal:4200 is down", request=request
+            ),
+        )
+        prefect = SimpleNamespace(
+            read_work_pool=AsyncMock(),
+            create_flow_from_name=AsyncMock(return_value=uuid.uuid4()),
+            create_deployment=AsyncMock(side_effect=refused),
+        )
+        client = PrefectDeploymentClient(lambda: _PrefectClientCtx(prefect))
+        previous = app.dependency_overrides.copy()
+        app.dependency_overrides[get_flow_service] = lambda: FlowService(
+            flow_repository=get_flow_repository(),
+            save_lock=FlowSaveLock(tmp_path / "locks"),
+            deployment_client=client,
+        )
+        try:
+            with caplog.at_level(logging.DEBUG):
+                response = self._save(test_client, auth_headers)
+        finally:
+            app.dependency_overrides.clear()
+            app.dependency_overrides.update(previous)
+
+        assert response.status_code == 500
+        assert response.json()["code"] == "flow_deployment_register_failed"
+        assert "prefect-internal" not in response.text
+        tracebacks = [record for record in caplog.records if record.exc_info is not None]
+        assert len(tracebacks) == 1
+        [record] = tracebacks
+        assert record.name == ERRORS_LOGGER
+        assert getattr(record, "error_id", None) == response.json()["error_id"]
+        assert isinstance(record.exc_info, tuple)
+        error = record.exc_info[1]
+        assert error is not None
+        assert isinstance(error.__cause__, DeploymentRegistrationError)
+
+    def test_catalog_expected_errors_keep_their_payloads(
+        self, test_client, test_project, auth_headers, flow_service_on_tmp
+    ):
+        """Refused helper and template requests keep their status and detail."""
+        not_python = test_client.get("/flows/helpers/readme.md", headers=auth_headers)
+        assert not_python.status_code == 400
+        assert not_python.json() == {"detail": "Only Python files are allowed"}
+
+        missing = test_client.get("/flows/helpers/missing_helper.py", headers=auth_headers)
+        assert missing.status_code == 404
+        assert missing.json() == {"detail": "File not found: missing_helper.py"}
+
+        unknown = test_client.get("/flows/templates/no_such_template", headers=auth_headers)
+        assert unknown.status_code == 404
+
+
+PAUSE_SCHEDULES = "qdash.api.adapters.prefect.gateway.PrefectGateway.pause_deployment_schedules"
 
 
 class TestFlowArchive:
@@ -1263,3 +1349,135 @@ class TestFlowArchive:
         listed = test_client.get("/flows", headers=auth_headers).json()["flows"]
 
         assert [(flow["name"], flow["is_archived"]) for flow in listed] == [("legacy_flow", False)]
+
+
+SCHEDULE_GET_CLIENT = "qdash.api.adapters.prefect.schedules.get_client"
+
+
+class _PrefectClientCtx:
+    """Async-context-manager stand-in for the Prefect ``get_client()``."""
+
+    def __init__(self, client: object) -> None:
+        self._client = client
+
+    async def __aenter__(self) -> object:
+        return self._client
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+
+class TestFlowScheduleErrors:
+    """Schedule endpoints answer expected failures with their detail and hide unexpected ones."""
+
+    def test_schedule_unknown_flow_is_not_found(self, test_client, test_project, auth_headers):
+        response = test_client.post(
+            "/flows/missing/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
+        )
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Flow 'missing' not found"}
+
+    def test_schedule_without_cron_or_time_is_rejected(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        response = test_client.post("/flows/test_flow/schedule", headers=auth_headers, json={})
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Either 'cron' or 'scheduled_time' must be provided"}
+
+    def test_schedule_passes_on_a_prefect_conflict(
+        self, test_client, test_project, auth_headers, sample_flow
+    ):
+        sample_flow.deployment_id = str(uuid.uuid4())
+        sample_flow.save()
+        request = httpx.Request("POST", "http://prefect-server/api/deployments/schedules")
+        upstream = httpx.Response(409, json={"detail": "Duplicate schedule"}, request=request)
+        conflict = httpx.HTTPStatusError("conflict", request=request, response=upstream)
+        client = SimpleNamespace(
+            read_deployment=AsyncMock(),
+            read_deployment_schedules=AsyncMock(return_value=[]),
+            create_deployment_schedules=AsyncMock(side_effect=conflict),
+        )
+
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)):
+            response = test_client.post(
+                "/flows/test_flow/schedule", headers=auth_headers, json={"cron": "0 2 * * *"}
+            )
+
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Failed to set cron schedule: Duplicate schedule"}
+
+    def test_list_schedules_of_unknown_flow_is_not_found(
+        self, test_client, test_project, auth_headers
+    ):
+        response = test_client.get("/flows/missing/schedules", headers=auth_headers)
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Flow 'missing' not found"}
+
+    def test_delete_malformed_schedule_id_is_rejected(
+        self, test_client, test_project, auth_headers
+    ):
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(SimpleNamespace())):
+            response = test_client.delete("/flows/schedules/not-a-uuid", headers=auth_headers)
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid schedule_id format"}
+
+    def test_update_unknown_schedule_is_not_found(self, test_client, test_project, auth_headers):
+        client = SimpleNamespace(read_deployment_schedules=AsyncMock(return_value=[]))
+
+        with patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)):
+            response = test_client.patch(
+                f"/flows/schedules/{uuid.uuid4()}", headers=auth_headers, json={"active": False}
+            )
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Schedule not found"}
+
+    def test_update_failure_returns_code_message_and_logged_error_id(
+        self, test_client, test_project, auth_headers, caplog
+    ):
+        deployment_id = uuid.uuid4()
+        schedule_id = uuid.uuid4()
+        FlowDocument(
+            project_id="test_project",
+            name="scheduled_flow",
+            username="test_user",
+            chip_id="test_chip",
+            flow_function_name="scheduled_flow",
+            file_path="/app/flows/test_user/scheduled_flow.py",
+            deployment_id=str(deployment_id),
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        ).insert()
+        schedule = SimpleNamespace(
+            id=schedule_id,
+            schedule=SimpleNamespace(cron="0 2 * * *", timezone="UTC"),
+            active=True,
+            created=None,
+        )
+        client = SimpleNamespace(
+            read_deployment_schedules=AsyncMock(return_value=[schedule]),
+            update_deployment_schedule=AsyncMock(
+                side_effect=RuntimeError("prefect unreachable at /srv/secret")
+            ),
+        )
+
+        with (
+            patch(SCHEDULE_GET_CLIENT, new=lambda: _PrefectClientCtx(client)),
+            caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER),
+        ):
+            response = test_client.patch(
+                f"/flows/schedules/{schedule_id}", headers=auth_headers, json={"active": False}
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="schedule_update_failed",
+            message="Failed to update schedule",
+            cause=RuntimeError,
+            hidden=("/srv/secret", "unreachable"),
+        )

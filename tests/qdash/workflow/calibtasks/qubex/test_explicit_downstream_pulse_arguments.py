@@ -37,7 +37,7 @@ from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 from qdash.workflow.engine.progress import ProgressPlan
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 def _backend_for(exp: object) -> Any:

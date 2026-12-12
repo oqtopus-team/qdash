@@ -86,7 +86,9 @@ function readTomlDocument(path: string): Record<string, unknown> {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    throw new QDashConfigError(`Cannot read config file ${path}: ${(error as NodeJS.ErrnoException).code ?? "read failed"}`);
+    throw new QDashConfigError(
+      `Cannot read config file ${path}: ${(error as NodeJS.ErrnoException).code ?? "read failed"}`,
+    );
   }
   try {
     return parseToml(text) as Record<string, unknown>;
@@ -94,7 +96,9 @@ function readTomlDocument(path: string): Record<string, unknown> {
     if (error instanceof TomlError) {
       // The parser's message ends with the offending lines, which may hold secrets.
       const reason = error.message.split("\n")[0]?.replace(/^Invalid TOML document:\s*/, "") ?? "parse error";
-      throw new QDashConfigError(`Invalid TOML in config file ${path}: ${reason} (at line ${error.line}, column ${error.column})`);
+      throw new QDashConfigError(
+        `Invalid TOML in config file ${path}: ${reason} (at line ${error.line}, column ${error.column})`,
+      );
     }
     throw new QDashConfigError(`Invalid TOML in config file ${path}.`);
   }
@@ -114,14 +118,24 @@ export function configProfiles(configPath?: string, env: Environment = process.e
       const contents = readFileSync(file.path, "utf8");
       return { ...base, exists: true, profiles: [...contents.matchAll(/^\s*\[([^\]]+)]\s*$/gm)].map((m) => m[1]) };
     } catch (error) {
-      return { ...base, exists: true, profiles: [], error: `Cannot read config file ${file.path}: ${(error as NodeJS.ErrnoException).code ?? "read failed"}` };
+      return {
+        ...base,
+        exists: true,
+        profiles: [],
+        error: `Cannot read config file ${file.path}: ${(error as NodeJS.ErrnoException).code ?? "read failed"}`,
+      };
     }
   }
   try {
     const document = readTomlDocument(file.path);
     const profiles = Object.keys(document).filter((key) => !TOML_RESERVED.has(key) && isTable(document[key]));
     const selected = document.default_profile;
-    return { ...base, exists: true, profiles, defaultProfile: typeof selected === "string" && selected ? selected : DEFAULT_PROFILE };
+    return {
+      ...base,
+      exists: true,
+      profiles,
+      defaultProfile: typeof selected === "string" && selected ? selected : DEFAULT_PROFILE,
+    };
   } catch (error) {
     return { ...base, exists: true, profiles: [], error: errorText(error) };
   }
@@ -145,7 +159,11 @@ export function connectionSource(params: ConnectionParams, env: Environment = pr
  * The context records a profile from the discovered config file only, so a call that names
  * another config file never matches; a missing profile falls back to the context's.
  */
-export function usesContextConnection(params: ConnectionParams, contextProfile: string | undefined, env: Environment = process.env): boolean {
+export function usesContextConnection(
+  params: ConnectionParams,
+  contextProfile: string | undefined,
+  env: Environment = process.env,
+): boolean {
   if (params.configPath !== undefined) return false;
   const call = { useEnv: params.useEnv, profile: params.profile ?? contextProfile };
   return connectionSource(call, env) === connectionSource({ profile: contextProfile }, env);
@@ -203,7 +221,9 @@ export async function connectClient(
     // The SDK's messages name fields, never values.
     const name = params.profile ?? configProfiles(file.path, env).defaultProfile;
     const message = errorText(error);
-    throw new QDashConfigError(`Profile '${name}' in config file ${file.path} cannot be used by pi-qdash: ${message}`, { cause: error });
+    throw new QDashConfigError(`Profile '${name}' in config file ${file.path} cannot be used by pi-qdash: ${message}`, {
+      cause: error,
+    });
   }
 }
 

@@ -1,8 +1,8 @@
 """Run one task from the task catalog, as the Task Workbench does.
 
-A catalog run resolves its inputs from the current calibration state and opens
-the Qubex session with the task's own ``readout_duration``, so the session and
-the task always agree. The Task Workbench and agent actions both start runs
+A catalog run resolves its inputs from the current calibration state. On a backend
+whose session takes one ``readout_duration`` (Qubex), it opens the session with the
+task's own duration, so the session and the task always agree. The Task Workbench and agent actions both start runs
 through here, so they share one path and one set of override checks.
 """
 
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.common.config.backend import (
     get_available_backends,
     get_default_backend,
@@ -175,10 +176,12 @@ async def run_catalog_task(
     """
     validate_overrides(task, input_overrides, run_overrides)
 
-    # The session takes the same readout_duration the task runs with.
+    # A backend with a session-wide readout_duration opens the session with the one the
+    # task runs with, so the two always agree.
     readout_duration = (
         run_override_value(run_overrides.get("readout_duration", DEFAULT_READOUT_DURATION))
         if "readout_duration" in task.run_parameters
+        and get_backend_capabilities(backend_name).session_readout_duration
         else None
     )
     default_run_parameters = (

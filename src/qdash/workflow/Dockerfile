@@ -37,8 +37,11 @@ COPY clients/python/README.md clients/python/README.md
 COPY sdks/python/pyproject.toml sdks/python/pyproject.toml
 COPY sdks/python/README.md sdks/python/README.md
 COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
+# Extras of qdash-workflow to install. Build with --build-arg WORKFLOW_UV_EXTRAS="" for a
+# worker that runs only custom backends and must not install Qubex.
+ARG WORKFLOW_UV_EXTRAS="--extra qubex"
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --package qdash-workflow --no-dev
+    uv sync --locked --package qdash-workflow --no-dev ${WORKFLOW_UV_EXTRAS}
 
 FROM python:3.11-slim-bookworm
 
@@ -64,8 +67,16 @@ COPY --from=builder /app/.venv /app/.venv
 ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-# Compose bind-mounts ./src/qdash at /app/qdash and the SDK's qdash/calibration at
-# /app/sdk/qdash/calibration, where the qdash namespace package picks it up. The
-# deployment service and the worker both start from the workflow directory.
+# The image carries the source, the SDK's qdash/calibration (picked up by the qdash
+# namespace package from /app/sdk) and the default config, so it runs without the
+# repository. The development compose.yaml bind-mounts the same paths over these copies.
+COPY src/qdash /app/qdash
+COPY sdks/python/src/qdash/calibration /app/sdk/qdash/calibration
+COPY config /app/config
+RUN mkdir -p /app/logs
+
+# The worker starts from the workflow directory.
 WORKDIR /app/qdash/workflow
 ENV PYTHONPATH=/app:/app/sdk:/app/qdash:/app/qdash/workflow:/app/qdash/dbmodel
+
+CMD ["python", "start_worker.py"]

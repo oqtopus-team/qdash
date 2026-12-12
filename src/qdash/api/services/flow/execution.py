@@ -6,19 +6,21 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
-from qdash.api.services.flow.prefect_gateway import PrefectGateway, SystemDeployment
+from qdash.api.lib.errors import ConflictError, ExternalDependencyError
+from qdash.api.services.orchestration import default_flow_dispatcher
 from qdash.common.config.path_resolver import execution_calib_data_dir
 from qdash.common.execution_resources import (
+    ExecutionResourceScope,
     resolve_execution_resource_scope,
     resolve_workflow_resource_scope,
 )
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.common.utils.datetime import now
 from qdash.config import get_settings
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository import MongoExecutionRepository
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash.repository.execution_id import generate_execution_id
 
 if TYPE_CHECKING:
@@ -26,7 +28,7 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from qdash.api.services.flow.types import CalibrationRunNote, FlowRunContext
-    from qdash.common.execution_resources import ExecutionResourceScope
+    from qdash.api.services.orchestration import FlowDispatcher, SystemDeployment
     from qdash.repository import MongoExecutionLockRepository
 
 logger = logging.getLogger("uvicorn.app")
@@ -67,7 +69,7 @@ class ExecutionCoordinator:
         *,
         lock_repository: MongoExecutionLockRepository | None = None,
         execution_repository: MongoExecutionRepository | None = None,
-        prefect: PrefectGateway | None = None,
+        prefect: FlowDispatcher | None = None,
         id_factory: Callable[..., str] = generate_execution_id,
         reconcile_locks: Callable[[str], None] | None = None,
     ) -> None:
@@ -79,7 +81,7 @@ class ExecutionCoordinator:
         """
         self._locks = lock_repository
         self._executions = execution_repository
-        self._prefect = prefect or PrefectGateway()
+        self._prefect = prefect or default_flow_dispatcher()
         self._new_execution_id = id_factory
         self._reconcile_locks = reconcile_locks
 
@@ -93,7 +95,7 @@ class ExecutionCoordinator:
     ) -> tuple[bool, str | None]:
         """Report whether the hardware a run needs is free, without claiming it."""
         if self._locks is None:
-            raise HTTPException(status_code=503, detail="Execution availability is unavailable")
+            raise ExternalDependencyError("Execution availability is unavailable")
 
         scope = _resource_scope(project_id, chip_id, parameters, workflow=workflow)
         if self._locks.has_conflict(project_id, scope):
@@ -122,7 +124,7 @@ class ExecutionCoordinator:
         if self._locks.has_conflict(project_id, scope) and (
             not self._reconciled(project_id) or self._locks.has_conflict(project_id, scope)
         ):
-            raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
+            raise ConflictError(EXECUTION_IN_PROGRESS_DETAIL)
 
     async def dispatch_run(
         self,
@@ -248,7 +250,7 @@ class ExecutionCoordinator:
             )
 
         if not claim() and (not self._reconciled(project_id) or not claim()):
-            raise HTTPException(status_code=409, detail=EXECUTION_IN_PROGRESS_DETAIL)
+            raise ConflictError(EXECUTION_IN_PROGRESS_DETAIL)
         return execution_id
 
     def _reconciled(self, project_id: str) -> bool:
@@ -360,7 +362,17 @@ def _resource_scope(
     """The hardware a run claims: the whole chip for a workflow, else its targets' scope."""
     if workflow:
         return resolve_workflow_resource_scope(chip_id)
-    return resolve_execution_resource_scope(chip_id, parameters, project_id=project_id)
+    normalized_chip_id = chip_id.strip()
+    try:
+        # The project scopes the chip lookup that yields its topology's MUX mapping.
+        mux_mapping = (
+            resolve_chip_mux_mapping(project_id, normalized_chip_id)
+            if project_id != "" and normalized_chip_id != ""
+            else MuxMapping.legacy()
+        )
+    except MuxMappingError:
+        return ExecutionResourceScope(chip_id=normalized_chip_id, exclusive=True)
+    return resolve_execution_resource_scope(chip_id, parameters, mux_mapping=mux_mapping)
 
 
 def _flow_run_url(public_url: str, flow_run_id: str) -> str:

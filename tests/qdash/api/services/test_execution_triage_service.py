@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import timedelta
 from typing import Any
 
@@ -13,8 +14,14 @@ from qdash.agent.config import AgentConfig, ModelConfig
 from qdash.api.schemas.execution_triage import ChatModelSelection
 from qdash.api.services import execution_triage_service, run_triage_service
 from qdash.api.services.execution_triage_service import CLEAN_SUMMARY, ExecutionTriageService
+from qdash.api.services.run_triage_chat import TriageChatResult
 from qdash.api.services.run_triage_service import TRIAGE_STALE_AFTER, TriageChat
+from qdash.api.services.triage_tool_trace import MAX_TOOL_STEPS, MAX_TRIAGE_CONTEXT_BYTES
 from qdash.common.utils.datetime import now
+from qdash.datamodel.execution_triage import (
+    ExecutionTriageEvaluationSummary,
+    ExecutionTriageToolStep,
+)
 from qdash.datamodel.run_triage import RunTriageStatus
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import TaskWarning
@@ -24,8 +31,10 @@ from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution_triage import ExecutionTriageDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_triage import MongoExecutionTriageRepository
 from tests.qdash.api.routers.test_calibration_sessions import CHIP, lab  # noqa: F401 - fixture
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, VALIDATION_TRACE
+from tests.qdash.api.services.test_triage_tool_trace import AUTH_HEADER, curl_command
 
 pytestmark = pytest.mark.usefixtures("lab")
 
@@ -46,18 +55,28 @@ class FakeChat:
         answer: str = ANSWER,
         error: Exception | None = None,
         release: asyncio.Event | None = None,
+        usage: dict[str, Any] | None = None,
+        result: TriageChatResult | None = None,
     ) -> None:
         self.answer = answer
+        # A full result, returned as given, such as one carrying a tool trace.
+        self.result = result
         self.error = error
         self.release = release
+        # With usage, the runner answers as the runtime does; without, with the bare answer.
+        self.usage = usage
         self.calls: list[TriageChat] = []
 
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         self.calls.append(chat)
         if self.release is not None:
             await self.release.wait()
         if self.error is not None:
             raise self.error
+        if self.result is not None:
+            return self.result
+        if self.usage is not None:
+            return TriageChatResult(answer=self.answer, usage=self.usage)
         return self.answer
 
 
@@ -339,6 +358,291 @@ class TestReadOnlyDiagnosis:
 
         assert refused.value.status_code == 403
         assert ExecutionTriageDocument.find({}).count() == 0
+
+
+class TestProvenanceAndMetrics:
+    @pytest.mark.asyncio
+    async def test_provenance_is_on_by_default_and_recorded(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert response.include_provenance is True
+        assert _stored(response.evaluation_id).include_provenance is True
+        [call] = chat.calls
+        assert "- Provenance: on" in call.opening
+        assert "includeProvenance: false" not in call.opening
+
+    @pytest.mark.asyncio
+    async def test_a_diagnosis_without_provenance_is_recorded_and_prompted(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=chat), include_provenance=False
+        )
+        await _settle()
+
+        assert response.include_provenance is False
+        assert _stored(response.evaluation_id).include_provenance is False
+        [call] = chat.calls
+        assert "- Provenance: off" in call.opening
+        assert "`includeProvenance: false`" in call.opening
+
+    @pytest.mark.asyncio
+    async def test_a_skipped_diagnosis_records_no_provenance_choice(self):
+        _execution(status="completed")
+        _task("spec-0", "CheckQubitSpectroscopy", "0", 0)
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat()), include_provenance=False
+        )
+
+        assert response.status == RunTriageStatus.SKIPPED_CLEAN
+        assert response.include_provenance is None
+        assert response.duration_ms is None
+        assert response.usage is None
+
+    @pytest.mark.asyncio
+    async def test_a_completed_diagnosis_records_its_duration_and_usage(self):
+        _execution()
+        _flagged_tasks()
+        usage = {
+            "input_tokens": 12000,
+            "output_tokens": 2400,
+            "cache_read_tokens": 4000,
+            "total_tokens": 18400,
+            "cost_usd": 0.0815,
+        }
+        chat = FakeChat(usage=usage)
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.status == RunTriageStatus.COMPLETED
+        assert doc.duration_ms is not None
+        assert doc.duration_ms >= 0
+        assert doc.usage is not None
+        assert doc.usage.model_dump() == {**usage, "cache_write_tokens": None}
+        read = ExecutionTriageService().get("lab-a", response.evaluation_id)
+        assert read.usage == doc.usage
+        assert read.duration_ms == doc.duration_ms
+
+    @pytest.mark.asyncio
+    async def test_a_bare_answer_or_malformed_usage_records_no_usage(self):
+        _execution()
+        _flagged_tasks()
+
+        bare = await _trigger(ExecutionTriageService(chat_runner=FakeChat()))
+        await _settle()
+        assert _stored(bare.evaluation_id).usage is None
+        assert _stored(bare.evaluation_id).duration_ms is not None
+
+        malformed = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(usage={"input_tokens": "many"})),
+            qid="12",
+        )
+        await _settle()
+        doc = _stored(malformed.evaluation_id)
+        assert doc.status == RunTriageStatus.COMPLETED
+        assert doc.usage is None
+
+    @pytest.mark.asyncio
+    async def test_a_failed_chat_records_how_long_it_ran(self):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat(error=RuntimeError("Agent runtime returned HTTP 502"))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.status == RunTriageStatus.FAILED
+        assert doc.duration_ms is not None
+        assert doc.usage is None
+
+
+TRIAGE_CONTEXT = {
+    "execution": {"execution_id": "ex-1", "chip_id": CHIP},
+    "flagged_qids": ["12", "14"],
+    "qubits": [{"qid": "12", "provenance": {"status": "ok", "missing_parameters": ["t1"]}}],
+}
+
+
+def _traced_result(context: dict[str, Any] | None = TRIAGE_CONTEXT) -> TriageChatResult:
+    return TriageChatResult(
+        answer=ANSWER,
+        usage={"input_tokens": 30, "output_tokens": 10, "total_tokens": 40},
+        tool_trace=[
+            ExecutionTriageToolStep(
+                tool="qdash_build_execution_triage_context",
+                label="Build execution triage context",
+                args={"executionId": "ex-1"},
+                duration_ms=1200,
+            ),
+            ExecutionTriageToolStep(
+                tool="qcal_evaluate",
+                duration_ms=9000,
+                figures=["/fig/spec-12.png"],
+                evaluation=ExecutionTriageEvaluationSummary(
+                    model="vllm/ising", task_id="spec-12", status="SUCCESS", success=True
+                ),
+            ),
+        ],
+        triage_context=context,
+    )
+
+
+class TestEvidenceBundle:
+    @pytest.mark.asyncio
+    async def test_a_completed_diagnosis_keeps_its_triage_context_and_tool_trace(self):
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(result=_traced_result()))
+        )
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.triage_context == TRIAGE_CONTEXT
+        assert [step.tool for step in doc.tool_trace] == [
+            "qdash_build_execution_triage_context",
+            "qcal_evaluate",
+        ]
+        assert doc.tool_call_count == 2
+        assert doc.has_evidence_bundle is True
+
+        bundle = ExecutionTriageService().bundle("lab-a", response.evaluation_id)
+        assert bundle.bundle_version == 1
+        assert bundle.triage_context == TRIAGE_CONTEXT
+        assert bundle.tool_trace == doc.tool_trace
+        assert bundle.tool_trace[1].evaluation is not None
+        assert bundle.tool_trace[1].evaluation.status == "SUCCESS"
+        # The bundle carries the diagnosis itself, so it stands alone for post-analysis.
+        assert (bundle.model, bundle.include_provenance, bundle.flagged_qids) == (
+            doc.model,
+            True,
+            ["12", "14"],
+        )
+        assert bundle.summary == doc.summary
+        assert bundle.usage is not None
+        assert bundle.usage.input_tokens == 30
+
+        read = ExecutionTriageService().get("lab-a", response.evaluation_id)
+        assert (read.tool_call_count, read.has_evidence_bundle) == (2, True)
+        assert "triage_context" not in read.model_dump()
+
+    @pytest.mark.asyncio
+    async def test_lists_read_diagnoses_without_their_bundle(self):
+        _execution()
+        _flagged_tasks()
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(result=_traced_result()))
+        )
+        await _settle()
+
+        page = MongoExecutionTriageRepository().list_page("lab-a")
+        [item] = page.items
+        assert not isinstance(item, ExecutionTriageDocument)
+        assert item.evaluation_id == response.evaluation_id
+        assert (item.tool_call_count, item.has_evidence_bundle) == (2, True)
+        listed = ExecutionTriageService().list_page("lab-a").evaluations[0]
+        assert listed.has_evidence_bundle is True
+        assert "tool_trace" not in listed.model_dump()
+        of_execution = ExecutionTriageService().for_execution("lab-a", "ex-1")
+        assert of_execution.latest is not None
+        assert of_execution.latest.tool_call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_an_oversized_triage_context_is_not_stored(self):
+        _execution()
+        _flagged_tasks()
+        huge = {"qubits": ["x" * (MAX_TRIAGE_CONTEXT_BYTES + 1)]}
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(result=_traced_result(huge)))
+        )
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.triage_context is None
+        assert len(doc.tool_trace) == 2
+        assert doc.has_evidence_bundle is True
+
+    @pytest.mark.asyncio
+    async def test_a_bare_answer_records_no_bundle(self):
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat()))
+        await _settle()
+
+        bundle = ExecutionTriageService().bundle("lab-a", response.evaluation_id)
+        assert bundle.status == RunTriageStatus.COMPLETED
+        assert (bundle.triage_context, bundle.tool_trace) == (None, [])
+        assert (bundle.tool_call_count, bundle.has_evidence_bundle) == (None, False)
+
+    @pytest.mark.asyncio
+    async def test_an_alternate_runners_evidence_is_sanitized_before_it_is_stored(self):
+        _execution()
+        _flagged_tasks()
+        leaky = TriageChatResult(
+            answer=ANSWER,
+            tool_trace=[
+                ExecutionTriageToolStep(
+                    tool="bash",
+                    args={
+                        "command": curl_command(f"{AUTH_HEADER}: Bearer owner-token", url="$QDASH")
+                    },
+                )
+            ]
+            * (MAX_TOOL_STEPS + 10),
+            triage_context={
+                "qubits": [{"auth": {"api_key": "k-1"}, "note": "used owner-token"}],
+            },
+            tool_call_count=MAX_TOOL_STEPS + 15,
+        )
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat(result=leaky)))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        stored = json.dumps(
+            {
+                "context": doc.triage_context,
+                "trace": [step.model_dump() for step in doc.tool_trace],
+            }
+        )
+        assert "owner-token" not in stored
+        assert "k-1" not in stored
+        assert len(doc.tool_trace) == MAX_TOOL_STEPS
+        # The count is the turn's true number of calls, not the kept steps.
+        assert doc.tool_call_count == MAX_TOOL_STEPS + 15
+
+    @pytest.mark.asyncio
+    async def test_a_multibyte_triage_context_over_the_byte_bound_is_not_stored(self):
+        _execution()
+        _flagged_tasks()
+        # Fewer characters than the bound, more bytes than it.
+        multibyte = {"note": "あ" * 70_000}
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat(result=_traced_result(multibyte)))
+        )
+        await _settle()
+
+        assert _stored(response.evaluation_id).triage_context is None
+
+    def test_another_projects_bundle_is_not_found(self):
+        with pytest.raises(HTTPException) as refused:
+            ExecutionTriageService().bundle("lab-b", "etr_missing")
+        assert refused.value.status_code == 404
 
 
 class TestOneActivePerScope:
@@ -639,6 +943,169 @@ class TestModelSelection:
         assert response.thinking is None
 
 
+GEMINI_EVAL = ModelConfig(provider="google", name="gemini-4-pro")
+BEDROCK_EVAL = ModelConfig(provider="bedrock", name="anthropic.claude-sonnet-5-5")
+
+
+def _with_evaluation_models(monkeypatch, *models: ModelConfig) -> None:
+    """Configure CLAUDE as the chat model and ``models`` as the evaluation models."""
+    from qdash.api.services.evaluation import models as evaluation_models
+
+    config = AgentConfig(enabled=True, chat_models=[CLAUDE], evaluation_models=list(models))
+    monkeypatch.setattr(execution_triage_service, "load_agent_config", lambda: config)
+    monkeypatch.setattr(evaluation_models, "load_agent_config", lambda: config)
+
+
+def _runtime_has_evaluators(
+    monkeypatch, available: set[tuple[str, str]] | Exception | None
+) -> list[int]:
+    """Make the runtime report ``available`` evaluators (or raise it); counts the calls."""
+    from qdash.api.services import pi_chat
+
+    calls: list[int] = []
+
+    async def available_evaluation_models() -> set[tuple[str, str]] | None:
+        calls.append(1)
+        if isinstance(available, Exception):
+            raise available
+        return available
+
+    monkeypatch.setattr(pi_chat, "available_evaluation_models", available_evaluation_models)
+    return calls
+
+
+class TestEvaluationModelSelection:
+    @pytest.mark.asyncio
+    async def test_an_explicit_evaluation_model_is_recorded_and_prompted(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        asked = _runtime_has_evaluators(monkeypatch, set())
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=chat),
+            evaluation_model=ChatModelSelection(
+                provider="bedrock", name="anthropic.claude-sonnet-5-5"
+            ),
+        )
+        await _settle()
+
+        assert response.evaluation_model == "bedrock/anthropic.claude-sonnet-5-5"
+        assert _stored(response.evaluation_id).evaluation_model == (
+            "bedrock/anthropic.claude-sonnet-5-5"
+        )
+        [call] = chat.calls
+        # The runtime names Bedrock models by its own provider id.
+        assert (
+            'Pass model: "amazon-bedrock/anthropic.claude-sonnet-5-5" to qcal_evaluate.'
+            in call.opening
+        )
+        # An explicit choice is never switched, so the runtime is not asked.
+        assert asked == []
+
+    @pytest.mark.asyncio
+    async def test_an_unconfigured_evaluation_model_is_refused_before_any_record(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        with pytest.raises(HTTPException) as refused:
+            await _trigger(
+                ExecutionTriageService(chat_runner=chat),
+                evaluation_model=ChatModelSelection(provider="openai", name="gpt-6"),
+            )
+
+        assert refused.value.status_code == 400
+        assert "openai/gpt-6" in str(refused.value.detail)
+        assert ExecutionTriageDocument.find({}).count() == 0
+        assert chat.calls == []
+
+    @pytest.mark.asyncio
+    async def test_without_one_the_first_available_evaluation_model_is_used(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, {("bedrock", "anthropic.claude-sonnet-5-5")})
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model == (
+            "bedrock/anthropic.claude-sonnet-5-5"
+        )
+        assert "amazon-bedrock/anthropic.claude-sonnet-5-5" in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    async def test_no_available_evaluation_model_still_diagnoses(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, set())
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert response.status == RunTriageStatus.PENDING
+        assert _stored(response.evaluation_id).evaluation_model is None
+        assert _stored(response.evaluation_id).status == RunTriageStatus.COMPLETED
+        assert "Pass model:" not in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("unknown", [None, ConnectionError("runtime down")])
+    async def test_unknown_availability_falls_back_to_the_first_evaluation_model(
+        self, monkeypatch, unknown
+    ):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL, BEDROCK_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _runtime_has_evaluators(monkeypatch, unknown)
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model == "google/gemini-4-pro"
+        assert 'Pass model: "google/gemini-4-pro" to qcal_evaluate.' in chat.calls[0].opening
+
+    @pytest.mark.asyncio
+    async def test_no_configured_evaluation_model_asks_nothing(self, monkeypatch):
+        _with_evaluation_models(monkeypatch)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        asked = _runtime_has_evaluators(monkeypatch, {("google", "gemini-4-pro")})
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat()))
+        await _settle()
+
+        assert _stored(response.evaluation_id).evaluation_model is None
+        assert asked == []
+
+    @pytest.mark.asyncio
+    async def test_a_skipped_diagnosis_records_no_evaluation_model(self, monkeypatch):
+        _with_evaluation_models(monkeypatch, GEMINI_EVAL)
+        _runtime_has(monkeypatch, {("anthropic", "claude-opus-5-5")})
+        _execution(status="completed")
+        _task("spec-0", "CheckQubitSpectroscopy", "0", 0)
+
+        response = await _trigger(
+            ExecutionTriageService(chat_runner=FakeChat()),
+            evaluation_model=ChatModelSelection(provider="google", name="gemini-4-pro"),
+        )
+
+        assert response.status == RunTriageStatus.SKIPPED_CLEAN
+        assert response.evaluation_model is None
+
+
 REPORT = (
     "Let me gather the execution tree first.\n\n"
     "## Triage Summary\n\n"
@@ -689,6 +1156,125 @@ class TestReport:
         assert REPORT_LIMIT == 16_000
         assert clipped.endswith("[... clipped]")
         assert len(clipped) < REPORT_LIMIT + 20
+
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("[spec](\u200c/task-results/spec-12)", "[spec](/task-results/spec-12)"),
+            ("![fig](\ufeff/fig/a.png\u200b)", "![fig](/fig/a.png)"),
+            ("[doc](<\u2060/a b>)", "[doc](</a b>)"),
+            ("[web](https://qdash.example/\u202ex)", "[web](https://qdash.example/x)"),
+            ("[ref]: \u00ad/task-results/a", "[ref]: /task-results/a"),
+            ("[nested](/a(\u200cb))", "[nested](/a(b))"),
+            ('[x]( \u200c/x "title\u200c")', '[x]( /x "title\u200c")'),
+            ("[x](/a(b(c\u200c)))", "[x](/a(b(c)))"),
+            ('[x]: </a b\u200c> "title\u200c"', '[x]: </a b> "title\u200c"'),
+            ("[x]:\n  \u200c/a", "[x]:\n  /a"),
+            ("[x]: /a\n[y]: \u200c/b", "[x]: /a\n[y]: /b"),
+            ("[x](\n\u200c/a\n'title\u200c')", "[x](\n/a\n'title\u200c')"),
+            ("\\\\[x](\u200c/a)", "\\\\[x](/a)"),
+            ("[a `]` b](\u200c/a)", "[a `]` b](/a)"),
+            ("para\n    [x](\u200c/a)", "para\n    [x](/a)"),
+            ("    ```\n[x](\u200c/a)", "    ```\n[x](/a)"),
+            ("```\ncode\n```\n    [x](\u200c/a)", "```\ncode\n```\n    [x](\u200c/a)"),
+            (
+                "- ```\n  [code](\u200c/a)\n  ```\n\n[real](\u200c/b)",
+                "- ```\n  [code](\u200c/a)\n  ```\n\n[real](/b)",
+            ),
+            (
+                "> ```\n> [code](\u200c/a)\n\n[real](\u200c/b)",
+                "> ```\n> [code](\u200c/a)\n\n[real](/b)",
+            ),
+            (
+                "1. ~~~\n   [code](\u200c/a)\n\n   [code](\u200c/b)\n[real](\u200c/c)",
+                "1. ~~~\n   [code](\u200c/a)\n\n   [code](\u200c/b)\n[real](/c)",
+            ),
+            ("```\n[code](\u200c/a)\n> ```\n[code](\u200c/b)", None),
+            (
+                "- item\n\n  ```\n  [code](\u200c/a)\n\n[real](\u200c/b)",
+                "- item\n\n  ```\n  [code](\u200c/a)\n\n[real](/b)",
+            ),
+            (
+                "- > ```\n  > [code](\u200c/a)\n  > ```\n\n[real](\u200c/b)",
+                "- > ```\n  > [code](\u200c/a)\n  > ```\n\n[real](/b)",
+            ),
+            (
+                "> - ```\n>   [code](\u200c/a)\n> [real](\u200c/b)",
+                "> - ```\n>   [code](\u200c/a)\n> [real](/b)",
+            ),
+            ("- item\nlazy\n\n  ```\n  [code](\u200c/a)\n  ```", None),
+            (
+                "- a\n- ```\n  [code](\u200c/a)\n- [real](\u200c/b)",
+                "- a\n- ```\n  [code](\u200c/a)\n- [real](/b)",
+            ),
+            ("* * *\n    [code](\u200c/a)", None),
+            ("-     ```\n[real](\u200c/a)", "-     ```\n[real](/a)"),
+            ('[ref]: /a\n  "title [literal](\u200c/b)"', None),
+            ("[ref]: /a\n  'title'\n[real](\u200c/b)", "[ref]: /a\n  'title'\n[real](/b)"),
+            ("[ref]: \u200c/a\n(title)", "[ref]: /a\n(title)"),
+        ],
+    )
+    def test_link_destinations_lose_invisible_format_characters(self, answer, expected):
+        from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
+
+        # None marks Markdown whose invisible characters all sit in code or titles.
+        assert sanitize_link_destinations(answer) == (answer if expected is None else expected)
+
+    def test_code_and_prose_keep_invisible_format_characters(self):
+        from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
+
+        untouched = [
+            "Q12\u200c is pinned at the window edge.",
+            "Use `[spec](\u200c/task-results/a)` or ``[x](\u200c/b)``.",
+            "```markdown\n[spec](\u200c/task-results/a)\n```",
+            "~~~\n[spec](\u200c/task-results/a)\n~~~",
+            '[spec](/task-results/a "Q12\u200c")',
+            "    [x](\u200c/a)",
+            "para\n\n    [x](\u200c/a)\n\n    [y](\u200c/b)",
+            "# Heading\n    [x](\u200c/a)",
+            "    ```\n    [x](\u200c/a)",
+            "\t~~~\n\t[x](\u200c/a)",
+            "\\[x](\u200c/a)",
+            "\\\\\\[x](\u200c/a)",
+            "[x]\\(\u200c/a)",
+            "[x] (\u200c/a)",
+            "[x](\u200c/a b c)",
+            "[x]: \u200c/a trailing",
+            "text\n[x]: \u200c/a",
+            "`` [x](\u200c/a) ``",
+            "> ```\n> [x](\u200c/a)\n> ```",
+        ]
+        for markdown in untouched:
+            assert sanitize_link_destinations(markdown) == markdown
+
+        mixed = "```\n[a](\u200c/x)\n```\n\n[b](\u200c/y) `[c](\u200c/z)`"
+        assert sanitize_link_destinations(mixed) == (
+            "```\n[a](\u200c/x)\n```\n\n[b](/y) `[c](\u200c/z)`"
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_stored_report_and_bundle_keep_clean_link_destinations(self):
+        _execution()
+        _flagged_tasks()
+        answer = (
+            "## Triage Summary\n\n"
+            "The [mapping](\u200c/task-results/spec-12) failed after its "
+            "[upstream resonator](\u200c/task-results/chevron-12) scan.\n\n"
+            "```text\n[raw](\u200c/task-results/drag-14)\n```"
+        )
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat(answer=answer)))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary == (
+            "## Triage Summary\n\n"
+            "The [mapping](/task-results/spec-12) failed after its "
+            "[upstream resonator](/task-results/chevron-12) scan.\n\n"
+            "```text\n[raw](\u200c/task-results/drag-14)\n```"
+        )
+        bundle = ExecutionTriageService().bundle("lab-a", response.evaluation_id)
+        assert bundle.summary == doc.summary
 
     @pytest.mark.asyncio
     async def test_the_completed_diagnosis_cites_tasks_with_their_figures(self):
@@ -771,6 +1357,70 @@ class TestReport:
 
         assert len(tasks) == MAX_EVIDENCE_TASKS
         assert tasks[0].task_id == f"t-{MAX_EVIDENCE_TASKS + 2}"
+
+
+# One submitted finding, as qdash_submit_triage_report forwards it.
+SUBMITTED_REPORT = {
+    "schema_version": 1,
+    "findings": [
+        {
+            "subject": {"kind": "qubit", "id": "14"},
+            "cause": "software",
+            "status": "needs_human",
+            "confidence": "high",
+            "primary_task_id": "drag-14",
+            "summary": "CreateDRAGPIPulse raised KeyError: 'fig'.",
+            "evidence": "Traceback in the task result.",
+            "next_step": "Fix the figure key.",
+        }
+    ],
+}
+
+
+class TestSummaryWithFindings:
+    @pytest.mark.asyncio
+    async def test_plain_prose_without_the_summary_heading_is_kept_as_written(self):
+        _execution()
+        _flagged_tasks()
+        prose = (
+            "Qubit 14 fails in CreateDRAGPIPulse with KeyError: 'fig'.\n\n"
+            "Also worth noting: the Q12 spectroscopy peak drifts 3 MHz between runs."
+        )
+        chat = FakeChat(result=TriageChatResult(answer=prose, triage_report=SUBMITTED_REPORT))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary == prose
+        assert doc.report is not None
+        assert [f.subject.id for f in doc.report.findings] == ["14"]
+
+    @pytest.mark.parametrize("blank", ["", "  \n\t "])
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_is_rendered_from_the_findings(self, blank):
+        _execution()
+        _flagged_tasks()
+        chat = FakeChat(result=TriageChatResult(answer=blank, triage_report=SUBMITTED_REPORT))
+
+        response = await _trigger(ExecutionTriageService(chat_runner=chat))
+        await _settle()
+
+        doc = _stored(response.evaluation_id)
+        assert doc.summary is not None
+        assert doc.summary.startswith("## Triage Summary")
+        assert "| 14 | software | needs_human | high |" in doc.summary
+        assert "### Qubit 14" in doc.summary
+
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_without_findings_stays_blank(self):
+        _execution()
+        _flagged_tasks()
+
+        response = await _trigger(ExecutionTriageService(chat_runner=FakeChat(answer="")))
+        await _settle()
+
+        assert _stored(response.evaluation_id).summary == ""
 
 
 class TestGetOne:

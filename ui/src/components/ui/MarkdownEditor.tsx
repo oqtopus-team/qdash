@@ -1,5 +1,3 @@
-"use client";
-
 import React, { useCallback, useId, useRef, useState } from "react";
 import {
   Bold,

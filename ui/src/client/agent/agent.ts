@@ -29,14 +29,14 @@ import type {
   AgentChatShareResponse,
   AgentChatShareStatusResponse,
   AgentChatShareSummary,
+  AgentConfigResponse,
   AgentPreferences,
   AgentPreferencesUpdate,
   AgentSkillList,
   AgentSystemPrompt,
   CreateAgentChatBranchRequest,
   CreateAgentChatSessionRequest,
-  DeleteAgentChatSession200,
-  GetAgentConfig200,
+  DeleteAgentChatSessionResponse,
   GetAgentSourceFileParams,
   HTTPValidationError,
   ListAgentChatSessionsResponse,
@@ -80,8 +80,8 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
  *
  * Returns
  * -------
- * dict[str, Any]
- *     Agent configuration dictionary
+ * AgentConfigResponse
+ *     Agent configuration
  * @summary Get Agent configuration
  */
 export const getAgentConfig = (
@@ -90,7 +90,7 @@ export const getAgentConfig = (
 ) => {
 
 
-      return customInstance<GetAgentConfig200>(
+      return customInstance<AgentConfigResponse>(
       {url: `/agent/config`, method: 'GET', signal
     },
       options);
@@ -517,7 +517,7 @@ export const deleteAgentChatSession = (
 ) => {
 
 
-      return customInstance<DeleteAgentChatSession200>(
+      return customInstance<DeleteAgentChatSessionResponse>(
       {url: `/agent/chat/sessions/${sessionId}`, method: 'DELETE', signal
     },
       options);

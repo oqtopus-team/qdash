@@ -8,21 +8,8 @@ Omitted profile and chip arguments use the session selection.
 
 ## Configuration
 
-For standalone use, install pi and the extension:
-
-```bash
-npm install -g --ignore-scripts @earendil-works/pi-coding-agent
-pi install npm:@oqtopus-team/pi-qdash
-```
-
-If you already use a Python or TypeScript SDK profile, reuse its `config.toml`. For a new
-profile, follow the [SDK setup](/reference/clients/typescript/#connect-to-a-deployment) to run
-`qdash config init`, set your project ID, and supply your API token.
-
-Start `pi` and run `/qdash-setup local <chip_id>`, replacing `local` with your profile name
-and `<chip_id>` with your chip. Check the selected chip on the dashboard. Use `/qdash-config`
-to inspect the connection without displaying credentials. QDash web Agent includes the
-extension and supplies its own connection settings.
+See [Pi CLI](/user-guide/pi-cli/) to install pi-qdash and start a standalone session.
+QDash web Agent includes the extension and supplies its own connection settings.
 
 Standalone pi looks for `config.toml` in `$XDG_CONFIG_HOME/qdash/` (default
 `~/.config/qdash/`). When that file is absent, it reads the existing `config.ini`.
@@ -55,7 +42,8 @@ saved-workflow tools do not report such responses as successfully started.
 | `qdash_list_task_results`, `qdash_get_task_result`, `qdash_get_task_knowledge` | Task results and full or summarized task knowledge. |
 | `qdash_summarize_task_results` | SDK-backed counts by stored status, task, and day, with completeness diagnostics. |
 | `qdash_get_task_result_evidence` | One result with execution, current target values, and optional named cooldown checks; accepts `taskId` and optional `cooldownId`. Deferred, read-only, and available in scripts. |
-| `qdash_build_execution_triage_context` | For each flagged qubit of one execution (a failed task, or a completed task with warnings): upstream tasks, MUX siblings with unclaimed resonator candidates, downstream skipped or failed tasks, chip-scoped provenance history and lineage, cooldown wiring, and figure handles. Accepts `executionId` and optional `qid`, `historyParameters`, `historyLimit`, and `maxQids`. Read-only and available in scripts. |
+| `qdash_build_execution_triage_context` | For each flagged qubit of one execution (a failed task, or a completed task with warnings): upstream tasks, MUX siblings with unclaimed resonator candidates, downstream skipped or failed tasks, chip-scoped provenance history and lineage, the input lineage of each flagged task, cooldown wiring, and figure handles. Accepts `executionId` and optional `qid`, `historyParameters`, `historyLimit`, `maxQids`, and `includeProvenance` (default `true`; `false` skips the provenance history, lineage, and input lineage reads and reports each qubit's provenance as `not_applicable`, for a diagnosis from the execution alone). Read-only and available in scripts. |
+| `qdash_submit_triage_report` | Validates a triage's structured report, one finding per flagged qubit or coupling: `subject` (`kind` `qubit` or `coupling`, and `id`), `cause`, `status`, `confidence`, cited task IDs, summary, evidence, next step, `evidence_gaps`, and a `proposed_action` (`run_task` or `reanalyze_result`) exactly when the status is `action_proposed`. Accepts `findings` and optional `mode` (`triage_only` by default, which refuses `resolved_by_retry`), `expected_subject_ids` (warns about any ID without a finding), `schema_version` (`1`), and `overall_summary`. Refuses unknown values, a subject given twice, and a report over 200,000 bytes of compact JSON. Calls no QDash API and changes nothing; offered in read-only turns. |
 | `qdash_list_flows`, `qdash_get_flow` | Saved flows. |
 | `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` | Execution history, status, and comparison. |
 | `qdash_get_provenance_stats` | Provenance statistics. |
@@ -88,8 +76,26 @@ expose the result's cooldown association: without `cooldownId`, cooldown is `not
 A supplied cooldown is checked for chip membership and time compatibility, not proven provenance.
 The same reads are available through the [SDK](/reference/clients/typescript/#read-a-result-with-context).
 
+`qdash_submit_triage_report` reads its vocabularies, their one-line definitions, and its bounds
+from `extensions/tools/triage-report-contract.json`, which `task generate` writes from
+`src/qdash/datamodel/triage_report.py`; the tool's description lists every value with its
+definition, so an Agent shares them without loading a skill. The vocabularies only grow: an issued
+value is never renamed, removed, or given another meaning. The tool redacts credentials written
+into the report, such as an `Authorization` header in a finding's evidence, and puts the report
+in its result details as `triage_report`. The agent runtime redacts it again and forwards it on
+the call's `tool_end` when it is at most 200,000 bytes of compact JSON. QDash checks it with the
+same rules and keeps the last report it accepts. It refuses `resolved_by_retry` from a read-only
+turn, one without an open recovery session; it does not check that a retry ran or recovered the
+target.
+
 `qdash_build_execution_triage_context` reads provenance only for the execution's chip, and drops
-any version of another chip that a server without the `chip_id` filter returns. MUX members come
+any version of another chip that a server without the `chip_id` filter returns. Its provenance
+part keeps compact: `parameter_history` lists only parameters with a version on the chip and
+parameters whose read failed (named by `parameter_name`), each with `latest_value`,
+`previous_value` (with two or more versions), and `delta_from_previous` (when both are numbers);
+parameters read without a version are listed by name in `missing_parameters`. The tool's result
+details carry the whole context as `data` next to `tool`, which the agent runtime forwards on the
+call's `tool_end` (up to 200 KB) so a QDash diagnosis can store it with its report. MUX members come
 from the `resonator_candidates` that a `CheckResonatorQubitMapping` task of the execution recorded.
 Those name only members with readout settings, so the tool adds the qids of the same mapping run
 and, when the members fit one group of four consecutive qids, that group's qids from the
@@ -98,7 +104,19 @@ tool assumes four consecutive qids (`qid // 4`) and `mux.source` is `legacy_qid_
 Tasks that never started, such as skipped ones, are ordered after the started tasks.
 An unclaimed candidate is a resonator that no member's completed mapping assigned. Cooldown and
 wiring context is `not_configured` when no cooldown of the chip covers the execution's start.
+Its `input_lineage` traces, for up to three flagged tasks per qubit, the parameter versions each
+task used back to the tasks that generated them and, recursively, their inputs, four hops deep
+from the task's activity. This works for a failed task that generated no parameter. Each entry
+names its task (`task_id`, `task_name`, `task_status`) and lists up to 12 `inputs` ordered by
+`depth`, each with `parameter_name`, `qid`, `value`, `unit`, `version`, the producing task's
+`task_name`, `task_id`, and `execution_id`, `same_execution` (`false` for a producer of an earlier
+execution), and `producer_status`. Nodes recorded on another chip are dropped and counted in
+`dropped_other_chip`. A task without a recorded provenance activity, such as one run before
+provenance was recorded, is `not_applicable` and leaves the rest of the context intact.
 `qdash_query` with `action: "provenance_history"` accepts `chipId` to read one chip's history.
+`action: "provenance_activity_lineage"` with `executionId` and `taskId` reads the same
+activity-origin lineage (`GET /provenance/activities/{execution_id}/{task_id}/lineage`) for any
+task run.
 
 The reanalysis tools call `POST /chips/{chip_id}/qubits/{qid}/reanalyze/resonator-spectroscopy`
 or `.../qubit-spectroscopy`. QDash reads the stored raw figure, or the request's `figure`, stores
@@ -304,24 +322,19 @@ are preserved; `details.hydration` records origins without image bytes or knowle
 
 ## Commands
 
-| Command | Effect |
+pi-qdash registers one slash command, `/qdash`. It manages the session context without calling
+the model; dashboards, reports, and plans are tools.
+
+| Invocation | Effect |
 | --- | --- |
-| `/qdash-setup [profile] [chip_id]` | Set session profile and chip, refresh footer status, and open the dashboard. |
-| `/qdash-use-profile <profile>` | Select the active profile. |
-| `/qdash-use-chip [chip_id]` | Select the active chip. |
-| `/qdash-use-target qid <qid> \| coupling <coupling_id>` | Select an investigation target. |
-| `/qdash-use-agent-session <session_id>` | Select an agent session. |
-| `/qdash-investigation-setup [json]` | Set a session-local timeseries comparison preset. Local CSV paths do not enter global profile/chip context. |
-| `/qdash-clear-investigation` | Clear the comparison preset without changing the profile or chip. |
-| `/qdash-context` | Show current session context. |
-| `/qdash-dashboard [limit]` | Show the dashboard. |
-| `/qdash-target-report qid <qid> \| coupling <coupling_id>` | Show a target report. |
-| `/qdash-plan-calibration` | Show a dry-run calibration plan. |
-| `/qdash-degradation-report` | Show the degradation report. |
-| `/qdash-wiring-insights` | Show wiring insights. |
-| `/qdash-refresh [limit]` | Refresh the dashboard. |
-| `/qdash-clear-context` | Clear session context. |
-| `/qdash-config [profile]` | Show non-secret configuration. |
+| `/qdash` | Refresh the footer status and show the profile, chip, target, task, last execution, last task, and agent session. |
+| `/qdash use <profile> [chip_id]` | Select a profile and chip; omit `chip_id` for the profile's default chip. |
+| `/qdash chip [chip_id]` | Select a chip on the active connection without selecting a profile; omit `chip_id` for the default chip. |
+| `/qdash config [profile]` | Show non-secret configuration and the active connection source. |
+| `/qdash clear` | Clear the saved context; later calls use the `default_profile` or the `QDASH_*` environment. |
+
+Other arguments show the usage. Connection and configuration errors are reported without
+credentials.
 
 ## Skills
 

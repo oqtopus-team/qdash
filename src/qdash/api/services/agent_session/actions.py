@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
 
 from qdash.api.schemas.agent_session import AgentActionResponse, ListAgentActionsResponse
 from qdash.api.services.agent_parameter_update import BASELINE_METADATA_KEY, record_baseline
@@ -22,11 +21,13 @@ from qdash.api.services.agent_session.records import (
 )
 from qdash.api.services.agent_session_gate import (
     ADMITTED_FILTER,
+    action_repo,
     autonomous_session_refusal,
     end_notification_update,
     load_agent_session,
     operation_refusal,
     raw_document,
+    session_repo,
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import (
@@ -35,8 +36,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionLifecycleEvent,
     AgentSessionStatus,
 )
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.agent_session import AgentActionRecord
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import SubmitAgentActionRequest
@@ -50,13 +50,7 @@ def _by_idempotency_key(
     project_id: str, session_id: str, body: SubmitAgentActionRequest, digest: str
 ) -> AgentActionResponse | None:
     """The action an earlier request with this key wrote, or None when there is none."""
-    existing = AgentActionDocument.find_one(
-        {
-            "project_id": project_id,
-            "session_id": session_id,
-            "idempotency_key": body.idempotency_key,
-        }
-    ).run()
+    existing = action_repo.find_by_key(project_id, session_id, body.idempotency_key)
     if existing is None:
         return None
     if existing.request_hash != digest:
@@ -140,7 +134,7 @@ def submit_action(
         )
         metadata = {"intervention_id": intervention.intervention_id}
         increments = {"state_version": 1}
-    action = AgentActionDocument(
+    action = AgentActionRecord(
         action_id=action_id,
         session_id=session_id,
         project_id=project_id,
@@ -184,26 +178,26 @@ def submit_action(
         # The count and the record are one session update; the record is written from
         # it below, or by the next load of the session after a crash.
         session_update["pending_action"] = raw_document(action)
-    updated = AgentSessionDocument.get_collection().find_one_and_update(
-        {
-            "project_id": project_id,
-            "session_id": session_id,
+    updated = session_repo.advance_state(
+        project_id,
+        session_id,
+        expect={
             "status": AgentSessionStatus.ACTIVE.value,
             "state_version": session.state_version,
             **ADMITTED_FILTER,
             "pending_action": None,
         },
-        {"$set": session_update, "$inc": increments},
-        return_document=ReturnDocument.AFTER,
+        fields=session_update,
+        increments=increments,
     )
-    if updated is None:
+    if not updated:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Agent session changed while the action was being authorized",
         )
     # Loading the session writes the stored records.
     load_agent_session(project_id, session_id)
-    written = AgentActionDocument.find_one({"action_id": action_id}).run()
+    written = action_repo.find_by_id(action_id)
     if written is None:
         raise HTTPException(status_code=500, detail="Agent action record was not written")
     return action_response(written)
@@ -212,11 +206,7 @@ def submit_action(
 def list_actions(*, project_id: str, session_id: str) -> ListAgentActionsResponse:
     """List the ordered audit trail for one agent session."""
     load_agent_session(project_id, session_id)
-    query = AgentActionDocument.find(
-        {"project_id": project_id, "session_id": session_id},
-        sort=[("created_at", SortDirection.ASCENDING)],
-    )
-    docs = query.run()
+    docs = action_repo.list_for_session(project_id, session_id)
     refreshed = [refresh_action_execution(doc) for doc in docs]
     return ListAgentActionsResponse(
         items=[action_response(doc) for doc in refreshed],

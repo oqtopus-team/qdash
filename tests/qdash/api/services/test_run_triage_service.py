@@ -12,6 +12,7 @@ from typing_extensions import override
 from qdash.agent.config import AgentConfig
 from qdash.api.services import run_triage_chat, run_triage_service
 from qdash.api.services.agent_session import AgentSessionService
+from qdash.api.services.run_triage_chat import TriageChatResult
 from qdash.api.services.run_triage_service import (
     TRIAGE_STALE_AFTER,
     RunTriageService,
@@ -65,15 +66,24 @@ class FakePrefect:
 
 
 class FakeChat:
-    def __init__(self, answer: str = ANSWER, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        answer: str = ANSWER,
+        error: Exception | None = None,
+        report: dict[str, Any] | None = None,
+    ) -> None:
         self.answer = answer
         self.error = error
+        # With a report, the runner answers as the runtime does after a submitted report.
+        self.report = report
         self.calls: list[TriageChat] = []
 
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         self.calls.append(chat)
         if self.error is not None:
             raise self.error
+        if self.report is not None:
+            return TriageChatResult(answer=self.answer, triage_report=self.report)
         return self.answer
 
 
@@ -430,6 +440,58 @@ class TestAutoRecover:
         assert retry_budget(config, 4) == 5
 
 
+SUBMITTED_REPORT = {
+    "schema_version": 1,
+    "findings": [
+        {
+            "subject": {"kind": "qubit", "id": "14"},
+            "cause": "software",
+            "status": "needs_human",
+            "confidence": "high",
+            "primary_task_id": "drag-14",
+            "summary": "CreateDRAGPIPulse raised KeyError: 'fig'.",
+            "evidence": "Traceback in the task result.",
+            "next_step": "Fix the figure key.",
+        }
+    ],
+}
+
+
+class TestSummaryWithFindings:
+    @pytest.mark.asyncio
+    async def test_plain_prose_without_the_summary_heading_is_kept_as_written(self):
+        _session()
+        _run()
+        _execution("cpr-1")
+        _lobster_tasks()
+        prose = "Q14 fails in CreateDRAGPIPulse; Q12's peak also drifts 3 MHz between runs."
+        chat = FakeChat(answer=prose, report=SUBMITTED_REPORT)
+
+        await _sweep(_service(chat, FakePrefect({"fr-1": "COMPLETED"})))
+
+        triage = _triage()
+        assert triage.summary == prose
+        assert triage.report is not None
+        assert [f.subject.id for f in triage.report.findings] == ["14"]
+
+    @pytest.mark.parametrize("blank", ["", "  \n\t "])
+    @pytest.mark.asyncio
+    async def test_a_blank_answer_is_rendered_from_the_findings(self, blank):
+        _session()
+        _run()
+        _execution("cpr-1")
+        _lobster_tasks()
+        chat = FakeChat(answer=blank, report=SUBMITTED_REPORT)
+
+        await _sweep(_service(chat, FakePrefect({"fr-1": "COMPLETED"})))
+
+        triage = _triage()
+        assert triage.summary is not None
+        assert triage.summary.startswith("## Triage Summary")
+        assert "| 14 | software | needs_human | high |" in triage.summary
+        assert "### Qubit 14" in triage.summary
+
+
 class TestAuthorization:
     @pytest.mark.asyncio
     async def test_a_disabled_requester_fails_before_any_chat(self):
@@ -501,7 +563,7 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     monkeypatch.setattr(pi_chat, "stream", stream)
     create_chat_session("owner", "triage-chat-1", _run())
 
-    answer = await run_triage_chat(
+    result = await run_triage_chat(
         TriageChat(
             username="owner",
             project_id="lab-a",
@@ -513,7 +575,8 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
         )
     )
 
-    assert answer == ANSWER
+    assert result.answer == ANSWER
+    assert result.usage is None
     [call] = sent
     assert call["opening"] == "# Post-run triage"
     assert call["headers"] == {"X-QDash-Token": "owner-token", "X-QDash-Project-Id": "lab-a"}
@@ -525,6 +588,42 @@ async def test_the_chat_turn_is_persisted_in_the_users_chat(monkeypatch):
     assert doc.turn.status == "completed"
     assert [m.role for m in doc.messages] == ["user", "assistant"]
     assert doc.messages[0].content == "Triage the flagged tasks of run bringup"
+
+
+@pytest.mark.asyncio
+async def test_the_turns_usage_comes_back_with_its_answer(monkeypatch):
+    from qdash.api.lib.sse import sse_event
+    from qdash.api.services import pi_chat
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+
+    usage = {"input_tokens": 1200, "output_tokens": 300, "total_tokens": 1500, "cost_usd": 0.01}
+
+    async def stream(request, config, **_: Any):
+        yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}], "usage": usage})
+
+    monkeypatch.setattr(pi_chat, "stream", stream)
+    create_chat_session("owner", "triage-chat-usage", _run())
+
+    result = await run_triage_chat(
+        TriageChat(
+            username="owner",
+            project_id="lab-a",
+            session_id="triage-chat-usage",
+            chip_id=CHIP,
+            message="Diagnose",
+            opening="# Execution diagnosis",
+            access_token="owner-token",
+        )
+    )
+
+    assert result.answer == ANSWER
+    assert result.usage == usage
+    # The usage is reported, not shown: the saved answer carries none of it.
+    doc = AgentChatSessionDocument.find_one(
+        {"username": "owner", "session_id": "triage-chat-usage"}
+    ).run()
+    assert doc is not None
+    assert "usage" not in doc.messages[-1].content
 
 
 @pytest.mark.asyncio
@@ -680,7 +779,7 @@ class OvertakingChat(FakeChat):
         self.newer: str | None = None
 
     @override
-    async def __call__(self, chat: TriageChat) -> str:
+    async def __call__(self, chat: TriageChat) -> str | TriageChatResult:
         from qdash.api.services.run_triage_service import _claim_manual, fail_stale_triages
 
         RunDocument.get_collection().update_one(
@@ -731,3 +830,82 @@ async def test_a_claimed_triage_of_a_stopped_run_is_skipped(end):
     assert triage.status == RunTriageStatus.SKIPPED_CLEAN
     assert triage.summary == f"Not triaged: the flow run ended {end.value}."
     assert chat.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_turns_tool_trace_and_triage_context_come_back_with_its_answer(monkeypatch):
+    from qdash.api.lib.sse import sse_event
+    from qdash.api.services import pi_chat
+    from qdash.api.services.run_triage_chat import create_chat_session, run_triage_chat
+    from qdash.api.services.runtime_presentation import evaluation_for_chat
+
+    context = {"execution": {"execution_id": "ex-1"}, "flagged_qids": ["46"], "qubits": []}
+    record = {
+        "task_id": "map-46",
+        "task_name": "CheckResonatorQubitMapping",
+        "evaluation": {
+            "model": "vllm/ising",
+            "diagnosis": {
+                "calibration_diagnosis": {"status": "NO_SIGNAL"},
+                "experimental_conclusion": {"classification": "anomalous"},
+                "success": False,
+            },
+        },
+    }
+
+    async def stream(request, config, *, recorder=None, **_: Any):
+        triage = "qdash_build_execution_triage_context"
+        yield sse_event("tool_start", {"id": "c1", "tool": triage, "args": {"executionId": "ex-1"}})
+        yield sse_event(
+            "tool_end",
+            {"id": "c1", "tool": triage, "is_error": False, "triage_context": context},
+        )
+        yield sse_event(
+            "tool_start",
+            {"id": "c2", "tool": "qcal_evaluate", "args": {"apiToken": "secret-value"}},
+        )
+        # The runtime hands the record to the recorder before the chat sees the summary.
+        assert recorder is not None
+        # As the adapters do: what the recorder returns is merged into the shown evaluation.
+        shown = evaluation_for_chat(
+            {"prompt": "p", "model": "vllm/ising"}, record, recorder, call="entry:5"
+        )
+        yield sse_event(
+            "tool_end",
+            {"id": "c2", "tool": "qcal_evaluate", "is_error": False, "evaluation": shown},
+        )
+        yield sse_event("result", {"blocks": [{"type": "text", "content": ANSWER}]})
+
+    monkeypatch.setattr(pi_chat, "stream", stream)
+    create_chat_session("owner", "triage-chat-trace", _run())
+
+    result = await run_triage_chat(
+        TriageChat(
+            username="owner",
+            project_id="lab-a",
+            session_id="triage-chat-trace",
+            chip_id=CHIP,
+            message="Diagnose",
+            opening="# Execution diagnosis",
+            access_token="owner-token",
+        )
+    )
+
+    assert result.triage_context == context
+    assert [step.tool for step in result.tool_trace] == [
+        "qdash_build_execution_triage_context",
+        "qcal_evaluate",
+    ]
+    assert result.tool_trace[0].args == {"executionId": "ex-1"}
+    assert result.tool_trace[1].args == {"apiToken": "[redacted]"}
+    assert result.tool_call_count == 2
+    evaluation = result.tool_trace[1].evaluation
+    assert evaluation is not None
+    assert (evaluation.model, evaluation.task_id, evaluation.status, evaluation.outcome) == (
+        "vllm/ising",
+        "map-46",
+        "NO_SIGNAL",
+        "anomalous",
+    )
+    assert evaluation.success is False
+    assert all(step.duration_ms is not None for step in result.tool_trace)

@@ -15,7 +15,6 @@ from qdash.api.schemas.provenance import (
     ExecutionIdResponse,
     ImpactResponse,
     LineageResponse,
-    ParameterChangeResponse,
     ParameterHistoryResponse,
     ProvenanceStatsResponse,
     RecalibrationRecommendationResponse,
@@ -32,11 +31,11 @@ if TYPE_CHECKING:
         BulkParameterHistoryEntry,
         RecentExecutionEntry,
     )
-    from qdash.dbmodel.provenance import ParameterVersionDocument
     from qdash.repository.provenance import (
         MongoActivityRepository,
         MongoParameterVersionRepository,
         MongoProvenanceRelationRepository,
+        ParameterVersionEntity,
     )
     from qdash.repository.provenance_types import LineageNode
 
@@ -87,6 +86,35 @@ class ProvenanceService:
         graph.enrich_nodes_with_latest_version(self.parameter_version_repo, project_id, nodes)
         return LineageResponse(
             origin=graph.find_graph_origin(nodes, entity_id),
+            nodes=nodes,
+            edges=edges,
+            max_depth=max_depth,
+        )
+
+    def get_activity_lineage(
+        self,
+        project_id: str,
+        execution_id: str,
+        task_id: str,
+        max_depth: int = 5,
+    ) -> LineageResponse | None:
+        """The lineage of one task run, starting from its activity, or None if not recorded.
+
+        Follows the parameters the task used back to the tasks that produced them, so a task
+        that failed without generating any entity still has a traceable input history.
+        """
+        activity_id = f"{execution_id}:{task_id}"
+        if self.activity_repo.get_in_project(project_id, activity_id) is None:
+            return None
+        lineage_data = self.provenance_relation_repo.get_activity_lineage(
+            project_id=project_id, activity_id=activity_id, max_depth=max_depth
+        )
+        nodes, edges = graph.build_graph_responses(
+            lineage_data, origin_id=activity_id, reverse=False
+        )
+        graph.enrich_nodes_with_latest_version(self.parameter_version_repo, project_id, nodes)
+        return LineageResponse(
+            origin=graph.find_graph_origin(nodes, activity_id, node_type="activity"),
             nodes=nodes,
             edges=edges,
             max_depth=max_depth,
@@ -225,31 +253,26 @@ class ProvenanceService:
         ``within_hours`` is accepted for API compatibility.
         """
         try:
-            recent_docs = self.parameter_version_repo.get_recent(
-                project_id, limit=trends.recent_change_fetch_limit(limit, parameter_names)
+            recent_docs = self.parameter_version_repo.get_recent_changes(
+                project_id, limit=limit, parameter_names=parameter_names
             )
-            changes: list[ParameterChangeResponse] = []
-            for doc in recent_docs:
-                if len(changes) >= limit:
-                    break
-                if trends.is_recent_change_candidate(doc, parameter_names):
-                    changes.append(self._build_recent_change(project_id, doc))
+            previous_docs = self.parameter_version_repo.get_versions_many(
+                project_id,
+                keys=[(doc.parameter_name, doc.qid, doc.version - 1) for doc in recent_docs],
+            )
+            previous_by_key = {
+                (prev.parameter_name, prev.qid, prev.version): prev for prev in previous_docs
+            }
+            changes = [
+                trends.build_recent_change(
+                    doc, previous_by_key.get((doc.parameter_name, doc.qid, doc.version - 1))
+                )
+                for doc in recent_docs
+            ]
             return RecentChangesResponse(changes=changes, total_count=len(changes))
         except Exception as e:
             logger.warning("Failed to get recent changes: %s", e)
             return RecentChangesResponse(changes=[], total_count=0)
-
-    def _build_recent_change(
-        self, project_id: str, doc: ParameterVersionDocument
-    ) -> ParameterChangeResponse:
-        """A recent change of a version after the first, against the version before it."""
-        previous = self.parameter_version_repo.get_version(
-            project_id=project_id,
-            parameter_name=doc.parameter_name,
-            qid=doc.qid,
-            version=doc.version - 1,
-        )
-        return trends.build_recent_change(doc, previous)
 
     def get_degradation_trends(
         self,
@@ -331,7 +354,7 @@ class ProvenanceService:
 
     @staticmethod
     def _build_version_response(
-        entity: ParameterVersionDocument | Mapping[str, Any],
+        entity: ParameterVersionEntity | Mapping[str, Any],
     ) -> ParameterVersionResponse:
         return serialization.build_version_response(entity)
 

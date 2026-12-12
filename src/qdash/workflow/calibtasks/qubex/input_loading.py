@@ -156,3 +156,26 @@ def _apply_missing_value(
             description=f"Parameter {param_name} not found in DB",
         )
     # Otherwise the instance keeps the explicit default it was initialized with.
+
+
+def resolve_available_inputs(
+    declarations: Mapping[str, InputParameterSpec],
+    role_data_sources: RoleDataSources,
+) -> dict[str, InputParameterModel]:
+    """Resolve the declared inputs that have a value, without raising for missing ones.
+
+    Each declaration is resolved as ``populate_input_parameters`` would, into fresh
+    models. A declaration without a value, including a required one that is not
+    stored, is left out instead of failing, so a caller that only records which
+    calibration a result came from can still record the inputs that exist.
+    """
+    resolved: dict[str, InputParameterModel] = {}
+    for name, declaration in declarations.items():
+        candidate = {name: declaration.create_model()}
+        try:
+            populate_input_parameters(candidate, {name: declaration}, role_data_sources)
+        except ValueError:
+            continue
+        if candidate[name].value is not None:
+            resolved[name] = candidate[name]
+    return resolved

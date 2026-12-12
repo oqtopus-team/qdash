@@ -47,8 +47,8 @@ from qdash.workflow.calibtasks.qubex.two_qubit.cr_controls import NOTE_TIMESTAMP
 from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 
 if TYPE_CHECKING:
+    from qdash.workflow.backends.qubex import QubexBackend
     from qdash.workflow.calibtasks.results import PostProcessResult
-    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 SKILL = (
     Path(__file__).resolve().parents[3]

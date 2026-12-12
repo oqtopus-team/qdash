@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TypeAlias
+
 from qdash.dbmodel.cryostat import CryostatDocument
+
+# The stored cryostat this repository returns and accepts. Services name it through this alias
+# so they depend on the repository's contract, not on the persistence model.
+CryostatRecord: TypeAlias = CryostatDocument
 
 
 class MongoCryostatRepository:

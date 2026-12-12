@@ -1,6 +1,6 @@
 """Launch runs at most once per idempotency key, whether or not they join a calibration session.
 
-A run (``RunDocument``) is recorded before its flow run is created and owns everything that
+A run (``RunRecord``) is recorded before its flow run is created and owns everything that
 makes the launch safe: the request hash a retry must repeat, the idempotency scope a retry is
 found by, the dispatch token of the attempt that holds the launch, the attempt's admission, the
 dispatch outcome, and the response a retry gets back. A calibration session is an optional
@@ -31,8 +31,8 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
+from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.services.run_ledger.dispatch_state import DEFINITE_REFUSALS, dispatch_status
 from qdash.api.services.run_ledger.hashing import scoped_request_hash
 from qdash.api.services.run_ledger.types import RecordedPlan, RunDispatch, run_provenance
@@ -46,17 +46,17 @@ from qdash.datamodel.run import (
     RunKind,
     RunTrigger,
 )
-from qdash.dbmodel.run import RunDocument
+from qdash.repository import run_dispatch
 from qdash.repository.calibration_run import (
     automatic_objective,
     automatic_session_id_for_key,
     insert_or_load_automatic_session,
 )
+from qdash.repository.run_dispatch import RunAlreadyRecorded, RunRecord, record_run
 from qdash.repository.run_ledger import (
     RunMismatch,
     RunScopeIndexConflict,
     agent_action_scope,
-    insert_run,
     key_scope,
 )
 
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from qdash.api.services.calibration_session_service import CalibrationSessionService
     from qdash.datamodel.launch_origin import ReportedLaunchOrigin
     from qdash.datamodel.run_triage import RunTriageState
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+    from qdash.repository.calibration_session import CalibrationSessionRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -82,7 +82,7 @@ def _run_name(run_name: str | Callable[[TPrepared], str], validated: TPrepared) 
 
 @dataclass(frozen=True)
 class _Found:
-    run: RunDocument
+    run: RunRecord
     # Found by its original scope (session and key): recorded before runs had a scope.
     legacy: bool
 
@@ -179,7 +179,7 @@ class RunLedger:
                 triage=triage,
             )
 
-        session: CalibrationSessionDocument
+        session: CalibrationSessionRecord
         if calibration_session_id is not None:
             # Checked before anything is validated or recorded: a session that does not exist,
             # is another user's, or is on another chip refuses the request here, and one that
@@ -260,7 +260,7 @@ class RunLedger:
         action_id: str,
         requested_by: str,
         run_name: str,
-    ) -> tuple[RunDocument, RunIdentity]:
+    ) -> tuple[RunRecord, RunIdentity]:
         """Record the run of an agent action's dispatch, admitted by its agent session.
 
         The agent session is the authority: its policy, gates, and dispatch reservation
@@ -271,7 +271,7 @@ class RunLedger:
         """
         run_id = f"cpr-action-{action_id}"
         timestamp = now()
-        doc = RunDocument(
+        doc = RunRecord(
             run_id=run_id,
             project_id=project_id,
             calibration_session_id=calibration_session_id,
@@ -296,9 +296,9 @@ class RunLedger:
             updated_at=timestamp,
         )
         try:
-            insert_run(doc)
-        except DuplicateKeyError:
-            found = RunDocument.find_one({"project_id": project_id, "run_id": run_id}).run()
+            record_run(doc)
+        except RunAlreadyRecorded:
+            found = run_dispatch.find_run(project_id, run_id)
             if (
                 found is None
                 or found.calibration_session_id != calibration_session_id
@@ -315,7 +315,7 @@ class RunLedger:
     @classmethod
     def settle_agent_action_run(
         cls,
-        claim: RunDocument,
+        claim: RunRecord,
         *,
         dispatched: ExecuteFlowResponse | None = None,
         error: BaseException | None = None,
@@ -330,7 +330,9 @@ class RunLedger:
                 execution_id=execution_id if execution_id != dispatched.flow_run_id else None,
             )
             return
-        definite = isinstance(error, HTTPException) and error.status_code in DEFINITE_REFUSALS
+        definite = (
+            isinstance(error, HTTPException | AppError) and error.status_code in DEFINITE_REFUSALS
+        )
         cls.settle(
             claim,
             RunDispatchStatus.REJECTED if definite else RunDispatchStatus.UNKNOWN,
@@ -352,22 +354,13 @@ class RunLedger:
         session, or the automatic session derived from the user and the key. Those runs keep
         that scope; a request that reaches neither starts a new run, as it did then.
         """
-        scoped = RunDocument.find_one(
-            {"project_id": project_id, "idempotency_scope": key_scope(username, idempotency_key)}
-        ).run()
+        scoped = run_dispatch.find_run_by_scope(project_id, key_scope(username, idempotency_key))
         if scoped is not None:
             return self._recovered(scoped, legacy=False)
         legacy_session = calibration_session_id or automatic_session_id_for_key(
             project_id, username, idempotency_key
         )
-        legacy = RunDocument.find_one(
-            {
-                "project_id": project_id,
-                "calibration_session_id": legacy_session,
-                "idempotency_key": idempotency_key,
-                "idempotency_scope": None,
-            }
-        ).run()
+        legacy = run_dispatch.find_legacy_run(project_id, legacy_session, idempotency_key)
         if legacy is None:
             return None
         if legacy.requested_by != username:
@@ -377,7 +370,7 @@ class RunLedger:
             )
         return self._recovered(legacy, legacy=True)
 
-    def _recovered(self, run: RunDocument, *, legacy: bool) -> _Found:
+    def _recovered(self, run: RunRecord, *, legacy: bool) -> _Found:
         """The run after rejecting an attempt whose request stopped before launching it.
 
         Only an attempt still holding a reservation in its session can be such an attempt;
@@ -389,7 +382,7 @@ class RunLedger:
             and run.calibration_session_id is not None
         ):
             self._sessions.recover_reservations(run.project_id, run.calibration_session_id)
-            fresh = RunDocument.find_one({"project_id": run.project_id, "run_id": run.run_id}).run()
+            fresh = run_dispatch.find_run(run.project_id, run.run_id)
             if fresh is not None:
                 run = fresh
         return _Found(run=run, legacy=legacy)
@@ -401,7 +394,7 @@ class RunLedger:
         decision_id: str | None,
         validated: object,
         *,
-        session: CalibrationSessionDocument | None = None,
+        session: CalibrationSessionRecord | None = None,
     ) -> None:
         if decision_id is None:
             return
@@ -426,7 +419,7 @@ class RunLedger:
     async def _attempt(
         self,
         *,
-        existing: RunDocument | None,
+        existing: RunRecord | None,
         project_id: str,
         calibration_session_id: str | None,
         association: RunAssociation | None,
@@ -508,7 +501,7 @@ class RunLedger:
         )
         try:
             dispatched = await dispatch(validated, identity)
-        except HTTPException as exc:
+        except (HTTPException, AppError) as exc:
             definite = exc.status_code in DEFINITE_REFUSALS
             self.settle(
                 claim,
@@ -522,13 +515,11 @@ class RunLedger:
                 if calibration_session_id is not None and calibration_session_id != ""
                 else ""
             )
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=(
-                    f"{exc.detail}. The run may have started anyway: run {claim.run_id}{where} "
-                    "is recorded with an unknown outcome and is not launched again with this "
-                    "key. Check the Execution list before starting another."
-                ),
+            raise _unknown_outcome(
+                exc,
+                f"{exc.detail}. The run may have started anyway: run {claim.run_id}{where} "
+                "is recorded with an unknown outcome and is not launched again with this "
+                "key. Check the Execution list before starting another.",
             ) from exc
         except BaseException as exc:
             self.settle(claim, RunDispatchStatus.UNKNOWN, error=type(exc).__name__)
@@ -553,7 +544,7 @@ class RunLedger:
         )
 
     @staticmethod
-    def _replay(existing: RunDocument, request_hash: str) -> RunDispatch | None:
+    def _replay(existing: RunRecord, request_hash: str) -> RunDispatch | None:
         """The recorded answer to a retry, a refusal, or None when the run may launch again."""
         if existing.request_hash != request_hash:
             raise HTTPException(
@@ -590,7 +581,7 @@ class RunLedger:
     @staticmethod
     def _claim(
         *,
-        existing: RunDocument | None,
+        existing: RunRecord | None,
         run_id: str,
         reservation_id: str | None,
         project_id: str,
@@ -607,7 +598,7 @@ class RunLedger:
         decision_id: str | None = None,
         plan: RecordedPlan | None = None,
         triage: RunTriageState | None = None,
-    ) -> RunDocument:
+    ) -> RunRecord:
         """Record the launch before it happens: a new run, or a new attempt of a refused one.
 
         The attempt is ``pending`` admission while it holds a reservation, and ``admitted``
@@ -618,7 +609,7 @@ class RunLedger:
         admission = RunAdmission.PENDING if reservation_id is not None else RunAdmission.ADMITTED
         provenance = run_provenance(plan)
         if existing is None:
-            doc = RunDocument(
+            doc = RunRecord(
                 run_id=run_id,
                 reservation_id=reservation_id,
                 admission=admission,
@@ -643,39 +634,33 @@ class RunLedger:
                 **provenance,
             )
             try:
-                insert_run(doc)
+                record_run(doc)
             except RunScopeIndexConflict as exc:
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
                 ) from exc
-            except DuplicateKeyError as exc:
+            except RunAlreadyRecorded as exc:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Another request with this idempotency key is being dispatched",
                 ) from exc
             return doc
-        result = RunDocument.get_collection().update_one(
+        retried = run_dispatch.retry_rejected(
+            existing.run_id,
+            existing.dispatch_token,
             {
-                "run_id": existing.run_id,
-                "status": RunDispatchStatus.REJECTED.value,
-                "dispatch_token": existing.dispatch_token,
-            },
-            {
-                "$set": {
-                    "status": RunDispatchStatus.DISPATCHING.value,
-                    "dispatch_token": token,
-                    "reservation_id": reservation_id,
-                    "admission": admission.value,
-                    "error": "",
-                    "spec": spec,
-                    "triage": triage.model_dump(mode="json") if triage is not None else None,
-                    **provenance,
-                    "updated_at": timestamp,
-                },
-                "$inc": {"attempts": 1},
+                "status": RunDispatchStatus.DISPATCHING.value,
+                "dispatch_token": token,
+                "reservation_id": reservation_id,
+                "admission": admission.value,
+                "error": "",
+                "spec": spec,
+                "triage": triage.model_dump(mode="json") if triage is not None else None,
+                **provenance,
+                "updated_at": timestamp,
             },
         )
-        if result.matched_count == 0:
+        if not retried:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Another request with this idempotency key is being dispatched",
@@ -693,10 +678,10 @@ class RunLedger:
                 **provenance,
             }
         )
-        return cast("RunDocument", claimed)
+        return cast("RunRecord", claimed)
 
     @classmethod
-    def _admit(cls, claim: RunDocument) -> None:
+    def _admit(cls, claim: RunRecord) -> None:
         """Record on the run that its attempt was admitted to its session, before the launch.
 
         The reservation was finalized, so a close can no longer refuse the run; this write
@@ -704,16 +689,7 @@ class RunLedger:
         launched and the attempt is recorded ``rejected``, so the same key may launch it.
         """
         try:
-            result = RunDocument.get_collection().update_one(
-                {
-                    "run_id": claim.run_id,
-                    "dispatch_token": claim.dispatch_token,
-                    "status": RunDispatchStatus.DISPATCHING.value,
-                    "admission": RunAdmission.PENDING.value,
-                },
-                {"$set": {"admission": RunAdmission.ADMITTED.value, "updated_at": now()}},
-            )
-            admitted = result.matched_count == 1
+            admitted = run_dispatch.admit(claim.run_id, claim.dispatch_token)
         except Exception:
             logger.exception("Failed to record the admission of run %s", claim.run_id)
             admitted = False
@@ -733,7 +709,7 @@ class RunLedger:
         claim.admission = RunAdmission.ADMITTED
 
     @staticmethod
-    def settle(claim: RunDocument, outcome: RunDispatchStatus, **fields: Any) -> None:
+    def settle(claim: RunRecord, outcome: RunDispatchStatus, **fields: Any) -> None:
         """Record the launch's outcome, only for the attempt that holds it.
 
         A failure to record leaves the run ``dispatching``, which a read reports as unknown
@@ -743,46 +719,31 @@ class RunLedger:
         that reports another flow run than the one bound never replaces the binding: the run
         is recorded ``unknown`` instead, so neither flow run is taken for the run's.
         """
-        held = {
-            "run_id": claim.run_id,
-            "dispatch_token": claim.dispatch_token,
-            "status": RunDispatchStatus.DISPATCHING.value,
-        }
-        flow_run_id = fields.get("flow_run_id")
         try:
-            collection = RunDocument.get_collection()
-            if not flow_run_id:
-                collection.update_one(
-                    held, {"$set": {"status": outcome.value, "updated_at": now(), **fields}}
+            if run_dispatch.settle(claim.run_id, claim.dispatch_token, outcome, fields):
+                logger.error(
+                    "Run %s was claimed by another flow run than the launched %s",
+                    claim.run_id,
+                    fields.get("flow_run_id"),
                 )
-                return
-            result = collection.update_one(
-                {**held, "flow_run_id": {"$in": [None, flow_run_id]}},
-                {"$set": {"status": outcome.value, "updated_at": now(), **fields}},
-            )
-            if result.matched_count == 0:
-                conflict = collection.update_one(
-                    held,
-                    {
-                        "$set": {
-                            "status": RunDispatchStatus.UNKNOWN.value,
-                            "updated_at": now(),
-                            "error": (
-                                f"The launch reported flow run {flow_run_id}, but another "
-                                "flow run had already claimed this run"
-                            ),
-                        }
-                    },
-                )
-                if conflict.matched_count:
-                    logger.error(
-                        "Run %s was claimed by another flow run than the launched %s",
-                        claim.run_id,
-                        flow_run_id,
-                    )
         except Exception:
             logger.exception(
                 "Failed to record the dispatch outcome %s of run %s",
                 outcome.value,
                 claim.run_id,
             )
+
+
+def _unknown_outcome(exc: HTTPException | AppError, detail: str) -> HTTPException | AppError:
+    """The error of a failed dispatch, reworded to say the run may have started anyway.
+
+    It keeps the status, and for an :class:`OperationFailedError` the code and error ID, so
+    the logged cause and the response still match.
+    """
+    if isinstance(exc, OperationFailedError):
+        error = OperationFailedError(code=exc.code, message=detail, status_code=exc.status_code)
+        error.error_id = exc.error_id
+        return error
+    if isinstance(exc, AppError):
+        return AppError(detail, status_code=exc.status_code, headers=exc.headers)
+    return HTTPException(status_code=exc.status_code, detail=detail)

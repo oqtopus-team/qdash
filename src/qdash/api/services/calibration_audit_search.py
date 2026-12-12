@@ -37,30 +37,24 @@ from qdash.api.services.calibration_audit_records import (
 from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from datetime import datetime
 
     from qdash.api.services.calibration_audit_records import (
         AuditExecutionProjection,
         AuditTaskProjection,
     )
-    from qdash.dbmodel.calibration_session import (
-        CalibrationDecisionDocument,
+    from qdash.repository.calibration_session import (
+        CalibrationDecisionRecord,
         CalibrationExperimentPlan,
-        CalibrationPipelineRunDocument,
-        CalibrationSessionDocument,
+        CalibrationSessionRecord,
     )
+    from qdash.repository.run_dispatch import RunRecord
 
 # Most recent decisions the detail read lists.
 MAX_DETAIL_DECISIONS = 200
 OPEN_TASK_STATUSES = frozenset({"running", "scheduled", "pending"})
 STOPPED_STATUSES = frozenset({"failed", "cancelled"})
-# Output parameters the candidate comparison shows, by response field.
-MEASURED_PARAMETERS = {
-    "gate_time_ns": "zx90_gate_time",
-    "cr_duration_ns": "cr_duration",
-    "cr_amplitude": "cr_amplitude",
-    "gate_fidelity": "zx90_gate_fidelity",
-}
 
 
 @dataclass
@@ -81,10 +75,9 @@ def _measured_value(task: AuditTaskProjection, parameter: str) -> CalibrationMea
     value = number(output.get("value"))
     if value is None:
         return None
-    error = number(output.get("error"))
     return CalibrationMeasuredValue(
         value=value,
-        error=error if error is not None and error != 0 else None,
+        error=number(output.get("error")),
         unit=str(output.get("unit") or ""),
         task_id=str(task["task_id"]),
         task_name=str(task.get("name") or ""),
@@ -109,23 +102,39 @@ def _evidence_status(
     return "partial"
 
 
+def _measurements(
+    completed: list[AuditTaskProjection], tracked_parameters: Sequence[str]
+) -> dict[str, CalibrationMeasuredValue]:
+    """Each parameter from the latest completed task that published a numeric value for it.
+
+    ``completed`` is ordered by end time. Declared parameters keep their declared order and
+    are left out until measured; without a declaration every numeric output parameter is
+    projected, sorted by name.
+    """
+    names: Sequence[str] = tracked_parameters or sorted(
+        {name for task in completed for name in (task.get("output_parameters") or {})}
+    )
+    measured: dict[str, CalibrationMeasuredValue] = {}
+    for parameter in names:
+        for task in reversed(completed):
+            value = _measured_value(task, parameter)
+            if value is not None:
+                measured[parameter] = value
+                break
+    return measured
+
+
 def measure(
-    run: CalibrationPipelineRunDocument | None,
+    run: RunRecord | None,
     executions: list[AuditExecutionProjection],
     tasks: list[AuditTaskProjection],
+    *,
+    tracked_parameters: Sequence[str] = (),
 ) -> CalibrationExperimentMeasurement:
     """What the evidence measured, from task results only."""
     ordered = sorted(tasks, key=lambda task: (utc(task.get("start_at")) or EPOCH, task["task_id"]))
     completed = [task for task in ordered if task.get("status") == "completed"]
     by_end = sorted(completed, key=lambda task: utc(task.get("end_at")) or EPOCH)
-    measured: dict[str, CalibrationMeasuredValue | None] = {}
-    for field_name, parameter in MEASURED_PARAMETERS.items():
-        value = None
-        for task in reversed(by_end):
-            value = _measured_value(task, parameter)
-            if value is not None:
-                break
-        measured[field_name] = value
     durations = [number(task.get("elapsed_time")) for task in ordered]
     ended = [value for value in durations if value is not None]
     starts = [utc(e.get("start_at")) for e in executions]
@@ -158,13 +167,13 @@ def measure(
         ],
         task_seconds=sum(ended) if ended else None,
         execution_seconds=execution_seconds,
-        **measured,
+        measurements=_measurements(by_end, tracked_parameters),
     )
 
 
 def _parameter_checks(
     plan: CalibrationExperimentPlan,
-    run: CalibrationPipelineRunDocument | None,
+    run: RunRecord | None,
     tasks: list[AuditTaskProjection],
 ) -> list[CalibrationParameterCheck]:
     """Each requested change against the run's exact request and the task's executed value."""
@@ -221,7 +230,7 @@ def _parameter_checks(
 
 def _latest_requested_run(
     records: CalibrationAuditRecords,
-    decisions: dict[str, CalibrationDecisionDocument],
+    decisions: dict[str, CalibrationDecisionRecord],
     recommendation: CalibrationDecisionResponse | None,
 ) -> CalibrationLatestRequestedRun | None:
     """The last run by request order with its recorded outcome; never a hardware state.
@@ -284,12 +293,12 @@ def _latest_requested_run(
     )
 
 
-def search_view(session: CalibrationSessionDocument) -> SearchView:
+def search_view(session: CalibrationSessionRecord) -> SearchView:
     """Experiments, decisions, the recommendation, and the latest requested run."""
     records = CalibrationAuditRecords(session)
     decisions = decision_responses(records)
     recent = decisions[-MAX_DETAIL_DECISIONS:]
-    runs_of: dict[str, list[CalibrationPipelineRunDocument]] = defaultdict(list)
+    runs_of: dict[str, list[RunRecord]] = defaultdict(list)
     for recorded in records.runs:
         if recorded.decision_id is not None and recorded.decision_id != "":
             runs_of[recorded.decision_id].append(recorded)
@@ -300,14 +309,14 @@ def search_view(session: CalibrationSessionDocument) -> SearchView:
         plan = doc.experiment
         if plan is None:
             continue
-        carried: list[CalibrationPipelineRunDocument | None] = list(
-            runs_of.get(doc.decision_id, [])
-        )
+        carried: list[RunRecord | None] = list(runs_of.get(doc.decision_id, []))
         for run in carried or [None]:
             if run is not None:
                 executions = records.executions_of(run)
                 tasks = [t for t in records.run_tasks(run) if t.get("qid") == plan.target]
-                measured = measure(run, executions, tasks)
+                measured = measure(
+                    run, executions, tasks, tracked_parameters=session.tracked_parameters
+                )
             else:
                 tasks = [
                     records.tasks[t]
@@ -315,7 +324,7 @@ def search_view(session: CalibrationSessionDocument) -> SearchView:
                     if t in records.tasks and records.tasks[t].get("qid") == plan.target
                 ]
                 measured = (
-                    measure(None, [], tasks)
+                    measure(None, [], tasks, tracked_parameters=session.tracked_parameters)
                     if tasks
                     else CalibrationExperimentMeasurement(evidence_status="not_run")
                 )

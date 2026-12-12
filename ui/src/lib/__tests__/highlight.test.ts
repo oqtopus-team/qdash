@@ -3,7 +3,7 @@ import { renderHook, cleanup } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 type HighlightModule = typeof import("@/lib/highlight");
 
@@ -196,7 +196,7 @@ describe("Highlights fallback", () => {
 describe("Highlights palette", () => {
   it("defines every palette variable for chat prose and CodeBlock in globals.css", async () => {
     const { CODE_THEME, CODE_COLOR_PREFIX } = await freshModule();
-    const css = readFileSync(resolve(__dirname, "../../app/globals.css"), "utf8");
+    const css = readFileSync(resolve(__dirname, "../../styles/globals.css"), "utf8");
     const block = /\.chat-prose,\s*\.qd-code\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     const defined = new Set([...block.matchAll(/(--qd-code-[a-z-]+):/g)].map((match) => match[1]));
     const used = new Set(

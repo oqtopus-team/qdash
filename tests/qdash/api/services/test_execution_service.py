@@ -11,12 +11,14 @@ from uuid import UUID, uuid4
 import pytest
 
 import qdash.api.services.execution.reconciliation as reconciliation
+from qdash.api.adapters.prefect import flow_runs as prefect_flow_runs
 from qdash.api.services.execution import ExecutionService
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.execution_lock import MongoExecutionLockRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 PROJECT_ID = "proj-1"
 CHIP_ID = "chip-1"
@@ -33,9 +35,7 @@ def _make_service() -> ExecutionService:
 def _list_executions_after_reconciliation() -> list[Any]:
     """Exercise reconciliation explicitly, then return the execution summaries."""
     service = _make_service()
-    docs = service._history_repo.list_by_chip(
-        project_id=PROJECT_ID, chip_id=CHIP_ID, skip=0, limit=20
-    )
+    docs = ExecutionHistoryDocument.find({"project_id": PROJECT_ID, "chip_id": CHIP_ID}).run()
     service._reconcile_with_prefect(docs)
     return service.list_executions(project_id=PROJECT_ID, chip_id=CHIP_ID, skip=0, limit=20)
 
@@ -179,7 +179,7 @@ def test_list_executions_does_not_query_prefect(monkeypatch: Any, init_db: Any) 
 
     call_count: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        reconciliation, "get_client", _make_get_client(_RaisingSyncClient(), call_count)
+        prefect_flow_runs, "get_client", _make_get_client(_RaisingSyncClient(), call_count)
     )
 
     executions = _make_service().list_executions(
@@ -188,6 +188,29 @@ def test_list_executions_does_not_query_prefect(monkeypatch: Any, init_db: Any) 
 
     assert call_count == []
     assert executions[0].status == "running"
+
+
+def test_list_executions_returns_only_the_small_note_keys(init_db: Any) -> None:
+    """A list row leaves heavy note entries such as stage results to the detail."""
+    flow_run_id = str(uuid4())
+    note = {
+        "flow_run_id": flow_run_id,
+        "calibration_run_id": "run-1",
+        "step_kind": "transform",
+        "stage_results": {"stage": {"payload": "x" * 1000}},
+    }
+    _make_execution(execution_id="exec-1", status="completed", note=note)
+
+    service = _make_service()
+    rows = service._history_repo.list_by_chip(project_id=PROJECT_ID, chip_id=CHIP_ID)
+    executions = service.list_executions(project_id=PROJECT_ID, chip_id=CHIP_ID)
+    detail = service.get_execution(PROJECT_ID, "exec-1")
+
+    small = {"flow_run_id": flow_run_id, "calibration_run_id": "run-1", "step_kind": "transform"}
+    assert rows[0].note == small
+    assert executions[0].note == small
+    assert detail is not None
+    assert detail.note == note
 
 
 def test_list_executions_closes_running_execution_on_failed_flow_run(
@@ -200,7 +223,7 @@ def test_list_executions_closes_running_execution_on_failed_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "FAILED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -230,7 +253,7 @@ def test_list_executions_closes_running_execution_on_crashed_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "CRASHED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -254,7 +277,7 @@ def test_list_executions_closes_running_execution_on_cancelled_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "CANCELLED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -278,7 +301,7 @@ def test_list_executions_closes_cancelling_execution_on_cancelled_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "CANCELLED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -302,7 +325,7 @@ def test_list_executions_completes_scheduled_execution_without_closing_its_tasks
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "COMPLETED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -326,7 +349,7 @@ def test_list_executions_fails_running_execution_on_completed_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "COMPLETED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -350,7 +373,7 @@ def test_list_executions_fails_cancelling_execution_on_completed_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "COMPLETED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -373,7 +396,7 @@ def test_list_executions_leaves_execution_untouched_when_flow_run_still_running(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "RUNNING")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -393,7 +416,7 @@ def test_list_executions_leaves_execution_untouched_when_prefect_omits_flow_run(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -412,7 +435,7 @@ def test_list_executions_skips_prefect_when_no_open_executions(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     executions = _list_executions_after_reconciliation()
 
@@ -431,7 +454,7 @@ def test_list_executions_skips_executions_with_missing_or_invalid_flow_run_id(
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     _list_executions_after_reconciliation()
 
@@ -453,7 +476,7 @@ def test_list_executions_returns_unreconciled_summaries_when_prefect_raises(
 
     call_count: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        reconciliation, "get_client", _make_get_client(_RaisingSyncClient(), call_count)
+        prefect_flow_runs, "get_client", _make_get_client(_RaisingSyncClient(), call_count)
     )
 
     executions = _list_executions_after_reconciliation()
@@ -473,7 +496,7 @@ def test_get_execution_reconciles_crashed_flow_run(monkeypatch: Any, init_db: An
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "CRASHED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-1")
 
@@ -499,7 +522,7 @@ def test_reconcile_skips_execution_without_project_id(monkeypatch: Any, init_db:
 
     call_count: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "FAILED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, call_count))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, call_count))
 
     _make_service()._reconcile_with_prefect([doc])
 
@@ -560,7 +583,7 @@ def test_get_lock_status_releases_a_claimed_lock_whose_flow_run_crashed(
 
     calls: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "CRASHED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, calls))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, calls))
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
@@ -580,7 +603,7 @@ def test_get_lock_status_keeps_the_lock_while_the_flow_run_is_still_scheduled(
 
     calls: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, "SCHEDULED")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, calls))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, calls))
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
@@ -598,7 +621,7 @@ def test_get_lock_status_keeps_a_running_owner_whose_flow_run_is_still_running(
 
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        reconciliation,
+        prefect_flow_runs,
         "get_client",
         _make_get_client(_FakeSyncClient([_make_run(flow_run_id, "RUNNING")]), calls),
     )
@@ -616,7 +639,7 @@ def test_get_lock_status_keeps_the_lock_when_prefect_cannot_be_read(
     """An unreadable Prefect proves nothing, so a running owner keeps its claim."""
     _make_execution(execution_id="exec-1", status="running", note={"flow_run_id": str(uuid4())})
     MongoExecutionLockRepository().try_lock(project_id=PROJECT_ID, execution_id="exec-1")
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(_RaisingSyncClient(), []))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(_RaisingSyncClient(), []))
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
@@ -649,7 +672,7 @@ def _pipeline_note(flow_run_id: str, step_index: int) -> dict[str, Any]:
 
 def _stub_prefect_running(monkeypatch: Any, flow_run_id: str) -> None:
     client = _FakeSyncClient([_make_run(flow_run_id, "RUNNING")])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, []))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, []))
 
 
 def test_get_execution_follows_a_pipeline_across_its_steps(monkeypatch: Any, init_db: Any) -> None:
@@ -869,7 +892,7 @@ def test_get_lock_status_reconciles_cancelling_execution(
     repo.try_lock(project_id=PROJECT_ID, execution_id="exec-1")
     calls: list[dict[str, Any]] = []
     client = _FakeSyncClient([_make_run(flow_run_id, prefect_state)])
-    monkeypatch.setattr(reconciliation, "get_client", _make_get_client(client, calls))
+    monkeypatch.setattr(prefect_flow_runs, "get_client", _make_get_client(client, calls))
 
     result = _make_service().get_lock_status(PROJECT_ID)
 
@@ -908,7 +931,7 @@ def test_lock_poll_recovers_older_cancelling_claim(
     assert repo.try_lock(PROJECT_ID, "newer", CHIP_ID, ("module:ctrl:S121R",), False)
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(
-        reconciliation,
+        prefect_flow_runs,
         "get_client",
         _make_get_client(
             _FakeSyncClient([_make_run(old_run, "CANCELLED"), _make_run(new_run, "RUNNING")]),
@@ -955,3 +978,24 @@ def test_get_execution_returns_task_warnings_and_defaults_legacy_rows(init_db: A
     assert flagged_payload["warnings"] == [
         {"code": "low_quality_level", "message": "Peak SNR is weak"}
     ]
+
+
+def test_get_execution_reads_tasks_through_the_injected_repository(init_db: Any) -> None:
+    """Execution detail tasks come from the task result repository the service was given."""
+    _make_execution(execution_id="exec-injected", status="completed")
+    stored = _make_task(task_id="task-injected", execution_id="exec-injected", status="completed")
+    task_results = MagicMock(spec=MongoTaskResultHistoryRepository)
+    task_results.list_by_execution.return_value = [stored]
+    service = ExecutionService(
+        execution_history_repository=MongoExecutionHistoryRepository(),
+        execution_lock_repository=MongoExecutionLockRepository(),
+        task_result_history_repository=task_results,
+    )
+
+    detail = service.get_execution(project_id=PROJECT_ID, execution_id="exec-injected")
+
+    assert detail is not None
+    assert [task.task_id for task in detail.task] == ["task-injected"]
+    task_results.list_by_execution.assert_called_once_with(
+        project_id=PROJECT_ID, execution_id="exec-injected"
+    )

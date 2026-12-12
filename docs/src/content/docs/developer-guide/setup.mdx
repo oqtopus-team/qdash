@@ -83,13 +83,12 @@ Run these from the repository root inside the chosen environment, before checks 
 
 ```bash
 task dev-local-setup
-bun install --frozen-lockfile
 lefthook install
 ```
 
-The first command installs Python and UI dependencies; the second installs the root TypeScript
-workspace. VS Code's DevContainer setup installs Python/UI dependencies automatically, but manual
-Compose startup does not. Re-running these commands is safe when refreshing dependencies.
+The first command installs Python dependencies and the root Bun workspace, which holds the UI,
+Agent Runtime, pi extensions, TypeScript client, and TypeScript SDK under one `bun.lock`.
+VS Code's DevContainer setup installs both automatically, but manual Compose startup does not. Re-running these commands is safe when refreshing dependencies.
 Lychee is installed in `~/.local/bin` when needed; keep it on `PATH`.
 
 For documentation work, also run `bun install --cwd docs --frozen-lockfile`, then
@@ -122,8 +121,7 @@ To start components separately, use `task dev-services`, `task dev-api-local`, a
 The local API runs metric scripts as local subprocesses.
 
 For two stacks, give each a distinct `ENV`, `UI_PORT`, `API_PORT`, and `UI_DEV_PORT`, and
-distinct loopback ports: `MONGO_PORT`, `PREFECT_PORT`, `DEPLOYMENT_SERVICE_PORT`, and
-`AGENT_RUNTIME_PORT`. The `.env` examples omit them; their defaults suit one stack.
+distinct loopback ports: `MONGO_PORT`, `PREFECT_PORT`, and `AGENT_RUNTIME_PORT`. The `.env` examples omit them; their defaults suit one stack.
 Linux host API/UI processes listen on `0.0.0.0`; set `QDASH_DEV_BIND` to restrict
 network access. See [development routing](/developer-guide/architecture/#development-routing) if Caddy returns 502.
 

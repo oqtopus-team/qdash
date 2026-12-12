@@ -1,0 +1,110 @@
+import { useState, useCallback, useMemo } from "react";
+import { Copy, Check } from "lucide-react";
+import { useToast } from "@/components/ui/Toast";
+import { highlightCode, useCodeHighlighter } from "@/lib/highlight";
+import { copyText } from "@/lib/utils/clipboard";
+
+interface CodeBlockProps {
+  language?: string;
+  children: string;
+  /** Tighter margins and padding, for code inside a trace step or a card. */
+  compact?: boolean;
+  /** Shown in the header instead of the language, such as a file name. */
+  title?: string;
+  /** A blinking caret after the code, while it is still being written. */
+  caret?: boolean;
+}
+
+/** A highlighted code block with a language or title header and a copy button. */
+export function CodeBlock({
+  language,
+  children,
+  compact = false,
+  title,
+  caret = false,
+}: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
+
+  const toast = useToast();
+
+  const handleCopy = useCallback(() => {
+    copyText(children).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      },
+      () => {
+        setCopied(false);
+        toast.error("Failed to copy code");
+      },
+    );
+  }, [children, toast]);
+
+  // Highlights replaces highlight.js once it has loaded.
+  const highlighter = useCodeHighlighter();
+  const html = useMemo(
+    () => highlightCode(children, language),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [children, language, highlighter],
+  );
+
+  return (
+    <div
+      className={`relative group overflow-hidden border border-base-300/70 bg-base-200/80 not-prose ${
+        compact ? "my-1.5 rounded-lg" : "my-3 rounded-[var(--radius-box)]"
+      }`}
+    >
+      {/* Header bar */}
+      <div className="flex items-center justify-between px-3 py-1.5 bg-base-300/30 text-xs border-b border-base-300/50">
+        <span className="font-mono text-base-content/50 text-xs">
+          {title ? (
+            <>
+              <span className="text-base-content/70">{title}</span>
+              {language && <span className="lowercase"> · {language}</span>}
+            </>
+          ) : (
+            <span className="lowercase">{language || "code"}</span>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={`btn btn-ghost btn-xs gap-1 transition-colors ${
+            copied ? "text-success" : "text-base-content/50 hover:text-base-content"
+          }`}
+          aria-label={copied ? "Code copied" : "Copy code"}
+        >
+          {copied ? (
+            <>
+              <Check data-icon="inline-start" />
+              <span aria-live="polite">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy data-icon="inline-start" />
+              Copy
+            </>
+          )}
+        </button>
+      </div>
+      {/* Code content */}
+      <pre
+        className={`overflow-x-auto font-mono leading-relaxed ${
+          compact ? "px-3 py-2 text-xs" : "px-4 py-3 text-xs"
+        }`}
+      >
+        {html !== null ? (
+          // Both highlighters escape the source, so their output is safe to inject.
+          <code className="qd-code" dangerouslySetInnerHTML={{ __html: html }} />
+        ) : (
+          <code>{children}</code>
+        )}
+        {caret && (
+          <span className="animate-pulse text-primary" aria-hidden="true">
+            ▍
+          </span>
+        )}
+      </pre>
+    </div>
+  );
+}

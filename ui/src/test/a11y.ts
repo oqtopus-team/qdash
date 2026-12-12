@@ -1,6 +1,6 @@
 import axe from "axe-core";
 import type { ImpactValue, Result, RunOptions } from "axe-core";
-import { expect } from "vitest";
+import { expect } from "vite-plus/test";
 
 const BLOCKING_IMPACTS: ReadonlySet<ImpactValue> = new Set(["serious", "critical"]);
 

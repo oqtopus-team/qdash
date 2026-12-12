@@ -1,7 +1,7 @@
 """Calibration router for QDash API."""
 
 from logging import getLogger
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -10,7 +10,7 @@ from qdash.api.dependencies import (
     get_manual_update_service,
     get_seed_import_service,
 )
-from qdash.api.lib.project import ProjectContext, get_project_context, get_project_context_editor
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationNoteResponse,
@@ -18,6 +18,7 @@ from qdash.api.schemas.calibration import (
     ManualEditsResponse,
     ManualParameterUpdateRequest,
     ManualParameterUpdateResponse,
+    SeedCompareResponse,
     SeedImportRequest,
     SeedImportResponse,
 )
@@ -35,7 +36,7 @@ logger = getLogger("uvicorn.app")
 )
 def retry_calibration_github_sync(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationGitHubSync:
     """Publish current mapped YAML for a completed manual edit without changing DB values."""
@@ -48,7 +49,7 @@ def retry_calibration_github_sync(
     operation_id="getCalibrationNote",
 )
 def get_calibration_note(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     calibration_service: Annotated[CalibrationService, Depends(get_calibration_service)],
 ) -> CalibrationNoteResponse:
     """Get the latest calibration note for the master task.
@@ -89,7 +90,7 @@ def get_calibration_note(
     operation_id="importSeedParameters",
 )
 def import_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     request: SeedImportRequest,
 ) -> SeedImportResponse:
@@ -159,7 +160,7 @@ def import_seed_parameters(
     operation_id="getAvailableSeedParameters",
 )
 def get_available_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
 ) -> list[str]:
@@ -189,11 +190,11 @@ def get_available_seed_parameters(
     operation_id="compareSeedValues",
 )
 def compare_seed_values(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
     parameters: str | None = None,
-) -> dict[str, Any]:
+) -> SeedCompareResponse:
     """Compare seed parameter values from YAML files with current QDash values.
 
     This endpoint allows users to preview what will be imported and see
@@ -246,7 +247,7 @@ def compare_seed_values(
     operation_id="updateCalibrationParameters",
 )
 def update_calibration_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     request: ManualParameterUpdateRequest,
 ) -> ManualParameterUpdateResponse:
@@ -280,7 +281,7 @@ def delete_calibration_parameter(
     chip_id: str,
     qid: str,
     parameter_name: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationParameterDeleteResponse:
     """Delete one current qubit or coupling value without deleting its history."""
@@ -299,7 +300,7 @@ def delete_calibration_parameter(
     operation_id="getManualEdits",
 )
 def get_manual_edits(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     qid: str,
 ) -> ManualEditsResponse:

@@ -22,67 +22,30 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING
 
 from qdash.api.services.agent_execution_links import utc
 from qdash.api.services.calibration_session_links import admitted_parent
-from qdash.datamodel.calibration_session import CalibrationRunKind
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
+from qdash.repository import calibration_session_children as children
+from qdash.repository.calibration_session import (
+    CalibrationSessionProjection,
+    MongoCalibrationSessionRepository,
 )
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.repository.calibration_session_children import (
+    CalibrationRunProjection,
+    RunExecutionNoteRow,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from qdash.api.services.agent_execution_links import ChipLinks
 
-
-class CalibrationSessionProjection(TypedDict):
-    """A calibration session projected to the fields its list row shows."""
-
-    calibration_session_id: str
-    chip_id: str
-    objective: NotRequired[str | None]
-    status: NotRequired[str | None]
-    origin: NotRequired[str | None]
-    created_by: NotRequired[str | None]
-    created_at: NotRequired[datetime | None]
-    closed_at: NotRequired[datetime | None]
-
-
-class CalibrationRunProjection(TypedDict):
-    """A calibration pipeline run projected to ``_RUN_FIELDS``."""
-
-    run_id: str
-    calibration_session_id: str
-    flow_run_id: NotRequired[str | None]
-    status: NotRequired[str | None]
-    pipeline_name: NotRequired[str | None]
-    run_kind: NotRequired[str | None]
-    run_name: NotRequired[str | None]
-    trigger: NotRequired[str | None]
-    requested_by: NotRequired[str | None]
-    requested_at: NotRequired[datetime | None]
-    updated_at: NotRequired[datetime | None]
-    reported_origin: NotRequired[dict[str, Any] | None]
-    # Only ``response.targets`` is projected.
-    response: NotRequired[dict[str, Any] | None]
-    decision_id: NotRequired[str | None]
-
-
-class _RunExecutionNoteProjection(TypedDict, total=False):
-    flow_run_id: str | None
-    calibration_run_id: str | None
-
-
-class _RunExecutionProjection(TypedDict):
-    execution_id: str
-    status: NotRequired[str | None]
-    start_at: NotRequired[datetime | None]
-    end_at: NotRequired[datetime | None]
-    note: NotRequired[_RunExecutionNoteProjection | None]
+__all__ = [
+    "CalibrationRunProjection",
+    "CalibrationSessionProjection",
+    "ChipCalibrationGroups",
+    "RunExecution",
+    "resolve_chip_calibration_groups",
+]
 
 
 @dataclass(frozen=True)
@@ -113,47 +76,12 @@ class ChipCalibrationGroups:
     agents: dict[str, list[str]] = field(default_factory=dict)
 
 
-_RUN_FIELDS = {
-    "_id": 0,
-    "run_id": 1,
-    "calibration_session_id": 1,
-    "flow_run_id": 1,
-    "status": 1,
-    "pipeline_name": 1,
-    "run_kind": 1,
-    "run_name": 1,
-    "trigger": 1,
-    "requested_by": 1,
-    "requested_at": 1,
-    "updated_at": 1,
-    "reported_origin": 1,
-    "response.targets": 1,
-    "decision_id": 1,
-}
-
-
 def resolve_chip_calibration_groups(
     project_id: str, chip_id: str, links: ChipLinks
 ) -> ChipCalibrationGroups:
     """Every calibration session of the chip with its runs, step executions, and agents."""
     groups = ChipCalibrationGroups()
-    sessions = cast(
-        "Iterable[CalibrationSessionProjection]",
-        CalibrationSessionDocument.get_collection().find(
-            {"project_id": project_id, "chip_id": chip_id},
-            {
-                "_id": 0,
-                "calibration_session_id": 1,
-                "chip_id": 1,
-                "objective": 1,
-                "status": 1,
-                "origin": 1,
-                "created_by": 1,
-                "created_at": 1,
-                "closed_at": 1,
-            },
-        ),
-    )
+    sessions = MongoCalibrationSessionRepository().list_chip_rows(project_id, chip_id)
     for doc in sessions:
         groups.sessions[str(doc["calibration_session_id"])] = doc
     if not groups.sessions:
@@ -165,20 +93,7 @@ def resolve_chip_calibration_groups(
             groups.agent_parent[session_id] = parent
             groups.agents.setdefault(parent, []).append(session_id)
 
-    runs = list(
-        cast(
-            "Iterable[CalibrationRunProjection]",
-            CalibrationPipelineRunDocument.get_collection().find(
-                {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "calibration_session_id": {"$in": sorted(groups.sessions)},
-                    "run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value},
-                },
-                _RUN_FIELDS,
-            ),
-        )
-    )
+    runs = children.list_chip_session_runs(project_id, chip_id, sorted(groups.sessions))
     runs.sort(
         key=lambda run: (
             utc(run.get("requested_at")) or datetime.min.replace(tzinfo=UTC),
@@ -202,36 +117,16 @@ def resolve_chip_calibration_groups(
     if not by_id:
         return groups
 
-    clauses: list[dict[str, Any]] = [{"note.calibration_run_id": {"$in": sorted(by_id)}}]
-    if by_flow:
-        clauses.append(
-            {
-                "note.flow_run_id": {"$in": sorted(by_flow)},
-                "note.calibration_run_id": {"$exists": False},
-            }
-        )
     found: dict[str, list[RunExecution]] = defaultdict(list)
-    executions = cast(
-        "Iterable[_RunExecutionProjection]",
-        ExecutionHistoryDocument.get_collection().find(
-            {"project_id": project_id, "chip_id": chip_id, "$or": clauses},
-            {
-                "_id": 0,
-                "execution_id": 1,
-                "status": 1,
-                "start_at": 1,
-                "end_at": 1,
-                "note.flow_run_id": 1,
-                "note.calibration_run_id": 1,
-            },
-        ),
+    executions = children.list_chip_run_executions(
+        project_id, chip_id, sorted(by_id), sorted(by_flow)
     )
     for doc in executions:
         execution_id = str(doc["execution_id"])
         if execution_id in links.by_execution:
             # Held by an agent session's action: it stays in that group.
             continue
-        note: _RunExecutionNoteProjection = doc.get("note") or {}
+        note: RunExecutionNoteRow = doc.get("note") or {}
         # The stamp names the run; only an execution without one is found by its flow run.
         stamp = note.get("calibration_run_id")
         run = (

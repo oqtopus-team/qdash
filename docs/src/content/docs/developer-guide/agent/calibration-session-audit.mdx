@@ -31,6 +31,12 @@ The detail view derives experiment comparisons, the latest unsuperseded recommen
 latest requested run. Requested settings and measured outputs remain separate. A recommendation
 is the recorder's judgment; execution outcomes come from QDash records.
 
+Each experiment's `measured.measurements` maps an output parameter name to its value. The value
+comes from the latest completed task on the target that published a number for that parameter.
+When the session was created with `tracked_parameters`, only those parameters appear, in that
+order, once they have been measured. Otherwise, every numeric output appears, sorted by name. A
+reported zero error stays `0.0`, and a missing error is `null`.
+
 The latest requested run is not necessarily the last to finish. QDash has no authoritative
 hardware-write history, so neither a recommendation nor a completed run proves which values are
 currently on hardware.
@@ -53,7 +59,7 @@ All routes are under `/calibration-sessions/{id}` and enforce project access.
 | `src/qdash/api/services/audit_timeline.py` | Shared snapshot and decision rules |
 | `src/qdash/api/services/calibration_session_audit.py` | Timeline, export, and search projection |
 | `src/qdash/api/services/calibration_audit_records.py` | Records loaded for an audit |
-| `ui/src/components/features/audit/AuditTimeline.tsx` | Shared timeline UI |
+| `ui/src/features/audit/AuditTimeline.tsx` | Shared timeline UI |
 
 ## Testing
 

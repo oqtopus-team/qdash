@@ -32,7 +32,7 @@ from qdash.workflow.calibtasks.qubex.validation import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 class CheckEFRabi(QubexTask):

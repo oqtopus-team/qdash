@@ -8,7 +8,10 @@ test("a wait returns as cancelled the moment the host aborts", async () => {
   const never = new Promise(() => {});
   const waiting = withAbort(never, controller.signal, "waiting for execution 1");
   controller.abort();
-  await assert.rejects(waiting, (error) => error instanceof WaitCancelled && /keeps running in QDash/.test(error.message));
+  await assert.rejects(
+    waiting,
+    (error) => error instanceof WaitCancelled && /keeps running in QDash/.test(error.message),
+  );
   await assert.rejects(withAbort(never, controller.signal, "x"), WaitCancelled);
 });
 

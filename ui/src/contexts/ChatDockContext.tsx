@@ -1,5 +1,3 @@
-"use client";
-
 import React, {
   createContext,
   useCallback,
@@ -10,7 +8,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { usePathname } from "next/navigation";
+import { useLocation } from "@tanstack/react-router";
 import { useAgentChatSessionContext } from "@/contexts/AgentChatSessionContext";
 import type {
   EditProposal,
@@ -171,6 +169,8 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     createNewSession,
     hasSession,
     sendMessage,
+    isLoadingSessions,
+    requestSessions,
   } = useAgentChatSessionContext();
   const [isOpen, setIsOpen] = useState(false);
   // Read by applyCode, which keeps one identity across renders.
@@ -179,7 +179,7 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     isOpenRef.current = isOpen;
   }, [isOpen]);
   const [miniOpen, setMiniOpen] = useState(false);
-  const pathname = usePathname();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const pageProvider = useRef<PageContextProvider | null>(null);
   const [canApplyCode, setCanApplyCode] = useState(false);
   const pageListeners = useRef(new Set<() => void>());
@@ -249,8 +249,29 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     return true;
   }, []);
 
+  // A chat surface on screen needs the session list; it is fetched no earlier.
+  useEffect(() => {
+    if (isOpen || miniOpen || pathname?.startsWith("/chat")) requestSessions();
+  }, [isOpen, miniOpen, pathname, requestSessions]);
+
+  // An action that resumes a chat by looking it up in the session list, held until the list
+  // is in. One slot: a second click while it loads replaces the first.
+  const afterList = useRef<(() => void) | null>(null);
+  const listReady = useRef(!isLoadingSessions);
+  const whenListed = useCallback(
+    (action: () => void) => {
+      if (listReady.current) {
+        action();
+        return;
+      }
+      afterList.current = action;
+      requestSessions();
+    },
+    [requestSessions],
+  );
+
   /** Resume the chat about this result, or start one. */
-  const focusContext = useCallback(
+  const resolveContext = useCallback(
     (context: TaskChatContext) => {
       const existing = findSessionByContext(context);
       if (existing) switchSession(existing.id);
@@ -258,14 +279,25 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     },
     [createNewSession, findSessionByContext, switchSession],
   );
+  // Read when a held action runs, so it searches the list that arrived, not the empty one.
+  const resolveContextRef = useRef(resolveContext);
+  useEffect(() => {
+    resolveContextRef.current = resolveContext;
+  }, [resolveContext]);
+
+  const focusContext = useCallback(
+    (context: TaskChatContext) => whenListed(() => resolveContextRef.current(context)),
+    [whenListed],
+  );
 
   const openTaskChat = useCallback(
-    (context: TaskChatContext) => {
-      focusContext(context);
-      setMiniOpen(false);
-      setIsOpen(true);
-    },
-    [focusContext],
+    (context: TaskChatContext) =>
+      whenListed(() => {
+        resolveContextRef.current(context);
+        setMiniOpen(false);
+        setIsOpen(true);
+      }),
+    [whenListed],
   );
 
   // Whether the active chat has a turn going, streamed or not: reopening the chat shows it.
@@ -293,12 +325,13 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
   const closeSidebar = useCallback(() => setIsOpen(false), []);
 
   const openMiniChat = useCallback(
-    (context: TaskChatContext) => {
-      focusContext(context);
-      setIsOpen(false);
-      setMiniOpen(true);
-    },
-    [focusContext],
+    (context: TaskChatContext) =>
+      whenListed(() => {
+        resolveContextRef.current(context);
+        setIsOpen(false);
+        setMiniOpen(true);
+      }),
+    [whenListed],
   );
 
   const openMiniChatForSession = useCallback(
@@ -371,7 +404,7 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     askAgainIfEmpty();
   }, [askAgainIfEmpty, sessions, activeSession?.id]);
 
-  const investigate = useCallback(
+  const startInvestigation = useCallback(
     (target: InvestigationTarget, surface: InvestigationSurface = "sidebar") => {
       const key = investigationKey(target);
       const resumable = (id: string) => !ended.current.has(id) || id === activeIdRef.current;
@@ -416,6 +449,27 @@ export function ChatDockProvider({ children }: { children: React.ReactNode }) {
     },
     [askAgainIfEmpty, createNewSession, currentPage, hasSession, sendMessage, switchSession],
   );
+  const startInvestigationRef = useRef(startInvestigation);
+  useEffect(() => {
+    startInvestigationRef.current = startInvestigation;
+  }, [startInvestigation]);
+
+  /** Resuming needs the listed sessions: until they are in, the investigation waits for them. */
+  const investigate = useCallback(
+    (target: InvestigationTarget, surface: InvestigationSurface = "sidebar") =>
+      whenListed(() => startInvestigationRef.current(target, surface)),
+    [whenListed],
+  );
+
+  // Run the action held for the list once it is in (or failed: then it starts fresh). The refs
+  // above are refreshed first, since effects run in order.
+  useEffect(() => {
+    listReady.current = !isLoadingSessions;
+    if (isLoadingSessions) return;
+    const action = afterList.current;
+    afterList.current = null;
+    action?.();
+  }, [isLoadingSessions]);
 
   const value = useMemo(
     () => ({

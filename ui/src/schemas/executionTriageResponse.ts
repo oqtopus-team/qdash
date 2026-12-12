@@ -8,13 +8,19 @@
 import type { ExecutionTriageEvidenceTask } from './executionTriageEvidenceTask';
 import type { ExecutionTriageResponseChatSessionId } from './executionTriageResponseChatSessionId';
 import type { ExecutionTriageResponseCompletedAt } from './executionTriageResponseCompletedAt';
+import type { ExecutionTriageResponseDurationMs } from './executionTriageResponseDurationMs';
 import type { ExecutionTriageResponseError } from './executionTriageResponseError';
+import type { ExecutionTriageResponseEvaluationModel } from './executionTriageResponseEvaluationModel';
+import type { ExecutionTriageResponseIncludeProvenance } from './executionTriageResponseIncludeProvenance';
 import type { ExecutionTriageResponseModel } from './executionTriageResponseModel';
 import type { ExecutionTriageResponseQid } from './executionTriageResponseQid';
+import type { ExecutionTriageResponseReport } from './executionTriageResponseReport';
 import type { ExecutionTriageResponseStartedAt } from './executionTriageResponseStartedAt';
 import type { ExecutionTriageResponseSummary } from './executionTriageResponseSummary';
 import type { ExecutionTriageResponseTaskId } from './executionTriageResponseTaskId';
 import type { ExecutionTriageResponseThinking } from './executionTriageResponseThinking';
+import type { ExecutionTriageResponseToolCallCount } from './executionTriageResponseToolCallCount';
+import type { ExecutionTriageResponseUsage } from './executionTriageResponseUsage';
 import type { RunTriageMode } from './runTriageMode';
 import type { RunTriageStatus } from './runTriageStatus';
 
@@ -41,7 +47,7 @@ export interface ExecutionTriageResponse {
   flagged_task_ids?: string[];
   /** The Agent's report: the Triage Summary table and its Detailed Findings */
   summary?: ExecutionTriageResponseSummary;
-  /** Task results the report cites, then the flagged ones, with their figures */
+  /** Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures */
   evidence_tasks?: ExecutionTriageEvidenceTask[];
   /** The Agent chat session of triggered_by the diagnosis ran in */
   chat_session_id?: ExecutionTriageResponseChatSessionId;
@@ -51,8 +57,22 @@ export interface ExecutionTriageResponse {
   model?: ExecutionTriageResponseModel;
   /** Thinking level requested for this diagnosis, when one was set */
   thinking?: ExecutionTriageResponseThinking;
+  /** Evaluation model used for qcal_evaluate calls (provider/name) */
+  evaluation_model?: ExecutionTriageResponseEvaluationModel;
+  /** Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran */
+  include_provenance?: ExecutionTriageResponseIncludeProvenance;
+  /** How long the Agent turn ran, in milliseconds */
+  duration_ms?: ExecutionTriageResponseDurationMs;
+  /** Tokens and cost of the Agent turn, when its provider reported them */
+  usage?: ExecutionTriageResponseUsage;
+  /** Tool calls the Agent turn made, when its trace was recorded */
+  tool_call_count?: ExecutionTriageResponseToolCallCount;
+  /** A triage context or tool trace was recorded; read it from the diagnosis bundle */
+  has_evidence_bundle?: boolean;
   error?: ExecutionTriageResponseError;
   requested_at: string;
   started_at?: ExecutionTriageResponseStartedAt;
   completed_at?: ExecutionTriageResponseCompletedAt;
+  /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report */
+  report?: ExecutionTriageResponseReport;
 }

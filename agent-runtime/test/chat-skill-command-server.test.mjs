@@ -92,6 +92,7 @@ const preamble = (dir) => `
     assert.equal(response.status, 200, await response.clone().text());
     const out = (await response.text()).trim().split("\\n").filter(Boolean).map(JSON.parse);
     assert.ok(out.some((line) => line.type === "done"), JSON.stringify(out));
+    return out;
   };
   // The users' messages the store keeps, read without a writer.
   const stored = async (store) => {
@@ -134,8 +135,11 @@ function runScenario(body) {
   }
 }
 
-test("the first turn of a task-result chat expands the user's skill command after the task context", { timeout: 70_000 }, () => {
-  runScenario(`
+test(
+  "the first turn of a task-result chat expands the user's skill command after the task context",
+  { timeout: 70_000 },
+  () => {
+    runScenario(`
     const context = "# Task result\\nT1 of Q0 is 12 us.\\n\\n## Your task\\n\\n";
     await chat({
       conversation_id: "task",
@@ -160,10 +164,14 @@ test("the first turn of a task-result chat expands the user's skill command afte
     await chat({ conversation_id: "task-plain", request_id: "t3", message: "Is this trustworthy?", initial_context: context });
     assert.equal(received.at(-1), context + "Is this trustworthy?");
   `);
-});
+  },
+);
 
-test("an ordinary chat expands a skill command and keeps other text as typed", { timeout: 70_000 }, () => {
-  runScenario(`
+test(
+  "an ordinary chat expands a skill command and keeps other text as typed",
+  { timeout: 70_000 },
+  () => {
+    runScenario(`
     await chat({ conversation_id: "plain", request_id: "p1", message: "/skill:qdash-characterization\\nQ0\\nQ1" });
     assert.equal(received.at(-1), SKILL + "\\n\\nQ0\\nQ1");
     await chat({ conversation_id: "plain", request_id: "p2", message: "please /skill:qdash-characterization" });
@@ -171,10 +179,14 @@ test("an ordinary chat expands a skill command and keeps other text as typed", {
     await chat({ conversation_id: "plain", request_id: "p3", message: "/skill:unknown x" });
     assert.equal(received.at(-1), "/skill:unknown x");
   `);
-});
+  },
+);
 
-test("an opening QDash wrote in full replaces the first message and is not expanded", { timeout: 70_000 }, () => {
-  runScenario(`
+test(
+  "an opening QDash wrote in full replaces the first message and is not expanded",
+  { timeout: 70_000 },
+  () => {
+    runScenario(`
     await chat({
       conversation_id: "investigation",
       request_id: "i1",
@@ -183,13 +195,42 @@ test("an opening QDash wrote in full replaces the first message and is not expan
     });
     assert.equal(received.at(-1), "/skill:qdash-characterization opening");
   `);
-});
+  },
+);
 
-test("a chat turn sent with read_only opens its session read-only; others do not", { timeout: 70_000 }, () => {
-  runScenario(`
+test(
+  "a chat turn sent with read_only opens its session read-only; others do not",
+  { timeout: 70_000 },
+  () => {
+    runScenario(`
     await chat({ conversation_id: "triage", request_id: "r1", message: "Triage run 1", read_only: true });
     await chat({ conversation_id: "general", request_id: "g1", message: "hello" });
     await chat({ conversation_id: "loose", request_id: "l1", message: "hello", read_only: "yes" });
     assert.deepEqual(readOnlyTurns, [true, false, false]);
   `);
-});
+  },
+);
+
+test(
+  "a turn's done event carries the tokens of that turn's model requests",
+  { timeout: 70_000 },
+  () => {
+    runScenario(`
+    const done = async (body) => (await chat(body)).find((line) => line.type === "done");
+    const first = await done({ conversation_id: "usage", request_id: "u1", message: "hello" });
+    assert.ok(first.usage.total_tokens > 0, JSON.stringify(first));
+    assert.equal(first.usage.total_tokens, first.usage.input_tokens + first.usage.output_tokens + (first.usage.cache_read_tokens ?? 0) + (first.usage.cache_write_tokens ?? 0));
+
+    // The second turn reads the first as context but counts only its own request.
+    const second = await done({ conversation_id: "usage", request_id: "u2", message: "and again" });
+    const harness = await Harness.open(await openNodeSqliteStorage(pathOf("alice", "usage")), { models, registry: createRegistry(), readOnly: true }, BACKGROUND_CONTEXT);
+    try {
+      const view = await (await harness.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)).context(BACKGROUND_CONTEXT);
+      const answer = view.entries.find((entry) => String(entry.id) === second.entry_id);
+      assert.equal(second.usage.total_tokens, answer.model[0].usage.totalTokens);
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  `);
+  },
+);

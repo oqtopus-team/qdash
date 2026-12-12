@@ -30,7 +30,7 @@ from qdash.datamodel.two_qubit_execution_mode import (
     TwoQubitExecutionMode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 from qdash.workflow.service.results import TwoQubitResult, build_two_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets

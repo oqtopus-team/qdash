@@ -1,7 +1,6 @@
 import { Type, type Static, type TSchema } from "typebox";
 
-// See ui-tool.ts for why this path resolves in the image too.
-import { UI_COMPONENT_TYPES, type UiSpec } from "../../../ui/src/lib/agentUiSpec.ts";
+import { UI_COMPONENT_TYPES, type UiSpec } from "@oqtopus-team/agent-ui-spec";
 
 /**
  * The arguments `render_ui` declares to the model, and their mapping to and
@@ -52,7 +51,8 @@ const element = (properties: Record<string, TSchema>, children: boolean) =>
       ...(children
         ? {
             children: Type.Array(Type.String(), {
-              description: "Ids of the direct child elements, in order. Each element belongs to exactly one container.",
+              description:
+                "Ids of the direct child elements, in order. Each element belongs to exactly one container.",
             }),
           }
         : {}),
@@ -78,7 +78,10 @@ export const UI_TOOL_PARAMETERS = Type.Object(
       "Stack layout containers.",
     ),
     cards: list(
-      element({ title: Type.Optional(Type.String()), description: Type.Optional(Type.String()) }, true),
+      element(
+        { title: Type.Optional(Type.String()), description: Type.Optional(Type.String()) },
+        true,
+      ),
       "Card groups.",
     ),
     metrics: list(
@@ -109,7 +112,8 @@ export const UI_TOOL_PARAMETERS = Type.Object(
             ),
           ),
           rows: Type.Array(Type.Array(cell), {
-            description: "Each row lists one cell per column, in column order; null for an empty cell.",
+            description:
+              "Each row lists one cell per column, in column order; null for an empty cell.",
           }),
         },
         false,
@@ -148,7 +152,10 @@ export const UI_TOOL_PARAMETERS = Type.Object(
       "Plotly charts.",
     ),
     links: list(
-      element({ label: Type.String(), href: str("A QDash path, such as /chip/{chipId}/qubit/{qid}.") }, false),
+      element(
+        { label: Type.String(), href: str("A QDash path, such as /chip/{chipId}/qubit/{qid}.") },
+        false,
+      ),
       "Links to QDash pages.",
     ),
   },
@@ -174,7 +181,10 @@ export function specFromToolArgs(
   const errors: string[] = [];
   const elements: [string, unknown][] = [];
   const seen = new Set<string>();
-  for (const [type, group] of Object.entries(UI_INPUT_GROUPS) as [UiComponentType, UiInputGroup][]) {
+  for (const [type, group] of Object.entries(UI_INPUT_GROUPS) as [
+    UiComponentType,
+    UiInputGroup,
+  ][]) {
     const items = (args[group] ?? []) as InputElement[];
     items.forEach((item, index) => {
       const where = `${group}[${index}]`;
@@ -183,7 +193,10 @@ export function specFromToolArgs(
       seen.add(id);
       const props = propsFromInput(type, fields, where, errors);
       if (props) {
-        elements.push([id, { type, props, children: CONTAINER_TYPES.has(type) ? (children ?? []) : [] }]);
+        elements.push([
+          id,
+          { type, props, children: CONTAINER_TYPES.has(type) ? (children ?? []) : [] },
+        ]);
       }
     });
   }
@@ -250,7 +263,9 @@ function parseJsonText(
   try {
     parsed = JSON.parse(value);
   } catch (error) {
-    errors.push(`${where} is not valid JSON (${error instanceof Error ? error.message : String(error)})`);
+    errors.push(
+      `${where} is not valid JSON (${error instanceof Error ? error.message : String(error)})`,
+    );
     return undefined;
   }
   if (kind === "array" ? !Array.isArray(parsed) : !isPlainObject(parsed)) {

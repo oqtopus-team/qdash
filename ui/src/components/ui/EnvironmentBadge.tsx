@@ -1,12 +1,8 @@
-"use client";
-
 /**
- * Environment badge component that displays the current environment name.
- * Uses NEXT_PUBLIC_ENV environment variable.
+ * Shows a deployment's environment name, or nothing when it is empty. Callers pass the
+ * server's ENV from `useRuntimeConfig()`.
  */
-export function EnvironmentBadge({ className }: { className?: string }) {
-  const env = process.env.NEXT_PUBLIC_ENV;
-
+export function EnvironmentBadge({ env, className }: { env: string; className?: string }) {
   if (!env) {
     return null;
   }

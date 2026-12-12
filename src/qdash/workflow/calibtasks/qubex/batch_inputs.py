@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.datamodel.task import InputParameterSpec
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 def stored_calibration(backend: QubexBackend, qid: str) -> Mapping[str, Any]:

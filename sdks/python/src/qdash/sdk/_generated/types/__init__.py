@@ -4,6 +4,10 @@
 
 from .absolute_period import AbsolutePeriod
 from .activity_response import ActivityResponse
+from .admin_execution_lock_claim import AdminExecutionLockClaim
+from .admin_execution_lock_item import AdminExecutionLockItem
+from .admin_execution_lock_list_response import AdminExecutionLockListResponse
+from .admin_open_execution import AdminOpenExecution
 from .agent_action_decision import AgentActionDecision
 from .agent_action_response import AgentActionResponse
 from .agent_action_type import AgentActionType
@@ -40,6 +44,7 @@ from .agent_chat_steer_schema_placement import AgentChatSteerSchemaPlacement
 from .agent_chat_turn_schema import AgentChatTurnSchema
 from .agent_chat_turn_schema_status import AgentChatTurnSchemaStatus
 from .agent_checkpoint_candidate import AgentCheckpointCandidate
+from .agent_config_response import AgentConfigResponse
 from .agent_decision_assessment import AgentDecisionAssessment
 from .agent_decision_next_action import AgentDecisionNextAction
 from .agent_decision_response import AgentDecisionResponse
@@ -158,6 +163,8 @@ from .calibration_session_response import CalibrationSessionResponse
 from .calibration_session_status import CalibrationSessionStatus
 from .cancel_execution_response import CancelExecutionResponse
 from .candidate_gate_response import CandidateGateResponse
+from .cdf_group import CdfGroup
+from .cdf_groups_config import CdfGroupsConfig
 from .cell_assessment import CellAssessment
 from .cell_check import CellCheck
 from .cell_check_value import CellCheckValue
@@ -174,6 +181,8 @@ from .chip_metrics_response import ChipMetricsResponse
 from .chip_notes_summary_response import ChipNotesSummaryResponse
 from .chip_response import ChipResponse
 from .chip_response_activity_status import ChipResponseActivityStatus
+from .color_range import ColorRange
+from .color_scale_config import ColorScaleConfig
 from .condition import Condition
 from .condition_cr_direction import ConditionCrDirection
 from .config_preset_response import ConfigPresetResponse
@@ -200,11 +209,14 @@ from .dashboard_template_response import DashboardTemplateResponse
 from .degradation_trend_response import DegradationTrendResponse
 from .degradation_trend_response_current_value import DegradationTrendResponseCurrentValue
 from .degradation_trends_response import DegradationTrendsResponse
+from .delete_agent_chat_session_response import DeleteAgentChatSessionResponse
 from .delete_schedule_response import DeleteScheduleResponse
 from .detail import Detail
 from .device import Device
 from .device_calibrated_at import DeviceCalibratedAt
 from .evaluation_call_model import EvaluationCallModel
+from .evaluation_config import EvaluationConfig
+from .evaluation_config_mode import EvaluationConfigMode
 from .evaluation_example_model import EvaluationExampleModel
 from .evaluation_figure_model import EvaluationFigureModel
 from .evaluation_input_model import EvaluationInputModel
@@ -234,6 +246,7 @@ from .execution_availability_response import ExecutionAvailabilityResponse
 from .execution_calibration_session_link import ExecutionCalibrationSessionLink
 from .execution_calibration_session_link_via import ExecutionCalibrationSessionLinkVia
 from .execution_comparison_response import ExecutionComparisonResponse
+from .execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
 from .execution_group_item import ExecutionGroupItem
 from .execution_group_item_kind import ExecutionGroupItemKind
 from .execution_id_response import ExecutionIdResponse
@@ -246,10 +259,15 @@ from .execution_plan_step_schedule import ExecutionPlanStepSchedule
 from .execution_plan_step_scope import ExecutionPlanStepScope
 from .execution_response_detail import ExecutionResponseDetail
 from .execution_response_summary import ExecutionResponseSummary
+from .execution_triage_evaluation_summary import ExecutionTriageEvaluationSummary
 from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
+from .execution_triage_list_item_response import ExecutionTriageListItemResponse
 from .execution_triage_response import ExecutionTriageResponse
+from .execution_triage_tool_step import ExecutionTriageToolStep
+from .execution_triage_usage import ExecutionTriageUsage
 from .execution_triages_response import ExecutionTriagesResponse
 from .fidelity_condition import FidelityCondition
+from .file_content_response import FileContentResponse
 from .file_tree_node import FileTreeNode
 from .filter_by_metric_step import FilterByMetricStep
 from .filter_by_status_step import FilterByStatusStep
@@ -260,6 +278,7 @@ from .flow_summary import FlowSummary
 from .flow_target_override import FlowTargetOverride
 from .flow_template import FlowTemplate
 from .flow_template_with_code import FlowTemplateWithCode
+from .force_release_execution_lock_response import ForceReleaseExecutionLockResponse
 from .format_source_diagnostic import FormatSourceDiagnostic
 from .format_source_request import FormatSourceRequest
 from .format_source_response import FormatSourceResponse
@@ -273,11 +292,15 @@ from .forum_task_result_summary import ForumTaskResultSummary
 from .generate_cr_schedule_step import GenerateCrScheduleStep
 from .get_flow_response import GetFlowResponse
 from .get_flow_response_target_modes_item import GetFlowResponseTargetModesItem
+from .git_pull_response import GitPullResponse
+from .git_push_response import GitPushResponse
+from .git_status_response import GitStatusResponse
 from .http_validation_error import HttpValidationError
 from .impact_response import ImpactResponse
 from .input_parameter_model import InputParameterModel
 from .input_parameter_model_value import InputParameterModelValue
 from .input_parameter_model_value_zero_item import InputParameterModelValueZeroItem
+from .json_value import JsonValue
 from .knowledge_draft_response import KnowledgeDraftResponse
 from .knowledge_example_response import KnowledgeExampleResponse
 from .knowledge_figure_response import KnowledgeFigureResponse
@@ -332,6 +355,7 @@ from .manual_edit_item import ManualEditItem
 from .manual_edit_item_value import ManualEditItemValue
 from .manual_edits_response import ManualEditsResponse
 from .manual_parameter_update_response import ManualParameterUpdateResponse
+from .mark_notifications_read_response import MarkNotificationsReadResponse
 from .meas_error import MeasError
 from .member_invite import MemberInvite
 from .member_item import MemberItem
@@ -361,6 +385,7 @@ from .metric_info_result import MetricInfoResult
 from .metric_info_target import MetricInfoTarget
 from .metric_legend import MetricLegend
 from .metric_legend_kind import MetricLegendKind
+from .metric_metadata import MetricMetadata
 from .metric_parameter_info import MetricParameterInfo
 from .metric_parameter_info_default import MetricParameterInfoDefault
 from .metric_parameter_info_kind import MetricParameterInfoKind
@@ -388,7 +413,9 @@ from .metric_script_validate_response import MetricScriptValidateResponse
 from .metric_series_point import MetricSeriesPoint
 from .metric_series_point_status import MetricSeriesPointStatus
 from .metric_value import MetricValue
+from .metrics_config import MetricsConfig
 from .metrics_summary_response import MetricsSummaryResponse
+from .model_config import ModelConfig
 from .move_flow_response import MoveFlowResponse
 from .mux_detail_response import MuxDetailResponse
 from .mux_task import MuxTask
@@ -450,6 +477,7 @@ from .qubit import Qubit
 from .qubit_gate_duration import QubitGateDuration
 from .qubit_lifetime import QubitLifetime
 from .qubit_metric_history_response import QubitMetricHistoryResponse
+from .qubit_position import QubitPosition
 from .qubit_response import QubitResponse
 from .re_execution_entry import ReExecutionEntry
 from .reanalyze_output_parameter import ReanalyzeOutputParameter
@@ -463,6 +491,7 @@ from .recalibration_recommendation_response import RecalibrationRecommendationRe
 from .recent_changes_response import RecentChangesResponse
 from .recent_executions_response import RecentExecutionsResponse
 from .recommended_task_response import RecommendedTaskResponse
+from .reconcile_execution_lock_response import ReconcileExecutionLockResponse
 from .relative_period import RelativePeriod
 from .reported_launch_origin import ReportedLaunchOrigin
 from .request_field_error import RequestFieldError
@@ -481,17 +510,23 @@ from .retry_evaluation_run_response import RetryEvaluationRunResponse
 from .run_flow_end_state import RunFlowEndState
 from .run_flow_status import RunFlowStatus
 from .run_triage_config import RunTriageConfig
+from .run_triage_list_item import RunTriageListItem
 from .run_triage_mode import RunTriageMode
 from .run_triage_state import RunTriageState
 from .run_triage_status import RunTriageStatus
+from .save_file_response import SaveFileResponse
 from .save_flow_response import SaveFlowResponse
 from .schedule_flow_response import ScheduleFlowResponse
 from .script_diagnostic import ScriptDiagnostic
 from .search_source_response import SearchSourceResponse
+from .seed_compare_response import SeedCompareResponse
 from .seed_import_response import SeedImportResponse
 from .seed_import_result_item import SeedImportResultItem
 from .seed_import_result_item_value import SeedImportResultItemValue
 from .seed_import_source import SeedImportSource
+from .seed_parameter_comparison import SeedParameterComparison
+from .seed_qubit_comparison import SeedQubitComparison
+from .seed_qubit_comparison_status import SeedQubitComparisonStatus
 from .settings_response import SettingsResponse
 from .source_file_response import SourceFileResponse
 from .source_root_response import SourceRootResponse
@@ -505,6 +540,7 @@ from .target_note_entry import TargetNoteEntry
 from .task import Task
 from .task_call import TaskCall
 from .task_call_on_failure import TaskCallOnFailure
+from .task_chat_config import TaskChatConfig
 from .task_documentation import TaskDocumentation
 from .task_file_backend import TaskFileBackend
 from .task_file_settings import TaskFileSettings
@@ -561,16 +597,28 @@ from .task_warning import TaskWarning
 from .template_preview_panel import TemplatePreviewPanel
 from .template_preview_panel_type import TemplatePreviewPanelType
 from .template_script_to_create import TemplateScriptToCreate
+from .threshold_config import ThresholdConfig
+from .threshold_range import ThresholdRange
 from .time_series_data import TimeSeriesData
 from .token_response import TokenResponse
+from .topology_detail import TopologyDetail
+from .topology_detail_muxes_source import TopologyDetailMuxesSource
+from .topology_list_response import TopologyListResponse
+from .topology_response import TopologyResponse
+from .topology_summary import TopologySummary
 from .transform_step_record import TransformStepRecord
 from .transform_step_record_kind import TransformStepRecordKind
 from .triage_execution_request import TriageExecutionRequest
 from .triage_execution_request_thinking import TriageExecutionRequestThinking
+from .triage_finding import TriageFinding
+from .triage_proposed_action import TriageProposedAction
+from .triage_report import TriageReport
+from .triage_subject import TriageSubject
 from .two_qubit_step import TwoQubitStep
 from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 from .ui_settings import UiSettings
 from .ui_task_files_settings import UiTaskFilesSettings
+from .unit import Unit
 from .unread_notification_count_response import UnreadNotificationCountResponse
 from .update_schedule_response import UpdateScheduleResponse
 from .user import User
@@ -582,13 +630,19 @@ from .user_detail_response import UserDetailResponse
 from .user_list_item import UserListItem
 from .user_list_response import UserListResponse
 from .user_with_token import UserWithToken
+from .validate_file_response import ValidateFileResponse
 from .validate_pipeline_response import ValidatePipelineResponse
 from .validation_error import ValidationError
 from .validation_error_loc_item import ValidationErrorLocItem
+from .visualization_config import VisualizationConfig
 
 __all__ = [
     "AbsolutePeriod",
     "ActivityResponse",
+    "AdminExecutionLockClaim",
+    "AdminExecutionLockItem",
+    "AdminExecutionLockListResponse",
+    "AdminOpenExecution",
     "AgentActionDecision",
     "AgentActionResponse",
     "AgentActionType",
@@ -625,6 +679,7 @@ __all__ = [
     "AgentChatTurnSchema",
     "AgentChatTurnSchemaStatus",
     "AgentCheckpointCandidate",
+    "AgentConfigResponse",
     "AgentDecisionAssessment",
     "AgentDecisionNextAction",
     "AgentDecisionResponse",
@@ -741,6 +796,8 @@ __all__ = [
     "CalibrationSessionStatus",
     "CancelExecutionResponse",
     "CandidateGateResponse",
+    "CdfGroup",
+    "CdfGroupsConfig",
     "CellAssessment",
     "CellCheck",
     "CellCheckValue",
@@ -757,6 +814,8 @@ __all__ = [
     "ChipNotesSummaryResponse",
     "ChipResponse",
     "ChipResponseActivityStatus",
+    "ColorRange",
+    "ColorScaleConfig",
     "Condition",
     "ConditionCrDirection",
     "ConfigPresetResponse",
@@ -783,11 +842,14 @@ __all__ = [
     "DegradationTrendResponse",
     "DegradationTrendResponseCurrentValue",
     "DegradationTrendsResponse",
+    "DeleteAgentChatSessionResponse",
     "DeleteScheduleResponse",
     "Detail",
     "Device",
     "DeviceCalibratedAt",
     "EvaluationCallModel",
+    "EvaluationConfig",
+    "EvaluationConfigMode",
     "EvaluationExampleModel",
     "EvaluationFigureModel",
     "EvaluationInputModel",
@@ -817,6 +879,7 @@ __all__ = [
     "ExecutionCalibrationSessionLink",
     "ExecutionCalibrationSessionLinkVia",
     "ExecutionComparisonResponse",
+    "ExecutionDiagnosisBundleResponse",
     "ExecutionGroupItem",
     "ExecutionGroupItemKind",
     "ExecutionIdResponse",
@@ -829,10 +892,15 @@ __all__ = [
     "ExecutionPlanStepScope",
     "ExecutionResponseDetail",
     "ExecutionResponseSummary",
+    "ExecutionTriageEvaluationSummary",
     "ExecutionTriageEvidenceTask",
+    "ExecutionTriageListItemResponse",
     "ExecutionTriageResponse",
+    "ExecutionTriageToolStep",
+    "ExecutionTriageUsage",
     "ExecutionTriagesResponse",
     "FidelityCondition",
+    "FileContentResponse",
     "FileTreeNode",
     "FilterByMetricStep",
     "FilterByStatusStep",
@@ -843,6 +911,7 @@ __all__ = [
     "FlowTargetOverride",
     "FlowTemplate",
     "FlowTemplateWithCode",
+    "ForceReleaseExecutionLockResponse",
     "FormatSourceDiagnostic",
     "FormatSourceRequest",
     "FormatSourceResponse",
@@ -856,11 +925,15 @@ __all__ = [
     "GenerateCrScheduleStep",
     "GetFlowResponse",
     "GetFlowResponseTargetModesItem",
+    "GitPullResponse",
+    "GitPushResponse",
+    "GitStatusResponse",
     "HttpValidationError",
     "ImpactResponse",
     "InputParameterModel",
     "InputParameterModelValue",
     "InputParameterModelValueZeroItem",
+    "JsonValue",
     "KnowledgeDraftResponse",
     "KnowledgeExampleResponse",
     "KnowledgeFigureResponse",
@@ -915,6 +988,7 @@ __all__ = [
     "ManualEditItemValue",
     "ManualEditsResponse",
     "ManualParameterUpdateResponse",
+    "MarkNotificationsReadResponse",
     "MeasError",
     "MemberInvite",
     "MemberItem",
@@ -936,6 +1010,7 @@ __all__ = [
     "MetricInfoTarget",
     "MetricLegend",
     "MetricLegendKind",
+    "MetricMetadata",
     "MetricParameterInfo",
     "MetricParameterInfoDefault",
     "MetricParameterInfoKind",
@@ -961,7 +1036,9 @@ __all__ = [
     "MetricSeriesPoint",
     "MetricSeriesPointStatus",
     "MetricValue",
+    "MetricsConfig",
     "MetricsSummaryResponse",
+    "ModelConfig",
     "MoveFlowResponse",
     "MuxDetailResponse",
     "MuxTask",
@@ -1021,6 +1098,7 @@ __all__ = [
     "QubitGateDuration",
     "QubitLifetime",
     "QubitMetricHistoryResponse",
+    "QubitPosition",
     "QubitResponse",
     "ReExecutionEntry",
     "ReanalyzeOutputParameter",
@@ -1032,6 +1110,7 @@ __all__ = [
     "RecentChangesResponse",
     "RecentExecutionsResponse",
     "RecommendedTaskResponse",
+    "ReconcileExecutionLockResponse",
     "RelativePeriod",
     "ReportedLaunchOrigin",
     "RequestFieldError",
@@ -1050,17 +1129,23 @@ __all__ = [
     "RunFlowEndState",
     "RunFlowStatus",
     "RunTriageConfig",
+    "RunTriageListItem",
     "RunTriageMode",
     "RunTriageState",
     "RunTriageStatus",
+    "SaveFileResponse",
     "SaveFlowResponse",
     "ScheduleFlowResponse",
     "ScriptDiagnostic",
     "SearchSourceResponse",
+    "SeedCompareResponse",
     "SeedImportResponse",
     "SeedImportResultItem",
     "SeedImportResultItemValue",
     "SeedImportSource",
+    "SeedParameterComparison",
+    "SeedQubitComparison",
+    "SeedQubitComparisonStatus",
     "SettingsResponse",
     "SourceFileResponse",
     "SourceRootResponse",
@@ -1074,6 +1159,7 @@ __all__ = [
     "Task",
     "TaskCall",
     "TaskCallOnFailure",
+    "TaskChatConfig",
     "TaskDocumentation",
     "TaskFileBackend",
     "TaskFileSettings",
@@ -1116,16 +1202,28 @@ __all__ = [
     "TemplatePreviewPanel",
     "TemplatePreviewPanelType",
     "TemplateScriptToCreate",
+    "ThresholdConfig",
+    "ThresholdRange",
     "TimeSeriesData",
     "TokenResponse",
+    "TopologyDetail",
+    "TopologyDetailMuxesSource",
+    "TopologyListResponse",
+    "TopologyResponse",
+    "TopologySummary",
     "TransformStepRecord",
     "TransformStepRecordKind",
     "TriageExecutionRequest",
     "TriageExecutionRequestThinking",
+    "TriageFinding",
+    "TriageProposedAction",
+    "TriageReport",
+    "TriageSubject",
     "TwoQubitStep",
     "TwoQubitStepExecutionMode",
     "UiSettings",
     "UiTaskFilesSettings",
+    "Unit",
     "UnreadNotificationCountResponse",
     "UpdateScheduleResponse",
     "User",
@@ -1137,7 +1235,9 @@ __all__ = [
     "UserListItem",
     "UserListResponse",
     "UserWithToken",
+    "ValidateFileResponse",
     "ValidatePipelineResponse",
     "ValidationError",
     "ValidationErrorLocItem",
+    "VisualizationConfig",
 ]

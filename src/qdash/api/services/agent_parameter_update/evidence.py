@@ -20,17 +20,16 @@ from qdash.api.services.agent_parameter_update.evaluations import (
     evaluation_problem,
     evaluation_recorded_at,
 )
-from qdash.api.services.agent_session_gate import SETTLED_EXECUTION_STATUSES
+from qdash.api.services.agent_session_gate import SETTLED_EXECUTION_STATUSES, intervention_repo
 from qdash.datamodel.agent_session import AgentInterventionDecision
-from qdash.dbmodel.agent_session import AgentInterventionDocument
 
 if TYPE_CHECKING:
     from qdash.api.services.agent_parameter_update.authority import CandidatesOf, EvaluationsOf
     from qdash.datamodel.agent_session import AgentParameterUpdatePolicy
-    from qdash.dbmodel.agent_session import (
-        AgentActionDocument,
-        AgentDecisionDocument,
-        AgentSessionDocument,
+    from qdash.repository.agent_session import (
+        AgentActionRecord,
+        AgentDecisionRecord,
+        AgentSessionRecord,
     )
 
 # (intervention_id, answered_at) of each resume answer that cites an action.
@@ -44,9 +43,7 @@ def _dispositions(project_id: str, session_id: str) -> dict[str, list[Dispositio
     attempts (or its own action reference) name; QDash checked those references when the
     intervention was opened.
     """
-    interventions = AgentInterventionDocument.find(
-        {"project_id": project_id, "session_id": session_id}
-    ).run()
+    interventions = intervention_repo.list_for_session(project_id, session_id, newest_first=False)
     covered: dict[str, list[Disposition]] = {}
     for item in interventions:
         response = item.response
@@ -87,9 +84,9 @@ class _ActionProblem:
 
 
 def _action_problem(
-    action: AgentActionDocument,
+    action: AgentActionRecord,
     *,
-    decisions: list[AgentDecisionDocument],
+    decisions: list[AgentDecisionRecord],
     updates: AgentParameterUpdatePolicy | None,
     candidates_of: CandidatesOf,
     evaluations_of: EvaluationsOf,
@@ -189,8 +186,8 @@ def _unresolved_refusal(detail: str, action_id: str, since: datetime | None) -> 
 
 def review_evidence(
     *,
-    session: AgentSessionDocument,
-    actions: list[AgentActionDocument],
+    session: AgentSessionRecord,
+    actions: list[AgentActionRecord],
     candidates_of: CandidatesOf,
     evaluations_of: EvaluationsOf,
 ) -> EvidenceReview:

@@ -24,7 +24,8 @@ export const MAX_TOOL_CALLS_ENV = "QDASH_VALIDATION_MAX_TOOL_CALLS";
 export const DEFAULT_MAX_TOOL_CALLS = 40;
 
 export const GUARD_MESSAGES = {
-  connection: "The validation harness allows only the configured QDash connection; omit profile, configPath, and useEnv.",
+  connection:
+    "The validation harness allows only the configured QDash connection; omit profile, configPath, and useEnv.",
   budget: "The validation run reached its tool-call budget; stop and report what you found.",
 } as const;
 
@@ -41,7 +42,10 @@ export function guardToolCall(
   maxCalls: number,
 ): GuardDecision | undefined {
   if (previousCalls >= maxCalls) return { block: true, reason: GUARD_MESSAGES.budget };
-  if (toolName.startsWith("qdash_") && (input.profile !== undefined || input.configPath !== undefined || input.useEnv === false)) {
+  if (
+    toolName.startsWith("qdash_") &&
+    (input.profile !== undefined || input.configPath !== undefined || input.useEnv === false)
+  ) {
     return { block: true, reason: GUARD_MESSAGES.connection };
   }
   return undefined;
@@ -57,7 +61,12 @@ export default function validationGuard(pi: ExtensionAPI): void {
   const maxCalls = maxCallsFrom(process.env);
   let calls = 0;
   pi.on("tool_call", async (event) => {
-    const decision = guardToolCall(event.toolName, (event.input ?? {}) as Record<string, unknown>, calls, maxCalls);
+    const decision = guardToolCall(
+      event.toolName,
+      (event.input ?? {}) as Record<string, unknown>,
+      calls,
+      maxCalls,
+    );
     calls += 1;
     return decision;
   });

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from filelock import FileLock
 
+from qdash.api.lib.backend_capabilities import get_backend_capabilities
 from qdash.api.schemas.calibration import CalibrationGitHubSync
 from qdash.common.config.backend import get_default_backend
 from qdash.common.config.loader import ConfigLoader
@@ -18,11 +19,12 @@ from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     push_config_files,
 )
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +39,14 @@ def _params_directory(chip_id: str) -> Path:
 class CalibrationGitHubService:
     """Push only mapped files; a remote failure never undoes local calibration."""
 
-    def sync(self, result: TaskResultHistoryDocument) -> CalibrationGitHubSync:
+    def sync(self, result: TaskResultHistoryRecord) -> CalibrationGitHubSync:
         sync = CalibrationGitHubSync()
         try:
             settings: dict[str, Any] = ConfigLoader.load_workflow().get("github", {})
-            if settings.get("enabled", True) is not True or get_default_backend() != "qubex":
+            if (
+                settings.get("enabled", True) is not True
+                or not get_backend_capabilities(get_default_backend()).parameter_yaml_sync
+            ):
                 return sync
             if not config_github_credentials_available():
                 return sync
@@ -71,9 +76,7 @@ class CalibrationGitHubService:
             )
             logger.warning("GitHub synchronization failed for manual edit %s", result.task_id)
         try:
-            result.get_collection().update_one(
-                {"_id": result.id}, {"$set": {"note.github_sync": sync.model_dump()}}
-            )
+            MongoTaskResultHistoryRepository().record_github_sync(result, sync.model_dump())
         except Exception:
             logger.warning("Could not record GitHub sync status for manual edit %s", result.task_id)
         return sync

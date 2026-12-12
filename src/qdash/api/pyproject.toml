@@ -5,12 +5,11 @@ description = "QDash API service dependency project"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "bcrypt>=5.0.0",
-    "fastapi",
+    "fastapi>=0.165.2",
     "uvicorn[standard]",
     "gunicorn==26.0.0",
     "python-dotenv>=1.2.2",
     "pymongo==4.18.3",
-    "passlib[bcrypt]==1.7.4",
     "pyyaml==6.0.3",
     "filelock>=3.17.0",
     "ruamel.yaml>=0.18.0",
@@ -27,17 +26,19 @@ dependencies = [
     "pendulum>=3.1.0",
     "pydantic-settings>=2.0.0",
     "reportlab>=4.4.1",
-    "pandas>=2.0.0",
     "plotly>=5.18.0",
     "kaleido>=0.2.1",
     "pillow>=12.2.0",
     "croniter>=6.0.0",
     "python-json-logger>=3.3.0",
-    "boto3>=1.40.0",
     "prefect-client==3.9.6",
     "slack-sdk==3.41.0",
     "typing-extensions>=4.12.0",
 ]
+
+[project.optional-dependencies]
+# FastAPI's built-in OpenTelemetry export (OTLP over HTTP); off unless installed and configured.
+otel = ["fastapi[opentelemetry]>=0.165.2"]
 
 [tool.uv]
 package = false

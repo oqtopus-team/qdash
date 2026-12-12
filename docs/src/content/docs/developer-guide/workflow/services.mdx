@@ -9,10 +9,10 @@ Workflow services save project flows, register Prefect deployments, and connect 
 
 | Component | Owns |
 | --- | --- |
-| API `FlowService` | Flow files, metadata, and dispatch admission |
+| API `FlowService` | Flow source and metadata in MongoDB, and dispatch admission |
 | API `FlowScheduleService` | Project-scoped schedules |
-| Deployment service | Source import and Prefect registration |
-| Prefect server and worker | Queuing and running entrypoints |
+| API `PrefectDeploymentClient` | Source inspection and Prefect registration of saved flows |
+| Prefect server and worker | Queuing runs, pulling saved flow source, and running entrypoints |
 | `CalibrationSession` | Checked author context and grouped calibration execution |
 | `ExecutionRuntime` | Runtime lifecycle and reservations |
 
@@ -66,11 +66,46 @@ use that context.
 
 ## Save and Register a Flow
 
-The API formats and validates source, writes the shared project file, asks the deployment service
-to import/register it, then stores metadata. A create-only save returns 409 if the name exists;
-per-flow file locking and unique metadata prevent concurrent overwrite.
+MongoDB is the only copy of a saved flow; the API and the worker share no flow files. The API
+reads the flow name and parameter schema from the source with `ast` and never imports it; the
+worker registers the built-in system flows itself at startup (`register_system_flows.py`).
+A save holds a per-flow lock on the API host and runs in this order:
+
+1. Format and validate the source.
+2. Store the source in the flow's MongoDB `flows` document. A new flow is created here without a
+   deployment, so the unique `(project_id, name)` index claims the name; a create-only save of a
+   taken name returns 409 before Prefect is called.
+3. Register the deployment with the Prefect REST API. It replaces the previous deployment and
+   pulls the source stored in step 2.
+4. Store the deployment ID and the remaining metadata.
+
+A new deployment therefore never pulls a source other than the one it was registered for.
+When registration certainly created nothing (an invalid source, a 4xx answer, or a failure
+before the creating request), the API puts the previous source back or deletes the flow it
+created. When the outcome is unknown (a timeout, a dropped connection, or a 5xx answer to the
+creating request), the API keeps the new source and logs a warning, so a deployment Prefect
+may have created still pulls matching source; save the flow again to record it. A failed
+step 4 also leaves a deployment that pulls its own source. While a save runs, the previous
+deployment may pull the new source.
+
 Replacement preserves schedules and default parameters, but Prefect replacement is not
 transactional. Send deployment changes through QDash to avoid racing direct Prefect edits.
+
+### How the Worker Loads a Saved Flow
+
+Each saved-flow deployment has one pull step,
+`qdash.workflow.user_flow_storage.pull_user_flow`, with the flow's `project_id` and `name`, and
+the entrypoint `<name>.py:<function>`. Before each run, the process worker runs the step in the
+run's temporary working directory: it reads the source from MongoDB, writes `<name>.py` there,
+and returns the directory, from which Prefect loads the entrypoint. A run therefore uses the
+source stored when it starts. A flow without stored source fails in the pull step with a message
+to save it again.
+
+Releases before this one stored sources as `workflow/user_flows/<project>/<name>.py` files on a
+volume shared by the API and the worker. Upgrading needs no file moves. The database migration
+`import-user-flows-to-mongodb-v1` reads each legacy file where it is and stores its text, and
+`relocate_user_flow_deployments.py` runs at worker startup to update each legacy deployment in
+place to the pull step, keeping its ID, schedules, parameters, and run history.
 
 ## Dispatch a Run
 
@@ -114,7 +149,10 @@ See [Cancellation](/developer-guide/workflow/engine-architecture/#cancellation).
 
 - `src/qdash/api/services/flow/`: files, dispatch, source inspection
 - `src/qdash/api/services/flow_schedule_service.py`: schedules
-- `src/qdash/workflow/deployment_service.py`: registration
+- `src/qdash/api/adapters/prefect/deployment.py` and `src/qdash/api/services/flow/inspection.py`: registration
+- `src/qdash/api/services/orchestration.py`: orchestrator protocols that services depend on
+- `src/qdash/api/adapters/prefect/`: the Prefect implementations of those protocols
+- `src/qdash/workflow/register_system_flows.py`: system flow registration
 - `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract
 - `src/qdash/workflow/service/_internal/`: runtime policy
 

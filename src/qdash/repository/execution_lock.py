@@ -5,13 +5,19 @@ lock operations.
 """
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TypeAlias
 
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 
 logger = logging.getLogger(__name__)
+
+# The stored lock record this repository returns. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+ExecutionLockRecord: TypeAlias = ExecutionLockDocument
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,3 +195,39 @@ class MongoExecutionLockRepository:
 
         """
         ExecutionLockDocument.unlock(project_id=project_id, execution_id=execution_id)
+
+    def find_by_project(self, project_id: str) -> ExecutionLockDocument | None:
+        """Return the project's lock record, or None when it has never been locked."""
+        return ExecutionLockDocument.find_one({"project_id": project_id}).run()
+
+    def list_held_or_claimed(self) -> list[ExecutionLockDocument]:
+        """List lock records that are held or still carry claims, ordered by project ID."""
+        docs = ExecutionLockDocument.find(
+            {"$or": [{"locked": True}, {"claims.0": {"$exists": True}}]}
+        ).run()
+        return sorted(docs, key=lambda doc: doc.project_id)
+
+    def release_owners(self, project_id: str, owner_ids: Iterable[str]) -> None:
+        """Drop the owners' claims and release the lock once no claim remains.
+
+        A legacy project-wide lock without claims is released only when it is unowned or
+        held by one of ``owner_ids``.
+        """
+        collection = ExecutionLockDocument.get_collection()
+        owners = sorted(owner_ids)
+        pulled = collection.update_one(
+            {"project_id": project_id},
+            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
+        )
+        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
+        if pulled.modified_count:
+            # The top-level owner only mirrors the latest claim once claims exist.
+            collection.update_one(
+                {"project_id": project_id, **no_claims},
+                {"$set": {"locked": False, "execution_id": None}},
+            )
+            return
+        collection.update_one(
+            {"project_id": project_id, **no_claims, "execution_id": {"$in": [None, *owners]}},
+            {"$set": {"locked": False, "execution_id": None}},
+        )

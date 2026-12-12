@@ -6,8 +6,10 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .execution_triage_evidence_task import ExecutionTriageEvidenceTask
+from .execution_triage_usage import ExecutionTriageUsage
 from .run_triage_mode import RunTriageMode
 from .run_triage_status import RunTriageStatus
+from .triage_report import TriageReport
 
 
 class ExecutionTriageResponse(UniversalBaseModel):
@@ -54,7 +56,7 @@ class ExecutionTriageResponse(UniversalBaseModel):
 
     evidence_tasks: typing.Optional[typing.List[ExecutionTriageEvidenceTask]] = pydantic.Field(default=None)
     """
-    Task results the report cites, then the flagged ones, with their figures
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
     """
 
     chat_session_id: typing.Optional[str] = pydantic.Field(default=None)
@@ -77,9 +79,43 @@ class ExecutionTriageResponse(UniversalBaseModel):
     Thinking level requested for this diagnosis, when one was set
     """
 
+    evaluation_model: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+
+    include_provenance: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+
+    duration_ms: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+
+    usage: typing.Optional[ExecutionTriageUsage] = pydantic.Field(default=None)
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+
+    tool_call_count: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+
+    has_evidence_bundle: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+
     error: typing.Optional[str] = None
     requested_at: dt.datetime
     started_at: typing.Optional[dt.datetime] = None
     completed_at: typing.Optional[dt.datetime] = None
+    report: typing.Optional[TriageReport] = pydantic.Field(default=None)
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

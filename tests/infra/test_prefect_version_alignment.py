@@ -44,11 +44,9 @@ def project_dependencies(pyproject: str) -> list[str]:
     return [str(dependency) for dependency in data["project"]["dependencies"]]
 
 
-def prefect_server_image() -> str:
-    """Return the image of the prefect-server service in compose.yaml."""
-    compose: dict[str, Any] = yaml.safe_load(
-        (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
-    )
+def prefect_server_image(compose_file: str = "compose.yaml") -> str:
+    """Return the image of the prefect-server service in a compose file."""
+    compose: dict[str, Any] = yaml.safe_load((REPO_ROOT / compose_file).read_text(encoding="utf-8"))
     return cast("str", compose["services"]["prefect-server"]["image"])
 
 
@@ -107,6 +105,12 @@ def test_prefect_server_image_matches_locked_prefect() -> None:
     )
 
 
+def test_deploy_bundle_runs_the_development_prefect_server_image() -> None:
+    assert prefect_server_image("deploy/compose.yaml") == prefect_server_image(), (
+        "deploy/compose.yaml must run the same prefect-server image as compose.yaml"
+    )
+
+
 def test_renovate_custom_manager_extracts_the_compose_prefect_image() -> None:
     config = renovate_config()
     assert "custom.regex" in config["enabledManagers"]
@@ -115,10 +119,16 @@ def test_renovate_custom_manager_extracts_the_compose_prefect_image() -> None:
     (pattern,) = manager["matchStrings"]
     # Renovate uses JavaScript named groups; Python spells them (?P<name>...).
     python_pattern = pattern.replace("(?<", "(?P<")
-    compose = (REPO_ROOT / "compose.yaml").read_text(encoding="utf-8")
-    matches = list(re.finditer(python_pattern, compose))
-    assert len(matches) == 1, "the Renovate regex must match the prefect-server image once"
-    assert matches[0]["currentValue"] == locked_version("prefect")
+    (file_pattern,) = manager["managerFilePatterns"]
+    file_regex = re.compile(file_pattern.strip("/"))
+    for compose_file in ("compose.yaml", "deploy/compose.yaml"):
+        assert file_regex.match(compose_file), f"Renovate must scan {compose_file}"
+        compose = (REPO_ROOT / compose_file).read_text(encoding="utf-8")
+        matches = list(re.finditer(python_pattern, compose))
+        assert len(matches) == 1, (
+            f"the Renovate regex must match the prefect-server image once in {compose_file}"
+        )
+        assert matches[0]["currentValue"] == locked_version("prefect")
 
 
 def test_renovate_groups_prefect_updates_outside_security_alerts() -> None:

@@ -7,9 +7,9 @@ import numpy as np
 import plotly.graph_objs as go
 import pytest
 
-from qdash.common.raw_data import ArrayRawData
 from qdash.common.visualization.figure_metadata import set_figure_role
 from qdash.repository.filesystem import FilesystemCalibDataSaver
+from qdash.workflow.calibtasks.raw_data import ArrayRawData, to_netcdf_artifacts
 
 
 class TestFilesystemCalibDataSaver:
@@ -71,7 +71,7 @@ class TestFilesystemCalibDataSaver:
         """Test save_raw_data creates a round-trippable NetCDF file."""
         data = [np.array([1.0, 2.0, 3.0])]
 
-        paths = saver.save_raw_data(data, "CheckRabi", "qubit", "0")
+        paths = saver.save_raw_data(to_netcdf_artifacts(data), "CheckRabi", "qubit", "0")
 
         assert len(paths) == 1
         assert Path(paths[0]).exists()
@@ -83,7 +83,7 @@ class TestFilesystemCalibDataSaver:
         """Test NetCDF raw data preserves complex values and shape."""
         complex_data = [np.array([[1 + 2j, 3 + 4j], [5 + 6j, 7 + 8j]])]
 
-        paths = saver.save_raw_data(complex_data, "CheckRabi", "qubit", "0")
+        paths = saver.save_raw_data(to_netcdf_artifacts(complex_data), "CheckRabi", "qubit", "0")
 
         loaded = ArrayRawData.load_netcdf(paths[0])
         np.testing.assert_array_equal(loaded.data, complex_data[0])

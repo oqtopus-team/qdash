@@ -43,7 +43,7 @@ from qdash.workflow.logging_config import run_logger
 if TYPE_CHECKING:
     import plotly.graph_objs as go
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,15 @@ class CheckResonatorSpectroscopy(QubexTask):
         ),
         prerequisites=(
             "None from calibration storage; the frequency range defaults by readout band.",
+        ),
+        evaluation_guidance=(
+            "The marked plot's overlays can hide a punch-out. When the result lists two "
+            "figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with "
+            "maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate "
+            "with its task_id and figure_indices: [1, 0], so the raw plot is read first, "
+            "unobstructed, and the marker placement on the marked plot second. When it lists "
+            "only one figure (the analysis failed before marking, so index 0 is the raw plot), "
+            "evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]."
         ),
     )
     is_mux_level: bool = True

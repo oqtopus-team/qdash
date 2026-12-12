@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import NotFoundError, OperationFailedError, ValidationError
 from qdash.api.schemas.execution import (
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
 )
-from qdash.api.services.flow.deployment_client import DeploymentServiceClient
 from qdash.api.services.flow.dispatch import (
     PreparedFlowRun,
     calibration_note_of,
@@ -22,9 +19,9 @@ from qdash.api.services.flow.dispatch import (
 from qdash.api.services.flow.execution import ExecutionCoordinator, FlowDispatchError
 from qdash.api.services.flow.execution_plan import uses_manual_rounds
 from qdash.api.services.flow.flow_metadata import declared_session_name
-from qdash.api.services.flow.library import FlowLibrary
+from qdash.api.services.flow.library import FlowLibrary, missing_source_message
 from qdash.api.services.flow.plan_preview import build_execution_plan
-from qdash.api.services.flow.source_store import FlowSourceStore
+from qdash.api.services.flow.save_lock import FlowSaveLock
 from qdash.api.services.flow.system_flows import SystemFlowLauncher
 from qdash.api.services.flow.target_defaults import (
     flow_parameter_names,
@@ -32,6 +29,7 @@ from qdash.api.services.flow.target_defaults import (
 )
 from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.api.services.manual_round_checks import load_chip_round_model
+from qdash.api.services.orchestration import default_deployment_registrar
 from qdash.common.manual_rounds import MANUAL_TARGET_OVERRIDE_REASON
 from qdash.common.mux_mapping import resolve_topology_mux_mapping
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY
@@ -53,13 +51,18 @@ if TYPE_CHECKING:
         SaveFlowRequest,
         SaveFlowResponse,
     )
+    from qdash.api.schemas.success import SuccessResponse
     from qdash.api.services.flow.types import ApprovedPlanContract, FlowRunContext
+    from qdash.api.services.orchestration import DeploymentRegistrar
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.datamodel.run import RunIdentity
     from qdash.repository import MongoExecutionLockRepository, MongoFlowRepository
     from qdash.repository.protocols import ChipRepository
 
 logger = logging.getLogger("uvicorn.app")
+
+# Code of an unexpected saved-flow dispatch failure; the handler logs the cause under an ID.
+FLOW_DISPATCH_FAILED = "flow_dispatch_failed"
 
 
 class FlowService:
@@ -71,8 +74,8 @@ class FlowService:
         execution_lock_repository: MongoExecutionLockRepository | None = None,
         *,
         coordinator: ExecutionCoordinator | None = None,
-        source_store: FlowSourceStore | None = None,
-        deployment_client: DeploymentServiceClient | None = None,
+        save_lock: FlowSaveLock | None = None,
+        deployment_client: DeploymentRegistrar | None = None,
         templates: TemplateCatalog | None = None,
         chip_repository: ChipRepository | None = None,
         reconcile_locks: Callable[[str], None] | None = None,
@@ -84,11 +87,10 @@ class FlowService:
             lock_repository=execution_lock_repository,
             reconcile_locks=reconcile_locks,
         )
-        self._sources = source_store or FlowSourceStore()
-        self._deployment = deployment_client or DeploymentServiceClient()
+        self._deployment = deployment_client or default_deployment_registrar()
         self._templates = templates or TemplateCatalog()
         self._library = FlowLibrary(
-            flow_repository, self._sources, self._deployment, self._coordinator
+            flow_repository, save_lock or FlowSaveLock(), self._deployment, self._coordinator
         )
         self._system_flows = SystemFlowLauncher(self._coordinator)
 
@@ -98,7 +100,7 @@ class FlowService:
         username: str,
         project_id: str,
     ) -> SaveFlowResponse:
-        """Validate, store and deploy a flow, then upsert its metadata."""
+        """Validate and deploy a flow, then upsert its source and metadata."""
         return await self._library.save_flow(request, username, project_id)
 
     def list_flows(
@@ -121,8 +123,8 @@ class FlowService:
         """Archive or restore a flow; archiving stops its cron and one-time schedules."""
         return await self._library.archive_flow(name, username, project_id, archived=archived)
 
-    async def delete_flow(self, name: str, username: str, project_id: str) -> dict[str, str]:
-        """Delete a flow's deployment, source file and metadata."""
+    async def delete_flow(self, name: str, username: str, project_id: str) -> SuccessResponse:
+        """Delete a flow's deployment and its stored source and metadata."""
         return await self._library.delete_flow(name, username, project_id)
 
     async def execute_flow(
@@ -151,21 +153,15 @@ class FlowService:
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
+            raise NotFoundError(f"Flow '{name}' not found")
 
         if flow.is_archived:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow '{name}' is archived. Restore it before running it.",
-            )
+            raise ValidationError(f"Flow '{name}' is archived. Restore it before running it.")
 
         if flow.deployment_id is None or flow.deployment_id == "":
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    f"Flow '{name}' has no deployment."
-                    " Please re-save the flow to register a deployment."
-                ),
+            raise ValidationError(
+                f"Flow '{name}' has no deployment."
+                " Please re-save the flow to register a deployment."
             )
 
         parameters: dict[str, Any] = {
@@ -180,16 +176,14 @@ class FlowService:
 
         chip_id = str(parameters.get("chip_id") or flow.chip_id or "").strip()
         run_context: FlowRunContext = {}
-        session_name = self._declared_session_name(flow.file_path, flow.flow_function_name)
+        code = flow.code
+        session_name = declared_session_name(code, flow.flow_function_name)
         if request.target_override is not None:
-            code = self._sources.read(Path(flow.file_path))
             if uses_manual_rounds(code):
-                raise HTTPException(status_code=400, detail=MANUAL_TARGET_OVERRIDE_REASON)
+                raise ValidationError(MANUAL_TARGET_OVERRIDE_REASON)
             mode = request.target_override.mode
             if mode not in supported_target_modes(code, flow.flow_function_name):
-                raise HTTPException(
-                    status_code=400, detail=f"Flow '{name}' does not accept {mode} target overrides"
-                )
+                raise ValidationError(f"Flow '{name}' does not accept {mode} target overrides")
             if mode == "coupling_pairs":
                 self._validate_coupling_pairs(project_id, chip_id, request.target_override)
             override = request.target_override.model_dump()
@@ -216,19 +210,6 @@ class FlowService:
             session_name=session_name,
         )
 
-    def _declared_session_name(self, file_path: str, function_name: str) -> str | None:
-        """The session name the saved source declares; None when it declares none.
-
-        Parsed, never imported. An unreadable source only loses the name: the launch then
-        names its automatic session as a flow without one does.
-        """
-        try:
-            code = self._sources.read(Path(file_path))
-        except Exception:
-            logger.warning("Could not read flow source %s for its session name", file_path)
-            return None
-        return declared_session_name(code, function_name)
-
     async def dispatch_flow_run(
         self,
         prepared: PreparedFlowRun,
@@ -242,10 +223,7 @@ class FlowService:
         name = prepared.name
         current = self._flow_repo.find_by_project_and_name(prepared.project_id, name)
         if current is not None and current.is_archived:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Flow '{name}' is archived. Restore it before running it.",
-            )
+            raise ValidationError(f"Flow '{name}' is archived. Restore it before running it.")
         context = with_calibration_run(prepared.context, calibration_run)
         logger.info(
             "Executing flow '%s' (deployment=%s) with parameters: %s",
@@ -268,8 +246,9 @@ class FlowService:
                 context=context or None,
             )
         except FlowDispatchError as exc:
-            logger.exception("Failed to execute flow")
-            raise HTTPException(status_code=500, detail=f"Failed to execute flow: {exc}") from exc
+            raise OperationFailedError(
+                code=FLOW_DISPATCH_FAILED, message=f"Failed to execute flow '{name}'"
+            ) from exc
 
         logger.info("Flow run created: %s", result.flow_run_id)
         return execute_response(
@@ -287,17 +266,16 @@ class FlowService:
         """
         flow = self._flow_repo.find_by_project_and_name(project_id, name)
         if flow is None:
-            raise HTTPException(status_code=404, detail=f"Flow '{name}' not found")
-        file_path = Path(flow.file_path)
-        if not self._sources.exists(file_path):
-            raise HTTPException(status_code=404, detail=f"Flow file not found: {file_path}")
+            raise NotFoundError(f"Flow '{name}' not found")
+        if flow.code == "":
+            raise NotFoundError(missing_source_message(name))
         chip = (chip_id or flow.chip_id or "").strip()
         if not chip:
-            raise HTTPException(status_code=400, detail="Select a chip to preview the execution")
+            raise ValidationError("Select a chip to preview the execution")
         repository = self._chips()
         found = repository.find_by_id(project_id, chip)
         if found is None:
-            raise HTTPException(status_code=404, detail=f"Chip '{chip}' not found in this project")
+            raise NotFoundError(f"Chip '{chip}' not found in this project")
         # The chip's topology, resolved as the worker session resolves it.
         topology_id = getattr(found, "topology_id", None)
         # The parameters a run from the execution dialog receives.
@@ -312,7 +290,7 @@ class FlowService:
             flow_name=name,
             chip_id=chip,
             updated_at=flow.updated_at,
-            code=self._sources.read(file_path),
+            code=flow.code,
             function_name=flow.flow_function_name,
             parameters=parameters,
             chip_model=lambda: load_chip_round_model(
@@ -339,9 +317,8 @@ class FlowService:
         known = set(self._chips().get_coupling_ids(project_id, chip_id))
         unknown = [f"{c}-{t}" for c, t in override.pairs() if f"{c}-{t}" not in known]
         if unknown:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Coupling pairs not found on chip '{chip_id}': {', '.join(unknown)}",
+            raise ValidationError(
+                f"Coupling pairs not found on chip '{chip_id}': {', '.join(unknown)}"
             )
 
     def list_templates(self, backend: str | None = None) -> list[FlowTemplate]:
@@ -369,7 +346,7 @@ class FlowService:
         if request.flow_name is not None:
             flow = self._flow_repo.find_by_project_and_name(project_id, request.flow_name)
             if flow is None:
-                raise HTTPException(status_code=404, detail=f"Flow '{request.flow_name}' not found")
+                raise NotFoundError(f"Flow '{request.flow_name}' not found")
             parameters = {**flow.default_parameters, **parameters}
             fallback_chip_id = flow.chip_id or ""
 

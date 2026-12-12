@@ -199,7 +199,12 @@ export function agentProfileFiles(
   const profileDir = join(agentDir, PROFILES_DIRNAME, profile);
   if (!isDirectory(profileDir)) {
     // A profile added under the pre-rename config/copilot is not read from there.
-    const legacyDir = join(dirname(agentDir), LEGACY_AGENT_CONFIG_DIRNAME, PROFILES_DIRNAME, profile);
+    const legacyDir = join(
+      dirname(agentDir),
+      LEGACY_AGENT_CONFIG_DIRNAME,
+      PROFILES_DIRNAME,
+      profile,
+    );
     const hint = isDirectory(legacyDir) ? `; move ${legacyDir} there` : "";
     throw new AgentProfileError(
       `Agent profile ${JSON.stringify(profile)} not found: ${profileDir} is not a directory (set by ${AGENT_PROFILE_ENV})${hint}`,
@@ -365,7 +370,9 @@ function modelFieldError(field: string, value: unknown): string | undefined {
       return isRecord(value) ? undefined : "must be a mapping";
     case "sampling_params_by_thinking_level": {
       if (!isRecord(value)) return "must be a mapping";
-      const unknown = Object.keys(value).filter((level) => !THINKING_LEVELS.includes(level)).sort();
+      const unknown = Object.keys(value)
+        .filter((level) => !THINKING_LEVELS.includes(level))
+        .sort();
       if (unknown.length > 0) {
         return `has unknown level(s) ${unknown.join(", ")}; use ${THINKING_LEVELS.join(", ")}`;
       }
@@ -384,7 +391,9 @@ function modelFieldError(field: string, value: unknown): string | undefined {
 
 /** Check one model entry of a profile. Mirrors `_validate_profile_model`. */
 function validateProfileModel(where: string, model: Record<string, unknown>): void {
-  const unknown = Object.keys(model).filter((field) => !PROFILE_MODEL_FIELDS.includes(field)).sort();
+  const unknown = Object.keys(model)
+    .filter((field) => !PROFILE_MODEL_FIELDS.includes(field))
+    .sort();
   if (unknown.length > 0) {
     throw new AgentProfileError(
       `${where} has unknown field(s) ${unknown.join(", ")}; see docs/src/content/docs/developer-guide/agent/model-configuration.mdx#deployment-profiles`,
@@ -434,7 +443,9 @@ export function validateAgentProfileDocument(
   if (!isRecord(data)) {
     throw new AgentProfileError(`${path}: expected a mapping with a '${key}' list`);
   }
-  const unexpected = Object.keys(data).filter((name) => name !== key).sort();
+  const unexpected = Object.keys(data)
+    .filter((name) => name !== key)
+    .sort();
   if (unexpected.length > 0) {
     throw new AgentProfileError(
       `${path}: unexpected key(s) ${unexpected.join(", ")}; a profile ${kind}.yaml sets only '${key}' (shared settings stay in config/agent/config.yaml)`,

@@ -17,14 +17,15 @@ from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
+from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.types import PostprocessValidationError, truncate_stack_trace
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.repository import FilesystemCalibDataSaver
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.calibtasks.results import RunResult
-    from qdash.workflow.engine.backend.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.backend_saver import BackendSaver
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
@@ -74,6 +75,10 @@ class MuxDistributor:
         no mapping was pinned (for example the chip topology failed to
         resolve): MUX fan-out then raises :class:`MuxMappingError` and never
         reads the chip topology itself.
+    input_resolver : TaskInputResolver | None
+        Resolves each distributed qid's own inputs. Pass the executor's resolver
+        so a re-execution records the qid's snapshot inputs; None resolves them
+        from stored calibration only.
     """
 
     def __init__(
@@ -85,6 +90,7 @@ class MuxDistributor:
         history_recorder: "TaskHistoryRecorder",
         backend_saver: "BackendSaver",
         mux_mapping: "MuxMapping | None" = None,
+        input_resolver: TaskInputResolver | None = None,
     ) -> None:
         self._state_manager = state_manager
         self._execution_id = execution_id
@@ -93,6 +99,7 @@ class MuxDistributor:
         self._history_recorder = history_recorder
         self._backend_saver = backend_saver
         self._mux_mapping = mux_mapping
+        self._input_resolver = input_resolver or TaskInputResolver(state_manager)
 
     def require_mapping(self, task_name: str) -> "MuxMapping":
         """The pinned MUX mapping; raises ``MuxMappingError`` if none was pinned.
@@ -201,6 +208,9 @@ class MuxDistributor:
             distributed = self._state_manager.ensure_task_exists(task_name, task_type, target_qid)
             distributed.invocation = invocation
             self._state_manager.start_task(task_name, task_type, target_qid)
+            # Recorded before postprocess so a rejected or failed result still
+            # names the calibration it used and gets provenance USED edges.
+            self._record_inputs(task, backend, target_qid, invocation)
 
             postprocess_result = task.postprocess(
                 backend, self._execution_id, run_result, target_qid
@@ -269,6 +279,37 @@ class MuxDistributor:
             executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
             self._history_recorder.record_task_result(
                 executed_task, execution_record.to_datamodel()
+            )
+
+    def _record_inputs(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        target_qid: str,
+        invocation: "TaskInvocation | None",
+    ) -> None:
+        """Record one distributed qid's own inputs; never fails the distribution.
+
+        The inputs only document which calibration the result came from, so a
+        lookup failure is logged and the qid is recorded without them.
+        """
+        task_name = task.get_name()
+        try:
+            resolved = self._input_resolver.resolve_distributed_inputs(
+                task, backend, target_qid, invocation
+            )
+        except Exception as e:
+            logger.warning(
+                "Could not resolve MUX input parameters for qid=%s (task=%s): %s",
+                target_qid,
+                task_name,
+                e,
+                exc_info=True,
+            )
+            return
+        if resolved:
+            self._state_manager.put_input_parameters(
+                task_name, dict(resolved), task.get_task_type(), target_qid
             )
 
     def _record_failure(

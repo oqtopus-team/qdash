@@ -8,11 +8,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response  # noqa: TC002 - FastAPI resolves annotations
 
 from qdash.api.dependencies import get_agent_chat_share_service
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.agent_chat_session import (
     AgentChatShareResponse,
     AgentChatShareStatusResponse,
@@ -34,7 +30,7 @@ ShareServiceDep = Annotated[AgentChatShareService, Depends(get_agent_chat_share_
 )
 def get_agent_chat_share_status(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ShareServiceDep,
 ) -> AgentChatShareStatusResponse:
     """Return the snapshot of one of the caller's chats shared with the current project."""
@@ -49,7 +45,7 @@ def get_agent_chat_share_status(
 )
 def publish_agent_chat_share(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: ShareServiceDep,
 ) -> AgentChatShareSummary:
     """Copy one of the caller's chats, as it is now, into a read-only project snapshot.
@@ -71,7 +67,7 @@ def publish_agent_chat_share(
 def get_agent_chat_share(
     share_id: str,
     response: Response,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ShareServiceDep,
 ) -> AgentChatShareResponse:
     """Return a read-only chat snapshot to a member of the project it is shared with."""
@@ -88,7 +84,7 @@ def get_agent_chat_share(
 )
 def revoke_agent_chat_share(
     share_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: ShareServiceDep,
 ) -> SuccessResponse:
     """Remove a shared snapshot: the chat's owner or a project owner may do so.

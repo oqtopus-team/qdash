@@ -17,12 +17,26 @@ default_backend: qubex
 # =============================================================================
 # Backend Definitions
 # =============================================================================
+# Every backend, including the built-in qubex and fake, is enabled the same
+# way: `adapter` points at a BaseBackend subclass, or a factory that returns
+# one, as "<module>:<attribute>" in a module the workflow worker can import.
+# The module is imported only when the backend is selected. A target that
+# declares a `mux_mapping` parameter also receives the chip's MUX mapping.
+# When qubex or fake omits `adapter`, it uses the adapter shown below.
+#
+#   my_backend:
+#     description: "Lab backend"
+#     adapter: "my_lab.backend:MyBackend"
+#     tasks:
+#       One Qubit:
+#         - CheckRabi
 backends:
   # ---------------------------------------------------------------------------
   # Qubex Backend (Production - Real Quantum Hardware)
   # ---------------------------------------------------------------------------
   qubex:
     description: "Production backend using qubex library with real quantum hardware"
+    adapter: "qdash.workflow.backends.qubex:QubexBackend"
 
     # Tasks available for this backend (shown in UI and available for workflows)
     tasks:
@@ -101,6 +115,7 @@ backends:
   # ---------------------------------------------------------------------------
   fake:
     description: "Testing backend that runs the qubex task implementations on a simulator"
+    adapter: "qdash.workflow.backends.fake:FakeBackend"
 
     # FakeBringUp is the only task implemented by the fake package: it seeds a fresh project
     # with the simulator's device parameters. Every other task listed here is the qubex task

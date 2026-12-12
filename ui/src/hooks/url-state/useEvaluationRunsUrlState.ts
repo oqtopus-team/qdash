@@ -1,10 +1,29 @@
 import { useCallback } from "react";
 
-import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { searchPage } from "@/lib/router/searchSchema";
 
 /** What the AI Evaluations page lists: task evaluation runs, or AI diagnoses of executions. */
 const EVALUATION_SCOPES = ["tasks", "executions"] as const;
 export type EvaluationScope = (typeof EVALUATION_SCOPES)[number];
+
+/** The values the AI Evaluations URL leaves out: the route strips them from every navigation. */
+export const EVALUATION_RUNS_SEARCH_DEFAULTS = { scope: "tasks", page: 1 } as const;
+
+/**
+ * The AI Evaluations page's URL: the listed scope, the chip and task filters, and a one-based
+ * page. A missing or invalid value reads as its default.
+ */
+export const evaluationRunsSearchSchema = z.object({
+  scope: z.enum(EVALUATION_SCOPES).catch(EVALUATION_RUNS_SEARCH_DEFAULTS.scope),
+  chip: z.string().optional().catch(undefined),
+  task: z.string().optional().catch(undefined),
+  page: searchPage,
+});
+
+type EvaluationRunsSearch = z.output<typeof evaluationRunsSearchSchema>;
 
 interface UseEvaluationRunsUrlStateResult {
   scope: EvaluationScope;
@@ -20,12 +39,7 @@ interface UseEvaluationRunsUrlStateResult {
   setPage: (page: number, options?: { replace?: boolean }) => void;
 }
 
-const parsers = {
-  scope: parseAsStringLiteral(EVALUATION_SCOPES),
-  chip: parseAsString,
-  task: parseAsString,
-  page: parseAsInteger,
-};
+const evaluationsRoute = getRouteApi("/_auth/evaluations/");
 
 /**
  * The listed scope, the chip and task filters, and the page of the AI Evaluations page, kept in
@@ -33,45 +47,47 @@ const parsers = {
  * changing the scope or a filter returns to the first page.
  */
 export function useEvaluationRunsUrlState(): UseEvaluationRunsUrlStateResult {
-  const [state, setState] = useQueryStates(parsers, { history: "push" });
+  const { scope, chip, task, page } = evaluationsRoute.useSearch();
+  const navigate = evaluationsRoute.useNavigate();
+
+  const update = useCallback(
+    (changes: Partial<EvaluationRunsSearch>, history: "push" | "replace") => {
+      void navigate({
+        search: (prev) => ({ ...prev, ...changes }),
+        replace: history === "replace",
+        hash: true,
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
 
   const setScope = useCallback(
-    (scope: EvaluationScope) => {
-      void setState({ scope: scope === "tasks" ? null : scope, page: null });
-    },
-    [setState],
+    (next: EvaluationScope) => update({ scope: next, page: 1 }, "push"),
+    [update],
   );
 
   const setChipId = useCallback(
-    (chipId: string) => {
-      void setState({ chip: chipId || null, page: null });
-    },
-    [setState],
+    (next: string) => update({ chip: next || undefined, page: 1 }, "push"),
+    [update],
   );
 
   const setTaskName = useCallback(
-    (taskName: string) => {
-      void setState({ task: taskName || null, page: null });
-    },
-    [setState],
+    (next: string) => update({ task: next || undefined, page: 1 }, "push"),
+    [update],
   );
 
   const setPage = useCallback(
-    (page: number, options: { replace?: boolean } = {}) => {
-      void setState(
-        { page: page > 1 ? Math.floor(page) : null },
-        options.replace ? { history: "replace" } : undefined,
-      );
-    },
-    [setState],
+    (next: number, options: { replace?: boolean } = {}) =>
+      update({ page: next > 1 ? Math.floor(next) : 1 }, options.replace ? "replace" : "push"),
+    [update],
   );
 
-  const rawPage = state.page;
   return {
-    scope: state.scope ?? "tasks",
-    chipId: state.chip ?? "",
-    taskName: state.task ?? "",
-    page: rawPage !== null && Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1,
+    scope,
+    chipId: chip ?? "",
+    taskName: task ?? "",
+    page,
     setScope,
     setChipId,
     setTaskName,

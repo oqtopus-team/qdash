@@ -14,8 +14,14 @@ from ..errors.bad_request_error import BadRequestError
 from ..errors.internal_server_error import InternalServerError
 from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.file_content_response import FileContentResponse
 from ..types.file_tree_node import FileTreeNode
+from ..types.git_pull_response import GitPullResponse
+from ..types.git_push_response import GitPushResponse
+from ..types.git_status_response import GitStatusResponse
 from ..types.operation_error_detail import OperationErrorDetail
+from ..types.save_file_response import SaveFileResponse
+from ..types.validate_file_response import ValidateFileResponse
 from pydantic import ValidationError
 
 # this is used as the default value for optional parameters
@@ -122,6 +128,28 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 return HttpResponse(response=_response, data=None)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -129,6 +157,17 @@ class RawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -182,7 +221,7 @@ class RawFileClient:
 
     def get_file_content(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[FileContentResponse]:
         """
         Parameters
         ----------
@@ -193,7 +232,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[FileContentResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -207,9 +246,9 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    FileContentResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=FileContentResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -269,7 +308,7 @@ class RawFileClient:
 
     def save_file_content(
         self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SaveFileResponse]:
         """
         Parameters
         ----------
@@ -282,7 +321,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SaveFileResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -301,9 +340,9 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SaveFileResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SaveFileResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -413,7 +452,7 @@ class RawFileClient:
 
     def validate_file_content(
         self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[ValidateFileResponse]:
         """
         Parameters
         ----------
@@ -426,7 +465,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[ValidateFileResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -445,13 +484,24 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    ValidateFileResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=ValidateFileResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -459,6 +509,17 @@ class RawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -474,7 +535,7 @@ class RawFileClient:
 
     def get_git_status(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[GitStatusResponse]:
         """
         Parameters
         ----------
@@ -483,7 +544,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[GitStatusResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -494,13 +555,35 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitStatusResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitStatusResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -512,7 +595,7 @@ class RawFileClient:
 
     def git_pull_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[GitPullResponse]:
         """
         Parameters
         ----------
@@ -521,7 +604,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[GitPullResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -532,13 +615,24 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitPullResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitPullResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -550,7 +644,7 @@ class RawFileClient:
 
     def git_push_config(
         self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[GitPushResponse]:
         """
         Parameters
         ----------
@@ -561,7 +655,7 @@ class RawFileClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[GitPushResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -579,9 +673,9 @@ class RawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitPushResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitPushResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -593,6 +687,17 @@ class RawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -707,6 +812,28 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 return AsyncHttpResponse(response=_response, data=None)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -714,6 +841,17 @@ class AsyncRawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -767,7 +905,7 @@ class AsyncRawFileClient:
 
     async def get_file_content(
         self, *, path: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[FileContentResponse]:
         """
         Parameters
         ----------
@@ -778,7 +916,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[FileContentResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -792,9 +930,9 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    FileContentResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=FileContentResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -854,7 +992,7 @@ class AsyncRawFileClient:
 
     async def save_file_content(
         self, *, path: str, content: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SaveFileResponse]:
         """
         Parameters
         ----------
@@ -867,7 +1005,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SaveFileResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -886,9 +1024,9 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SaveFileResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SaveFileResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -999,7 +1137,7 @@ class AsyncRawFileClient:
 
     async def validate_file_content(
         self, *, content: str, file_type: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[ValidateFileResponse]:
         """
         Parameters
         ----------
@@ -1012,7 +1150,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[ValidateFileResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1031,13 +1169,24 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    ValidateFileResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=ValidateFileResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -1045,6 +1194,17 @@ class AsyncRawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -1060,7 +1220,7 @@ class AsyncRawFileClient:
 
     async def get_git_status(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[GitStatusResponse]:
         """
         Parameters
         ----------
@@ -1069,7 +1229,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[GitStatusResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1080,13 +1240,35 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitStatusResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitStatusResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -1098,7 +1280,7 @@ class AsyncRawFileClient:
 
     async def git_pull_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[GitPullResponse]:
         """
         Parameters
         ----------
@@ -1107,7 +1289,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[GitPullResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1118,13 +1300,24 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitPullResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitPullResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             _response_json = _response.json()
         except JSONDecodeError:
             raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
@@ -1136,7 +1329,7 @@ class AsyncRawFileClient:
 
     async def git_push_config(
         self, *, commit_message: typing.Optional[str] = OMIT, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[GitPushResponse]:
         """
         Parameters
         ----------
@@ -1147,7 +1340,7 @@ class AsyncRawFileClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[GitPushResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1165,9 +1358,9 @@ class AsyncRawFileClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    GitPushResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=GitPushResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1179,6 +1372,17 @@ class AsyncRawFileClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 500:
+                raise InternalServerError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        OperationErrorDetail,
+                        parse_obj_as(
+                            type_=OperationErrorDetail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

@@ -6,8 +6,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from starlette.exceptions import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.metrics_service import MetricsService, _parse_date_range
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.units import Unit
@@ -163,12 +163,12 @@ class TestParseDateRange:
         assert start < end
 
     def test_invalid_string_raises_400(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _parse_date_range("not-a-date", None)
         assert exc_info.value.status_code == 400
 
     def test_inverted_range_raises_400(self):
-        with pytest.raises(HTTPException) as exc_info:
+        with pytest.raises(AppError) as exc_info:
             _parse_date_range(
                 "2026-01-02T00:00:00+09:00",
                 "2026-01-01T00:00:00+09:00",

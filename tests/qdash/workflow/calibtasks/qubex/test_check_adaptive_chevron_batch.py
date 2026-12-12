@@ -17,7 +17,7 @@ from qdash.workflow.calibtasks.qubex.one_qubit_coarse.check_adaptive_chevron imp
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

@@ -1,6 +1,9 @@
 """Tests for note router endpoints."""
 
 from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel
 
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 from qdash.datamodel.project import ProjectRole
@@ -1204,3 +1207,48 @@ def test_coupling_note_comment_lifecycle_records_scope(test_client, init_db):
             "scope_type": "cooldown",
             "cooldown_id": "cd-1",
         }
+
+
+def test_notes_summary_reads_only_task_results_with_a_dated_user_note(
+    test_client, init_db, monkeypatch
+):
+    headers = _create_project_user()
+    _create_chip(cooldown_id=None)
+    _create_task_result(task_id="task-unnoted")
+    _create_task_result(
+        task_id="task-noted",
+        qid="5",
+        note=NoteModel(
+            content="Drifted after the fridge cycle",
+            updated_by="note_user",
+            updated_at=datetime(2026, 5, 19, tzinfo=UTC),
+        ),
+    )
+    queries: list[tuple[dict[str, Any], type[BaseModel]]] = []
+    find = TaskResultHistoryDocument.find
+
+    class _SpyFinder:
+        def __init__(self, query: dict[str, Any]) -> None:
+            self._finder: Any = find(query)
+            self._query = query
+
+        def project(self, model: type[BaseModel]) -> "_SpyFinder":
+            queries.append((self._query, model))
+            self._finder = self._finder.project(model)
+            return self
+
+        def to_list(self) -> list[Any]:
+            return self._finder.to_list()
+
+    monkeypatch.setattr(TaskResultHistoryDocument, "find", _SpyFinder)
+
+    response = test_client.get("/chips/chip-1/notes-summary", headers=headers)
+
+    assert response.status_code == 200
+    assert [(n["task_id"], n["qid"]) for n in response.json()["task_notes"]] == [
+        ("task-noted", "5")
+    ]
+    [(query, model)] = queries
+    # The same predicate as the partial project_chip_user_note_idx, so the planner uses it.
+    assert query["user_note.updated_at"] == {"$type": "date"}
+    assert set(model.model_fields) == {"task_id", "qid", "user_note"}

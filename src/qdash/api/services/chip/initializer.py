@@ -1,16 +1,11 @@
 """Chip initialization service for API layer."""
 
 import logging
-from collections.abc import Mapping
-from typing import Any
-
-from pymongo.errors import DuplicateKeyError
+from typing import ClassVar
 
 from qdash.common.config.topology import TopologyDefinition, load_topology
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.datamodel.chip import ChipModel
+from qdash.repository.chip_topology import DuplicateChipError, MongoChipTopologyRepository
 
 logger = logging.getLogger(__name__)
 
@@ -22,10 +17,12 @@ class ChipAlreadyExistsError(ValueError):
 class ChipInitializer:
     """Service class for initializing chips with proper data structures."""
 
-    @staticmethod
-    def check_chip_available(chip_id: str, project_id: str | None) -> None:
+    repository: ClassVar[MongoChipTopologyRepository] = MongoChipTopologyRepository()
+
+    @classmethod
+    def check_chip_available(cls, chip_id: str, project_id: str | None) -> None:
         """Check the same identity as the database's unique chip index."""
-        if ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run():
+        if cls.repository.chip_exists(project_id, chip_id):
             raise ChipAlreadyExistsError(f"Chip {chip_id} already exists in this project")
 
     @staticmethod
@@ -57,80 +54,6 @@ class ChipInitializer:
             msg = f"Topology '{topology_id}' not found"
             raise ValueError(msg) from e
 
-    @staticmethod
-    def _generate_qubit_documents(
-        topology_qubits: Mapping[int, Any],
-        username: str,
-        chip_id: str,
-        project_id: str | None = None,
-    ) -> list[QubitDocument]:
-        """Generate QubitDocument instances for database insertion.
-
-        Args:
-        ----
-            topology_qubits: Qubit positions from topology definition
-            username: Username
-            chip_id: Chip ID
-            project_id: Project ID
-
-        Returns:
-        -------
-            List of QubitDocument instances
-
-        """
-        documents = []
-        user_id = user_id_for_username(username)
-        for qid in topology_qubits:
-            qubit_doc = QubitDocument(
-                project_id=project_id,
-                user_id=user_id,
-                username=username,
-                chip_id=chip_id,
-                qid=f"{qid}",
-                status="pending",
-                data={},
-                system_info={},
-            )
-            documents.append(qubit_doc)
-        return documents
-
-    @staticmethod
-    def _generate_coupling_documents(
-        edges: list[tuple[int, int]],
-        username: str,
-        chip_id: str,
-        project_id: str | None = None,
-    ) -> list[CouplingDocument]:
-        """Generate CouplingDocument instances for database insertion.
-
-        Args:
-        ----
-            edges: List of bi-directional edge tuples
-            username: Username
-            chip_id: Chip ID
-            project_id: Project ID
-
-        Returns:
-        -------
-            List of CouplingDocument instances
-
-        """
-        documents = []
-        user_id = user_id_for_username(username)
-        for edge in edges:
-            coupling_doc = CouplingDocument(
-                project_id=project_id,
-                user_id=user_id,
-                username=username,
-                qid=f"{edge[0]}-{edge[1]}",
-                status="pending",
-                chip_id=chip_id,
-                data={},
-                system_info={},
-            )
-            documents.append(coupling_doc)
-        return documents
-
     @classmethod
     def create_chip(
         cls,
@@ -139,13 +62,11 @@ class ChipInitializer:
         size: int,
         project_id: str | None = None,
         topology_id: str | None = None,
-    ) -> ChipDocument:
+    ) -> ChipModel:
         """Create a new chip with full initialization.
 
-        This method creates:
-        1. ChipDocument with qubit and coupling structure
-        2. Individual QubitDocument entries
-        3. Individual CouplingDocument entries
+        This method stores the chip, then one empty qubit row per topology qubit and one
+        empty coupling row per directed topology edge.
 
         Args:
         ----
@@ -153,86 +74,50 @@ class ChipInitializer:
             chip_id: Unique chip identifier
             size: Chip size (number of qubits)
             project_id: Project ID for multi-tenancy
-            topology_id: Topology template ID (required)
+            topology_id: Topology template ID; ``square-lattice-mux-<size>`` when omitted
 
         Returns:
         -------
-            The created ChipDocument
+            The created chip
 
         Raises:
         ------
             ValueError: If topology not found or chip_id already exists
-            FileNotFoundError: If topology file doesn't exist
 
         """
-        # Load topology definition
         topology_id, topology = cls._load_topology(topology_id, size)
-
-        # Validate size matches topology
         if size != topology.num_qubits:
             msg = f"Size {size} does not match topology num_qubits {topology.num_qubits}"
             raise ValueError(msg)
 
-        # Check if chip already exists (scoped by project)
         cls.check_chip_available(chip_id, project_id)
 
         try:
-            # Get qubit positions and couplings from topology
-            topology_qubits = topology.qubits
-            bi_edges = cls._bi_direction(topology.couplings)
-
-            # Create and save ChipDocument (without embedded qubits/couplings)
-            chip = ChipDocument(
+            chip = cls.repository.create_chip(
                 project_id=project_id,
-                user_id=user_id_for_username(username),
-                username=username,
                 chip_id=chip_id,
+                username=username,
                 size=size,
                 topology_id=topology_id,
-                system_info={},
+                qids=[f"{qid}" for qid in topology.qubits],
+                coupling_ids=cls._coupling_ids(cls._bi_direction(topology.couplings)),
             )
-            try:
-                chip.save()
-            except DuplicateKeyError as exc:
-                raise ChipAlreadyExistsError(
-                    f"Chip {chip_id} already exists in this project"
-                ) from exc
+        except DuplicateChipError as exc:
+            raise ChipAlreadyExistsError(f"Chip {chip_id} already exists in this project") from exc
 
-            # Generate and insert individual qubit documents
-            qubit_documents = cls._generate_qubit_documents(
-                topology_qubits, username, chip_id, project_id
-            )
-            if qubit_documents:
-                QubitDocument.insert_many(qubit_documents)
-
-            # Generate and insert individual coupling documents
-            coupling_documents = cls._generate_coupling_documents(
-                bi_edges, username, chip_id, project_id
-            )
-            if coupling_documents:
-                CouplingDocument.insert_many(coupling_documents)
-
-            logger.info(
-                "Successfully created chip %s for user %s (project=%s) with topology %s",
-                chip_id,
-                username,
-                project_id,
-                topology_id,
-            )
-        except Exception:
-            logger.exception("Error creating chip %s", chip_id)
-            raise
+        logger.info(
+            "Successfully created chip %s for user %s (project=%s) with topology %s",
+            chip_id,
+            username,
+            project_id,
+            topology_id,
+        )
         return chip
 
     @staticmethod
-    def _existing_qids(
-        document: type[QubitDocument] | type[CouplingDocument], project_id: str, chip_id: str
-    ) -> set[str]:
-        """The ``qid`` of every stored row of the chip, read without the calibration data."""
-        rows = document.get_collection().find(
-            {"project_id": project_id, "chip_id": chip_id}, {"_id": 0, "qid": 1}
-        )
-        return {row["qid"] for row in rows}
+    def _coupling_ids(edges: list[tuple[int, int]]) -> list[str]:
+        """The stored ``qid`` of each directed edge, ``"<a>-<b>"``."""
+        return [f"{a}-{b}" for a, b in edges]
 
     @classmethod
     def ensure_topology_documents(
@@ -247,7 +132,7 @@ class ChipInitializer:
 
         Existing rows are left untouched so calibration data and notes are preserved.
         """
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        chip = cls.repository.find_chip(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
 
@@ -256,53 +141,42 @@ class ChipInitializer:
             msg = f"Size {size} does not match topology num_qubits {topology.num_qubits}"
             raise ValueError(msg)
 
-        existing_qubits = cls._existing_qids(QubitDocument, project_id, chip_id)
-        missing_qubits = [
-            doc
-            for doc in cls._generate_qubit_documents(
-                topology.qubits,
-                chip.username,
-                chip_id,
-                project_id,
-            )
-            if doc.qid not in existing_qubits
-        ]
-        if missing_qubits:
-            QubitDocument.insert_many(missing_qubits)
+        existing_qubits = cls.repository.qubit_ids(project_id, chip_id)
+        created_qubits = cls.repository.insert_qubits(
+            project_id=project_id,
+            chip_id=chip_id,
+            username=chip.username,
+            qids=[f"{qid}" for qid in topology.qubits if f"{qid}" not in existing_qubits],
+        )
 
-        existing_couplings = cls._existing_qids(CouplingDocument, project_id, chip_id)
-        missing_couplings = [
-            doc
-            for doc in cls._generate_coupling_documents(
-                cls._bi_direction(topology.couplings),
-                chip.username,
-                chip_id,
-                project_id,
-            )
-            if doc.qid not in existing_couplings
-        ]
-        if missing_couplings:
-            CouplingDocument.insert_many(missing_couplings)
+        existing_couplings = cls.repository.coupling_ids(project_id, chip_id)
+        created_couplings = cls.repository.insert_couplings(
+            project_id=project_id,
+            chip_id=chip_id,
+            username=chip.username,
+            coupling_ids=[
+                coupling_id
+                for coupling_id in cls._coupling_ids(cls._bi_direction(topology.couplings))
+                if coupling_id not in existing_couplings
+            ],
+        )
 
-        if missing_qubits or missing_couplings:
+        if created_qubits or created_couplings:
             logger.info(
                 "Created missing topology documents for chip %s: %d qubits, %d couplings",
                 chip_id,
-                len(missing_qubits),
-                len(missing_couplings),
+                created_qubits,
+                created_couplings,
             )
-        return len(missing_qubits), len(missing_couplings)
+        return created_qubits, created_couplings
 
     @classmethod
-    def ensure_qubit_document(cls, *, project_id: str, chip_id: str, qid: str) -> QubitDocument:
-        """Return a qubit row, creating a topology-valid empty row when missing."""
-        doc = QubitDocument.find_one(
-            {"project_id": project_id, "chip_id": chip_id, "qid": qid}
-        ).run()
-        if doc is not None:
-            return doc
+    def ensure_qubit_document(cls, *, project_id: str, chip_id: str, qid: str) -> None:
+        """Create a topology-valid empty qubit row when the chip has none with ``qid``."""
+        if cls.repository.qubit_exists(project_id, chip_id, qid):
+            return
 
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        chip = cls.repository.find_chip(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
         _, topology = cls._load_topology(chip.topology_id, chip.size)
@@ -313,27 +187,20 @@ class ChipInitializer:
         if topology_qid not in topology.qubits:
             raise ValueError(f"Qubit {qid} is not part of topology {chip.topology_id}")
 
-        new_doc = cls._generate_qubit_documents(
-            {topology_qid: topology.qubits[topology_qid]},
-            chip.username,
-            chip_id,
-            project_id,
-        )[0]
-        new_doc.insert()
-        return new_doc
+        cls.repository.insert_qubits(
+            project_id=project_id,
+            chip_id=chip_id,
+            username=chip.username,
+            qids=[f"{topology_qid}"],
+        )
 
     @classmethod
-    def ensure_coupling_document(
-        cls, *, project_id: str, chip_id: str, coupling_id: str
-    ) -> CouplingDocument:
-        """Return a coupling row, creating a topology-valid empty row when missing."""
-        doc = CouplingDocument.find_one(
-            {"project_id": project_id, "chip_id": chip_id, "qid": coupling_id}
-        ).run()
-        if doc is not None:
-            return doc
+    def ensure_coupling_document(cls, *, project_id: str, chip_id: str, coupling_id: str) -> None:
+        """Create a topology-valid empty coupling row when the chip has none with this ID."""
+        if cls.repository.coupling_exists(project_id, chip_id, coupling_id):
+            return
 
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
+        chip = cls.repository.find_chip(project_id, chip_id)
         if chip is None:
             raise ValueError(f"Chip {chip_id} not found")
         _, topology = cls._load_topology(chip.topology_id, chip.size)
@@ -346,11 +213,9 @@ class ChipInitializer:
         if (a, b) not in cls._bi_direction(topology.couplings):
             raise ValueError(f"Coupling {coupling_id} is not part of topology {chip.topology_id}")
 
-        new_doc = cls._generate_coupling_documents(
-            [(a, b)],
-            chip.username,
-            chip_id,
-            project_id,
-        )[0]
-        new_doc.insert()
-        return new_doc
+        cls.repository.insert_couplings(
+            project_id=project_id,
+            chip_id=chip_id,
+            username=chip.username,
+            coupling_ids=[f"{a}-{b}"],
+        )

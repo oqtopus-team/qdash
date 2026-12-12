@@ -21,7 +21,8 @@ class FlowDocument(Document):
         description (str): Flow description.
         flow_function_name (str): Entry point function name in the Python file.
         default_parameters (dict): Default parameters for flow execution.
-        file_path (str): Relative path to .py file from project root.
+        file_path (str): Display path of the flow, ``<project_id>/<name>.py``.
+        code (str): Python source of the flow; the worker runs this text.
         created_at (datetime): Timestamp when flow was created.
         updated_at (datetime): Timestamp when flow was last updated.
         tags (list[str]): Tags for categorization and search.
@@ -48,7 +49,10 @@ class FlowDocument(Document):
             description="Default run parameters applied to all tasks (e.g., interval, shots)",
         ),
     ]
-    file_path: Annotated[str, Field(description="Relative path to .py file")]
+    file_path: Annotated[
+        str, Field(description="Display path of the flow (<project_id>/<name>.py)")
+    ]
+    code: Annotated[str, Field(default="", description="Python source code of the saved flow")]
     deployment_id: Annotated[str | None, Field(default=None, description="Prefect deployment ID")]
     created_at: Annotated[datetime, Field(default_factory=now, description="Creation timestamp")]
     updated_at: Annotated[datetime, Field(default_factory=now, description="Last update timestamp")]

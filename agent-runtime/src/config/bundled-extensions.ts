@@ -153,7 +153,8 @@ export function describeBundledExtensions(
 ): string[] {
   return bundled.map(({ path, name }) => {
     const within = (file: string) => isTrustedExtension(file, [path]);
-    const tools = extensions.filter((extension) => within(extension.path))
+    const tools = extensions
+      .filter((extension) => within(extension.path))
       .flatMap((extension) => [...(extension.tools?.keys() ?? [])]);
     const skillNames = skills.filter((skill) => within(skill.filePath)).map((skill) => skill.name);
     const version = extensionPackage(join(path, "package.json"), [path])?.version ?? "unknown";

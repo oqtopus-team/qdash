@@ -34,7 +34,7 @@ Use `ui/src/lib/utils/datetime.ts`, not `toLocaleString()`:
 | `formatTime()` | Time |
 | `formatDateTimeCompact()` | Compact date and time |
 
-The default timezone is `NEXT_PUBLIC_TIMEZONE`, falling back to Asia/Tokyo. Missing timestamps
+The default timezone is `timezone` of the runtime configuration, falling back to Asia/Tokyo. Missing timestamps
 render as `-`. Use `dateToDateInput()`, `dateToDateTimeLocal()`, or `toDateTimeLocal()` for native
 inputs, and `toIsoSeconds()` when submitting `datetime-local` values so the offset is explicit.
 

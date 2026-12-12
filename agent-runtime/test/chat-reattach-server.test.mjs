@@ -210,8 +210,11 @@ function runScenario(body) {
   }
 }
 
-test("a stream dropped while the turn waits for the expert reattaches and receives the resumed turn", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a stream dropped while the turn waits for the expert reattaches and receives the resumed turn",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     // The turn starts and parks on the expert's answer.
     const dropped = new AbortController();
     const first = lineReader(await post("/chat", { ...turn, request_id: "t1", message: "calibrate Q0" }, headers(), dropped.signal));
@@ -272,10 +275,14 @@ test("a stream dropped while the turn waits for the expert reattaches and receiv
     assert.equal(modelCalls, 3);
     assert.deepEqual(await users(), ["calibrate Q0"]);
   `);
-});
+  },
+);
 
-test("a reattached stream and the original both end with the turn; a stop still ends a parked wait", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a reattached stream and the original both end with the turn; a stop still ends a parked wait",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const original = lineReader(await post("/chat", { ...turn, request_id: "t1", message: "calibrate Q0" }));
     await original.until((l) => l.type === "tool_start" && l.name === "wait_expert");
     const attached = lineReader(await post("/chat", { ...turn, request_id: "t1", reattach: true }));
@@ -293,10 +300,14 @@ test("a reattached stream and the original both end with the turn; a stop still 
     }
     assert.equal(stepRuns, 0);
   `);
-});
+  },
+);
 
-test("a reattach to a finished turn replays that turn only, not the turns after it", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a reattach to a finished turn replays that turn only, not the turns after it",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     expertAnswer = "use 5.1 GHz";
     const ends = (lines) => lines.filter((l) => l.type === "tool_end").map((l) => [l.name, l.entry_id, l.before_turn]);
     // Turns A and B both finish, each with its own tool calls.
@@ -332,10 +343,14 @@ test("a reattach to a finished turn replays that turn only, not the turns after 
     assert.equal(modelCalls, calls);
     assert.deepEqual(await users(), ["calibrate Q0", "calibrate Q1"]);
   `);
-});
+  },
+);
 
-test("another window finds the running turn, follows it as a second subscriber, and sees it end", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "another window finds the running turn, follows it as a second subscriber, and sees it end",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const active = (body = {}, h = headers()) => post("/chat/active", { owner_id: "alice", conversation_id: "c1", ...body }, h);
     // Nothing runs yet.
     let response = await active();
@@ -399,7 +414,8 @@ test("another window finds the running turn, follows it as a second subscriber, 
     assert.deepEqual(await response.json(), { running: false });
     assert.deepEqual(await users(), ["calibrate Q0"]);
   `);
-});
+  },
+);
 
 test("a turn sent without a well-formed start is reported without one", { timeout: 90_000 }, () => {
   runScenario(`
@@ -415,8 +431,11 @@ test("a turn sent without a well-formed start is reported without one", { timeou
   `);
 });
 
-test("a stream that asks for the presentation contract gets it live, on a reattach, and after the turn", { timeout: 90_000 }, () => {
-  runScenario(`
+test(
+  "a stream that asks for the presentation contract gets it live, on a reattach, and after the turn",
+  { timeout: 90_000 },
+  () => {
+    runScenario(`
     const presentation = { ...headers(), Accept: "application/vnd.qdash.agent-presentation+x-ndjson; version=1" };
     const shown = (lines, event) => lines.filter((l) => l.event === event).map((l) => l.data);
     const dropped = new AbortController();
@@ -458,4 +477,5 @@ test("a stream that asks for the presentation contract gets it live, on a reatta
     assert.equal(stepRuns, 1);
     assert.equal(modelCalls, 3);
   `);
-});
+  },
+);

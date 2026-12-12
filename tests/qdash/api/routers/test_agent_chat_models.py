@@ -302,3 +302,10 @@ async def test_an_older_runtime_without_evaluation_models_reports_unknown(
 ) -> None:
     _mock_runtime(monkeypatch, {"chat_models": []})
     assert await pi_chat.available_evaluation_models() is None
+
+
+def test_agent_config_response_publishes_every_agent_config_field() -> None:
+    from qdash.agent.config import AgentConfig
+    from qdash.api.schemas.agent_config import AgentConfigResponse
+
+    assert set(AgentConfig.model_fields) == set(AgentConfigResponse.model_fields)

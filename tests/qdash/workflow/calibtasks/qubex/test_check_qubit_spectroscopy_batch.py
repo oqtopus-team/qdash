@@ -18,7 +18,7 @@ from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import CheckQub
 from qdash.workflow.engine.task.executor import TaskExecutor
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 

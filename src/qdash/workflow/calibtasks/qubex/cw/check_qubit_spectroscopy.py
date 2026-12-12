@@ -25,6 +25,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
     TaskWarning,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -43,7 +44,6 @@ from qdash.workflow.calibtasks.qubex.quel3_workarounds import (
     quel3_sweep_port_workaround,
     quel3_sweep_ports_workaround,
 )
-from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:
@@ -118,6 +118,16 @@ class CheckQubitSpectroscopy(QubexTask):
         ),
         prerequisites=(
             "readout_frequency (or resonator_frequency) and readout_amplitude are stored.",
+        ),
+        evaluation_guidance=(
+            "The marked plot's overlays can hide the f01 line. When the result lists two "
+            "figures (index 0 marked, index 1 raw), fetch both (qdash_build_qcal_evidence with "
+            "maxFigures: 2, or qdash_get_task_figures with index 0 and 1) and call qcal_evaluate "
+            "with its task_id and figure_indices: [1, 0], so the raw plot is read first, "
+            "unobstructed, and the marker placement on the marked plot second. When it lists "
+            "only one figure (the analysis failed before marking, so index 0 is the raw plot), "
+            "evaluate that figure with figure_index: 0; do not ask for figure_indices: [1, 0]. "
+            "Judge the marker alignment on the f01 transition, not on f12 or a spur."
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(

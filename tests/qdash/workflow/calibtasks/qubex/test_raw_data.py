@@ -5,8 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-from qdash.common.raw_data import ArrayRawData, PreFitRawData
 from qdash.workflow.calibtasks.qubex.raw_data import extract_qubex_raw_data
+from qdash.workflow.calibtasks.raw_data import ArrayRawData, PreFitRawData, to_netcdf_artifacts
 
 
 @dataclass
@@ -77,3 +77,14 @@ def test_extract_qubex_raw_data_keeps_canonical_data_model() -> None:
     artifacts = extract_qubex_raw_data(canonical)
 
     assert artifacts == [canonical]
+
+
+def test_to_netcdf_artifacts_wraps_plain_arrays_and_keeps_data_models() -> None:
+    """Artifacts reach the saver unchanged; bare arrays become ``ArrayRawData``."""
+    canonical = ArrayRawData(data=np.array([1.0]))
+
+    artifacts = to_netcdf_artifacts([canonical, [2.0, 3.0]])
+
+    assert artifacts[0] is canonical
+    assert isinstance(artifacts[1], ArrayRawData)
+    np.testing.assert_array_equal(artifacts[1].data, np.array([2.0, 3.0]))

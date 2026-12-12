@@ -1,4 +1,5 @@
 import logging
+from typing import TYPE_CHECKING, Annotated
 
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
@@ -7,19 +8,24 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from qdash.api.lib.auth_cache import cached_user
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.initialize import initialize
-from qdash.dbmodel.user import UserDocument
+from qdash.repository.user import MongoUserRepository
+
+if TYPE_CHECKING:
+    from qdash.repository.user import UserDocument
 
 logger = logging.getLogger(__name__)
-
-# Initialize at module level
-initialize()
 
 BCRYPT_ROUNDS = 10
 BCRYPT_MAX_PASSWORD_BYTES = 72
 
 # Bearer Token authentication scheme
-bearer_scheme = HTTPBearer(auto_error=False)
+# Routes that depend on this scheme carry it as their OpenAPI security requirement; public
+# routes such as /auth/login declare none.
+bearer_scheme = HTTPBearer(
+    scheme_name="BearerAuth",
+    description="Bearer token authentication. Use the access_token from login response.",
+    auto_error=False,
+)
 
 
 def username_header(x_username: str | None = Header(None, alias="X-Username")) -> str | None:
@@ -71,7 +77,7 @@ def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(_password_bytes(password), salt).decode("utf-8")
 
 
-def _user_in_db(user: UserDocument | None) -> UserInDB | None:
+def _user_in_db(user: "UserDocument | None") -> UserInDB | None:
     logger.debug("Database lookup result: %s", user is not None)
     return UserInDB.model_validate(user, from_attributes=True) if user is not None else None
 
@@ -79,7 +85,7 @@ def _user_in_db(user: UserDocument | None) -> UserInDB | None:
 def get_user(username: str) -> UserInDB | None:
     """Retrieve a user from the database by username."""
     logger.debug("Looking up user in database: %s", username)
-    return _user_in_db(UserDocument.find_one({"username": username}).run())
+    return _user_in_db(MongoUserRepository().find_by_username(username))
 
 
 def get_user_by_token(access_token: str) -> User | None:
@@ -89,7 +95,7 @@ def get_user_by_token(access_token: str) -> User | None:
     lack, and copied into ``User`` once.
     """
     logger.debug("Looking up user by access token")
-    user = UserDocument.find_one({"access_token": access_token}).run()
+    user = MongoUserRepository().find_one({"access_token": access_token})
     return User.model_validate(user, from_attributes=True) if user is not None else None
 
 
@@ -203,3 +209,10 @@ def get_admin_user(
             detail="Admin privileges required",
         )
     return user
+
+
+CurrentUserDep = Annotated[User, Depends(get_current_active_user)]
+AdminUserDep = Annotated[User, Depends(get_admin_user)]
+# ``bearer_scheme`` yields None for a missing header, but every route that takes this alias is
+# mounted behind ``get_current_active_user``, which has already refused such a request.
+BearerCredentialsDep = Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)]

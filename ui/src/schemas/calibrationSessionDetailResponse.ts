@@ -26,6 +26,8 @@ export interface CalibrationSessionDetailResponse {
   project_id: string;
   chip_id: string;
   objective: string;
+  /** Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter */
+  tracked_parameters?: string[];
   /** The signed-in user who created it */
   created_by: string;
   status: CalibrationSessionStatus;

@@ -15,6 +15,7 @@ from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import (
     MetricAggregateResult,
     MongoTaskResultHistoryRepository,
+    MuxTaskRow,
 )
 
 
@@ -176,6 +177,50 @@ def test_find_latest_by_chip_and_qids_coerces_null_upstream_id(init_db) -> None:
     assert results[0].upstream_id == ""
 
 
+def test_find_latest_mux_tasks_selects_like_the_full_read(init_db) -> None:
+    """The MUX read keeps the latest result per (qid, name), as the full read does."""
+    dt = lambda d: datetime(2026, 1, d, tzinfo=UTC)  # noqa: E731
+    _insert_task_result_row(_seq=1, qid="0", name="CheckRabi", end_at=dt(1))
+    _insert_task_result_row(_seq=2, qid="0", name="CheckRabi", end_at=dt(3))
+    _insert_task_result_row(_seq=3, qid="1", name="CheckT1", end_at=dt(1), message=None)
+
+    repo = MongoTaskResultHistoryRepository()
+    scope: dict[str, Any] = {
+        "project_id": "proj-1",
+        "chip_id": "chip-1",
+        "qids": ["0", "1"],
+        "task_names": ["CheckRabi", "CheckT1"],
+    }
+    rows = repo.find_latest_mux_tasks(**scope)
+    full = repo.find_latest_by_chip_and_qids(**scope)
+
+    assert all(isinstance(row, MuxTaskRow) for row in rows)
+    assert {(r.qid, r.name, r.task_id) for r in rows} == {(r.qid, r.name, r.task_id) for r in full}
+    assert {r.task_id: r.message for r in rows}["task-3"] == ""
+
+
+def test_find_latest_mux_tasks_leaves_unshown_fields_in_mongo(init_db) -> None:
+    """Fields a MUX cell does not return are not read, so malformed ones do not matter."""
+    _insert_task_result_row(
+        _seq=1,
+        run_parameters={"blob": "x" * 1000},
+        stack_trace="Traceback...",
+        system_info="not a system info",
+        output_parameters={"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+        note={"progress": {"done": 1}},
+    )
+
+    rows = MongoTaskResultHistoryRepository().find_latest_mux_tasks(
+        project_id="proj-1", chip_id="chip-1", qids=["0"], task_names=["CheckRabi"]
+    )
+
+    assert len(rows) == 1
+    assert rows[0].output_parameters["qubit_frequency"]["value"] == 5.0
+    assert rows[0].note == {"progress": {"done": 1}}
+    assert "run_parameters" not in MuxTaskRow.Settings.projection
+    assert "system_info" not in MuxTaskRow.Settings.projection
+
+
 def test_find_accepts_a_query_time_limit_inside_a_pymongo_timeout(init_db) -> None:
     """``max_time_ms`` and a ``pymongo.timeout`` block leave the results unchanged.
 
@@ -262,6 +307,32 @@ def test_latest_fh_and_harmonic_metrics_keep_their_own_measurement_and_uncertain
     assert (fh["value"], fh["task_id"], fh["stddev"]) == (4.51, "task-2", 0.001)
     ej2 = metrics["josephson_energy_second_harmonic"]["0"]
     assert (ej2["value"], ej2["task_id"], ej2["stddev"]) == (-0.15, "task-1", 0.0)
+
+
+@pytest.mark.parametrize("names", [[], None])
+def test_metric_aggregations_match_legacy_rows_without_output_parameter_names(
+    init_db, names: list[str] | None
+) -> None:
+    """Rows whose name list is empty or missing still report the outputs they store."""
+    overrides: dict[str, Any] = {
+        "_seq": 1,
+        "start_at": datetime(2026, 1, 1, tzinfo=UTC),
+        "output_parameters": {"t1": {"value": 42.0, "error": 0.5}},
+        "output_parameter_names": names,
+    }
+    _insert_task_result_row(**overrides)
+    if names is None:
+        TaskResultHistoryDocument.get_collection().update_many(
+            {}, {"$unset": {"output_parameter_names": ""}}
+        )
+    repo = MongoTaskResultHistoryRepository()
+    scope: dict[str, Any] = {"chip_id": "chip-1", "project_id": "proj-1", "entity_type": "qubit"}
+
+    latest = repo.aggregate_latest_metrics(metric_keys={"t1"}, **scope)
+    best = repo.aggregate_best_metrics(metric_modes={"t1": "maximize"}, **scope)
+
+    assert latest["t1"]["0"]["value"] == 42.0
+    assert best["t1"]["0"]["value"] == 42.0
 
 
 def _seed_mixed_unit_anharmonicity() -> None:
@@ -493,3 +564,15 @@ def test_average_metric_without_target_units_keeps_every_bucket() -> None:
     average, _ = _average_with_buckets([_bucket_doc([-0.2], "GHz"), _bucket_doc([-0.4], "s")], None)
 
     assert average["value"] == pytest.approx(-0.3)
+
+
+def test_list_by_task_ids_stays_in_the_project(init_db) -> None:
+    _insert_task_result_row(_seq=1)
+    _insert_task_result_row(_seq=2)
+    _insert_task_result_row(_seq=3, project_id="proj-2")
+
+    docs = MongoTaskResultHistoryRepository().list_by_task_ids(
+        project_id="proj-1", task_ids=["task-1", "task-3"]
+    )
+
+    assert [doc.task_id for doc in docs] == ["task-1"]

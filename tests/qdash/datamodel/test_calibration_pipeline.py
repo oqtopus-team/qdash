@@ -157,6 +157,18 @@ def test_bring_up_mode_defaults_to_parallel_by_mux_and_keeps_old_digests() -> No
         parse(steps=[{"type": "BringUp", "execution_mode": "manual"}])
 
 
+def test_bring_up_continue_on_failure_defaults_off_and_keeps_old_digests() -> None:
+    default = parse(steps=[{"type": "BringUp"}])
+    assert isinstance(default.steps[0], BringUpStep)
+    assert default.steps[0].continue_on_failure is False
+    assert "continue_on_failure" not in default.model_dump(mode="json")["steps"][0]
+    explicit_off = parse(steps=[{"type": "BringUp", "continue_on_failure": False}])
+    assert explicit_off.plan_digest() == default.plan_digest()
+    best_effort = parse(steps=[{"type": "BringUp", "continue_on_failure": True}])
+    assert best_effort.model_dump(mode="json")["steps"][0]["continue_on_failure"] is True
+    assert best_effort.plan_digest() != default.plan_digest()
+
+
 @pytest.mark.parametrize(
     "field",
     ["tags", "default_run_parameters", "task_parameters", "targets.exclude_qids"],

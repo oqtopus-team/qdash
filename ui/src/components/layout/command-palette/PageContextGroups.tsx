@@ -1,5 +1,3 @@
-"use client";
-
 import { Braces, Gauge } from "lucide-react";
 
 import { CommandGroup } from "@/components/ui/Command";

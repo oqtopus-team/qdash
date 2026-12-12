@@ -8,9 +8,9 @@ module.exports = {
     },
     output: {
       target: "./src/generated/api.ts",
-      // Reuse the UI's generated schemas in the repository. The published
-      // declarations are bundled by tsup, so the npm package remains standalone.
-      schemas: "../../ui/src/schemas",
+      // Generated inside this package so the client builds and publishes
+      // without reading another directory of the repository.
+      schemas: "./src/generated/schemas",
       client: "axios",
       mode: "single",
       clean: true,

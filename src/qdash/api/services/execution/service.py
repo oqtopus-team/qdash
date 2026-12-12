@@ -42,10 +42,14 @@ from qdash.api.services.execution.responses import (
     fetch_execution_tasks,
 )
 from qdash.common.utils.datetime import parse_elapsed_time
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import MongoExecutionHistoryRepository
+    from qdash.api.services.orchestration import FlowRunController
+    from qdash.repository.execution_history import (
+        ExecutionHistoryRecord,
+        MongoExecutionHistoryRepository,
+    )
     from qdash.repository.execution_lock import MongoExecutionLockRepository
 
 
@@ -58,6 +62,10 @@ class ExecutionService:
         Repository for execution history access
     execution_lock_repository : MongoExecutionLockRepository
         Repository for execution lock operations
+    flow_runs : FlowRunController | None
+        Reads and cancels flow runs; the Prefect adapter when omitted
+    task_result_history_repository : MongoTaskResultHistoryRepository | None
+        Reads the task results of an execution; the MongoDB repository when omitted
 
     """
 
@@ -65,13 +73,19 @@ class ExecutionService:
         self,
         execution_history_repository: MongoExecutionHistoryRepository,
         execution_lock_repository: MongoExecutionLockRepository,
+        flow_runs: FlowRunController | None = None,
+        task_result_history_repository: MongoTaskResultHistoryRepository | None = None,
     ) -> None:
         """Initialize the service with repositories."""
         self._history_repo = execution_history_repository
         self._lock_repo = execution_lock_repository
-        self._locks = LockReconciler(execution_history_repository, execution_lock_repository)
+        self._task_results = task_result_history_repository or MongoTaskResultHistoryRepository()
+        self._flow_runs = flow_runs
+        self._locks = LockReconciler(
+            execution_history_repository, execution_lock_repository, flow_runs
+        )
         self._pipelines = PipelineProgressReader(
-            execution_history_repository, execution_lock_repository
+            execution_history_repository, execution_lock_repository, self._task_results, flow_runs
         )
         # Per project, when a lock-status poll last checked running owners against Prefect.
         self._last_running_reconcile: dict[str, float] = {}
@@ -171,7 +185,7 @@ class ExecutionService:
 
         self._reconcile_with_prefect([execution])
 
-        tasks = fetch_execution_tasks(project_id, execution.execution_id)
+        tasks = fetch_execution_tasks(self._task_results, project_id, execution.execution_id)
 
         agent_session = link_for_execution(project_id, execution)
         relations = resolve_execution_relations(
@@ -198,7 +212,7 @@ class ExecutionService:
         )
 
     def pipeline_progress_of(
-        self, project_id: str, executions: list[ExecutionHistoryDocument]
+        self, project_id: str, executions: list[ExecutionHistoryRecord]
     ) -> PipelineProgress | None:
         """The pipeline run these executions of one flow run are steps of, or None.
 
@@ -270,9 +284,9 @@ class ExecutionService:
         project_id: str,
     ) -> CancelExecutionResponse:
         """Cancel a running or scheduled flow run of ``project_id`` via Prefect."""
-        return await cancel_flow_run(flow_run_id, project_id)
+        return await cancel_flow_run(flow_run_id, project_id, self._flow_runs)
 
-    def _reconcile_with_prefect(self, executions: list[ExecutionHistoryDocument]) -> None:
+    def _reconcile_with_prefect(self, executions: list[ExecutionHistoryRecord]) -> None:
         """Close executions whose Prefect flow run has already finished; see
         ``reconcile_with_prefect``."""
-        reconcile_with_prefect(executions)
+        reconcile_with_prefect(executions, self._flow_runs)

@@ -24,7 +24,8 @@ from qdash.config import Settings, get_settings
 
 if TYPE_CHECKING:
     from qdash.datamodel.agent_session import AgentSessionNotification
-    from qdash.dbmodel.agent_session import AgentInterventionDocument, AgentSessionDocument
+    from qdash.repository.agent_intervention import AgentInterventionRecord
+    from qdash.repository.agent_session import AgentSessionRecord
 
 MAX_QUESTION_CHARS = 300
 
@@ -38,7 +39,7 @@ REASON_LABELS: dict[str, str] = {
 }
 
 # Status labels and colours, matching the intervention status badges in the UI
-# (ui/src/components/features/agent-session/interventionLabels.ts).
+# (ui/src/features/agent-session/interventionLabels.ts).
 STATUS_STYLES: dict[str, tuple[str, str]] = {
     "open": ("Waiting for an expert", "#d97706"),
     "responding": ("Waiting for an expert", "#d97706"),
@@ -51,7 +52,7 @@ STATUS_STYLES: dict[str, tuple[str, str]] = {
 
 # Session lifecycle titles and colours. The colours follow the execution status palette the
 # session badges use (sessionStatusBadgeClass in
-# ui/src/components/features/execution/agentSessionDisplay.ts).
+# ui/src/features/execution/agentSessionDisplay.ts).
 SESSION_EVENT_STYLES: dict[str, tuple[str, str]] = {
     "started": ("Agent session started", "#3a5ccc"),
     "completed": ("Agent session completed", "#18794e"),
@@ -121,7 +122,7 @@ class AgentInterventionSlackNotifier:
             and self._settings.slack_agent_channel_id
         )
 
-    def intervention_url(self, doc: AgentInterventionDocument) -> str:
+    def intervention_url(self, doc: AgentInterventionRecord) -> str:
         """The QDash page of the intervention, with the project selected."""
         base = self._settings.public_url.rstrip("/")
         return (
@@ -130,7 +131,7 @@ class AgentInterventionSlackNotifier:
             f"?project={quote(doc.project_id, safe='')}"
         )
 
-    def post_root(self, doc: AgentInterventionDocument, *, project_name: str) -> tuple[str, str]:
+    def post_root(self, doc: AgentInterventionRecord, *, project_name: str) -> tuple[str, str]:
         """Post the root message and return its channel and timestamp. Raises on failure."""
         reason = REASON_LABELS.get(doc.reason.value, doc.reason.value)
         label, color = STATUS_STYLES.get(doc.status.value, (doc.status.value, "#9ca3af"))
@@ -166,7 +167,7 @@ class AgentInterventionSlackNotifier:
         )
         return str(response["channel"]), str(response["ts"])
 
-    def post_reply(self, doc: AgentInterventionDocument, text: str) -> None:
+    def post_reply(self, doc: AgentInterventionRecord, text: str) -> None:
         """Reply in the intervention's thread. Raises on failure."""
         channel_id = doc.notification.channel_id
         message_ts = doc.notification.message_ts
@@ -186,7 +187,7 @@ def _plain(label: str, value: str | None) -> SlackPlainText:
     return {"type": "plain_text", "text": text, "emoji": False}
 
 
-def session_page_url(public_url: str, doc: AgentSessionDocument) -> str:
+def session_page_url(public_url: str, doc: AgentSessionRecord) -> str:
     """The session's policy and audit page, with the project selected."""
     return (
         f"{public_url.rstrip('/')}/agent-sessions/{quote(doc.session_id, safe='')}"
@@ -194,7 +195,7 @@ def session_page_url(public_url: str, doc: AgentSessionDocument) -> str:
     )
 
 
-def session_graph_url(public_url: str, doc: AgentSessionDocument) -> str:
+def session_graph_url(public_url: str, doc: AgentSessionRecord) -> str:
     """The session's graph on the Execution page, with the project selected."""
     return (
         f"{public_url.rstrip('/')}/execution/{quote(doc.chip_id, safe='')}"
@@ -204,7 +205,7 @@ def session_graph_url(public_url: str, doc: AgentSessionDocument) -> str:
 
 def post_session_event(
     notifier: AgentInterventionSlackNotifier,
-    doc: AgentSessionDocument,
+    doc: AgentSessionRecord,
     notification: AgentSessionNotification,
     *,
     project_name: str,

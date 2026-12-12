@@ -1,14 +1,18 @@
-"""Lookups for the qubit/coupling documents and scoped note rows a note attaches to."""
+"""Lookups for the qubit/coupling rows and scoped note rows a note attaches to."""
 
 from __future__ import annotations
 
 from starlette.exceptions import HTTPException
 
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.metric_note import MetricNoteDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.target_note import TargetNoteDocument
+from qdash.repository.note import (
+    MetricNoteRecord,
+    MongoNoteRepository,
+    NoteTargetRecord,
+    TargetNoteRecord,
+)
+
+_NOTES = MongoNoteRepository()
 
 
 def ensure_target_document(
@@ -30,27 +34,22 @@ def ensure_target_document(
 
 def find_target_document(
     *, project_id: str, chip_id: str, target_type: str, target_id: str
-) -> QubitDocument | CouplingDocument | None:
-    model: type[QubitDocument] | type[CouplingDocument] = (
-        QubitDocument if target_type == "qubit" else CouplingDocument
+) -> NoteTargetRecord | None:
+    return _NOTES.find_target(
+        project_id=project_id, chip_id=chip_id, target_type=target_type, target_id=target_id
     )
-    query = model.find_one({"project_id": project_id, "chip_id": chip_id, "qid": target_id})
-    return query.run()
 
 
 def find_target_note(
     *, project_id: str, chip_id: str, target_type: str, target_id: str, scope_key: str
-) -> TargetNoteDocument | None:
-    query = TargetNoteDocument.find_one(
-        {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "target_type": target_type,
-            "target_id": target_id,
-            "scope_key": scope_key,
-        }
+) -> TargetNoteRecord | None:
+    return _NOTES.find_target_note(
+        project_id=project_id,
+        chip_id=chip_id,
+        target_type=target_type,
+        target_id=target_id,
+        scope_key=scope_key,
     )
-    return query.run()
 
 
 def find_metric_note(
@@ -61,15 +60,12 @@ def find_metric_note(
     target_id: str,
     metric_key: str,
     scope_key: str,
-) -> MetricNoteDocument | None:
-    query = MetricNoteDocument.find_one(
-        {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "target_type": target_type,
-            "target_id": target_id,
-            "metric_key": metric_key,
-            "scope_key": scope_key,
-        }
+) -> MetricNoteRecord | None:
+    return _NOTES.find_metric_note(
+        project_id=project_id,
+        chip_id=chip_id,
+        target_type=target_type,
+        target_id=target_id,
+        metric_key=metric_key,
+        scope_key=scope_key,
     )
-    return query.run()

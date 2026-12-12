@@ -75,9 +75,10 @@ With Go Task, `task deploy-local` also pulls the configured knowledge repository
 
 ## Verify the Installation
 
-Run `docker compose ps --all`. Long-running services should be running, MongoDB should be healthy,
-and the one-shot `calibration-migration` and `agent-runtime-auth` services should have exited
-with code 0. If startup fails, read [service logs](/user-guide/operations/#inspect-logs) before continuing.
+Run `docker compose ps --all`. Long-running services should be running, and MongoDB and the API
+should be healthy. The API applies pending database migrations when it starts and becomes healthy
+only after they succeed. If startup fails, read [service logs](/user-guide/operations/#inspect-logs)
+before continuing.
 
 Open these addresses using your configured `UI_PORT`:
 
@@ -102,12 +103,15 @@ Follow [AI Setup](/user-guide/setup/ai/) for chat, evaluations, classifiers, and
 
 ### Set the Default Color Theme
 
-Set `NEXT_PUBLIC_DEFAULT_THEME` to a supported theme, such as `light` or `dark`, then rebuild:
+Set `DEFAULT_THEME` in `.env` to a supported theme, such as `light` or `dark`, then restart Caddy,
+which serves the UI:
 
 ```bash
-docker compose build ui
-docker compose up -d ui
+docker compose up -d caddy
 ```
+
+Caddy reads it when it starts, so no rebuild is needed. An existing
+`NEXT_PUBLIC_DEFAULT_THEME` setting still applies when `DEFAULT_THEME` is unset.
 
 A browser's saved theme takes priority; an invalid value falls back to `light`.
 

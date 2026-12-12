@@ -26,6 +26,7 @@ import type {
   ExecutionComparisonResponse,
   GetDegradationTrendsParams,
   GetParameterHistoryParams,
+  GetProvenanceActivityLineageParams,
   GetProvenanceImpactParams,
   GetProvenanceLineageParams,
   GetRecalibrationRecommendationsParams,
@@ -285,6 +286,141 @@ export function useGetProvenanceLineage<TData = Awaited<ReturnType<typeof getPro
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetProvenanceLineageQueryOptions(entityId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get the lineage of a task run, starting from its activity.
+ *
+ * Follows the ``used`` relations of the task to the parameter versions it consumed, then
+ * ``wasGeneratedBy`` and ``wasDerivedFrom`` backward to the upstream tasks, including tasks
+ * of earlier executions. A failed task that produced no parameter still has this lineage.
+ *
+ * Parameters
+ * ----------
+ * ctx : ProjectContext
+ *     Project context with user and project information
+ * service : ProvenanceService
+ *     Provenance service instance
+ * execution_id : str
+ *     Execution that ran the task
+ * task_id : str
+ *     Task identifier
+ * max_depth : int
+ *     Maximum traversal depth (1-20)
+ *
+ * Returns
+ * -------
+ * LineageResponse
+ *     Lineage graph whose origin is the task's activity node
+ *
+ * Raises
+ * ------
+ * HTTPException
+ *     404 if the project has no provenance activity for the task
+ * @summary Get the input lineage of a task run
+ */
+export const getProvenanceActivityLineage = (
+    executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<LineageResponse>(
+      {url: `/provenance/activities/${executionId}/${taskId}/lineage`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetProvenanceActivityLineageQueryKey = (executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams,) => {
+    return [
+    `/provenance/activities/${executionId}/${taskId}/lineage`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetProvenanceActivityLineageQueryOptions = <TData = Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError = HTTPValidationError>(executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProvenanceActivityLineageQueryKey(executionId,taskId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProvenanceActivityLineage>>> = ({ signal }) => getProvenanceActivityLineage(executionId,taskId,params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: executionId !== null && executionId !== undefined && taskId !== null && taskId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProvenanceActivityLineageQueryResult = NonNullable<Awaited<ReturnType<typeof getProvenanceActivityLineage>>>
+export type GetProvenanceActivityLineageQueryError = HTTPValidationError
+
+
+export function useGetProvenanceActivityLineage<TData = Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError = HTTPValidationError>(
+ executionId: string,
+    taskId: string,
+    params: undefined |  GetProvenanceActivityLineageParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProvenanceActivityLineage>>,
+          TError,
+          Awaited<ReturnType<typeof getProvenanceActivityLineage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProvenanceActivityLineage<TData = Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError = HTTPValidationError>(
+ executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProvenanceActivityLineage>>,
+          TError,
+          Awaited<ReturnType<typeof getProvenanceActivityLineage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProvenanceActivityLineage<TData = Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError = HTTPValidationError>(
+ executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the input lineage of a task run
+ */
+
+export function useGetProvenanceActivityLineage<TData = Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError = HTTPValidationError>(
+ executionId: string,
+    taskId: string,
+    params?: GetProvenanceActivityLineageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProvenanceActivityLineage>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProvenanceActivityLineageQueryOptions(executionId,taskId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

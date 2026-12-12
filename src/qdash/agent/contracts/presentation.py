@@ -23,6 +23,7 @@ from pydantic import (
     Field,
     JsonValue,
     StrictBool,
+    StrictFloat,
     StrictInt,
     StrictStr,
     TypeAdapter,
@@ -164,6 +165,11 @@ class _ToolEndData(_StrictModel):
     evaluation: _Evaluation | None = None
     classification: _Classification | None = None
     calibration_session: _CalibrationSession | None = None
+    # What qdash_build_execution_triage_context returned; the runtime bounds its size.
+    triage_context: dict[str, JsonValue] | None = None
+    # What qdash_submit_triage_report accepted; the runtime bounds its size and QDash validates
+    # it again before keeping it.
+    triage_report: dict[str, JsonValue] | None = None
     output: StrictStr | None = Field(default=None, min_length=1)
     exit_code: StrictInt | None = None
 
@@ -273,12 +279,24 @@ class _ErrorData(_StrictModel):
     code: StrictStr | None = None
 
 
+class _TurnUsage(_StrictModel):
+    """The tokens and cost of every model request a turn made, as its provider reported them."""
+
+    input_tokens: StrictInt = Field(ge=0)
+    output_tokens: StrictInt = Field(ge=0)
+    cache_read_tokens: StrictInt | None = Field(default=None, ge=0)
+    cache_write_tokens: StrictInt | None = Field(default=None, ge=0)
+    total_tokens: StrictInt = Field(ge=0)
+    cost_usd: StrictFloat | StrictInt | None = Field(default=None, ge=0)
+
+
 class _ResultData(_StrictModel):
     """The turn's final answer: never empty (an empty one is an ``error``)."""
 
     blocks: list[_Block] = Field(min_length=1)
     assessment: None
     entry_id: StrictStr | None = Field(default=None, min_length=1)
+    usage: _TurnUsage | None = None
 
 
 _EVENT_DATA: dict[str, TypeAdapter[Any]] = {

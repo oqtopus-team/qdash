@@ -15,9 +15,13 @@ from qdash.datamodel.step_record import (
 )
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import MongoExecutionHistoryRepository
+    from qdash.api.services.orchestration import FlowRunController
+    from qdash.repository.execution_history import (
+        ExecutionHistoryRecord,
+        MongoExecutionHistoryRepository,
+    )
     from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 _OPEN_STEP_STATUSES = frozenset(
     {
@@ -28,7 +32,7 @@ _OPEN_STEP_STATUSES = frozenset(
 )
 
 
-def by_index_ids(by_index: dict[int, ExecutionHistoryDocument]) -> set[str]:
+def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
     """Execution ids of a pipeline's started steps."""
     return {doc.execution_id for doc in by_index.values()}
 
@@ -45,12 +49,16 @@ class PipelineProgressReader:
         self,
         history_repo: MongoExecutionHistoryRepository,
         lock_repo: MongoExecutionLockRepository,
+        task_results: MongoTaskResultHistoryRepository,
+        flow_runs: FlowRunController | None = None,
     ) -> None:
         self._history_repo = history_repo
         self._lock_repo = lock_repo
+        self._task_results = task_results
+        self._flow_runs = flow_runs
 
     def progress(
-        self, project_id: str, execution: ExecutionHistoryDocument
+        self, project_id: str, execution: ExecutionHistoryRecord
     ) -> PipelineProgress | None:
         """The whole pipeline run this execution is a step of, or None.
 
@@ -67,8 +75,8 @@ class PipelineProgressReader:
             return None
 
         siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
-        reconcile_with_prefect(siblings)
-        by_index: dict[int, ExecutionHistoryDocument] = {}
+        reconcile_with_prefect(siblings, self._flow_runs)
+        by_index: dict[int, ExecutionHistoryRecord] = {}
         for doc in siblings:
             index = (doc.note or {}).get("step_index")
             if isinstance(index, int) and index not in by_index:
@@ -116,7 +124,7 @@ class PipelineProgressReader:
                     )
                 )
                 continue
-            tasks = fetch_execution_tasks(project_id, started.execution_id)
+            tasks = fetch_execution_tasks(self._task_results, project_id, started.execution_id)
             finished = [t for t in tasks if t.status in ("completed", "failed")]
             figures = [path for t in finished for path in (t.figure_path or [])]
             steps.append(
@@ -151,7 +159,7 @@ class PipelineProgressReader:
     def _run_status(
         self,
         project_id: str,
-        by_index: dict[int, ExecutionHistoryDocument],
+        by_index: dict[int, ExecutionHistoryRecord],
         steps: list[PipelineStepProgress],
         any_open: bool,
         last_terminal: str | None,

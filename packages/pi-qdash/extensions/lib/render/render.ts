@@ -6,6 +6,7 @@ export function ansi(code: string, text: string): string {
 }
 
 export function stripAnsi(text: string): string {
+  // oxlint-disable-next-line no-control-regex -- ESC starts the ANSI color sequences removed here
   return text.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
@@ -34,14 +35,15 @@ export function truncateDisplay(text: string, width: number): string {
 
 export function boxed(title: string, body: string[], color = false): string[] {
   const plainTitle = ` ${title} `;
-  const contentWidth = Math.min(
-    92,
-    Math.max(36, ...body.map((line) => displayWidth(line)), visibleWidth(plainTitle)),
-  );
+  const contentWidth = Math.min(92, Math.max(36, ...body.map((line) => displayWidth(line)), visibleWidth(plainTitle)));
   const innerWidth = contentWidth + 2;
-  const borderColor = (text: string) => color ? ansi("90", text) : text;
+  const borderColor = (text: string) => (color ? ansi("90", text) : text);
   const titleText = color ? ansi("1;36", plainTitle) : plainTitle;
-  const top = borderColor("╭") + titleText + borderColor("─".repeat(Math.max(0, innerWidth - plainTitle.length))) + borderColor("╮");
+  const top =
+    borderColor("╭") +
+    titleText +
+    borderColor("─".repeat(Math.max(0, innerWidth - plainTitle.length))) +
+    borderColor("╮");
   const bottom = borderColor("╰" + "─".repeat(innerWidth) + "╯");
   return [
     top,
@@ -60,7 +62,7 @@ export function boxed(title: string, body: string[], color = false): string[] {
 export function simpleBox(title: string, body: string[], color = false): string[] {
   const rawLines = [` ${title} `, ...body];
   const width = Math.min(100, Math.max(...rawLines.map((line) => stripAnsi(line).length), title.length + 4));
-  const border = (text: string) => color ? ansi("90", text) : text;
+  const border = (text: string) => (color ? ansi("90", text) : text);
   const top = `${border("╭")}${color ? ansi("1;36", ` ${title} `) : ` ${title} `}${border("─".repeat(Math.max(0, width - title.length - 2)))}${border("╮")}`;
   const bottom = border(`╰${"─".repeat(width)}╯`);
   const middle = body.map((line) => `│ ${line}${" ".repeat(Math.max(0, width - stripAnsi(line).length - 2))} │`);
@@ -99,14 +101,16 @@ export function wrapPlainLine(line: string, width: number): string[] {
 
 export function boxLinesToWidth(title: string, body: string[], width: number, theme?: Theme): string[] {
   const contentWidth = Math.max(24, Math.min(100, width - 4));
-  const border = (text: string) => theme ? theme.fg("borderMuted", text) : text;
+  const border = (text: string) => (theme ? theme.fg("borderMuted", text) : text);
   const titleText = ` ${title} `;
   const top = `${border("╭")}${theme ? theme.fg("accent", theme.bold(titleText)) : titleText}${border("─".repeat(Math.max(0, contentWidth + 2 - visibleWidth(titleText))))}${border("╮")}`;
   const bottom = border(`╰${"─".repeat(contentWidth + 2)}╯`);
   const rows = body.flatMap((line) => wrapPlainLine(line, contentWidth));
   return [
     top,
-    ...rows.map((line) => `${border("│")} ${padAnsi(truncateDisplay(line, contentWidth), contentWidth)} ${border("│")}`),
+    ...rows.map(
+      (line) => `${border("│")} ${padAnsi(truncateDisplay(line, contentWidth), contentWidth)} ${border("│")}`,
+    ),
     bottom,
   ];
 }

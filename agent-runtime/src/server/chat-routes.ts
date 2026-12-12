@@ -3,16 +3,32 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { BRANCH_REFUSAL_STATUS, BranchError } from "../chat/branch.ts";
 import { ActiveChat } from "../chat/chat-control.ts";
-import { runChatTurn, toImageContent, type ImageBody, type TurnResponse } from "../chat/chat-turn.ts";
+import {
+  runChatTurn,
+  toImageContent,
+  type ImageBody,
+  type TurnResponse,
+} from "../chat/chat-turn.ts";
 import { claimStore, steerFenced } from "../chat/store-identity.ts";
 import { TurnFeed } from "../chat/turn-feed.ts";
 import { parsePageContext } from "../context/page-context.ts";
 import { encodeLine, type NdjsonEvent } from "../presentation/events.ts";
-import { acceptsPresentation, PRESENTATION_CONTENT_TYPE, streamEncoder } from "../presentation/presentation.ts";
+import {
+  acceptsPresentation,
+  PRESENTATION_CONTENT_TYPE,
+  streamEncoder,
+} from "../presentation/presentation.ts";
 import { BACKGROUND_CONTEXT, type SessionRequest } from "../runtime.ts";
 import { requestQDashAuth } from "./auth.ts";
 import { readJsonBody, sendJson } from "./http.ts";
-import { parseTurnStart, requestTarget, STALE_STORE, storeBusy, type ServerContext, type StoreFields } from "./stores.ts";
+import {
+  parseTurnStart,
+  requestTarget,
+  STALE_STORE,
+  storeBusy,
+  type ServerContext,
+  type StoreFields,
+} from "./stores.ts";
 
 interface ChatBody extends StoreFields {
   owner_id?: string;
@@ -60,14 +76,22 @@ interface ChatBody extends StoreFields {
 }
 
 /** Open or recover a durable conversation and wait for one idempotent input, or a continue. */
-export async function handleChat(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleChat(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<ChatBody>(req, ctx.config.maxBodyBytes);
   const ownerId = body.owner_id;
   const conversationId = body.conversation_id;
   const continuing = body.continue === true;
   // A reattach sends nothing: it only names the turn by its request ID.
   const reattach = body.reattach === true;
-  if (!ownerId || !conversationId || (!continuing && !reattach && typeof body.message !== "string")) {
+  if (
+    !ownerId ||
+    !conversationId ||
+    (!continuing && !reattach && typeof body.message !== "string")
+  ) {
     sendJson(res, 400, {
       error: "owner_id, conversation_id and message are required",
     });
@@ -120,8 +144,12 @@ export async function handleChat(ctx: ServerContext, req: IncomingMessage, res: 
     );
     return;
   }
-  const active = new ActiveChat(auth.projectId, BACKGROUND_CONTEXT, target.chat, body.request_id, (fenceKey) =>
-    steerFenced(target.path, target.chat.conversation, fenceKey),
+  const active = new ActiveChat(
+    auth.projectId,
+    BACKGROUND_CONTEXT,
+    target.chat,
+    body.request_id,
+    (fenceKey) => steerFenced(target.path, target.chat.conversation, fenceKey),
   );
   // Every event the turn writes, for its own response and any request that reattaches.
   const feed = new TurnFeed();
@@ -156,7 +184,9 @@ export async function handleChat(ctx: ServerContext, req: IncomingMessage, res: 
         modelName: body.model?.name,
         thinkingLevel: body.thinking_level,
         images: toImageContent(body.images),
-        ...(typeof body.user_instructions === "string" ? { userInstructions: body.user_instructions } : {}),
+        ...(typeof body.user_instructions === "string"
+          ? { userInstructions: body.user_instructions }
+          : {}),
         ...(pageContext ? { pageContext } : {}),
         ...(body.read_only === true ? { readOnly: true } : {}),
       },
@@ -168,7 +198,10 @@ export async function handleChat(ctx: ServerContext, req: IncomingMessage, res: 
     // A request that reattached meanwhile learns the turn never started.
     feed.end();
     if (error instanceof BranchError) {
-      sendJson(res, BRANCH_REFUSAL_STATUS[error.reason], { error: error.message, reason: error.reason });
+      sendJson(res, BRANCH_REFUSAL_STATUS[error.reason], {
+        error: error.message,
+        reason: error.reason,
+      });
       return;
     }
     sendJson(res, 400, {
@@ -196,7 +229,10 @@ export async function handleChat(ctx: ServerContext, req: IncomingMessage, res: 
  * Start a turn's stream: the presentation contract when the request asked for it
  * (see presentation.ts), else the turn's raw NDJSON events.
  */
-function writeStreamHead(res: ServerResponse, presentation: boolean): (event: NdjsonEvent) => string {
+function writeStreamHead(
+  res: ServerResponse,
+  presentation: boolean,
+): (event: NdjsonEvent) => string {
   res.writeHead(200, {
     "Content-Type": presentation ? PRESENTATION_CONTENT_TYPE : "application/x-ndjson",
     "Cache-Control": "no-cache",
@@ -232,7 +268,11 @@ function chatResponse(res: ServerResponse, presentation: boolean): TurnResponse 
  * written a terminal event refused its request before streaming (it submitted
  * nothing); the reattached stream says so.
  */
-async function attachTurn(res: ServerResponse, feed: TurnFeed, presentation: boolean): Promise<void> {
+async function attachTurn(
+  res: ServerResponse,
+  feed: TurnFeed,
+  presentation: boolean,
+): Promise<void> {
   // Its own mapping state: the replay maps the turn from its start, as the original stream did.
   const encode = writeStreamHead(res, presentation);
   let connected = true;
@@ -266,7 +306,11 @@ async function attachTurn(res: ServerResponse, feed: TurnFeed, presentation: boo
  * event is not reported: its end is being saved. The turn's start (`turn_start`)
  * lets that window place it only over a saved transcript that holds the start.
  */
-export async function handleActiveChat(ctx: ServerContext, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleActiveChat(
+  ctx: ServerContext,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
   const body = await readJsonBody<StoreFields & { owner_id?: string; conversation_id?: string }>(
     req,
     ctx.config.maxBodyBytes,
@@ -288,7 +332,12 @@ export async function handleActiveChat(ctx: ServerContext, req: IncomingMessage,
     return;
   }
   const hold = ctx.stores.get(target.key);
-  if (hold?.kind !== "chat" || !hold.active.runs(target.chat) || !hold.active.turnRequestId || hold.feed.terminal) {
+  if (
+    hold?.kind !== "chat" ||
+    !hold.active.runs(target.chat) ||
+    !hold.active.turnRequestId ||
+    hold.feed.terminal
+  ) {
     sendJson(res, 200, { running: false });
     return;
   }

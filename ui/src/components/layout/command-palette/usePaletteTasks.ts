@@ -1,6 +1,4 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 
 import { useGetTaskFileSettings, useListTaskInfo } from "@/client/task-file/task-file";
 

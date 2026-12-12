@@ -11,4 +11,6 @@ export interface CreateCalibrationSessionRequest {
     chip_id: string;
     /** What the calibration is for, in a person's words; shown with every run */
     objective: string;
+    /** Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published */
+    tracked_parameters?: string[];
 }

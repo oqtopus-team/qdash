@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from qubex import Experiment
     from qxpulse import PulseSchedule, Waveform
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 class PairedIRBData(DataModel):

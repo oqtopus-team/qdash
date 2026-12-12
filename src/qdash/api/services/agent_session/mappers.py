@@ -20,23 +20,22 @@ if TYPE_CHECKING:
         SubmitAgentActionRequest,
     )
     from qdash.api.schemas.task_file import TaskInfo
-    from qdash.dbmodel.agent_session import (
-        AgentActionDocument,
-        AgentCandidateCommitDocument,
-        AgentCandidateSetCommitDocument,
-        AgentSessionDocument,
+    from qdash.repository.agent_candidate_commit import (
+        CandidateCommitRecord,
+        CandidateSetCommitRecord,
     )
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 MeasurementKey = tuple[str, str, tuple[tuple[str, float], ...]]
 
 
-def session_response(doc: AgentSessionDocument) -> AgentSessionResponse:
+def session_response(doc: AgentSessionRecord) -> AgentSessionResponse:
     return AgentSessionResponse.model_validate(
         {**doc.model_dump(), "model_name": model_label(doc.model)}
     )
 
 
-def action_response(doc: AgentActionDocument) -> AgentActionResponse:
+def action_response(doc: AgentActionRecord) -> AgentActionResponse:
     return AgentActionResponse.model_validate(
         {
             **doc.model_dump(),
@@ -47,12 +46,12 @@ def action_response(doc: AgentActionDocument) -> AgentActionResponse:
     )
 
 
-def candidate_commit_response(doc: AgentCandidateCommitDocument) -> AgentCandidateCommitResponse:
+def candidate_commit_response(doc: CandidateCommitRecord) -> AgentCandidateCommitResponse:
     return AgentCandidateCommitResponse.model_validate(doc.model_dump())
 
 
 def candidate_set_commit_response(
-    doc: AgentCandidateSetCommitDocument,
+    doc: CandidateSetCommitRecord,
 ) -> AgentCandidateSetCommitResponse:
     return AgentCandidateSetCommitResponse.model_validate(doc.model_dump())
 

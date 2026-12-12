@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import TypeAlias
 
 from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.note_event import NoteEventDocument
 from qdash.dbmodel.odm import SortDirection
+
+# The stored note event this repository returns. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+NoteEventRecord: TypeAlias = NoteEventDocument
 
 
 class MongoNoteEventRepository:

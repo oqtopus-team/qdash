@@ -26,8 +26,8 @@ from qdash.workflow.calibtasks.qubex.benchmark.paired_interleaved_randomized_ben
 )
 
 if TYPE_CHECKING:
+    from qdash.workflow.backends.qubex import QubexBackend
     from qdash.workflow.calibtasks.base import RunResult
-    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 
 class X180InterleavedRandomizedBenchmarkingV2(PairedIRBTask):

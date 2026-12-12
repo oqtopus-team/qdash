@@ -6,23 +6,27 @@ from typing import TYPE_CHECKING
 
 from qdash.api.services.agent_parameter_update.authority import action_label
 from qdash.api.services.agent_parameter_update.evidence import review_evidence
-from qdash.api.services.agent_session_gate import IN_FLIGHT_BACKEND_STATUSES
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument, AgentSessionDocument
+from qdash.api.services.agent_session_gate import (
+    IN_FLIGHT_BACKEND_STATUSES,
+    commit_repo,
+    session_repo,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.agent_parameter_update.authority import CandidatesOf, EvaluationsOf
-    from qdash.dbmodel.agent_session import AgentActionDocument
+    from qdash.repository.agent_candidate_commit import CandidateCommitRecord
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 
 def dependency_refusal(
     *,
-    session: AgentSessionDocument,
-    actions: list[AgentActionDocument],
+    session: AgentSessionRecord,
+    actions: list[AgentActionRecord],
     task_name: str,
     qid: str,
     candidates_of: CandidatesOf,
     resolved: frozenset[str],
-    commits: list[AgentCandidateCommitDocument],
+    commits: list[CandidateCommitRecord],
 ) -> str | None:
     """Why a step of ``task_name`` on ``qid`` waits for an earlier update, or None.
 
@@ -34,7 +38,7 @@ def dependency_refusal(
     updates = session.policy.parameter_updates
     if updates is None:
         return None
-    latest: dict[str, AgentActionDocument] = {}
+    latest: dict[str, AgentActionRecord] = {}
     for action in actions:
         if (
             action.task_name is not None
@@ -84,8 +88,8 @@ def dependency_refusal(
 
 def downstream_refusal(
     *,
-    session: AgentSessionDocument,
-    actions: list[AgentActionDocument],
+    session: AgentSessionRecord,
+    actions: list[AgentActionRecord],
     task_name: str,
     qid: str,
     candidates_of: CandidatesOf,
@@ -97,9 +101,7 @@ def downstream_refusal(
     anywhere in the session (whatever task the step repeats), and waits for the committed
     and applied update of the other granted tasks it depends on.
     """
-    commits = AgentCandidateCommitDocument.find(
-        {"project_id": session.project_id, "session_id": session.session_id}
-    ).run()
+    commits = commit_repo.list_commits(session.project_id, session.session_id)
     in_flight = [
         commit.commit_id
         for commit in commits
@@ -131,20 +133,18 @@ def downstream_refusal(
 
 def paused_session_overlap(
     project_id: str, chip_id: str, username: str, qids: list[str]
-) -> AgentSessionDocument | None:
+) -> AgentSessionRecord | None:
     """The creator's own session on the chip that is paused for a person and covers a qid."""
     from qdash.api.services.agent_session_gate import load_agent_session
     from qdash.datamodel.agent_session import AgentSessionStatus
 
-    paused = AgentSessionDocument.find(
-        {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "created_by": username,
-            "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
-            "policy.qids": {"$in": qids},
-        }
-    ).run()
+    paused = session_repo.list_covering(
+        project_id,
+        chip_id,
+        username,
+        qids,
+        status=AgentSessionStatus.WAITING_FOR_HUMAN.value,
+    )
     for doc in paused:
         # Loading applies the expiry, so an expired pause does not block.
         current = load_agent_session(project_id, doc.session_id)

@@ -99,6 +99,60 @@ def _post(test_client, session_id: str, key: str, spec: dict[str, Any], decision
     return response
 
 
+def _create_tracked_session(test_client, tracked: list[str]) -> str:
+    response = test_client.post(
+        "/calibration-sessions",
+        headers=_headers(),
+        json={"chip_id": CHIP, "objective": "Shorten ZX90 on 0-1", "tracked_parameters": tracked},
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["calibration_session_id"])
+
+
+class TestTrackedParameters:
+    @pytest.mark.usefixtures("lab")
+    def test_declared_parameters_are_deduplicated_in_order(self, test_client):
+        response = test_client.post(
+            "/calibration-sessions",
+            headers=_headers(),
+            json={
+                "chip_id": CHIP,
+                "objective": "Shorten ZX90 on 0-1",
+                "tracked_parameters": ["zx90_gate_time", "cr_amplitude", "zx90_gate_time"],
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["tracked_parameters"] == ["zx90_gate_time", "cr_amplitude"]
+        session_id = response.json()["calibration_session_id"]
+        read = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
+        assert read.json()["tracked_parameters"] == ["zx90_gate_time", "cr_amplitude"]
+
+    @pytest.mark.usefixtures("lab")
+    def test_omitted_parameters_default_to_none_declared(self, test_client):
+        session_id = _create_session(test_client)
+        read = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
+        assert read.json()["tracked_parameters"] == []
+
+    @pytest.mark.usefixtures("lab")
+    @pytest.mark.parametrize(
+        "tracked",
+        [
+            ["zx90 gate time"],
+            [""],
+            ["a" * 101],
+            ["$where"],
+            [f"p{i}" for i in range(21)],
+        ],
+    )
+    def test_invalid_declarations_are_rejected(self, test_client, tracked):
+        response = test_client.post(
+            "/calibration-sessions",
+            headers=_headers(),
+            json={"chip_id": CHIP, "objective": "Shorten ZX90", "tracked_parameters": tracked},
+        )
+        assert response.status_code == 422, response.text
+
+
 @pytest.fixture
 def coupling_tasks(lab, tmp_path, monkeypatch):  # noqa: F811 - the fixture above, extended
     # Exercise the real directed-pair checks against this test's chip and MUX.
@@ -205,10 +259,14 @@ class TestTwoQubitDecisionLinkage:
         assert check["parameter"] == "adiabatic_safe_factor"
         assert (check["requested"], check["in_spec"], check["executed"]) == (0.8, 0.8, 0.8)
         assert check["consistent"] is True
-        assert row["measured"]["gate_time_ns"]["value"] == 224.0
-        assert row["measured"]["gate_time_ns"]["task_id"] == "t-zx90"
-        assert row["measured"]["cr_duration_ns"]["value"] == 192.0
-        assert row["measured"]["cr_amplitude"]["value"] == 0.42
+        # The session declares no tracked parameters: every numeric output, by name.
+        measurements = row["measured"]["measurements"]
+        assert list(measurements) == ["cr_amplitude", "cr_duration", "zx90_gate_time"]
+        assert measurements["zx90_gate_time"]["value"] == 224.0
+        assert measurements["zx90_gate_time"]["task_id"] == "t-zx90"
+        assert measurements["zx90_gate_time"]["error"] is None
+        assert measurements["cr_duration"]["value"] == 192.0
+        assert measurements["cr_amplitude"]["value"] == 0.42
 
         latest = detail["latest_requested_run"]
         assert latest["decision_id"] == decision and latest["candidate_id"] == "c03"
@@ -220,8 +278,44 @@ class TestTwoQubitDecisionLinkage:
         assert requested["decision_id"] == decision
         calls = {c["call_id"]: c for c in requested["data"]["requested_task_calls"]}
         assert calls["cr_c03"]["run"] == {"adiabatic_safe_factor": 0.8}
-        measurements = [e for e in audit["events"] if e["kind"] == "measurement"]
-        assert measurements and {e["decision_id"] for e in measurements} == {decision}
+        measured_events = [e for e in audit["events"] if e["kind"] == "measurement"]
+        assert measured_events and {e["decision_id"] for e in measured_events} == {decision}
+
+    def test_tracked_parameters_choose_and_order_the_measured_values(self, test_client):
+        tracked = ["zx90_gate_fidelity", "zx90_gate_time", "cr_duration", "cr_amplitude"]
+        session_id = _create_tracked_session(test_client, tracked)
+        decision = _propose(test_client, session_id, "d-c03", _skill_experiment())
+        response = _post(test_client, session_id, "run-c03", _skill_spec(), decision)
+        assert response.status_code == 202, response.text
+        execution_id = response.json()["execution_id"]
+        _step_execution(execution_id, "flow-run-c03", 1, "completed")
+        _task(
+            "t-zx90",
+            execution_id,
+            name="CreateZX90",
+            qid="0-1",
+            outputs={
+                "cr_duration": {"value": 192.0, "unit": "ns"},
+                "zx90_gate_time": {"value": 224.0, "unit": "ns"},
+                "cr_ramptime": {"value": 32.0, "unit": "ns"},
+            },
+        )
+        _task(
+            "t-rb",
+            execution_id,
+            name="ZX90InterleavedRandomizedBenchmarking",
+            qid="0-1",
+            outputs={"zx90_gate_fidelity": {"value": 0.99, "error": 0.0, "unit": ""}},
+        )
+
+        detail = _detail(test_client, session_id)
+        assert detail["tracked_parameters"] == tracked
+        [row] = detail["experiments"]
+        measurements = row["measured"]["measurements"]
+        # Declared order; cr_amplitude is not measured yet and cr_ramptime is not tracked.
+        assert list(measurements) == ["zx90_gate_fidelity", "zx90_gate_time", "cr_duration"]
+        assert measurements["zx90_gate_fidelity"]["error"] == 0.0
+        assert measurements["zx90_gate_fidelity"]["task_id"] == "t-rb"
 
     def test_reversed_direction_never_links(self, test_client):
         session_id = _create_session(test_client)

@@ -36,8 +36,8 @@ from qdash.api.services.forum.queries import (
 from qdash.api.services.forum.responses import post_to_response, task_result_summaries
 from qdash.api.services.forum.taxonomy import defined_label_keys, normalize_forum_labels
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.forum import ForumPostDocument
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.repository.forum import ForumPostRecord, MongoForumPostRepository
+from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -48,7 +48,11 @@ if TYPE_CHECKING:
     from qdash.api.services.slack_notification_service import SlackNotificationService
 
 
-def _is_author(doc: ForumPostDocument, *, user_id: str | None) -> bool:
+def _user_id_for_username(username: str) -> str | None:
+    return MongoUserRepository().user_id_for_username(username)
+
+
+def _is_author(doc: ForumPostRecord, *, user_id: str | None) -> bool:
     """Return whether *user_id* is the author of *doc*."""
     return bool(user_id and doc.user_id == user_id)
 
@@ -68,6 +72,7 @@ class ForumService:
     ) -> None:
         """Initialize the service with an optional notification dependency."""
         self._notifier = ForumNotifier(notification_service, slack_notification_service)
+        self._posts = MongoForumPostRepository()
 
     @staticmethod
     def strip_mention(text: str) -> str:
@@ -238,14 +243,8 @@ class ForumService:
         if q is not None and q.strip():
             query["$or"] = search_clauses(q)
 
-        total = ForumPostDocument.find(query).count()
-        docs = (
-            ForumPostDocument.find(query)
-            .sort("-system_info.created_at")
-            .skip(skip)
-            .limit(limit)
-            .to_list()
-        )
+        total = self._posts.count(query)
+        docs = self._posts.list_newest_first(query, skip=skip, limit=limit)
         summaries = task_result_summaries(project_id, [doc.task_id for doc in docs])
         counts = reply_counts(project_id, [str(doc.id) for doc in docs])
         label_keys = defined_label_keys(project_id, docs)
@@ -272,9 +271,7 @@ class ForumService:
 
         reply_count = 0
         if doc.parent_id is None:
-            reply_count = ForumPostDocument.find(
-                {"project_id": project_id, "parent_id": post_id, "is_deleted": False}
-            ).count()
+            reply_count = self._posts.count_live_replies(project_id, post_id)
 
         task_result = task_result_summaries(project_id, [doc.task_id]).get(doc.task_id or "")
         return post_to_response(doc, reply_count=reply_count, task_result=task_result)
@@ -286,15 +283,7 @@ class ForumService:
         if find_live_thread(project_id, post_id) is None:
             return []
 
-        docs = (
-            ForumPostDocument.find(
-                {"project_id": project_id, "parent_id": post_id, "is_deleted": False}
-            )
-            .sort("system_info.created_at")
-            .skip(skip)
-            .limit(limit)
-            .to_list()
-        )
+        docs = self._posts.list_live_replies(project_id, post_id, skip=skip, limit=limit)
         label_keys = defined_label_keys(project_id, docs)
         return [post_to_response(doc, label_keys=label_keys) for doc in docs]
 
@@ -330,7 +319,7 @@ class ForumService:
         root_doc = None
         if parent_id is not None:
             root_doc = find_live_post(project_id, parent_id)
-            if not isinstance(root_doc, ForumPostDocument):
+            if root_doc is None:
                 raise HTTPException(status_code=404, detail="Parent forum thread not found")
             if root_doc.parent_id is not None:
                 raise HTTPException(status_code=422, detail="Replies must target a root thread")
@@ -341,11 +330,11 @@ class ForumService:
             taxonomy.ensure_active_category(project_id, category)
 
         if root_doc is not None:
-            doc = ForumPostDocument(
+            doc = ForumPostRecord(
                 project_id=project_id,
                 number=ensure_root_thread_number(root_doc),
                 category=category,
-                user_id=user_id_for_username(username),
+                user_id=_user_id_for_username(username),
                 username=username,
                 title=None,
                 content=content,
@@ -373,11 +362,11 @@ class ForumService:
                     chip_id=chip_id, target_type=target_type, target_id=target_id
                 )
             )
-            doc = ForumPostDocument(
+            doc = ForumPostRecord(
                 project_id=project_id,
                 number=next_thread_number(project_id),
                 category=category,
-                user_id=user_id_for_username(username),
+                user_id=_user_id_for_username(username),
                 username=username,
                 title=title,
                 content=content,
@@ -392,7 +381,7 @@ class ForumService:
                 assignee_username=ensure_project_assignee(project_id, assignee_username),
                 parent_id=None,
             )
-        doc.insert()
+        self._posts.insert(doc)
 
         self._notifier.post_created(
             doc=doc,
@@ -456,7 +445,7 @@ class ForumService:
         doc = find_live_post(project_id, post_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum post not found")
-        user_id = user_id_for_username(username)
+        user_id = _user_id_for_username(username)
         can_edit_content = _is_author(doc, user_id=user_id) or role == ProjectRole.OWNER
         can_edit_metadata = doc.parent_id is None and role == ProjectRole.EDITOR
         content_blocks_changed = content_blocks is not None and content_blocks != doc.content_blocks
@@ -502,7 +491,7 @@ class ForumService:
         if content_blocks is not None:
             doc.content_blocks = content_blocks
         doc.system_info.update_time()
-        doc.save()
+        self._posts.save(doc)
 
         self._notifier.post_updated(doc=doc, actor_username=username)
         if status_changed:
@@ -524,7 +513,7 @@ class ForumService:
         doc = find_live_post(project_id, post_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum post not found")
-        user_id = user_id_for_username(username)
+        user_id = _user_id_for_username(username)
         if not _is_author(doc, user_id=user_id) and role != ProjectRole.OWNER:
             raise HTTPException(
                 status_code=403, detail="Only the author or project owner can delete this post"
@@ -532,15 +521,9 @@ class ForumService:
 
         doc.is_deleted = True
         doc.system_info.update_time()
-        doc.save()
+        self._posts.save(doc)
         if doc.parent_id is None:
-            replies = ForumPostDocument.find(
-                {"project_id": project_id, "parent_id": post_id, "is_deleted": False}
-            ).to_list()
-            for reply in replies:
-                reply.is_deleted = True
-                reply.system_info.update_time()
-                reply.save()
+            self._posts.archive_live_replies(project_id, post_id)
         return SuccessResponse(message="Forum post archived")
 
     def close_post(
@@ -600,7 +583,7 @@ class ForumService:
         doc = find_live_thread(project_id, post_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="Forum thread not found")
-        user_id = user_id_for_username(username)
+        user_id = _user_id_for_username(username)
         if not _is_author(doc, user_id=user_id) and role != ProjectRole.OWNER:
             raise HTTPException(
                 status_code=403,
@@ -609,7 +592,7 @@ class ForumService:
 
         doc.status = status
         doc.system_info.update_time()
-        doc.save()
+        self._posts.save(doc)
         self._notifier.status_changed(
             doc=doc, actor_username=username, background_tasks=background_tasks
         )

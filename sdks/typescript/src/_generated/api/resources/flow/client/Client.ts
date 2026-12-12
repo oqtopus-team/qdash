@@ -29,6 +29,7 @@ export class FlowClient {
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -84,6 +85,11 @@ export class FlowClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -285,6 +291,7 @@ export class FlowClient {
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -340,6 +347,11 @@ export class FlowClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -358,7 +370,9 @@ export class FlowClient {
      * @param {QDashApi.GetFlowTemplateRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -407,8 +421,15 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -431,6 +452,7 @@ export class FlowClient {
      *
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -471,11 +493,19 @@ export class FlowClient {
         }
 
         if (_response.error.reason === "status-code") {
-            throw new errors.ApiError({
-                statusCode: _response.error.statusCode,
-                body: _response.error.body,
-                rawResponse: _response.rawResponse,
-            });
+            switch (_response.error.statusCode) {
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
         }
 
         return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/flows/helpers");
@@ -487,7 +517,10 @@ export class FlowClient {
      * @param {QDashApi.GetFlowHelperFileRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -536,8 +569,17 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -631,6 +673,8 @@ export class FlowClient {
      * @param {QDashApi.DeleteFlowScheduleRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -680,6 +724,10 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 default:
@@ -705,7 +753,11 @@ export class FlowClient {
      * @param {QDashApi.UpdateScheduleRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
+     * @throws {@link QDashApi.ServiceUnavailableError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -758,8 +810,22 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
+                case 503:
+                    throw new QDashApi.ServiceUnavailableError(
+                        _response.error.body as QDashApi.Detail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -875,14 +941,14 @@ export class FlowClient {
     public deleteFlow(
         request: QDashApi.DeleteFlowRequest,
         requestOptions?: FlowClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, string>> {
+    ): core.HttpResponsePromise<QDashApi.SuccessResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteFlow(request, requestOptions));
     }
 
     private async __deleteFlow(
         request: QDashApi.DeleteFlowRequest,
         requestOptions?: FlowClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, string>>> {
+    ): Promise<core.WithRawResponse<QDashApi.SuccessResponse>> {
         const { name } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -907,7 +973,7 @@ export class FlowClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, string>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.SuccessResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -1289,7 +1355,12 @@ export class FlowClient {
      * @param {QDashApi.ScheduleFlowRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.ConflictError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
+     * @throws {@link QDashApi.ServiceUnavailableError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -1350,8 +1421,24 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
+                case 503:
+                    throw new QDashApi.ServiceUnavailableError(
+                        _response.error.body as QDashApi.Detail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -1370,6 +1457,7 @@ export class FlowClient {
      * @param {QDashApi.ListFlowSchedulesRequest} request
      * @param {FlowClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -1427,6 +1515,8 @@ export class FlowClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 default:

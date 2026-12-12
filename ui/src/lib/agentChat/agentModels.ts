@@ -126,7 +126,9 @@ function defaultFirstOptions(
  * key the agent runtime has, so a config with none left yields a lone default
  * option without a model (see `hasNoChatModel`).
  */
-export function buildChatModelOptions(config: Record<string, unknown> | null): ModelOption[] {
+export function buildChatModelOptions(
+  config: { chat_models?: unknown; model?: unknown } | null,
+): ModelOption[] {
   const chatModels = config && Array.isArray(config.chat_models) ? config.chat_models : [];
   const configuredModel = config ? (readModel(chatModels[0]) ?? readModel(config.model)) : null;
   return defaultFirstOptions(
@@ -143,7 +145,9 @@ export function buildChatModelOptions(config: Record<string, unknown> | null): M
  * a config with none left yields a lone default option without a model (see
  * `hasNoEvaluationModel`).
  */
-export function buildEvaluationModelOptions(config: Record<string, unknown> | null): ModelOption[] {
+export function buildEvaluationModelOptions(
+  config: { evaluation_models?: unknown } | null,
+): ModelOption[] {
   const values = config && Array.isArray(config.evaluation_models) ? config.evaluation_models : [];
   return defaultFirstOptions(
     config ? readModel(values[0]) : null,

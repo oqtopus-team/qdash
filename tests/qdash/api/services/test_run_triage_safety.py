@@ -95,7 +95,7 @@ class TestClaimOwnership:
         raw = RunDocument.get_collection().find_one({"run_id": _run().run_id})
         assert raw is not None
 
-        assert _claimed_run(raw, "not-this-attempt") is None
+        assert _claimed_run(RunDocument.model_validate(raw), "not-this-attempt") is None
 
 
 class TestNothingProvisionedForALostAttempt:

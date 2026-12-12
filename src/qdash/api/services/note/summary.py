@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, Field
-
 from qdash.api.schemas.note import ChipNotesSummaryResponse, TargetNoteEntry, TaskNoteEntry
 from qdash.api.services.note.scope import (
     MetricNoteScope,
@@ -15,28 +13,23 @@ from qdash.api.services.note.scope import (
     resolve_metric_note_scope,
 )
 from qdash.datamodel.note import NoteCommentModel, NoteModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.metric_note import MetricNoteDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.target_note import TargetNoteDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.note import MongoNoteRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from qdash.repository.note import (
+        MetricNoteRecord,
+        TargetNoteFields,
+        TargetNoteRecord,
+        TaskNoteFields,
+    )
 
 _AI_GENERATED_NOTE_RE = re.compile(
     r"^\s*(?:(?:#{1,6}\s*)?AI\s+(?:review|triage)|\*\*AI\s+(?:review|triage)\*\*)"
     r"\b[\s\S]*?(?:\r?\n\r?\n---\r?\n\r?\n|$)",
     re.IGNORECASE,
 )
-
-
-class _TargetNoteFields(BaseModel):
-    """The fields of a qubit or coupling row the summary reads, without its calibration data."""
-
-    qid: str
-    note: NoteModel = Field(default_factory=NoteModel)
-    metric_notes: dict[str, NoteModel] = Field(default_factory=dict)
 
 
 def _split_legacy_ai_generated_note(content: str) -> tuple[str, str]:
@@ -46,7 +39,7 @@ def _split_legacy_ai_generated_note(content: str) -> tuple[str, str]:
     return content[match.end() :].strip(), match.group(0).strip()
 
 
-def _task_note_entry(doc: TaskResultHistoryDocument) -> TaskNoteEntry | None:
+def _task_note_entry(doc: TaskNoteFields) -> TaskNoteEntry | None:
     user_content, _legacy_ai_text = _split_legacy_ai_generated_note(doc.user_note.content or "")
     user_note = (
         doc.user_note.model_copy(update={"content": user_content}) if user_content else NoteModel()
@@ -59,64 +52,17 @@ def _task_note_entry(doc: TaskResultHistoryDocument) -> TaskNoteEntry | None:
     return TaskNoteEntry(task_id=doc.task_id, qid=doc.qid, note=user_note)
 
 
-def _scoped_note_documents(
-    *, project_id: str, chip_id: str, scope: MetricNoteScope
-) -> tuple[list[TargetNoteDocument], list[MetricNoteDocument]]:
-    target_note_docs: list[TargetNoteDocument] = list(
-        TargetNoteDocument.find(
-            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope.scope_key}
-        ).run()
-    )
-    metric_note_docs: list[MetricNoteDocument] = list(
-        MetricNoteDocument.find(
-            {"project_id": project_id, "chip_id": chip_id, "scope_key": scope.scope_key}
-        ).run()
-    )
-    if scope.scope_type == "cooldown" and scope.started_at is not None:
-        range_query: dict[str, object] = {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "scope_type": "time_range",
-            "scope_started_at": {"$gte": scope.started_at},
-        }
-        if scope.ended_at is not None:
-            range_query["scope_ended_at"] = {"$lte": scope.ended_at}
-        target_note_docs.extend(TargetNoteDocument.find(range_query).run())
-        metric_note_docs.extend(MetricNoteDocument.find(range_query).run())
-    elif scope.scope_type == "time_range" and scope.started_at is not None:
-        # Match every time-range note whose window overlaps the requested
-        # window, not just the one whose key is byte-identical. The
-        # dashboard's default range is relative to "now", so its bounds
-        # drift by seconds/minutes between writing a note and reading it
-        # back; an exact scope_key match would make those notes vanish
-        # (issue #1109).
-        overlap_query: dict[str, object] = {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "scope_type": "time_range",
-            "$or": [
-                {"scope_ended_at": {"$gte": scope.started_at}},
-                {"scope_ended_at": None},
-            ],
-        }
-        if scope.ended_at is not None:
-            overlap_query["scope_started_at"] = {"$lte": scope.ended_at}
-        target_note_docs.extend(TargetNoteDocument.find(overlap_query).run())
-        metric_note_docs.extend(MetricNoteDocument.find(overlap_query).run())
-    return target_note_docs, metric_note_docs
-
-
 class _ScopedNoteIndex:
     """The winning scoped note per target and per (target, metric) for one scope."""
 
     def __init__(
         self,
         scope: MetricNoteScope,
-        target_note_docs: list[TargetNoteDocument],
-        metric_note_docs: list[MetricNoteDocument],
+        target_note_docs: list[TargetNoteRecord],
+        metric_note_docs: list[MetricNoteRecord],
     ) -> None:
         self._scope = scope
-        self._target_notes: dict[str, TargetNoteDocument] = {}
+        self._target_notes: dict[str, TargetNoteRecord] = {}
         for target_note in target_note_docs:
             key = f"{target_note.target_type}:{target_note.target_id}"
             current = self._target_notes.get(key)
@@ -125,7 +71,7 @@ class _ScopedNoteIndex:
             ):
                 self._target_notes[key] = target_note
 
-        chosen_metric_notes: dict[str, dict[str, MetricNoteDocument]] = {}
+        chosen_metric_notes: dict[str, dict[str, MetricNoteRecord]] = {}
         for metric_note in metric_note_docs:
             key = f"{metric_note.target_type}:{metric_note.target_id}"
             target_notes = chosen_metric_notes.setdefault(key, {})
@@ -161,7 +107,7 @@ class _ScopedNoteIndex:
             return []
         return scoped.comments
 
-    def entries(self, target_type: str, docs: list[_TargetNoteFields]) -> list[TargetNoteEntry]:
+    def entries(self, target_type: str, docs: list[TargetNoteFields]) -> list[TargetNoteEntry]:
         entries: list[TargetNoteEntry] = []
         for d in docs:
             note = self.note(target_type=target_type, target_id=d.qid, legacy=d.note)
@@ -189,27 +135,14 @@ def chip_notes_summary(
     start_at: datetime | None,
     end_at: datetime | None,
 ) -> ChipNotesSummaryResponse:
-    qubit_docs = (
-        QubitDocument.find({"project_id": project_id, "chip_id": chip_id})
-        .project(_TargetNoteFields)
-        .to_list()
+    notes = MongoNoteRepository()
+    qubit_docs = notes.list_target_note_fields(
+        project_id=project_id, chip_id=chip_id, target_type="qubit"
     )
-    coupling_docs = (
-        CouplingDocument.find({"project_id": project_id, "chip_id": chip_id})
-        .project(_TargetNoteFields)
-        .to_list()
+    coupling_docs = notes.list_target_note_fields(
+        project_id=project_id, chip_id=chip_id, target_type="coupling"
     )
-    # The partial sparse note index keeps this to task results with a
-    # user-authored note.
-    task_docs = list(
-        TaskResultHistoryDocument.find(
-            {
-                "project_id": project_id,
-                "chip_id": chip_id,
-                "user_note.updated_at": {"$ne": None},
-            }
-        ).run()
-    )
+    task_docs = notes.list_task_note_fields(project_id=project_id, chip_id=chip_id)
 
     scope = resolve_metric_note_scope(
         project_id=project_id,
@@ -218,8 +151,13 @@ def chip_notes_summary(
         start_at=start_at,
         end_at=end_at,
     )
-    target_note_docs, metric_note_docs = _scoped_note_documents(
-        project_id=project_id, chip_id=chip_id, scope=scope
+    target_note_docs, metric_note_docs = notes.find_scoped_notes(
+        project_id=project_id,
+        chip_id=chip_id,
+        scope_type=scope.scope_type,
+        scope_key=scope.scope_key,
+        started_at=scope.started_at,
+        ended_at=scope.ended_at,
     )
     index = _ScopedNoteIndex(scope, target_note_docs, metric_note_docs)
     task_notes = [entry for d in task_docs if (entry := _task_note_entry(d)) is not None]

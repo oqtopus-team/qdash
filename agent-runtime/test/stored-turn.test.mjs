@@ -4,8 +4,15 @@ import { test } from "node:test";
 import { storedTurn, storedTurnFinal } from "../src/chat/chat-control.ts";
 
 // Submission records as the store keeps them; IDs grow in creation order.
-const input = (id, requestId, fields) => ({ id, conversationId: 0, type: "input", requestId, ...fields });
-const done = (id, requestId, entry, answer) => input(id, requestId, { status: "done", entry, answer });
+const input = (id, requestId, fields) => ({
+  id,
+  conversationId: 0,
+  type: "input",
+  requestId,
+  ...fields,
+});
+const done = (id, requestId, entry, answer) =>
+  input(id, requestId, { status: "done", entry, answer });
 const steer = (id, requestId, fields) => input(id, `steer:p1:${requestId}`, fields);
 
 test("a turn followed by another ends right before the next turn's message", () => {
@@ -13,7 +20,12 @@ test("a turn followed by another ends right before the next turn's message", () 
   const b = done(2, "B", 5, 8);
   assert.deepEqual(storedTurn(a, [b]), { status: "bounded", after: 1, through: 4, members: [] });
   // The latest turn has no later boundary: every later entry is its own.
-  assert.deepEqual(storedTurn(b, []), { status: "bounded", after: 5, through: undefined, members: [] });
+  assert.deepEqual(storedTurn(b, []), {
+    status: "bounded",
+    after: 5,
+    through: undefined,
+    members: [],
+  });
 });
 
 test("the latest final answer of a steer-continued turn bounds it, not the turn's own answer", () => {
@@ -35,14 +47,31 @@ test("a steer of an earlier turn placed before the message, and a message never 
   const early = steer(6, "old", { status: "done", entry: 2, answer: 2 });
   const neverPlaced = input(7, "X", { status: "unanswered", reason: "rejected" });
   const b = done(8, "B", 7, 9);
-  assert.deepEqual(storedTurn(a, [early, neverPlaced, b]), { status: "bounded", after: 3, through: 6, members: [] });
+  assert.deepEqual(storedTurn(a, [early, neverPlaced, b]), {
+    status: "bounded",
+    after: 3,
+    through: 6,
+    members: [],
+  });
 });
 
 test("after a continue the turn ends at what its own submissions placed last", () => {
   const a = input(1, "A", { status: "unanswered", entry: 1, reason: "aborted" });
   const s = steer(2, "s1", { status: "unanswered", entry: 3, reason: "aborted" });
-  const c = { id: 3, conversationId: 0, type: "continue", requestId: "C", status: "done", answer: 9 };
-  assert.deepEqual(storedTurn(a, [s, c]), { status: "bounded", after: 1, through: 3, members: [s] });
+  const c = {
+    id: 3,
+    conversationId: 0,
+    type: "continue",
+    requestId: "C",
+    status: "done",
+    answer: 9,
+  };
+  assert.deepEqual(storedTurn(a, [s, c]), {
+    status: "bounded",
+    after: 1,
+    through: 3,
+    members: [s],
+  });
 });
 
 test("an end the store does not establish is unknown, never guessed", () => {
@@ -57,5 +86,8 @@ test("an end the store does not establish is unknown, never guessed", () => {
   const c = { id: 3, conversationId: 0, type: "continue", requestId: "C", status: "placed" };
   assert.deepEqual(storedTurn(a, [s, c]), { status: "unknown", reason: "turn_unsettled" });
   // A turn whose message was never placed has no range.
-  assert.deepEqual(storedTurn(input(1, "A", { status: "queued" }), []), { status: "unknown", reason: "own_not_placed" });
+  assert.deepEqual(storedTurn(input(1, "A", { status: "queued" }), []), {
+    status: "unknown",
+    reason: "own_not_placed",
+  });
 });

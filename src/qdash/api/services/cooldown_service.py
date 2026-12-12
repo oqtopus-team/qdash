@@ -13,8 +13,7 @@ from qdash.api.schemas.cooldown import (
     ListCooldownsResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.repository.cooldown import CooldownRecord
 
 if TYPE_CHECKING:
     from qdash.repository.cooldown import MongoCooldownRepository
@@ -22,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class CooldownService:
-    """CRUD + chip-assign/unassign for CooldownDocument."""
+    """CRUD + chip-assign/unassign for cool-downs."""
 
     def __init__(
         self,
@@ -33,7 +32,7 @@ class CooldownService:
         self._cryostats = cryostat_repository
 
     @classmethod
-    def _to_response(cls, doc: CooldownDocument) -> CooldownResponse:
+    def _to_response(cls, doc: CooldownRecord) -> CooldownResponse:
         return CooldownResponse(
             cooldown_id=doc.cooldown_id,
             cryo_id=doc.cryo_id,
@@ -53,8 +52,26 @@ class CooldownService:
         cryo_id: str | None = None,
         chip_id: str | None = None,
     ) -> ListCooldownsResponse:
-        docs = self._repo.list_all(project_id=project_id, cryo_id=cryo_id, chip_id=chip_id)
-        return ListCooldownsResponse(cooldowns=[self._to_response(d) for d in docs])
+        """List cool-downs without their wiring; ``get`` returns one with it.
+
+        ``wiring_info`` and ``wiring_blocks`` are left at their empty defaults, since the
+        wiring document, with its inline images, can reach megabytes per cool-down.
+        """
+        rows = self._repo.list_all(project_id=project_id, cryo_id=cryo_id, chip_id=chip_id)
+        return ListCooldownsResponse(
+            cooldowns=[
+                CooldownResponse(
+                    cooldown_id=row.cooldown_id,
+                    cryo_id=row.cryo_id,
+                    description=row.description,
+                    started_at=row.started_at,
+                    ended_at=row.ended_at,
+                    chip_ids=row.chip_ids,
+                    note=row.note,
+                )
+                for row in rows
+            ]
+        )
 
     def get(self, *, project_id: str, cooldown_id: str) -> CooldownResponse:
         doc = self._repo.get(project_id=project_id, cooldown_id=cooldown_id)
@@ -71,7 +88,7 @@ class CooldownService:
                 status_code=409,
                 detail=f"Cooldown {body.cooldown_id} already exists",
             )
-        doc = CooldownDocument(
+        doc = CooldownRecord(
             project_id=project_id,
             cooldown_id=body.cooldown_id,
             cryo_id=body.cryo_id,
@@ -130,7 +147,7 @@ class CooldownService:
             self._maybe_clear_chip_current_cooldown(
                 project_id=project_id, chip_id=chip_id, cooldown_id=cooldown_id
             )
-        doc.delete()
+        self._repo.remove(doc)
         return SuccessResponse(message="Cooldown deleted")
 
     # ---------- chip ↔ cooldown association ----------
@@ -163,27 +180,17 @@ class CooldownService:
 
     # ---------- internal helpers ----------
 
-    @staticmethod
     def _set_chip_current_cooldown(
-        *, project_id: str, chip_id: str, cooldown_id: str | None
+        self, *, project_id: str, chip_id: str, cooldown_id: str | None
     ) -> None:
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-        if chip is None:
-            return
-        chip.current_cooldown_id = cooldown_id
-        chip.system_info.update_time()
-        chip.save()
+        self._repo.set_chip_current_cooldown(
+            project_id=project_id, chip_id=chip_id, cooldown_id=cooldown_id
+        )
 
-    @classmethod
     def _maybe_clear_chip_current_cooldown(
-        cls, *, project_id: str, chip_id: str, cooldown_id: str
+        self, *, project_id: str, chip_id: str, cooldown_id: str
     ) -> None:
         """Clear chip.current_cooldown_id only if it currently points to ``cooldown_id``."""
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-        if chip is None:
-            return
-        if getattr(chip, "current_cooldown_id", None) != cooldown_id:
-            return
-        chip.current_cooldown_id = None
-        chip.system_info.update_time()
-        chip.save()
+        self._repo.clear_chip_current_cooldown(
+            project_id=project_id, chip_id=chip_id, cooldown_id=cooldown_id
+        )

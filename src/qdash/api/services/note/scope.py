@@ -8,13 +8,10 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.utils.datetime import ensure_timezone, format_iso, now
 from qdash.datamodel.note import NoteModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.repository.cooldown import CooldownRecord, MongoCooldownRepository
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.chip_note import ChipNoteDocument
-    from qdash.dbmodel.metric_note import MetricNoteDocument
-    from qdash.dbmodel.target_note import TargetNoteDocument
+    from qdash.repository.note import ChipNoteRecord, MetricNoteRecord, TargetNoteRecord
 
 
 @dataclass(frozen=True)
@@ -40,6 +37,8 @@ GLOBAL_SCOPE = MetricNoteScope(
 
 _RECENCY_FLOOR = datetime.min.replace(tzinfo=UTC)
 
+_COOLDOWNS = MongoCooldownRepository()
+
 
 def make_note(content: str, username: str) -> NoteModel:
     return NoteModel(content=content, updated_by=username, updated_at=now())
@@ -55,8 +54,8 @@ def note_recency(note: NoteModel) -> datetime:
 
 
 def prefer_scoped_note(
-    candidate: MetricNoteDocument | TargetNoteDocument,
-    current: MetricNoteDocument | TargetNoteDocument,
+    candidate: MetricNoteRecord | TargetNoteRecord,
+    current: MetricNoteRecord | TargetNoteRecord,
     *,
     exact_scope_key: str,
 ) -> bool:
@@ -110,26 +109,13 @@ def scope_fields(scope: MetricNoteScope) -> dict[str, Any]:
 
 
 def apply_scope(
-    doc: ChipNoteDocument | TargetNoteDocument | MetricNoteDocument, scope: MetricNoteScope
+    doc: ChipNoteRecord | TargetNoteRecord | MetricNoteRecord, scope: MetricNoteScope
 ) -> None:
     for field, value in scope_fields(scope).items():
         setattr(doc, field, value)
 
 
-def _current_cooldown(*, project_id: str, chip_id: str) -> CooldownDocument | None:
-    chip = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
-    if chip is None:
-        return None
-    cooldown_id = chip.current_cooldown_id
-    if not isinstance(cooldown_id, str) or not cooldown_id:
-        return None
-    query = CooldownDocument.find_one(
-        {"project_id": project_id, "cooldown_id": cooldown_id, "chip_ids": chip_id}
-    )
-    return query.run()
-
-
-def _cooldown_scope(cooldown: CooldownDocument, source: str) -> MetricNoteScope:
+def _cooldown_scope(cooldown: CooldownRecord, source: str) -> MetricNoteScope:
     return MetricNoteScope(
         scope_type="cooldown",
         scope_key=f"cooldown:{cooldown.cooldown_id}",
@@ -146,18 +132,11 @@ def _find_cooldown_for_range(
     chip_id: str,
     start_at: datetime,
     end_at: datetime | None,
-) -> CooldownDocument | None:
+) -> CooldownRecord | None:
     start_at = ensure_timezone(start_at) or start_at
     end_at = ensure_timezone(end_at)
-    cooldowns = list(
-        CooldownDocument.find(
-            {
-                "project_id": project_id,
-                "chip_ids": chip_id,
-            }
-        ).run()
-    )
-    matches: list[CooldownDocument] = []
+    cooldowns = _COOLDOWNS.list_for_chip(project_id=project_id, chip_id=chip_id)
+    matches: list[CooldownRecord] = []
     for cooldown in cooldowns:
         cooldown_start = ensure_timezone(cooldown.started_at)
         cooldown_end = ensure_timezone(cooldown.ended_at)
@@ -182,13 +161,9 @@ def resolve_metric_note_scope(
     end_at: datetime | None = None,
 ) -> MetricNoteScope:
     if cooldown_id is not None and cooldown_id != "":
-        cooldown = CooldownDocument.find_one(
-            {
-                "project_id": project_id,
-                "cooldown_id": cooldown_id,
-                "chip_ids": chip_id,
-            }
-        ).run()
+        cooldown = _COOLDOWNS.find_with_chip(
+            project_id=project_id, cooldown_id=cooldown_id, chip_id=chip_id
+        )
         if cooldown is not None:
             return _cooldown_scope(cooldown, "explicit_cooldown")
         return MetricNoteScope(
@@ -225,7 +200,7 @@ def resolve_metric_note_scope(
             source="manual_time_range",
         )
 
-    current = _current_cooldown(project_id=project_id, chip_id=chip_id)
+    current = _COOLDOWNS.find_current_for_chip(project_id=project_id, chip_id=chip_id)
     if current is not None:
         return _cooldown_scope(current, "current_cooldown")
     return GLOBAL_SCOPE

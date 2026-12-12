@@ -9,11 +9,15 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
 from qdash.common.config.path_resolver import resolve_calib_data_path
 from qdash.common.visualization.figure_metadata import FIGURE_ROLE_META_KEY
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.task_result_history import (
+    MongoTaskResultHistoryRepository,
+    TaskResultHistoryRecord,
+)
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -39,12 +43,12 @@ def load_source_doc(
     qid: str,
     task_name: str,
     source_task_id: str | None,
-) -> TaskResultHistoryDocument:
+) -> TaskResultHistoryRecord:
     """The named task result of the qubit, or its latest ``task_name`` result."""
     if source_task_id is not None and source_task_id != "":
-        doc = TaskResultHistoryDocument.find_one(
-            {"project_id": project_id, "task_id": source_task_id}
-        ).run()
+        doc = MongoTaskResultHistoryRepository().find_by_task_id(
+            project_id=project_id, task_id=source_task_id
+        )
         if doc is None:
             raise HTTPException(
                 status_code=404,
@@ -60,11 +64,12 @@ def load_source_doc(
             )
         return doc
 
-    doc = TaskResultHistoryDocument.find_one(
+    latest = MongoTaskResultHistoryRepository().find(
         {"project_id": project_id, "chip_id": chip_id, "name": task_name, "qid": qid},
         sort=[("end_at", SortDirection.DESCENDING)],
-    ).run()
-    if doc is None:
+        limit=1,
+    )
+    if not latest:
         raise HTTPException(
             status_code=404,
             detail=(
@@ -72,10 +77,10 @@ def load_source_doc(
                 f"in project {project_id}."
             ),
         )
-    return doc
+    return latest[0]
 
 
-def load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:
+def load_raw_figure(doc: TaskResultHistoryRecord) -> go.Figure:
     """Load the raw (unmarked) Plotly figure of a spectroscopy task result.
 
     Spectroscopy tasks store the marked figure first and the raw figure second,
@@ -102,8 +107,8 @@ def load_raw_figure(doc: TaskResultHistoryDocument) -> go.Figure:
                 return fig
 
     loaded = [try_read_figure(doc, path) for path in paths]
-    figures = [item for item in loaded if not isinstance(item, HTTPException)]
-    unreadable = [item for item in loaded if isinstance(item, HTTPException)]
+    figures = [item for item in loaded if not isinstance(item, HTTPException | AppError)]
+    unreadable = [item for item in loaded if isinstance(item, HTTPException | AppError)]
 
     for fig in figures:
         if figure_role(fig) == RAW_FIGURE_ROLE:
@@ -140,16 +145,22 @@ def figure_role(fig: go.Figure) -> str | None:
     return None
 
 
-def try_read_figure(doc: TaskResultHistoryDocument, path: str) -> go.Figure | HTTPException:
-    """Read a figure, returning the HTTP error instead of raising it."""
+def try_read_figure(
+    doc: TaskResultHistoryRecord, path: str
+) -> go.Figure | HTTPException | AppError:
+    """Read a figure, returning the HTTP or application error instead of raising it."""
     try:
         return read_figure(doc, path)
-    except HTTPException as exc:
+    except (HTTPException, AppError) as exc:
         return exc
 
 
-def read_figure(doc: TaskResultHistoryDocument, path: str) -> go.Figure:
-    """Read a stored figure JSON; HTTP 410 when the file is gone, 500 when it is unreadable."""
+def read_figure(doc: TaskResultHistoryRecord, path: str) -> go.Figure:
+    """Read a stored figure JSON; HTTP 410 when the file is gone, 500 when it is unreadable.
+
+    The parse error can quote file content, so the response carries only the code
+    ``figure_parse_failed`` and an error ID; the cause stays in the server log under that ID.
+    """
     import plotly.io as pio
 
     figure_path = resolve_calib_data_path(path)
@@ -161,9 +172,9 @@ def read_figure(doc: TaskResultHistoryDocument, path: str) -> go.Figure:
     try:
         return cast("go.Figure", pio.from_json(figure_path.read_text(encoding="utf-8")))
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to parse figure JSON for task {doc.task_id!r}: {exc}",
+        raise OperationFailedError(
+            code="figure_parse_failed",
+            message="Failed to parse figure JSON",
         ) from exc
 
 

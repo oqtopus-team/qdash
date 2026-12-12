@@ -42,7 +42,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
+    monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
     runner._create_backend()
 
@@ -70,7 +70,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
+    monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
     runner._create_backend()
 
@@ -89,7 +89,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
+    monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
     runner._create_backend()
 
@@ -116,7 +116,7 @@ def test_invalid_shared_readout_duration_is_rejected_before_backend_creation(
     runner = ExecutionRunner(config)
     runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock()
-    monkeypatch.setattr("qdash.workflow.engine.backend.factory.create_backend", factory)
+    monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
     with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
         runner._create_backend()

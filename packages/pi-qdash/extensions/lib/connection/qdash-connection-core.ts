@@ -2,7 +2,14 @@
  * The session plumbing of `QDashConnection` and its reads and writes of chips, task results,
  * source, projects, config files, flows, metric scripts, dashboards, and cryostats.
  */
-import { QDashNotFoundError, type QDash, type QDashApi, type QDashCallOptions, type QDashConfig, type QDashQueryValue } from "@oqtopus-team/qdash-sdk";
+import {
+  QDashNotFoundError,
+  type QDash,
+  type QDashApi,
+  type QDashCallOptions,
+  type QDashConfig,
+  type QDashQueryValue,
+} from "@oqtopus-team/qdash-sdk";
 
 import {
   checkInteger,
@@ -21,7 +28,6 @@ import {
   type CooldownResponse,
   type CouplingTaskHistoryOptions,
   type GetSourceFileOptions,
-  type JsonObject,
   type ListTaskResultsOptions,
   type PaginationOptions,
   type QubitTaskHistoryOptions,
@@ -50,7 +56,6 @@ export class QDashConnectionCore {
   get api(): QDash["api"] {
     return this.qdash.api;
   }
-
 
   protected read<T>(request: (options: QDashCallOptions) => Promise<T>, signal?: AbortSignal): Promise<T> {
     return this.qdash.read(request, signal ? { signal } : {});
@@ -99,12 +104,14 @@ export class QDashConnectionCore {
     return this.read((o) => this.api.metrics.getChipMetrics({ chip_id: chipId }, o));
   }
 
-  getMetricsConfig(): Promise<JsonObject> {
+  getMetricsConfig(): Promise<QDashApi.MetricsConfig> {
     return this.read((o) => this.api.metrics.getMetricsConfig(o));
   }
 
   listChipQubits(chipId: string, options: PaginationOptions = {}): Promise<QDashApi.ListQubitsResponse> {
-    return this.read((o) => this.api.chip.listChipQubits(defined({ chip_id: chipId, limit: options.limit, offset: options.offset }), o));
+    return this.read((o) =>
+      this.api.chip.listChipQubits(defined({ chip_id: chipId, limit: options.limit, offset: options.offset }), o),
+    );
   }
 
   getChipQubit(chipId: string, qid: string): Promise<QDashApi.QubitResponse> {
@@ -138,7 +145,9 @@ export class QDashConnectionCore {
   }
 
   listChipCouplings(chipId: string, options: PaginationOptions = {}): Promise<QDashApi.ListCouplingsResponse> {
-    return this.read((o) => this.api.chip.listChipCouplings(defined({ chip_id: chipId, limit: options.limit, offset: options.offset }), o));
+    return this.read((o) =>
+      this.api.chip.listChipCouplings(defined({ chip_id: chipId, limit: options.limit, offset: options.offset }), o),
+    );
   }
 
   getChipCoupling(chipId: string, couplingId: string): Promise<QDashApi.CouplingResponse> {
@@ -301,12 +310,12 @@ export class QDashConnectionCore {
   }
 
   /** One config file (`GET /config/files/content`). */
-  getFileContent(path: string): Promise<JsonObject> {
+  getFileContent(path: string): Promise<QDashApi.FileContentResponse> {
     return this.read((o) => this.api.file.getFileContent({ path }, o));
   }
 
   /** The config repository's git status (`GET /config/files/git/status`). */
-  getGitStatus(): Promise<JsonObject> {
+  getGitStatus(): Promise<QDashApi.GitStatusResponse> {
     return this.read((o) => this.api.file.getGitStatus(o));
   }
 
@@ -360,7 +369,9 @@ export class QDashConnectionCore {
   }
 
   /** Evaluate one metric of unsaved source on a chip; nothing is saved. */
-  evaluateMetricScriptDraft(request: QDashApi.MetricScriptDraftEvaluateRequest): Promise<QDashApi.MetricScriptEvaluateResponse> {
+  evaluateMetricScriptDraft(
+    request: QDashApi.MetricScriptDraftEvaluateRequest,
+  ): Promise<QDashApi.MetricScriptEvaluateResponse> {
     return this.send((o) => this.api.metricScript.evaluateMetricScriptDraft(request, o));
   }
 
@@ -394,7 +405,10 @@ export class QDashConnectionCore {
   }
 
   /** Update a dashboard; a provided `panels` list replaces the previous one. */
-  updateDashboard(dashboardId: string, request: Omit<QDashApi.DashboardUpdateRequest, "dashboard_id">): Promise<QDashApi.DashboardResponse> {
+  updateDashboard(
+    dashboardId: string,
+    request: Omit<QDashApi.DashboardUpdateRequest, "dashboard_id">,
+  ): Promise<QDashApi.DashboardResponse> {
     return this.send((o) => this.api.dashboard.updateDashboard({ ...request, dashboard_id: dashboardId }, o));
   }
 
@@ -407,7 +421,9 @@ export class QDashConnectionCore {
   }
 
   listCooldowns(options: { cryoId?: string; chipId?: string } = {}): Promise<QDashApi.ListCooldownsResponse> {
-    return this.read((o) => this.api.cooldown.listCooldowns(defined({ cryo_id: options.cryoId, chip_id: options.chipId }), o));
+    return this.read((o) =>
+      this.api.cooldown.listCooldowns(defined({ cryo_id: options.cryoId, chip_id: options.chipId }), o),
+    );
   }
 
   getCooldown(cooldownId: string): Promise<CooldownResponse> {
@@ -419,7 +435,10 @@ export class QDashConnectionCore {
     options: { limit?: number; skip?: number } = {},
   ): Promise<QDashApi.ListCooldownWiringEventsResponse> {
     return this.read((o) =>
-      this.api.cooldownWiring.listCooldownWiringEvents(defined({ cooldown_id: cooldownId, limit: options.limit, skip: options.skip }), o),
+      this.api.cooldownWiring.listCooldownWiringEvents(
+        defined({ cooldown_id: cooldownId, limit: options.limit, skip: options.skip }),
+        o,
+      ),
     );
   }
 }

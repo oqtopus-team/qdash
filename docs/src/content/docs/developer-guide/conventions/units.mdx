@@ -55,7 +55,7 @@ registry entry.
 | Metric aggregation | `repository/task_result_history.py`, `api/services/metrics_service.py` | Convert each record to the unit `resolve_metric_storage_unit()` derives from `metrics.yaml` |
 | Chip heatmaps and averages | `repository/chip.py`, `api/services/chip/service.py` | `metric_value_in_unit()` drops values that do not convert |
 | UI metric views | `TimeSeriesView/displayPoint.ts`, `hooks/useMetricsConfig.ts` | Multiply by `scale` and flag incompatible points |
-| UI raw task tables | `components/features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
+| UI raw task tables | `features/metrics/ParametersTable.tsx` | Show the recorded value and unit |
 
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/#shared-parameter-definitions)
 covers how tasks declare registry units and how
@@ -84,7 +84,7 @@ covers how tasks declare registry units and how
 1. Set `unit=Unit.<MEMBER>` on the `ParameterDef` in `params.py`, or on the task's inline spec.
 2. Update the metric's `unit` and `scale` in `config/domain/metrics.yaml` so that `scale`
    converts the stored unit to the display unit.
-3. Regenerate `src/qdash/workflow/calibtasks/task_catalog.json` with
+3. Regenerate `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` with
    `task generate-task-catalog`.
 4. Run `tests/qdash/workflow/calibtasks/qubex/test_params.py`, which checks task units against
    the registry and `metrics.yaml` scales against storage units, then `task test-workflow`,

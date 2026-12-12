@@ -13,19 +13,16 @@ from qdash.api.services.agent_parameter_update.evidence import review_evidence
 if TYPE_CHECKING:
     from qdash.api.services.agent_parameter_update.authority import CandidatesOf, EvaluationsOf
     from qdash.datamodel.agent_session import AgentParameterUpdatePolicy
-    from qdash.dbmodel.agent_session import (
-        AgentActionDocument,
-        AgentCandidateCommitDocument,
-        AgentSessionDocument,
-    )
+    from qdash.repository.agent_candidate_commit import CandidateCommitRecord
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 
 def check_apply(
     *,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     updates: AgentParameterUpdatePolicy,
-    commit: AgentCandidateCommitDocument,
-    session_run_tasks: list[AgentActionDocument],
+    commit: CandidateCommitRecord,
+    session_run_tasks: list[AgentActionRecord],
     candidates_of: CandidatesOf,
     evaluations_of: EvaluationsOf,
 ) -> None:

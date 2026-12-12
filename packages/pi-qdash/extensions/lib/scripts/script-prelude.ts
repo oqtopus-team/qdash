@@ -41,7 +41,9 @@ export function scriptPreludeLine(): string {
       "})();",
     ].join("\n");
     // JSON escapes every line break but U+2028 and U+2029, which end a line in a script too.
-    const literal = JSON.stringify(install).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+    const literal = JSON.stringify(install)
+      .replace(/\u2028/g, "\\u2028")
+      .replace(/\u2029/g, "\\u2029");
     return `(0, globalThis.eval)(${literal});`;
   })();
   return preludeLine;
@@ -51,6 +53,8 @@ export function scriptPreludeLine(): string {
 const WHITESPACE = /[\t\v\f \u00a0\ufeff\p{Zs}]/u;
 const LINE_TERMINATOR = /[\n\r\u2028\u2029]/;
 /** `in` and `instanceof` continue an expression; any other identifier starts a new statement. */
+// ZWNJ and ZWJ are separate ID_Continue code points here, not a joined sequence.
+// oxlint-disable-next-line no-misleading-character-class
 const RELATIONAL_KEYWORD = /^(?:instanceof|in)(?![\p{ID_Continue}$\u200c\u200d\\])/u;
 
 /**

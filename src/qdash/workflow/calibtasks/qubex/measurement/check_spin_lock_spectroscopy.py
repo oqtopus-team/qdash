@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     import plotly.graph_objects as go
 
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 DEFAULT_DURATION_RANGE = np.geomspace(100.0, 200e3, 21)

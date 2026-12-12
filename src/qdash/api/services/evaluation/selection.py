@@ -14,17 +14,22 @@ from qdash.api.services.evaluation.models import (
     planner_model_config,
 )
 from qdash.common.utils.datetime import end_of_day, ensure_timezone, parse_date, start_of_day
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.evaluation import (
+    EvaluationRunRecord,
+    MongoEvaluationRepository,
+    TaskEvaluationRecord,
+)
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Collection
 
     from qdash.api.services.knowledge_draft_service import KnowledgeDraft
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.chip import MongoChipRepository
-    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+    from qdash.repository.task_result_history import (
+        MongoTaskResultHistoryRepository,
+        TaskResultHistoryRecord,
+    )
 
 # A task result is evaluable once the calibration has stopped touching it.
 TERMINAL_STATUSES = frozenset({"completed", "failed"})
@@ -71,9 +76,11 @@ class RunSelector:
         self,
         chip_repository: MongoChipRepository,
         task_result_repository: MongoTaskResultHistoryRepository,
+        evaluation_repository: MongoEvaluationRepository | None = None,
     ) -> None:
         self._chip_repo = chip_repository
         self._task_result_repo = task_result_repository
+        self._evaluation_repo = evaluation_repository or MongoEvaluationRepository()
 
     def select(
         self,
@@ -146,7 +153,7 @@ class RunSelector:
                     continue
                 if qid not in latest:
                     skipped[qid] = "no result"
-        run = EvaluationRunDocument(
+        run = EvaluationRunRecord(
             run_id=f"evr_{uuid.uuid4().hex}",
             project_id=project_id,
             chip_id=chip_id,
@@ -166,7 +173,7 @@ class RunSelector:
             ),
             requested_by=requested_by,
         )
-        evaluations: list[EvaluationDocument] = []
+        evaluations: list[TaskEvaluationRecord] = []
         for doc in targets:
             qid = doc.qid or ""
             if chosen and qid not in chosen:
@@ -178,7 +185,7 @@ class RunSelector:
                 skipped[qid] = "no figure"
                 continue
             evaluations.append(
-                EvaluationDocument(
+                TaskEvaluationRecord(
                     evaluation_id=f"ev_{uuid.uuid4().hex}",
                     run_id=run.run_id,
                     project_id=project_id,
@@ -198,8 +205,7 @@ class RunSelector:
                 + (f" ({reasons})" if reasons else ""),
             )
         run.total = len(evaluations)
-        run.insert()
-        EvaluationDocument.insert_many(evaluations)
+        self._evaluation_repo.insert_run(run, evaluations)
         return RunSelection(run=run, evaluations=evaluations, skipped=skipped)
 
     def _entity_ids(self, project_id: str, chip_id: str, entity_type: str) -> list[str]:
@@ -235,7 +241,7 @@ class RunSelector:
         task_ids: set[str],
         qids: list[str],
         date: str | None,
-    ) -> list[TaskResultHistoryDocument]:
+    ) -> list[TaskResultHistoryRecord]:
         """The named results of `task` on the chip's entities, of one day when given."""
         targets = self._task_result_repo.find(
             {
@@ -266,7 +272,7 @@ class RunSelector:
         task: str,
         qids: list[str],
         date: str | None,
-    ) -> dict[str, TaskResultHistoryDocument]:
+    ) -> dict[str, TaskResultHistoryRecord]:
         """The newest result of `task` per entity, for the latest state or one day."""
         if date is None:
             docs = self._task_result_repo.find_latest_by_chip_and_qids(
@@ -284,7 +290,7 @@ class RunSelector:
                 },
                 sort=[("end_at", SortDirection.DESCENDING)],
             )
-        latest: dict[str, TaskResultHistoryDocument] = {}
+        latest: dict[str, TaskResultHistoryRecord] = {}
         for doc in docs:
             if doc.qid and doc.qid not in latest:
                 latest[doc.qid] = doc

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Generic
 
 from typing_extensions import TypeIs, TypeVar
 
+from qdash.api.lib.errors import OperationFailedError
 from qdash.api.metric_runtime.executor.errors import ScriptFailure
 from qdash.api.metric_runtime.executor.settings import DEFAULT_BROKER_CONCURRENCY
 from qdash.api.metric_runtime.types import (
@@ -101,6 +102,16 @@ def answer(
         if remaining <= 0:
             return TIME_LIMIT_ANSWER.copy()
         data = broker.handle(op, args if isinstance(args, dict) else {}, timeout=remaining)
+    except OperationFailedError as exc:
+        # No HTTP handler sees this failure, so its cause is logged here under the error ID.
+        logger.exception(
+            "Broker request %s failed: code=%s error_id=%s",
+            op,
+            exc.code,
+            exc.error_id,
+            extra={"error_id": exc.error_id, "error_code": exc.code},
+        )
+        return {"ok": False, "error": f"{exc.message} (error ID: {exc.error_id})"}
     except Exception as exc:
         detail = getattr(exc, "detail", None)
         message = str(detail) if detail is not None else str(exc)

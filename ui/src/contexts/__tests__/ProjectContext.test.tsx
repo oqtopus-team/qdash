@@ -1,32 +1,38 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
+import { renderWithRouter } from "@/test/router";
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/chip",
+const authState = vi.hoisted(() => ({
+  accessToken: "token" as string | null,
+  loading: false,
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     user: { username: "alice", default_project_id: null },
-    accessToken: "token",
+    accessToken: authState.accessToken,
+    loading: authState.loading,
   }),
 }));
 
 vi.mock("@/client/projects/projects", () => ({
+  // Like the generated hook, which is disabled until there is a token.
   useListProjects: () => ({
-    data: {
-      data: {
-        projects: [
-          { project_id: "project-1", name: "One" },
-          { project_id: "project-2", name: "Two" },
-        ],
-      },
-    },
+    data: authState.accessToken
+      ? {
+          data: {
+            projects: [
+              { project_id: "project-1", name: "One" },
+              { project_id: "project-2", name: "Two" },
+            ],
+          },
+        }
+      : undefined,
     isLoading: false,
     refetch: vi.fn(),
   }),
@@ -74,14 +80,15 @@ function Probe() {
 
 function renderProvider() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <ProjectProvider>
         <Probe />
       </ProjectProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return client;
+  const { rerender } = renderWithRouter(tree(), { url: "/chip" });
+  return { client, rerender: () => rerender(tree()) };
 }
 
 function answer(project: string, chips: string) {
@@ -103,6 +110,8 @@ describe("ProjectProvider project switch", () => {
 
   afterEach(() => {
     cleanup();
+    authState.accessToken = "token";
+    authState.loading = false;
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
   });
@@ -139,7 +148,7 @@ describe("ProjectProvider project switch", () => {
       "",
       "/chip?project=project-1&chip=chip-a&cooldown=cd-1&date=20261101&view=2q&task=CheckT1",
     );
-    const client = renderProvider();
+    const { client } = renderProvider();
     await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
     answer("project-1", "chips of project-1");
     await waitFor(() => expect(screen.getByTestId("chips").textContent).toBe("chips of project-1"));
@@ -200,5 +209,29 @@ describe("ProjectProvider project switch", () => {
     await waitFor(() =>
       expect(screen.getByTestId("chips").textContent).toBe("chips of project-1 again"),
     );
+  });
+
+  it("keeps the stored project and in-flight queries while auth is still reading the cookie", async () => {
+    authState.accessToken = null;
+    authState.loading = true;
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-1");
+
+    authState.accessToken = "token";
+    authState.loading = false;
+    rerender();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    // The first request carried the stored project, so it is kept rather than reset and refetched.
+    expect(chipRequests).toHaveLength(1);
+    answer("project-1", "chips of project-1");
+    await waitFor(() => expect(screen.getByTestId("chips").textContent).toBe("chips of project-1"));
+  });
+
+  it("forgets the stored project once auth has finished without a token", async () => {
+    authState.accessToken = null;
+    authState.loading = false;
+    renderProvider();
+    await waitFor(() => expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull());
   });
 });

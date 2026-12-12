@@ -26,28 +26,21 @@ from qdash.api.services.note.targets import (
 )
 from qdash.datamodel.note import NoteCommentModel, NoteModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.metric_note import MetricNoteDocument
-from qdash.dbmodel.target_note import TargetNoteDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.note import MetricNoteRecord, MongoNoteRepository, TargetNoteRecord
 from qdash.repository.note_event import MongoNoteEventRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from qdash.api.schemas.note import ChipNotesSummaryResponse, ListNoteEventsResponse
     from qdash.api.services.notification_service import NotificationService
-
-
-def _find_task_result(*, project_id: str, task_id: str) -> TaskResultHistoryDocument:
-    query = TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id})
-    doc = query.run()
-    if doc is None:
-        raise HTTPException(status_code=404, detail="Task result not found")
-    return doc
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 
 class NoteService:
-    """Note CRUD across QubitDocument, CouplingDocument, TaskResultHistoryDocument.
+    """Note CRUD across qubit, coupling and task result rows and scoped note rows.
 
     Every successful upsert/delete also appends a row to ``note_event`` (audit
     log + knowledge feed).
@@ -57,9 +50,21 @@ class NoteService:
         self,
         event_repo: MongoNoteEventRepository | None = None,
         notification_service: NotificationService | None = None,
+        note_repo: MongoNoteRepository | None = None,
+        task_result_repo: MongoTaskResultHistoryRepository | None = None,
+        task_result_record_repo: MongoTaskResultRecordRepository | None = None,
     ) -> None:
+        self._notes = note_repo or MongoNoteRepository()
+        self._task_results = task_result_repo or MongoTaskResultHistoryRepository()
+        self._task_result_records = task_result_record_repo or MongoTaskResultRecordRepository()
         self._events = NoteEventLog(event_repo or MongoNoteEventRepository(), notification_service)
-        self._comments = TargetNoteComments(self._events)
+        self._comments = TargetNoteComments(self._events, self._notes)
+
+    def _find_task_result(self, *, project_id: str, task_id: str) -> TaskResultHistoryRecord:
+        doc = self._task_results.find_by_task_id(project_id=project_id, task_id=task_id)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="Task result not found")
+        return doc
 
     # ---------- target summary notes ----------
 
@@ -95,7 +100,7 @@ class NoteService:
                 raise HTTPException(status_code=404, detail=f"{target_type.title()} not found")
             doc.note = note
             doc.system_info.update_time()
-            doc.save()
+            self._notes.save_target(doc)
         else:
             target_note = find_target_note(
                 project_id=project_id,
@@ -105,7 +110,7 @@ class NoteService:
                 scope_key=scope.scope_key,
             )
             if target_note is None:
-                target_note = TargetNoteDocument(
+                target_note = TargetNoteRecord(
                     project_id=project_id,
                     chip_id=chip_id,
                     target_type=target_type,
@@ -113,12 +118,12 @@ class NoteService:
                     note=note,
                     **scope_fields(scope),
                 )
-                target_note.insert()
+                self._notes.insert_note(target_note)
             else:
                 target_note.note = note
                 apply_scope(target_note, scope)
                 target_note.system_info.update_time()
-                target_note.save()
+                self._notes.save_note(target_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -159,7 +164,7 @@ class NoteService:
                 raise HTTPException(status_code=404, detail=f"{target_type.title()} not found")
             doc.note = NoteModel()
             doc.system_info.update_time()
-            doc.save()
+            self._notes.save_target(doc)
         else:
             target_note = find_target_note(
                 project_id=project_id,
@@ -173,9 +178,9 @@ class NoteService:
             if target_note.comments:
                 target_note.note = NoteModel()
                 target_note.system_info.update_time()
-                target_note.save()
+                self._notes.save_note(target_note)
             else:
-                target_note.delete()
+                self._notes.delete_note(target_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -306,7 +311,7 @@ class NoteService:
             scope_key=scope.scope_key,
         )
         if metric_note is None:
-            metric_note = MetricNoteDocument(
+            metric_note = MetricNoteRecord(
                 project_id=project_id,
                 chip_id=chip_id,
                 target_type=target_type,
@@ -315,12 +320,12 @@ class NoteService:
                 note=note,
                 **scope_fields(scope),
             )
-            metric_note.insert()
+            self._notes.insert_note(metric_note)
         else:
             metric_note.note = note
             apply_scope(metric_note, scope)
             metric_note.system_info.update_time()
-            metric_note.save()
+            self._notes.save_note(metric_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -372,9 +377,9 @@ class NoteService:
                 raise HTTPException(status_code=404, detail="Metric note not found")
             del doc.metric_notes[metric_key]
             doc.system_info.update_time()
-            doc.save()
+            self._notes.save_target(doc)
         else:
-            metric_note.delete()
+            self._notes.delete_note(metric_note)
         self._events.record(
             project_id=project_id,
             chip_id=chip_id,
@@ -391,7 +396,7 @@ class NoteService:
     # ---------- task result ----------
 
     def get_task_note(self, *, project_id: str, task_id: str) -> NoteModel | None:
-        doc = _find_task_result(project_id=project_id, task_id=task_id)
+        doc = self._find_task_result(project_id=project_id, task_id=task_id)
         note = doc.user_note
         # Treat empty content + None timestamp as "no note set yet"
         if not note.content and note.updated_at is None:
@@ -406,9 +411,9 @@ class NoteService:
         content: str,
         username: str,
     ) -> NoteModel:
-        doc = _find_task_result(project_id=project_id, task_id=task_id)
+        doc = self._find_task_result(project_id=project_id, task_id=task_id)
         doc.user_note = make_note(content, username)
-        doc.save()
+        self._task_result_records.save(doc)
         self._events.record(
             project_id=project_id,
             chip_id=doc.chip_id,
@@ -423,9 +428,9 @@ class NoteService:
         return doc.user_note
 
     def delete_task_note(self, *, project_id: str, task_id: str, username: str) -> SuccessResponse:
-        doc = _find_task_result(project_id=project_id, task_id=task_id)
+        doc = self._find_task_result(project_id=project_id, task_id=task_id)
         doc.user_note = NoteModel()
-        doc.save()
+        self._task_result_records.save(doc)
         self._events.record(
             project_id=project_id,
             chip_id=doc.chip_id,

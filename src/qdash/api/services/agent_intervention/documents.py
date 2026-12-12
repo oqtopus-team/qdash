@@ -16,16 +16,16 @@ from qdash.datamodel.agent_session import (
     AgentNotificationStatus,
     AgentSessionStatus,
 )
-from qdash.dbmodel.agent_session import AgentInterventionDocument
+from qdash.repository.agent_intervention import AgentInterventionRecord
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import CreateAgentInterventionRequest
     from qdash.datamodel.agent_session import AgentModelIdentity
-    from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 
 class PendingIntervention(TypedDict):
-    """``AgentSessionDocument.pending_intervention``: the records a pause still writes."""
+    """``AgentSessionRecord.pending_intervention``: the records a pause still writes."""
 
     intervention: dict[str, Any]
     action: dict[str, Any] | None
@@ -40,7 +40,7 @@ class PauseUpdate(TypedDict):
 
 
 def pause_update(
-    doc: AgentInterventionDocument, *, action: AgentActionDocument | None = None
+    doc: AgentInterventionRecord, *, action: AgentActionRecord | None = None
 ) -> PauseUpdate:
     """The session fields that pause it on ``doc`` and carry the records to write."""
     return {
@@ -69,16 +69,16 @@ def initial_delivery(*, notify: bool) -> AgentNotificationDelivery:
 
 def new_intervention_document(
     *,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     username: str,
     body: CreateAgentInterventionRequest,
     request_hash: str,
     pauses: bool,
     notify: bool,
-) -> AgentInterventionDocument:
+) -> AgentInterventionRecord:
     """A requested intervention, not yet persisted; ``pauses`` when its session is active."""
     timestamp = now()
-    return AgentInterventionDocument(
+    return AgentInterventionRecord(
         intervention_id=str(uuid4()),
         project_id=session.project_id,
         session_id=session.session_id,
@@ -121,13 +121,13 @@ def new_intervention_document(
 
 def request_human_document(
     *,
-    session: AgentSessionDocument,
+    session: AgentSessionRecord,
     action_id: str,
     username: str,
     diagnosis: str,
     model: AgentModelIdentity | None,
     notify: bool,
-) -> AgentInterventionDocument:
+) -> AgentInterventionRecord:
     """The intervention of an authorized ``request_human`` action, not yet persisted.
 
     ``AgentSessionService.submit_action`` stores it in the same session update that
@@ -135,7 +135,7 @@ def request_human_document(
     """
     timestamp = now()
     text = diagnosis.strip() or "The agent asked for a person without a diagnosis."
-    return AgentInterventionDocument(
+    return AgentInterventionRecord(
         intervention_id=str(uuid4()),
         project_id=session.project_id,
         session_id=session.session_id,

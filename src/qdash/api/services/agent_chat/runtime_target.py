@@ -6,8 +6,12 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from qdash.api.services.agent_chat.store import store_generation, store_of, teardown_held
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.api.services.agent_chat.store import (
+    sessions,
+    store_generation,
+    store_of,
+    teardown_held,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.chat_types import RuntimeTargetPayload
@@ -51,7 +55,7 @@ def resolve_runtime_target(username: str, session_id: str) -> RuntimeTarget:
     is its own store's root. A deleted chat whose store its branches still use
     is not reopened under its old ID.
     """
-    doc = AgentChatSessionDocument.find_one({"username": username, "session_id": session_id}).run()
+    doc = sessions.find(username, session_id)
     if doc is not None:
         if doc.deleted_at is not None:
             raise ChatUnavailableError(404, f"Chat session {session_id} not found")
@@ -59,10 +63,7 @@ def resolve_runtime_target(username: str, session_id: str) -> RuntimeTarget:
             raise ChatUnavailableError(409, "This branch is still being created; try again")
         store = store_of(doc)
         return RuntimeTarget(store, doc.conversation_id, store_generation(username, store))
-    in_use = AgentChatSessionDocument.find_one(
-        {"username": username, "store_session_id": session_id}
-    ).run()
-    if in_use is not None:
+    if sessions.store_named_by_branch(username, session_id):
         raise ChatUnavailableError(404, f"Chat session {session_id} not found")
     if teardown_held(username, session_id):
         # A store of this name is being removed: a new chat must not write it meanwhile.

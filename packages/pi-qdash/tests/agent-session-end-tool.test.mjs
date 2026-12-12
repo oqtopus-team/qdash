@@ -5,7 +5,12 @@ import { QDash } from "@oqtopus-team/qdash-sdk";
 
 import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { DEFERRED_TOOL_NAMES, NESTED_READ_TOOL_NAMES, REVIEWED_WRITE_TOOL_NAMES, SESSION_GRANTED_WRITE_TOOL_NAMES } from "../.test-dist/lib/policy/tool-policy.js";
+import {
+  DEFERRED_TOOL_NAMES,
+  NESTED_READ_TOOL_NAMES,
+  REVIEWED_WRITE_TOOL_NAMES,
+  SESSION_GRANTED_WRITE_TOOL_NAMES,
+} from "../.test-dist/lib/policy/tool-policy.js";
 import { HOST_WRITE_APPROVAL_KEY } from "../.test-dist/lib/approval/write-approval.js";
 import { END_AGENT_SESSION_TOOL, registerAgentSessionEndTool } from "../.test-dist/tools/agent-session-end.js";
 import { startFakeAgentQDash } from "./helpers/fake-agent-qdash.mjs";
@@ -18,17 +23,27 @@ after(() => fake.close());
 
 function endTool() {
   let tool;
-  registerAgentSessionEndTool({ registerTool(registered) { tool = registered; } }, {
-    async makeClient() {
-      return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+  registerAgentSessionEndTool(
+    {
+      registerTool(registered) {
+        tool = registered;
+      },
     },
-  });
+    {
+      async makeClient() {
+        return new QDashConnection(new QDash({ baseUrl: fake.baseUrl, apiToken: "fixture-token" }));
+      },
+    },
+  );
   return tool;
 }
 
 /** One call the host approved, as the QDash Agent and pi's dialog both mark it. */
 function end(id, params) {
-  return endTool().execute(id, params, undefined, undefined, { hasUI: false, [HOST_WRITE_APPROVAL_KEY]: { toolCallId: id, toolName: END_AGENT_SESSION_TOOL } });
+  return endTool().execute(id, params, undefined, undefined, {
+    hasUI: false,
+    [HOST_WRITE_APPROVAL_KEY]: { toolCallId: id, toolName: END_AGENT_SESSION_TOOL },
+  });
 }
 
 const textOf = (result) => result.content.map((block) => block.text).join("\n");
@@ -49,7 +64,9 @@ test("ending a session is a reviewed write the user approves, never script-calla
   const requests = fake.state.requests.length;
   // No approval, no write: a session without UI refuses before QDash is called.
   await assert.rejects(
-    endTool().execute("unapproved", { sessionId, outcome: "stopped", reason: "stop" }, undefined, undefined, { hasUI: false }),
+    endTool().execute("unapproved", { sessionId, outcome: "stopped", reason: "stop" }, undefined, undefined, {
+      hasUI: false,
+    }),
     /requires explicit confirmation/,
   );
   assert.equal(fake.state.requests.length, requests);
@@ -58,11 +75,21 @@ test("ending a session is a reviewed write the user approves, never script-calla
 
 test("a stop ends the session, records the decision, and reports what QDash read back with its project page", async () => {
   const sessionId = session();
-  const step = fake.submitDirect(sessionId, { idempotency_key: "run", expected_state_version: 0, action_type: "run_task", task_name: "CheckRabi", qids: ["Q00"] });
+  const step = fake.submitDirect(sessionId, {
+    idempotency_key: "run",
+    expected_state_version: 0,
+    action_type: "run_task",
+    task_name: "CheckRabi",
+    qids: ["Q00"],
+  });
   fake.executeDirect(sessionId, step.payload.action_id);
   fake.setExecution(step.payload.action_id, "running");
 
-  const result = await end("stop-call", { sessionId, outcome: "stopped", reason: "The user asked to stop the calibration" });
+  const result = await end("stop-call", {
+    sessionId,
+    outcome: "stopped",
+    reason: "The user asked to stop the calibration",
+  });
   const text = textOf(result);
   assert.equal(result.details.ended, true, text);
   assert.equal(result.details.status, "cancelled");
@@ -78,7 +105,11 @@ test("a stop ends the session, records the decision, and reports what QDash read
   assert.equal(decision.next_action, "stop");
 
   // A replayed call is the same stop, and records no second decision.
-  const replay = await end("stop-call", { sessionId, outcome: "stopped", reason: "The user asked to stop the calibration" });
+  const replay = await end("stop-call", {
+    sessionId,
+    outcome: "stopped",
+    reason: "The user asked to stop the calibration",
+  });
   assert.match(textOf(replay), /already stopped by this request/);
   assert.equal(fake.state.decisions.filter((item) => item.session_id === sessionId).length, 1);
   // A stop of the ended session says so and changes nothing.
@@ -88,7 +119,12 @@ test("a stop ends the session, records the decision, and reports what QDash read
 
 test("a stop of a paused session closes the expert's question", async () => {
   const sessionId = session();
-  fake.submitDirect(sessionId, { idempotency_key: "human", expected_state_version: 0, action_type: "request_human", diagnosis: "Which peak?" });
+  fake.submitDirect(sessionId, {
+    idempotency_key: "human",
+    expected_state_version: 0,
+    action_type: "request_human",
+    diagnosis: "Which peak?",
+  });
   assert.equal(fake.state.sessions.get(sessionId).status, "waiting_for_human");
   const result = await end("stop-paused", { sessionId, outcome: "stopped", reason: "No longer needed" });
   assert.equal(result.details.status, "cancelled");
@@ -97,14 +133,25 @@ test("a stop of a paused session closes the expert's question", async () => {
 
 test("a completion ends a session even when its action budget is used, and is refused while paused", async () => {
   const sessionId = session({ max_actions: 1 });
-  fake.submitDirect(sessionId, { idempotency_key: "run", expected_state_version: 0, action_type: "run_task", task_name: "CheckRabi", qids: ["Q00"] });
+  fake.submitDirect(sessionId, {
+    idempotency_key: "run",
+    expected_state_version: 0,
+    action_type: "run_task",
+    task_name: "CheckRabi",
+    qids: ["Q00"],
+  });
   const done = await end("complete", { sessionId, outcome: "completed", reason: "Rabi passed; the goal is reached" });
   assert.equal(done.details.status, "completed", textOf(done));
   assert.match(textOf(done), /QDash completed agent session .*: its status is now completed/);
   assert.match(textOf(done), /next complete/);
 
   const paused = session();
-  fake.submitDirect(paused, { idempotency_key: "human", expected_state_version: 0, action_type: "request_human", diagnosis: "?" });
+  fake.submitDirect(paused, {
+    idempotency_key: "human",
+    expected_state_version: 0,
+    action_type: "request_human",
+    diagnosis: "?",
+  });
   const refused = await end("complete-paused", { sessionId: paused, outcome: "completed", reason: "done" });
   assert.equal(refused.details.ended, false);
   assert.match(textOf(refused), /Not ended: QDash refused .*not active: waiting_for_human/);
@@ -150,16 +197,30 @@ test("a QDash without stop requests, or one that does not answer, is never repor
 test("a refused stop is read by its SDK statusCode alone; a status field does not count", async () => {
   const stopFailing = (fields) => {
     let tool;
-    registerAgentSessionEndTool({ registerTool(registered) { tool = registered; } }, {
-      async makeClient() {
-        return {
-          async getAgentSession(sessionId) { return { session_id: sessionId, project_id: "p", status: "active", state_version: 1 }; },
-          async stopAgentSession() { throw Object.assign(new Error("stop failed"), fields); },
-        };
+    registerAgentSessionEndTool(
+      {
+        registerTool(registered) {
+          tool = registered;
+        },
       },
-    });
+      {
+        async makeClient() {
+          return {
+            async getAgentSession(sessionId) {
+              return { session_id: sessionId, project_id: "p", status: "active", state_version: 1 };
+            },
+            async stopAgentSession() {
+              throw Object.assign(new Error("stop failed"), fields);
+            },
+          };
+        },
+      },
+    );
     const id = `stop-${JSON.stringify(fields)}`;
-    return tool.execute(id, { sessionId: "s-1", outcome: "stopped", reason: "stop" }, undefined, undefined, { hasUI: false, [HOST_WRITE_APPROVAL_KEY]: { toolCallId: id, toolName: END_AGENT_SESSION_TOOL } });
+    return tool.execute(id, { sessionId: "s-1", outcome: "stopped", reason: "stop" }, undefined, undefined, {
+      hasUI: false,
+      [HOST_WRITE_APPROVAL_KEY]: { toolCallId: id, toolName: END_AGENT_SESSION_TOOL },
+    });
   };
   const unsupported = /Not ended: this QDash has no stop request/;
   const unconfirmed = /Not confirmed: QDash did not confirm the stop/;
@@ -172,5 +233,8 @@ test("a refused stop is read by its SDK statusCode alone; a status field does no
   // Both present: statusCode decides either way.
   assert.match(textOf(await stopFailing({ statusCode: 404, status: 500 })), unsupported);
   assert.match(textOf(await stopFailing({ statusCode: 500, status: 404 })), unconfirmed);
-  assert.match(textOf(await stopFailing({ statusCode: 409, status: 500 })), /Not ended: QDash refused \(stop failed\)\. The session is still active\./);
+  assert.match(
+    textOf(await stopFailing({ statusCode: 409, status: 500 })),
+    /Not ended: QDash refused \(stop failed\)\. The session is still active\./,
+  );
 });

@@ -202,6 +202,20 @@ async def translate(
                         if calibration_session is not None
                         else {}
                     ),
+                    # What qdash_build_execution_triage_context gave the Agent, for a
+                    # diagnosis to keep with its report (the runtime bounds its size).
+                    **(
+                        {"triage_context": event["triageContext"]}
+                        if isinstance(event.get("triageContext"), dict)
+                        else {}
+                    ),
+                    # The structured findings qdash_submit_triage_report accepted, for a
+                    # triage to keep (the runtime bounds its size).
+                    **(
+                        {"triage_report": event["triageReport"]}
+                        if isinstance(event.get("triageReport"), dict)
+                        else {}
+                    ),
                     # What a workspace tool (bash, read, write, edit) answered.
                     **(
                         {"output": event["output"]}
@@ -294,6 +308,10 @@ async def translate(
             entry_id = event.get("entry_id")
             if isinstance(entry_id, str) and entry_id:
                 result["entry_id"] = entry_id
+            # The turn's tokens and cost, for a caller that reports them (a diagnosis).
+            usage = event.get("usage")
+            if isinstance(usage, dict):
+                result["usage"] = usage
             yield sse_event("status", {"step": "complete", "message": "Done"})
             yield sse_event("result", {**result, **(extra_result or {})})
             return

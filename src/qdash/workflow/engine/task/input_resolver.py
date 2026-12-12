@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any
 from qdash.workflow.engine.task import snapshot_parameters
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.datamodel.task import InputParameterModel
+    from qdash.datamodel.task_invocation import TaskInvocation
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -143,6 +145,38 @@ class TaskInputResolver:
             task_type,
             qid,
         )
+
+    def resolve_distributed_inputs(
+        self,
+        task: "TaskProtocol",
+        backend: "BaseBackend",
+        qid: str,
+        invocation: "TaskInvocation | None" = None,
+    ) -> dict[str, "InputParameterModel"]:
+        """Resolve the inputs to record for one member of a MUX-level task's fan-out.
+
+        The representative's inputs come from preprocess; a distributed member
+        has none of its own, so it records the calibration stored for it. A
+        re-execution records the member's own snapshot inputs instead and never
+        reads current database values; without a snapshot for the member it
+        records none. Unresolved inputs are left out, and the task's own
+        ``input_parameters`` are not changed.
+        """
+        from qdash.datamodel.task import InputParameterModel
+
+        task_name = task.get_name()
+        if self.snapshot_loader is not None and self.snapshot_loader.requires_snapshot(task_name):
+            snapshot = self.snapshot_loader.get_snapshot(task_name, qid, invocation)
+            if snapshot is None:
+                return {}
+            declarations = getattr(task.__class__, "input_spec", {})
+            snap_input = snapshot_parameters.normalize_snapshot_inputs(snapshot[0], declarations)
+            reconstructed = snapshot_parameters.reconstruct_params(InputParameterModel, snap_input)
+            return {name: model for name, model in reconstructed.items() if model.value is not None}
+        resolve = getattr(task, "resolve_distributed_inputs", None)
+        if not callable(resolve):
+            return {}
+        return dict(resolve(backend, qid))
 
     @staticmethod
     def validate_effective_inputs(task: "TaskProtocol") -> None:

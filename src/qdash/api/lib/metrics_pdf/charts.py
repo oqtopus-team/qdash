@@ -1,13 +1,18 @@
-"""Plotly chart builders for coupling graphs and CDF charts in the metrics PDF report."""
+"""Plotly chart builders for qubit heatmaps, coupling graphs and CDF charts in the metrics PDF."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import math
+from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
 
 from qdash.api.lib.metrics_pdf.types import EdgeAnnotation, MetricData
-from qdash.common.visualization.metrics_chart import ChipGeometry, get_qubit_position
+from qdash.common.visualization.chip_geometry import (
+    ChipGeometry,
+    create_data_matrix,
+    get_qubit_position,
+)
 
 if TYPE_CHECKING:
     from qdash.api.lib.metrics_pdf.types import CdfSeries
@@ -15,6 +20,11 @@ if TYPE_CHECKING:
     from qdash.common.config.topology import TopologyDefinition
 
 NODE_SIZE = 48
+
+NODE_SIZE_DEFAULT = 48
+TEXT_SIZE_DEFAULT = 18
+NODE_SIZE_COMPACT = 28
+TEXT_SIZE_COMPACT = 10
 
 # Simplified viridis stops: dark purple, blue, teal, green, yellow
 _VIRIDIS_STOPS: tuple[tuple[int, int, int], ...] = (
@@ -306,4 +316,97 @@ def create_cdf_chart(cdf_group: CdfGroup, series: list[CdfSeries]) -> go.Figure 
         plot_bgcolor="white",
         paper_bgcolor="white",
     )
+    return fig
+
+
+def _format_qubit_text(qid: int, scaled_value: float, metric_title: str, metric_unit: str) -> str:
+    """Format qubit label text for heatmap cells."""
+    label = f"Q{qid:03d}"
+    if "fidelity" in metric_title.lower() or "%" in metric_unit:
+        return f"{label}<br>{scaled_value:.2f}%"
+    if metric_unit in ["GHz", "MHz"]:
+        return f"{label}<br>{scaled_value:.3f}<br>{metric_unit}"
+    if metric_unit in ["\u00b5s", "ns"]:
+        return f"{label}<br>{scaled_value:.2f}<br>{metric_unit}"
+    return f"{label}<br>{scaled_value:.3f}<br>{metric_unit}"
+
+
+def create_qubit_heatmap(
+    metric_data: dict[str, Any],
+    geometry: ChipGeometry,
+    metric_scale: float,
+    metric_title: str,
+    metric_unit: str,
+    *,
+    node_size: int = NODE_SIZE_DEFAULT,
+    text_size: int = TEXT_SIZE_DEFAULT,
+    compact: bool = False,
+) -> go.Figure:
+    """Create a Plotly heatmap for qubit metrics."""
+    if compact:
+        node_size = NODE_SIZE_COMPACT
+        text_size = TEXT_SIZE_COMPACT
+
+    values: list[float] = []
+    texts: list[str] = []
+
+    for qid in range(geometry.n_qubits):
+        qid_str = str(qid)
+        metric_value = metric_data.get(qid_str)
+
+        if metric_value and metric_value.value is not None:
+            scaled_value = metric_value.value * metric_scale
+            values.append(scaled_value)
+            texts.append(_format_qubit_text(qid, scaled_value, metric_title, metric_unit))
+        else:
+            values.append(math.nan)
+            texts.append("N/A")
+
+    value_matrix = create_data_matrix(geometry, values)
+    text_matrix = create_data_matrix(geometry, texts, default="N/A")
+
+    fig = go.Figure(
+        go.Heatmap(
+            z=value_matrix,
+            text=text_matrix,
+            colorscale="Viridis",
+            hoverinfo="text",
+            hovertext=text_matrix,
+            texttemplate="%{text}",
+            showscale=compact,
+            textfont={"family": "monospace", "size": text_size, "weight": "bold"},
+        )
+    )
+
+    width = 3 * node_size * geometry.grid_size
+    height = 3 * node_size * geometry.grid_size
+    layout_kwargs: dict[str, Any] = {
+        "showlegend": False,
+        "xaxis": {
+            "ticks": "",
+            "linewidth": 1,
+            "showgrid": False,
+            "zeroline": False,
+            "showticklabels": False,
+        },
+        "yaxis": {
+            "ticks": "",
+            "autorange": "reversed",
+            "linewidth": 1,
+            "showgrid": False,
+            "zeroline": False,
+            "showticklabels": False,
+        },
+        "width": width,
+        "height": height,
+    }
+
+    if compact:
+        layout_kwargs["title"] = {"text": metric_title, "font": {"size": 14}}
+        layout_kwargs["margin"] = {"b": 30, "l": 20, "r": 60, "t": 40}
+    else:
+        layout_kwargs["title"] = None
+        layout_kwargs["margin"] = {"b": 20, "l": 20, "r": 20, "t": 20}
+
+    fig.update_layout(**layout_kwargs)
     return fig

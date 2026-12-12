@@ -19,7 +19,7 @@ if TYPE_CHECKING:
         BulkParameterHistoryEntry,
         ParameterHistoryVersion,
     )
-    from qdash.dbmodel.provenance import ParameterVersionDocument
+    from qdash.repository.provenance import ParameterVersionEntity
     from qdash.repository.provenance_types import ParameterDiff
 
 # Extra versions to fetch beyond min_streak.
@@ -155,20 +155,6 @@ def build_degradation_trends(
     return trends
 
 
-def recent_change_fetch_limit(limit: int, parameter_names: list[str] | None) -> int:
-    """Versions to read so that filtering and version checks still leave ``limit`` changes."""
-    return limit * 5 if parameter_names not in (None, []) else limit * 2
-
-
-def is_recent_change_candidate(
-    doc: ParameterVersionDocument, parameter_names: list[str] | None
-) -> bool:
-    """Whether a recent version should be diffed against its predecessor."""
-    if parameter_names not in (None, []) and doc.parameter_name not in parameter_names:
-        return False
-    return doc.version > 1
-
-
 def calculate_value_delta(current: Any, previous: Any) -> tuple[float | None, float | None]:
     """Absolute and percent change between two numeric values; None for a non-number."""
     if not isinstance(current, (int, float)) or not isinstance(previous, (int, float)):
@@ -180,7 +166,7 @@ def calculate_value_delta(current: Any, previous: Any) -> tuple[float | None, fl
 
 
 def build_recent_change(
-    doc: ParameterVersionDocument, previous: ParameterVersionDocument | None
+    doc: ParameterVersionEntity, previous: ParameterVersionEntity | None
 ) -> ParameterChangeResponse:
     """A recent-change response from a version and the version before it."""
     previous_value = previous.value if previous is not None else None

@@ -14,7 +14,14 @@ import { resolvePipelinePlanPreview } from "./lib/approval/pipeline-plan-preview
 import { installQcalHydration } from "./lib/qcal/qcal-hydration-hook.js";
 import type { TaskKnowledgeLike } from "./lib/qcal/qcal-hydration.js";
 import type { QDashConnection } from "./lib/connection/qdash-connection.js";
-import { adoptContextFromToolInput, CONTEXT_ENTRY_TYPE, isQDashContextState, loadGlobalContext, qdashContext, setQDashContext } from "./lib/context/qdash-context.js";
+import {
+  adoptContextFromToolInput,
+  CONTEXT_ENTRY_TYPE,
+  isQDashContextState,
+  loadGlobalContext,
+  qdashContext,
+  setQDashContext,
+} from "./lib/context/qdash-context.js";
 import { createQDashContextSync } from "./lib/context/qdash-context-sync.js";
 import { defaultChipId, makeClient } from "./lib/connection/qdash-client.js";
 import { installQDashToolPolicy } from "./lib/scripts/script-policy.js";
@@ -37,6 +44,7 @@ import { registerMetricScriptTools } from "./tools/metric-scripts.js";
 import { registerQueryTools, registerRawGetTool } from "./tools/query.js";
 import { registerReanalysisTools } from "./tools/reanalysis.js";
 import { registerSourceCodeTools } from "./tools/source-code.js";
+import { registerSubmitTriageReportTool } from "./tools/submit-triage-report.js";
 import { notFound, registerTaskKnowledgeTool } from "./tools/task-knowledge.js";
 import { registerTaskResultEvidenceTool } from "./tools/task-result-evidence.js";
 import { registerTaskResultSummaryTool } from "./tools/task-result-summary.js";
@@ -45,15 +53,14 @@ import { registerTaskResultSummaryTool } from "./tools/task-result-summary.js";
 async function loadTaskKnowledge(taskName: string, signal?: AbortSignal): Promise<TaskKnowledgeLike | undefined> {
   const client = await makeClient({});
   try {
-    return await withAbort(
-      client.getTaskKnowledge(taskName),
-      signal,
-      `Task knowledge for ${taskName}`,
-    );
+    return await withAbort(client.getTaskKnowledge(taskName), signal, `Task knowledge for ${taskName}`);
   } catch (error) {
     if (signal?.aborted) throw error;
     // No knowledge, or QDash unreachable: the evaluation runs on the model's context alone.
-    if (!notFound(error)) console.warn(`[pi-qdash] task knowledge for ${taskName} unavailable: ${error instanceof Error ? error.name : "error"}`);
+    if (!notFound(error))
+      console.warn(
+        `[pi-qdash] task knowledge for ${taskName} unavailable: ${error instanceof Error ? error.name : "error"}`,
+      );
     return undefined;
   }
 }
@@ -75,11 +82,11 @@ export default function qdashExtension(host: ExtensionAPI) {
   registerTaskKnowledgeTool(pi, { makeClient });
   registerTaskResultEvidenceTool(pi, { makeClient });
   registerExecutionTriageTool(pi, { makeClient });
+  registerSubmitTriageReportTool(pi);
   registerTaskResultSummaryTool(pi, {
     makeClient,
-    contextChipId: (params) => params.profile !== undefined && params.profile !== qdashContext().profile
-      ? undefined
-      : qdashContext().chipId,
+    contextChipId: (params) =>
+      params.profile !== undefined && params.profile !== qdashContext().profile ? undefined : qdashContext().chipId,
   });
   registerSourceCodeTools(pi, { makeClient });
   registerReanalysisTools(pi, {
@@ -87,9 +94,9 @@ export default function qdashExtension(host: ExtensionAPI) {
     // The context's chip belongs to the context's connection; another profile, the
     // environment, or another config file resolves that connection's default chip.
     resolveChipId: async (client, params) =>
-      params.chipId
-      ?? (usesContextConnection(params, qdashContext().profile) ? qdashContext().chipId : undefined)
-      ?? client.getDefaultChipId(),
+      params.chipId ??
+      (usesContextConnection(params, qdashContext().profile) ? qdashContext().chipId : undefined) ??
+      client.getDefaultChipId(),
   });
   registerAgentLoopTools(pi, { makeClient });
   registerAgentSessionEndTool(pi, { makeClient });
@@ -142,7 +149,11 @@ export default function qdashExtension(host: ExtensionAPI) {
 
   pi.on("session_start", async (_event, ctx) => {
     setQDashContext(loadGlobalContext());
-    for (const entry of ctx.sessionManager.getEntries() as Array<{ type?: string; customType?: string; data?: unknown }>) {
+    for (const entry of ctx.sessionManager.getEntries() as Array<{
+      type?: string;
+      customType?: string;
+      data?: unknown;
+    }>) {
       if (entry.type === "custom" && entry.customType === CONTEXT_ENTRY_TYPE && isQDashContextState(entry.data)) {
         setQDashContext({ ...entry.data });
       }

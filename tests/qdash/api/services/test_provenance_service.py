@@ -252,6 +252,120 @@ class TestProvenanceService:
         assert result.edges[0].target_id == "activity1"
         assert result.edges[0].relation_type == "wasGeneratedBy"
 
+    def test_get_activity_lineage_returns_none_when_activity_missing(self, service, mock_repos):
+        """An activity outside the project yields None and skips the traversal."""
+        mock_repos["activity"].get_in_project.return_value = None
+
+        result = service.get_activity_lineage("test_project", "exec-002", "task-drag")
+
+        assert result is None
+        mock_repos["activity"].get_in_project.assert_called_once_with(
+            "test_project", "exec-002:task-drag"
+        )
+        mock_repos["provenance_relation"].get_activity_lineage.assert_not_called()
+
+    def test_get_activity_lineage_traces_failed_task_inputs(self, service, mock_repos):
+        """A failed task with no outputs reaches upstream producers of earlier executions."""
+        mock_repos["activity"].get_in_project.return_value = MagicMock()
+        mock_repos["parameter_version"].get_current_many.return_value = []
+        mock_repos["provenance_relation"].get_activity_lineage.return_value = {
+            "nodes": [
+                {
+                    "id": "exec-002:task-drag",
+                    "type": "activity",
+                    "metadata": {
+                        "task_name": "CreateDRAGHPIPulse",
+                        "task_id": "task-drag",
+                        "qid": "Q0",
+                        "status": "failed",
+                        "execution_id": "exec-002",
+                        "chip_id": "chip-001",
+                    },
+                },
+                {
+                    "id": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "type": "entity",
+                    "metadata": {
+                        "parameter_name": "rabi_amplitude",
+                        "qid": "Q0",
+                        "value": 0.3,
+                        "version": 2,
+                        "task_name": "CheckRabi",
+                        "task_id": "task-rabi",
+                        "execution_id": "exec-002",
+                        "chip_id": "chip-001",
+                    },
+                },
+                {
+                    "id": "exec-002:task-rabi",
+                    "type": "activity",
+                    "metadata": {"task_name": "CheckRabi", "task_id": "task-rabi"},
+                },
+                {
+                    "id": "qubit_frequency:Q0:exec-001:task-freq",
+                    "type": "entity",
+                    "metadata": {
+                        "parameter_name": "qubit_frequency",
+                        "qid": "Q0",
+                        "value": 5.0,
+                        "version": 1,
+                        "task_id": "task-freq",
+                        "execution_id": "exec-001",
+                    },
+                },
+            ],
+            "edges": [
+                {
+                    "source": "exec-002:task-drag",
+                    "target": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "relation_type": "used",
+                },
+                {
+                    "source": "rabi_amplitude:Q0:exec-002:task-rabi",
+                    "target": "exec-002:task-rabi",
+                    "relation_type": "wasGeneratedBy",
+                },
+                {
+                    "source": "exec-002:task-rabi",
+                    "target": "qubit_frequency:Q0:exec-001:task-freq",
+                    "relation_type": "used",
+                },
+            ],
+        }
+
+        result = service.get_activity_lineage("test_project", "exec-002", "task-drag", max_depth=4)
+
+        assert isinstance(result, LineageResponse)
+        assert result.max_depth == 4
+        assert result.origin.node_type == "activity"
+        assert result.origin.activity is not None
+        assert result.origin.activity.status == "failed"
+        depths = {node.node_id: node.depth for node in result.nodes}
+        assert depths["rabi_amplitude:Q0:exec-002:task-rabi"] == 1
+        assert depths["exec-002:task-rabi"] == 2
+        assert depths["qubit_frequency:Q0:exec-001:task-freq"] == 3
+        upstream = next(n for n in result.nodes if n.node_id.startswith("qubit_frequency"))
+        assert upstream.entity is not None
+        assert upstream.entity.task_id == "task-freq"
+        assert upstream.entity.execution_id == "exec-001"
+        mock_repos["provenance_relation"].get_activity_lineage.assert_called_once_with(
+            project_id="test_project", activity_id="exec-002:task-drag", max_depth=4
+        )
+
+    def test_get_activity_lineage_placeholder_origin_without_nodes(self, service, mock_repos):
+        """An activity whose traversal returns no nodes still gets an activity origin."""
+        mock_repos["activity"].get_in_project.return_value = MagicMock()
+        mock_repos["provenance_relation"].get_activity_lineage.return_value = {
+            "nodes": [],
+            "edges": [],
+        }
+
+        result = service.get_activity_lineage("test_project", "exec-1", "task-1")
+
+        assert result is not None
+        assert result.origin.node_type == "activity"
+        assert result.origin.node_id == "exec-1:task-1"
+
     def test_get_impact_returns_response(self, service, mock_repos):
         """Test get_impact returns ImpactResponse."""
         mock_repos["provenance_relation"].get_impact.return_value = {
@@ -347,11 +461,14 @@ class TestProvenanceService:
         current.execution_id = "exec-002"
 
         previous = MagicMock()
+        previous.parameter_name = "t1"
+        previous.qid = "Q0"
+        previous.version = 1
         previous.value = 10.0
         previous.error = 0.1
 
-        mock_repos["parameter_version"].get_recent.return_value = [current]
-        mock_repos["parameter_version"].get_version.return_value = previous
+        mock_repos["parameter_version"].get_recent_changes.return_value = [current]
+        mock_repos["parameter_version"].get_versions_many.return_value = [previous]
 
         result = service.get_recent_changes("test_project", limit=5)
 
@@ -364,49 +481,50 @@ class TestProvenanceService:
         assert change.previous_value == 10.0
         assert change.previous_error == pytest.approx(0.1)
 
-    def test_get_recent_changes_filters_and_skips_version_one(self, service, mock_repos):
-        """Parameter filters apply before diffing, and version 1 documents are ignored."""
-        skipped = MagicMock()
-        skipped.parameter_name = "t1"
-        skipped.version = 1
-
-        filtered = MagicMock()
-        filtered.parameter_name = "qubit_frequency"
-        filtered.version = 3
-
-        kept = MagicMock()
-        kept.entity_id = "param:Q0:e3:t3"
-        kept.parameter_name = "t1"
-        kept.qid = "Q0"
-        kept.value = 4.0
-        kept.unit = "us"
-        kept.error = 0.0
-        kept.version = 3
-        kept.valid_from = datetime(2025, 1, 3, 10, 0, 0, tzinfo=UTC)
-        kept.task_name = "CheckT1"
-        kept.execution_id = "exec-003"
+    def test_get_recent_changes_pushes_filters_down_and_batches_previous_versions(
+        self, service, mock_repos
+    ):
+        """Filters run in the query and all predecessors are read in one batched lookup."""
+        docs = []
+        for qid, version, value in (("Q0", 3, 4.0), ("Q1", 5, 9.0)):
+            doc = MagicMock()
+            doc.entity_id = f"t1:{qid}:v{version}"
+            doc.parameter_name = "t1"
+            doc.qid = qid
+            doc.value = value
+            doc.unit = "us"
+            doc.error = 0.0
+            doc.version = version
+            doc.valid_from = datetime(2025, 1, 3, 10, 0, 0, tzinfo=UTC)
+            doc.task_name = "CheckT1"
+            doc.execution_id = "exec-003"
+            docs.append(doc)
 
         previous = MagicMock()
+        previous.parameter_name = "t1"
+        previous.qid = "Q0"
+        previous.version = 2
         previous.value = 2.0
         previous.error = 0.0
 
-        mock_repos["parameter_version"].get_recent.return_value = [skipped, filtered, kept]
-        mock_repos["parameter_version"].get_version.return_value = previous
+        mock_repos["parameter_version"].get_recent_changes.return_value = docs
+        mock_repos["parameter_version"].get_versions_many.return_value = [previous]
 
-        result = service.get_recent_changes(
-            "test_project",
-            limit=5,
-            parameter_names=["t1"],
-        )
+        result = service.get_recent_changes("test_project", limit=5, parameter_names=["t1"])
 
-        assert result.total_count == 1
-        assert result.changes[0].entity_id == "param:Q0:e3:t3"
-        mock_repos["parameter_version"].get_version.assert_called_once_with(
-            project_id="test_project",
-            parameter_name="t1",
-            qid="Q0",
-            version=2,
+        mock_repos["parameter_version"].get_recent_changes.assert_called_once_with(
+            "test_project", limit=5, parameter_names=["t1"]
         )
+        mock_repos["parameter_version"].get_versions_many.assert_called_once_with(
+            "test_project", keys=[("t1", "Q0", 2), ("t1", "Q1", 4)]
+        )
+        mock_repos["parameter_version"].get_version.assert_not_called()
+        assert [change.entity_id for change in result.changes] == ["t1:Q0:v3", "t1:Q1:v5"]
+        assert result.changes[0].previous_value == 2.0
+        assert result.changes[0].delta == pytest.approx(2.0)
+        # The predecessor of Q1 v5 is missing, so the change has no delta.
+        assert result.changes[1].previous_value is None
+        assert result.changes[1].delta is None
 
     def test_compare_executions_calculates_delta(self, service, mock_repos):
         """Test compare_executions calculates numeric deltas."""

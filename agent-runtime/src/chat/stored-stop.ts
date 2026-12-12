@@ -50,7 +50,8 @@ export async function stopStoredConversation(
   const work = (await workByChat(harness, context)).get(id);
   if (!work) return "none";
   for (const record of work.submissions) {
-    if (record.status === "queued") await harness.abortSubmission(record.id, context, record.conversationId);
+    if (record.status === "queued")
+      await harness.abortSubmission(record.id, context, record.conversationId);
   }
   for (const task of work.tasks) {
     // A `restart` mark waits for its definition; an abort request replaces it.
@@ -58,7 +59,9 @@ export async function stopStoredConversation(
       await harness.abortTask(task.record.id, context);
     }
   }
-  const others = [...(await workByChat(harness, context))].filter(([chat, rest]) => chat !== id && !windsDown(rest));
+  const others = [...(await workByChat(harness, context))].filter(
+    ([chat, rest]) => chat !== id && !windsDown(rest),
+  );
   if (others.length > 0) return "marked";
   const conversation = await harness.conversation(id, context);
   if (!conversation) return "marked";

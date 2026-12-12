@@ -14,15 +14,15 @@ from qdash.datamodel.execution import (
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
-from qdash.dbmodel.initialize import initialize
 from qdash.repository import MongoExecutionRepository
+from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
 from qdash.workflow.engine.execution.models import ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,
 )
 
-initialize()
+initialize_repository()
 
 logger = logging.getLogger(__name__)
 

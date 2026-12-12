@@ -14,7 +14,7 @@ from qdash.common.utils.datetime import now
 from qdash.repository.execution_finalizer import finalize_executions_by_flow_run_id
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from qdash.repository.execution_history import ExecutionHistoryRecord
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ def close_reconciled_docs(
     *,
     project_id: str,
     flow_run_id: str,
-    docs: list[ExecutionHistoryDocument],
+    docs: list[ExecutionHistoryRecord],
     outcome: ReconcileOutcome,
 ) -> None:
     """Finalize a group of same-flow-run-id executions and patch them in place.

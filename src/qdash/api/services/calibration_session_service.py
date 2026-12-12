@@ -79,23 +79,26 @@ from qdash.datamodel.calibration_session import (
     CalibrationChildKind,
     CalibrationChildReservation,
     CalibrationPipelineRunStatus,
-    CalibrationRunKind,
-    CalibrationSessionCloseOrigin,
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
+from qdash.datamodel.run_triage import RunTriageListItem
+from qdash.repository import calibration_session_children as session_children
+from qdash.repository.calibration_session import (
+    CalibrationSessionRecord,
+    ManualClose,
+    MongoCalibrationSessionRepository,
+    SessionListFilter,
 )
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.chip import MongoChipRepository
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY
+from qdash.repository.run_triage import find_session_run
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from qdash.api.services.execution import ExecutionService
+    from qdash.repository.run_dispatch import RunRecord
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [
@@ -121,12 +124,13 @@ RESERVATION_STALE_AFTER = DISPATCH_STALE_AFTER
 MAX_DETAIL_CHILDREN = 100
 OPEN_AGENT_STATUSES = frozenset({AgentSessionStatus.ACTIVE, AgentSessionStatus.WAITING_FOR_HUMAN})
 UNADMITTED_ADMISSIONS = frozenset({CalibrationAdmission.PENDING, CalibrationAdmission.REJECTED})
-# Runs a session lists, counts, and checks before closing. An agent action's run is shown,
-# counted, and checked through its agent session, which governs its dispatch.
-LISTED_RUNS = {"run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
+# Runs a session lists, counts, and checks before closing (see
+# ``qdash.repository.calibration_session_children``): an agent action's run is shown, counted,
+# and checked through its agent session, which governs its dispatch.
+_SESSIONS = MongoCalibrationSessionRepository()
 
 
-def execution_scope_of_run(run: CalibrationPipelineRunDocument) -> dict[str, Any]:
+def execution_scope_of_run(run: RunRecord) -> dict[str, Any]:
     """The query for a run's step executions on its chip.
 
     The worker stamps ``note.calibration_run_id`` on each; a run recorded before that note
@@ -141,7 +145,7 @@ def execution_scope_of_run(run: CalibrationPipelineRunDocument) -> dict[str, Any
     return {"project_id": run.project_id, "chip_id": run.chip_id, "$or": clauses}
 
 
-def _response(doc: CalibrationSessionDocument) -> CalibrationSessionResponse:
+def _response(doc: CalibrationSessionRecord) -> CalibrationSessionResponse:
     return CalibrationSessionResponse.model_validate(doc.model_dump())
 
 
@@ -176,23 +180,24 @@ class CalibrationSessionService:
         self, *, project_id: str, username: str, body: CreateCalibrationSessionRequest
     ) -> CalibrationSessionResponse:
         """Record a new objective on a chip of the project."""
-        chip = ChipDocument.find_one({"project_id": project_id, "chip_id": body.chip_id}).run()
+        chip = MongoChipRepository().find_by_id(project_id, body.chip_id)
         if chip is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Chip '{body.chip_id}' not found",
             )
         timestamp = now()
-        doc = CalibrationSessionDocument(
+        doc = CalibrationSessionRecord(
             calibration_session_id=f"cs-{uuid4()}",
             project_id=project_id,
             chip_id=body.chip_id,
             objective=body.objective.strip() or body.objective,
+            tracked_parameters=list(body.tracked_parameters),
             created_by=username,
             created_at=timestamp,
             updated_at=timestamp,
         )
-        doc.insert()
+        _SESSIONS.insert(doc)
         return _response(doc)
 
     def list_sessions(
@@ -207,33 +212,11 @@ class CalibrationSessionService:
         skip: int = 0,
     ) -> ListCalibrationSessionsResponse:
         """The project's calibration sessions, newest first, ``limit`` after ``skip``."""
-        query: dict[str, Any] = {"project_id": project_id}
-        if chip_id is not None and chip_id != "":
-            query["chip_id"] = chip_id
-        if created_by is not None and created_by != "":
-            query["created_by"] = created_by
-        if statuses is not None and len(statuses) > 0:
-            query["status"] = {"$in": sorted({value.value for value in statuses})}
-        if origins is not None and len(origins) > 0:
-            wanted = sorted({value.value for value in origins})
-            if CalibrationSessionOrigin.MANUAL in origins:
-                # Sessions recorded before ``origin`` existed were all created by a person.
-                query["$or"] = [{"origin": {"$in": wanted}}, {"origin": {"$exists": False}}]
-            else:
-                query["origin"] = {"$in": wanted}
-        # One extra row says whether another page follows, without counting every session.
-        docs = list(
-            CalibrationSessionDocument.find(query)
-            .sort(
-                [
-                    ("created_at", SortDirection.DESCENDING),
-                    ("calibration_session_id", SortDirection.DESCENDING),
-                ]
-            )
-            .skip(skip)
-            .limit(limit + 1)
-            .run()
+        where = SessionListFilter(
+            chip_id=chip_id, created_by=created_by, statuses=statuses or (), origins=origins or ()
         )
+        # One extra row says whether another page follows, without counting every session.
+        docs = _SESSIONS.list_page(project_id, where, skip=skip, limit=limit + 1)
         items = [_response(doc) for doc in docs[:limit]]
         return ListCalibrationSessionsResponse(
             items=items, total=len(items), skip=skip, has_more=len(docs) > limit
@@ -273,13 +256,7 @@ class CalibrationSessionService:
         recorded on the run.
         """
         self._load(project_id, calibration_session_id)
-        run = CalibrationPipelineRunDocument.find_one(
-            {
-                "project_id": project_id,
-                "calibration_session_id": calibration_session_id,
-                "run_id": run_id,
-            }
-        ).run()
+        run = find_session_run(project_id, calibration_session_id, run_id)
         if run is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -291,6 +268,7 @@ class CalibrationSessionService:
         observation = observe_run_flow(run)
         listed = self._run_response(run).model_dump()
         listed["flow_end_state"] = observation.end_state
+        listed["triage"] = run.triage
         return CalibrationRunStateResponse(
             **listed,
             flow_status=observation.status,
@@ -360,33 +338,21 @@ class CalibrationSessionService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=" ".join(parts) + " Close with acknowledge_unknown_runs to proceed.",
             )
-        timestamp = now()
-        result = CalibrationSessionDocument.get_collection().update_one(
-            {
-                "calibration_session_id": calibration_session_id,
-                "project_id": project_id,
-                "status": CalibrationSessionStatus.OPEN.value,
-                "child_count": seen_children,
+        closed = _SESSIONS.close_manual(
+            project_id,
+            calibration_session_id,
+            ManualClose(
+                closed_at=now(),
+                closed_by=username,
+                closing_note=body.closing_note,
                 # No reservation was added (the count) or removed since they were read.
-                "pending_children": {"$size": len(pending)},
-            },
-            {
-                "$set": {
-                    "status": CalibrationSessionStatus.CLOSED.value,
-                    "closed_at": timestamp,
-                    "closed_by": username,
-                    "close_origin": CalibrationSessionCloseOrigin.MANUAL.value,
-                    "closing_note": body.closing_note,
-                    "closed_with_unknown_runs": blockers.unknown_runs,
-                    "closed_with_unknown_starts": [
-                        _reservation_bson(r) for r in blockers.unknown_starts
-                    ],
-                    "pending_children": [],
-                    "updated_at": timestamp,
-                }
-            },
+                child_count=seen_children,
+                pending_count=len(pending),
+                unknown_runs=blockers.unknown_runs,
+                unknown_starts=blockers.unknown_starts,
+            ),
         )
-        if result.matched_count == 0:
+        if not closed:
             current = self._load(project_id, calibration_session_id)
             if current.status != CalibrationSessionStatus.CLOSED:
                 raise HTTPException(
@@ -438,19 +404,7 @@ class CalibrationSessionService:
             reserved_by=username,
             reserved_at=now(),
         )
-        result = CalibrationSessionDocument.get_collection().update_one(
-            {
-                "calibration_session_id": calibration_session_id,
-                "project_id": project_id,
-                "status": CalibrationSessionStatus.OPEN.value,
-            },
-            {
-                "$push": {"pending_children": _reservation_bson(reservation)},
-                "$inc": {"child_count": 1},
-                "$set": {"updated_at": reservation.reserved_at},
-            },
-        )
-        if result.matched_count == 0:
+        if not _SESSIONS.reserve_child(project_id, calibration_session_id, reservation):
             raise calibration_session_closed(calibration_session_id)
         return reservation
 
@@ -470,21 +424,9 @@ class CalibrationSessionService:
         ``admitted_reservation_ids``: the durable proof the agent session's admission is read
         from, so a crash before the agent session records it loses nothing.
         """
-        update: dict[str, Any] = {
-            "$pull": {"pending_children": {"reservation_id": reservation_id}},
-            "$set": {"updated_at": now()},
-        }
-        if admit:
-            update["$addToSet"] = {"admitted_reservation_ids": reservation_id}
-        result = CalibrationSessionDocument.get_collection().update_one(
-            {
-                "calibration_session_id": calibration_session_id,
-                "project_id": project_id,
-                "pending_children.reservation_id": reservation_id,
-            },
-            update,
+        return _SESSIONS.remove_reservation(
+            project_id, calibration_session_id, reservation_id, admit=admit, at=now()
         )
-        return result.matched_count == 1
 
     def release_child(
         self, *, project_id: str, calibration_session_id: str, reservation_id: str
@@ -506,28 +448,26 @@ class CalibrationSessionService:
 
     # -- Association, as the run ledger uses it ---------------------------------------------
 
-    def load(self, project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
+    def load(self, project_id: str, calibration_session_id: str) -> CalibrationSessionRecord:
         """The session in the project, or 404."""
         return self._load(project_id, calibration_session_id)
 
     def owned(
         self, project_id: str, calibration_session_id: str, username: str
-    ) -> CalibrationSessionDocument:
+    ) -> CalibrationSessionRecord:
         """The session in the project, created by ``username``; 404 or 403 otherwise."""
         return self._owned(project_id, calibration_session_id, username)
 
     def recover_reservations(self, project_id: str, calibration_session_id: str) -> None:
         """Reject runs whose request stopped before launching them; nothing if none is found."""
-        doc = CalibrationSessionDocument.find_one(
-            {"project_id": project_id, "calibration_session_id": calibration_session_id}
-        ).run()
+        doc = _SESSIONS.find(project_id, calibration_session_id)
         if doc is not None:
             self._recover_pipeline_reservations(doc)
 
     @staticmethod
     def recover_stale_reservations(
-        doc: CalibrationSessionDocument,
-    ) -> CalibrationSessionDocument:
+        doc: CalibrationSessionRecord,
+    ) -> CalibrationSessionRecord:
         """Reject pipeline runs whose request stopped before launching them; the session after."""
         return CalibrationSessionService._recover_pipeline_reservations(doc)
 
@@ -544,10 +484,8 @@ class CalibrationSessionService:
     # -- Internals -----------------------------------------------------------------------
 
     @staticmethod
-    def _load(project_id: str, calibration_session_id: str) -> CalibrationSessionDocument:
-        doc = CalibrationSessionDocument.find_one(
-            {"project_id": project_id, "calibration_session_id": calibration_session_id}
-        ).run()
+    def _load(project_id: str, calibration_session_id: str) -> CalibrationSessionRecord:
+        doc = _SESSIONS.find(project_id, calibration_session_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -557,7 +495,7 @@ class CalibrationSessionService:
 
     def _owned(
         self, project_id: str, calibration_session_id: str, username: str
-    ) -> CalibrationSessionDocument:
+    ) -> CalibrationSessionRecord:
         doc = self._load(project_id, calibration_session_id)
         if doc.created_by != username:
             raise HTTPException(
@@ -570,9 +508,8 @@ class CalibrationSessionService:
         return doc
 
     def _detail(
-        self, doc: CalibrationSessionDocument, blockers: CloseBlockers
+        self, doc: CalibrationSessionRecord, blockers: CloseBlockers
     ) -> CalibrationSessionDetailResponse:
-        scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
         from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
 
         search = CalibrationSessionAuditService().search(doc)
@@ -584,11 +521,13 @@ class CalibrationSessionService:
             recommendation=search.recommendation,
             latest_requested_run=search.latest_requested_run,
             pipeline_runs=[self._run_response(run) for run in self._recent_runs(doc)],
-            pipeline_run_total=CalibrationPipelineRunDocument.find(
-                {**scope, **LISTED_RUNS}
-            ).count(),
+            pipeline_run_total=session_children.count_listed_runs(
+                doc.project_id, doc.calibration_session_id
+            ),
             agent_sessions=self._agent_children(doc),
-            agent_session_total=AgentSessionDocument.find(scope).count(),
+            agent_session_total=session_children.count_agents(
+                doc.project_id, doc.calibration_session_id
+            ),
             close_blockers=blockers.blockers,
             unknown_runs=blockers.unknown_runs,
             unknown_starts=blockers.unknown_starts,
@@ -596,8 +535,8 @@ class CalibrationSessionService:
 
     @staticmethod
     def _recover_pipeline_reservations(
-        doc: CalibrationSessionDocument,
-    ) -> CalibrationSessionDocument:
+        doc: CalibrationSessionRecord,
+    ) -> CalibrationSessionRecord:
         """Reject pipeline runs whose request stopped before launching them.
 
         A pipeline run is launched only by the request that removed its reservation, so a
@@ -623,7 +562,7 @@ class CalibrationSessionService:
                 _reject_unlaunched_run(reservation)
         return CalibrationSessionService._load(doc.project_id, doc.calibration_session_id)
 
-    def _blockers(self, doc: CalibrationSessionDocument) -> CloseBlockers:
+    def _blockers(self, doc: CalibrationSessionRecord) -> CloseBlockers:
         """What still runs, waits, or is being started, read from every child of the session.
 
         Never limited to the children a detail response lists. Each agent session is loaded
@@ -636,29 +575,21 @@ class CalibrationSessionService:
                 found.blockers.append(f"{_child_label(reservation)} is being started")
             elif (
                 reservation.kind == CalibrationChildKind.AGENT_SESSION
-                and AgentSessionDocument.find_one(
-                    {"project_id": doc.project_id, "session_id": reservation.child_id}
-                ).run()
-                is None
+                and session_children.find_agent(doc.project_id, reservation.child_id) is None
             ):
                 found.unknown_starts.append(reservation)
             # An older reservation whose child exists is decided by the child below.
-        scope = {"project_id": doc.project_id, "calibration_session_id": doc.calibration_session_id}
-        runs = CalibrationPipelineRunDocument.find(
-            {
-                **scope,
-                **LISTED_RUNS,
-                "status": {"$ne": CalibrationPipelineRunStatus.REJECTED.value},
-            }
-        ).sort([("requested_at", SortDirection.ASCENDING)])
-        for run in runs.run():
+        for run in session_children.list_unrejected_runs(
+            doc.project_id, doc.calibration_session_id
+        ):
             blocker, unknown = _run_blocker(self._run_response(run))
             if blocker is not None:
                 found.blockers.append(blocker)
             if unknown is not None and unknown != "":
                 found.unknown_runs.append(unknown)
-        agents = AgentSessionDocument.find(scope).sort([("created_at", SortDirection.ASCENDING)])
-        for listed in agents.run():
+        for listed in session_children.list_session_agents(
+            doc.project_id, doc.calibration_session_id
+        ):
             agent = load_agent_session(doc.project_id, listed.session_id)
             if agent.calibration_admission in UNADMITTED_ADMISSIONS:
                 # Never admitted, so nothing ran in it. A pending one's reservation is still
@@ -680,33 +611,21 @@ class CalibrationSessionService:
         return found
 
     @staticmethod
-    def _recent_runs(doc: CalibrationSessionDocument) -> list[CalibrationPipelineRunDocument]:
-        runs = (
-            CalibrationPipelineRunDocument.find(
-                {
-                    "project_id": doc.project_id,
-                    "calibration_session_id": doc.calibration_session_id,
-                    **LISTED_RUNS,
-                }
-            )
-            .sort([("requested_at", SortDirection.DESCENDING)])
-            .limit(MAX_DETAIL_CHILDREN)
-            .run()
+    def _recent_runs(doc: CalibrationSessionRecord) -> list[RunRecord]:
+        runs = session_children.list_recent_runs(
+            doc.project_id, doc.calibration_session_id, MAX_DETAIL_CHILDREN
         )
         return list(reversed(runs))
 
-    def _run_response(self, run: CalibrationPipelineRunDocument) -> CalibrationPipelineRunResponse:
+    def _run_response(self, run: RunRecord) -> CalibrationPipelineRunResponse:
         # Every step of the run on its chip: those stamped with the run, or, for a run recorded
         # before the stamp existed, those of its flow run.
-        executions = (
-            ExecutionHistoryDocument.find(execution_scope_of_run(run))
-            .sort(
-                [
-                    ("start_at", SortDirection.ASCENDING),
-                    ("execution_id", SortDirection.ASCENDING),
-                ]
-            )
-            .run()
+        executions = MongoExecutionHistoryRepository().find(
+            execution_scope_of_run(run),
+            sort=[
+                ("start_at", SortDirection.ASCENDING),
+                ("execution_id", SortDirection.ASCENDING),
+            ],
         )
         pipeline = None
         if executions and self._executions is not None:
@@ -738,21 +657,18 @@ class CalibrationSessionService:
             updated_at=run.updated_at,
             pipeline=pipeline,
             executions=[execution_summary(execution) for execution in executions],
-            triage=run.triage,
+            # A list of runs leaves the structured report out; get_run adds it back.
+            triage=(
+                RunTriageListItem.model_validate(run.triage.model_dump(exclude={"report"}))
+                if run.triage is not None
+                else None
+            ),
         )
 
     @staticmethod
-    def _agent_children(doc: CalibrationSessionDocument) -> list[CalibrationAgentSessionChild]:
-        sessions = (
-            AgentSessionDocument.find(
-                {
-                    "project_id": doc.project_id,
-                    "calibration_session_id": doc.calibration_session_id,
-                }
-            )
-            .sort([("created_at", SortDirection.DESCENDING)])
-            .limit(MAX_DETAIL_CHILDREN)
-            .run()
+    def _agent_children(doc: CalibrationSessionRecord) -> list[CalibrationAgentSessionChild]:
+        sessions = session_children.list_recent_agents(
+            doc.project_id, doc.calibration_session_id, MAX_DETAIL_CHILDREN
         )
         sessions.reverse()
         if not sessions:
@@ -769,13 +685,13 @@ class CalibrationSessionService:
         )
         executions = {
             execution.execution_id: execution
-            for execution in ExecutionHistoryDocument.find(
+            for execution in MongoExecutionHistoryRepository().find(
                 {
                     "project_id": doc.project_id,
                     "chip_id": doc.chip_id,
                     "execution_id": {"$in": wanted},
                 }
-            ).run()
+            )
         }
         children: list[CalibrationAgentSessionChild] = []
         for session in sessions:
@@ -813,16 +729,6 @@ class CloseBlockers:
     unknown_starts: list[CalibrationChildReservation] = field(default_factory=list)
 
 
-def _reservation_bson(reservation: CalibrationChildReservation) -> dict[str, Any]:
-    return {
-        "reservation_id": reservation.reservation_id,
-        "kind": reservation.kind.value,
-        "child_id": reservation.child_id,
-        "reserved_by": reservation.reserved_by,
-        "reserved_at": reservation.reserved_at,
-    }
-
-
 def _reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
     """Mark the run of a pipeline reservation that never launched as rejected.
 
@@ -832,20 +738,12 @@ def _reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
     if reservation.kind != CalibrationChildKind.PIPELINE_RUN:
         return
     try:
-        CalibrationPipelineRunDocument.get_collection().update_one(
-            {
-                "run_id": reservation.child_id,
-                "reservation_id": reservation.reservation_id,
-                "status": CalibrationPipelineRunStatus.DISPATCHING.value,
-            },
-            {
-                "$set": {
-                    "status": CalibrationPipelineRunStatus.REJECTED.value,
-                    "error": "The run was not launched: its request stopped, or the "
-                    "calibration session was closed, before the launch",
-                    "updated_at": now(),
-                }
-            },
+        session_children.reject_unlaunched_run(
+            reservation.child_id,
+            reservation.reservation_id,
+            error="The run was not launched: its request stopped, or the "
+            "calibration session was closed, before the launch",
+            at=now(),
         )
     except Exception:
         # It stays dispatching, which a read reports as unknown once stale.
@@ -861,13 +759,9 @@ def _reject_unadmitted_agent(
     stays ``pending``, which refuses every operation, and its next load rejects it.
     """
     try:
-        agent = AgentSessionDocument.find_one(
-            {
-                "project_id": project_id,
-                "session_id": reservation.child_id,
-                "calibration_reservation_id": reservation.reservation_id,
-            }
-        ).run()
+        agent = session_children.find_agent(
+            project_id, reservation.child_id, reservation_id=reservation.reservation_id
+        )
         if agent is not None:
             reject_calibration_child(agent, actor=actor)
     except Exception:

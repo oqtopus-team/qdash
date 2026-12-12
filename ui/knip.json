@@ -1,29 +1,14 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "project": ["src/**/*.{ts,tsx,js,jsx,css}"],
-  "ignore": [
-    "src/client/**/*.ts",
-    "src/schemas/**/*.ts"
-  ],
-  "ignoreDependencies": ["sharp", "autoprefixer"],
-  "ignoreBinaries": ["orval"],
-  "next": {
-    "entry": [
-      "next.config.js",
-      "src/app/**/page.tsx",
-      "src/app/**/layout.tsx",
-      "src/app/**/error.tsx",
-      "src/app/global-error.tsx",
-      "src/app/**/loading.tsx",
-      "src/app/**/not-found.tsx",
-      "src/app/**/route.ts",
-      "src/proxy.ts"
-    ]
-  },
+  "ignore": ["src/client/**/*.ts", "src/schemas/**/*.ts"],
   "vitest": {
-    "entry": ["vitest.config.mts", "vitest.setup.ts", "src/**/*.test.{ts,tsx}"]
+    "entry": ["vitest.setup.ts", "src/**/*.test.{ts,tsx}"]
   },
   "eslint": true,
-  "postcss": true,
-  "typescript": true
+  "typescript": true,
+  "entry": ["src/main.tsx", "src/routes/**/*.{ts,tsx}"],
+  "vite": {
+    "config": ["vite.config.ts"]
+  }
 }

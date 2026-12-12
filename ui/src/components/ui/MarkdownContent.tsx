@@ -1,22 +1,20 @@
-"use client";
-
 import React, { useEffect, useMemo, useRef } from "react";
+import { parseMarkdown } from "@tanstack/markdown";
 import {
   Markdown,
   type MarkdownComponentProps,
   type MarkdownComponents,
 } from "@tanstack/markdown/react";
 import { useQuery } from "@tanstack/react-query";
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { ImageIcon, BarChart3, Code2 } from "lucide-react";
-import { CodeBlock } from "@/components/features/chat/CodeBlock";
+import { CodeBlock } from "@/components/ui/CodeBlock";
 import { renderMermaid } from "@/lib/chatMermaid";
-import { markdownOptions } from "@/lib/markdown";
+import { createHeadingSlugger, markdownOptions } from "@/lib/markdown";
 
-const ChatPlotlyChart = dynamic(
-  () => import("@/components/features/chat/ChatPlotlyChart").then((m) => m.ChatPlotlyChart),
-  { ssr: false },
-);
+const ExpandablePlotlyChart = lazyComponent(async () => ({
+  default: (await import("@/components/charts/ExpandablePlotlyChart")).ExpandablePlotlyChart,
+}));
 
 /**
  * Renders a mermaid diagram from a code string on the client. Rendering goes
@@ -126,7 +124,6 @@ function PreviewBadge({
 function MarkdownImage({ src, alt, ...props }: React.ComponentPropsWithoutRef<"img">) {
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- markdown can include arbitrary remote/data URLs */}
       <img
         src={src}
         alt={alt ?? ""}
@@ -172,6 +169,27 @@ function MentionListItem({ children, ...props }: MarkdownComponentProps<"li">) {
 
 type PreProps = MarkdownComponentProps<"pre"> & { "data-lang"?: string };
 
+type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+/**
+ * A heading keeping the anchor `id` the parser gave it (see `createHeadingSlugger`), so a link to
+ * `#<slug>` scrolls to it; `scroll-mt-20` keeps it clear of the sticky header.
+ */
+function anchoredHeading(Tag: HeadingTag) {
+  function AnchoredHeading({ children, ...props }: MarkdownComponentProps<HeadingTag>) {
+    return (
+      <Tag
+        {...props}
+        className={props.className ? `scroll-mt-20 ${props.className}` : "scroll-mt-20"}
+      >
+        {children}
+      </Tag>
+    );
+  }
+  AnchoredHeading.displayName = `Anchored${Tag.toUpperCase()}`;
+  return AnchoredHeading;
+}
+
 const previewComponents = {
   img() {
     return <PreviewBadge icon={ImageIcon} label="image" />;
@@ -200,7 +218,7 @@ const markdownComponents = {
     if (lang === "mermaid") return <MermaidDiagram code={codeString} />;
     if (lang === "json") {
       const plotly = tryParsePlotlyJson(codeString);
-      if (plotly) return <ChatPlotlyChart data={plotly.data} layout={plotly.layout} />;
+      if (plotly) return <ExpandablePlotlyChart data={plotly.data} layout={plotly.layout} />;
     }
     return <CodeBlock language={lang}>{codeString}</CodeBlock>;
   },
@@ -212,6 +230,12 @@ const markdownComponents = {
   img: MarkdownImage,
   p: MentionParagraph,
   li: MentionListItem,
+  h1: anchoredHeading("h1"),
+  h2: anchoredHeading("h2"),
+  h3: anchoredHeading("h3"),
+  h4: anchoredHeading("h4"),
+  h5: anchoredHeading("h5"),
+  h6: anchoredHeading("h6"),
 } satisfies MarkdownComponents;
 
 /**
@@ -259,7 +283,6 @@ function LoadedImage({
   }
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- blob URL of an authenticated workspace image */}
       <img
         src={url}
         alt={alt ?? ""}
@@ -299,6 +322,15 @@ export function MarkdownContent({
       },
     } satisfies MarkdownComponents;
   }, [preview, imageLoader]);
+  // Parsed once per document with its own slugger, so repeated headings get unique anchors in
+  // document order, and a rerender of the same content keeps them.
+  const parsed = useMemo(
+    () =>
+      preview
+        ? content
+        : parseMarkdown(content, { ...markdownOptions, headingIds: createHeadingSlugger() }),
+    [preview, content],
+  );
 
   return (
     <div
@@ -309,7 +341,7 @@ export function MarkdownContent({
       } ${className ?? ""}`}
     >
       <Markdown {...markdownOptions} components={components}>
-        {content}
+        {parsed}
       </Markdown>
     </div>
   );

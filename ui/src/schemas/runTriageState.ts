@@ -11,6 +11,7 @@ import type { RunTriageStateAttemptId } from './runTriageStateAttemptId';
 import type { RunTriageStateChatSessionId } from './runTriageStateChatSessionId';
 import type { RunTriageStateCompletedAt } from './runTriageStateCompletedAt';
 import type { RunTriageStateError } from './runTriageStateError';
+import type { RunTriageStateReport } from './runTriageStateReport';
 import type { RunTriageStateStartedAt } from './runTriageStateStartedAt';
 import type { RunTriageStateSummary } from './runTriageStateSummary';
 import type { RunTriageStateTriggeredBy } from './runTriageStateTriggeredBy';
@@ -39,4 +40,6 @@ export interface RunTriageState {
   error?: RunTriageStateError;
   started_at?: RunTriageStateStartedAt;
   completed_at?: RunTriageStateCompletedAt;
+  /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict */
+  report?: RunTriageStateReport;
 }

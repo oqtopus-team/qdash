@@ -129,7 +129,12 @@ class RawCalibrationSessionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def create_calibration_session(
-        self, *, chip_id: str, objective: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        chip_id: str,
+        objective: str,
+        tracked_parameters: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[CalibrationSessionResponse]:
         """
         Record one calibration objective on a chip.
@@ -145,6 +150,9 @@ class RawCalibrationSessionClient:
         objective : str
             What the calibration is for, in a person's words; shown with every run
 
+        tracked_parameters : typing.Optional[typing.Sequence[str]]
+            Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -159,6 +167,7 @@ class RawCalibrationSessionClient:
             json={
                 "chip_id": chip_id,
                 "objective": objective,
+                "tracked_parameters": tracked_parameters,
             },
             headers={
                 "content-type": "application/json",
@@ -886,7 +895,12 @@ class AsyncRawCalibrationSessionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def create_calibration_session(
-        self, *, chip_id: str, objective: str, request_options: typing.Optional[RequestOptions] = None
+        self,
+        *,
+        chip_id: str,
+        objective: str,
+        tracked_parameters: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[CalibrationSessionResponse]:
         """
         Record one calibration objective on a chip.
@@ -902,6 +916,9 @@ class AsyncRawCalibrationSessionClient:
         objective : str
             What the calibration is for, in a person's words; shown with every run
 
+        tracked_parameters : typing.Optional[typing.Sequence[str]]
+            Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -916,6 +933,7 @@ class AsyncRawCalibrationSessionClient:
             json={
                 "chip_id": chip_id,
                 "objective": objective,
+                "tracked_parameters": tracked_parameters,
             },
             headers={
                 "content-type": "application/json",

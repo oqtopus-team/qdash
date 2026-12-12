@@ -28,12 +28,11 @@ tracked the same way, independently of Slack (see ``agent_intervention.forum``).
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.schemas.agent_session import (
     AgentInterventionResponse,
@@ -55,8 +54,7 @@ from qdash.api.services.agent_intervention.plan import (
     plan_binding,
 )
 from qdash.api.services.agent_intervention.records import (
-    find_intervention,
-    intervention_collection,
+    interventions,
     push_event,
     reload_intervention,
 )
@@ -96,15 +94,16 @@ from qdash.datamodel.agent_session import (
     AgentSessionLifecycleEvent,
     AgentSessionStatus,
 )
-from qdash.dbmodel.agent_session import (
-    AgentActionDocument,
-    AgentInterventionDocument,
-    AgentSessionDocument,
-)
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.agent_session import MongoAgentSessionRepository
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from qdash.repository.agent_intervention import (
+        AgentInterventionRecord,
+        MongoAgentInterventionRepository,
+    )
+    from qdash.repository.agent_session import AgentActionRecord, AgentSessionRecord
 
 # Pause attempts before giving up on a session whose state keeps changing.
 MAX_PAUSE_ATTEMPTS = 5
@@ -113,10 +112,25 @@ MAX_PAUSE_ATTEMPTS = 5
 class AgentInterventionService:
     """Record, answer, resume, and notify agent interventions."""
 
-    def __init__(self, notifier: AgentInterventionSlackNotifier | None = None) -> None:
+    def __init__(
+        self,
+        notifier: AgentInterventionSlackNotifier | None = None,
+        *,
+        intervention_repository: MongoAgentInterventionRepository | None = None,
+        session_repository: MongoAgentSessionRepository | None = None,
+    ) -> None:
         """Initialize with the Slack notifier for the agent channel."""
         self._notifier = notifier or AgentInterventionSlackNotifier()
-        self._delivery = InterventionSlackDelivery(self._notifier)
+        # Every intervention module this service composes reads and writes through it.
+        self._interventions = intervention_repository or interventions
+        self._sessions = session_repository or MongoAgentSessionRepository()
+        self._delivery = InterventionSlackDelivery(
+            self._notifier, intervention_repository=self._interventions
+        )
+        # An attribute, so a test can interleave a concurrent request with the validation.
+        self._validate_references: Callable[
+            [AgentSessionRecord, CreateAgentInterventionRequest], None
+        ] = partial(validate_references, intervention_repository=self._interventions)
 
     @property
     def notifier(self) -> AgentInterventionSlackNotifier:
@@ -126,15 +140,14 @@ class AgentInterventionService:
     # Lookups
 
     @staticmethod
-    def _load_session(project_id: str, session_id: str) -> AgentSessionDocument:
+    def _load_session(project_id: str, session_id: str) -> AgentSessionRecord:
         """Load a session, finish a half-written pause, and apply its expiry."""
         return load_agent_session(project_id, session_id)
 
-    @staticmethod
-    def _load(project_id: str, session_id: str, intervention_id: str) -> AgentInterventionDocument:
-        doc = find_intervention(
-            {"project_id": project_id, "session_id": session_id, "intervention_id": intervention_id}
-        )
+    def _load(
+        self, project_id: str, session_id: str, intervention_id: str
+    ) -> AgentInterventionRecord:
+        doc = self._interventions.find_in_session(project_id, session_id, intervention_id)
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -142,51 +155,44 @@ class AgentInterventionService:
             )
         return doc
 
-    def close_for_stopped_session(self, session: AgentSessionDocument) -> list[str]:
+    def close_for_stopped_session(self, session: AgentSessionRecord) -> list[str]:
         """Close the session's open and resume-authorized records after a stop request.
 
         Idempotent. A record that was being answered when the stop won is rolled back to
         ``open`` by its response and closed by the next load (``settle``).
         """
-        return close_for_stopped_session(session)
+        return close_for_stopped_session(session, repository=self._interventions)
 
     @staticmethod
-    def page_path(doc: AgentInterventionDocument) -> str:
+    def page_path(doc: AgentInterventionRecord) -> str:
         """The QDash UI path of the intervention page."""
         return page_path(doc)
-
-    # Validation
-
-    # An attribute, so a test can interleave a concurrent request with the validation.
-    _validate_references: Callable[[AgentSessionDocument, CreateAgentInterventionRequest], None] = (
-        staticmethod(validate_references)
-    )
 
     # Create
 
     @staticmethod
     def pause_update(
-        doc: AgentInterventionDocument, *, action: AgentActionDocument | None = None
+        doc: AgentInterventionRecord, *, action: AgentActionRecord | None = None
     ) -> PauseUpdate:
         """The session fields that pause it on ``doc`` and carry the records to write."""
         return pause_update(doc, action=action)
 
     def _find_by_key(
         self, project_id: str, session_id: str, idempotency_key: str
-    ) -> AgentInterventionDocument | None:
-        return find_intervention(
-            {"project_id": project_id, "session_id": session_id, "idempotency_key": idempotency_key}
-        )
+    ) -> AgentInterventionRecord | None:
+        return self._interventions.find_by_key(project_id, session_id, idempotency_key)
 
     def _replay(
         self,
-        existing: AgentInterventionDocument,
-        session: AgentSessionDocument,
+        existing: AgentInterventionRecord,
+        session: AgentSessionRecord,
         request_hash: str,
     ) -> AgentInterventionResponse:
         if existing.request_hash != request_hash:
             raise conflict("Idempotency key was already used for a different intervention")
-        return intervention_response(settle(existing, session), session)
+        return intervention_response(
+            settle(existing, session, repository=self._interventions), session
+        )
 
     def create_intervention(
         self,
@@ -243,23 +249,21 @@ class AgentInterventionService:
                 if body.checkpoint is not None
                 else {}
             )
-            paused = AgentSessionDocument.get_collection().find_one_and_update(
-                {
-                    "project_id": project_id,
-                    "session_id": session_id,
+            paused = self._sessions.advance_state(
+                project_id,
+                session_id,
+                expect={
                     "status": AgentSessionStatus.ACTIVE.value,
                     "state_version": session.state_version,
                     **ADMITTED_FILTER,
                 },
-                {
-                    "$set": {**self.pause_update(doc), **binding_update, "updated_at": now()},
-                    "$inc": {"state_version": 1},
-                },
-                return_document=ReturnDocument.AFTER,
+                fields={**self.pause_update(doc), **binding_update, "updated_at": now()},
             )
-            if paused is not None:
+            if paused:
                 session = self._load_session(project_id, session_id)
-                return intervention_response(reload_intervention(doc.intervention_id), session)
+                return intervention_response(
+                    reload_intervention(doc.intervention_id, self._interventions), session
+                )
             # Another update won; a concurrent request with the same key may have paused it.
             session = self._load_session(project_id, session_id)
             existing = self._find_by_key(project_id, session_id, body.idempotency_key)
@@ -270,7 +274,7 @@ class AgentInterventionService:
     def _record_without_pause(
         self,
         *,
-        session: AgentSessionDocument,
+        session: AgentSessionRecord,
         username: str,
         body: CreateAgentInterventionRequest,
         request_hash: str,
@@ -284,26 +288,21 @@ class AgentInterventionService:
             pauses=False,
             notify=self._notifier.is_enabled(),
         )
-        try:
-            doc.insert()
-        except DuplicateKeyError:
-            existing = self._find_by_key(
-                session.project_id, session.session_id, doc.idempotency_key
-            )
-            if existing is None:
-                raise
-            return self._replay(existing, session, request_hash)
+        stored = self._interventions.insert_or_stored(doc)
+        if stored is not doc:
+            # A concurrent request with the same key recorded it first.
+            return self._replay(stored, session, request_hash)
         return intervention_response(doc, session)
 
     def build_request_human(
         self,
         *,
-        session: AgentSessionDocument,
+        session: AgentSessionRecord,
         action_id: str,
         username: str,
         diagnosis: str,
         model: AgentModelIdentity | None = None,
-    ) -> AgentInterventionDocument:
+    ) -> AgentInterventionRecord:
         """The intervention of an authorized ``request_human`` action, not yet persisted.
 
         ``AgentSessionService.submit_action`` stores it in the same session update that
@@ -325,11 +324,11 @@ class AgentInterventionService:
     ) -> ListAgentInterventionsResponse:
         """List a session's interventions, newest first."""
         session = self._load_session(project_id, session_id)
-        docs = AgentInterventionDocument.find(
-            {"project_id": project_id, "session_id": session_id},
-            sort=[("created_at", SortDirection.DESCENDING)],
-        ).run()
-        items = [intervention_response(settle(doc, session), session) for doc in docs]
+        docs = self._interventions.list_for_session(project_id, session_id)
+        items = [
+            intervention_response(settle(doc, session, repository=self._interventions), session)
+            for doc in docs
+        ]
         return ListAgentInterventionsResponse(items=items, total=len(items))
 
     def get_intervention(
@@ -337,7 +336,11 @@ class AgentInterventionService:
     ) -> AgentInterventionResponse:
         """Get one intervention with the session state needed to answer it."""
         session = self._load_session(project_id, session_id)
-        doc = settle(self._load(project_id, session_id, intervention_id), session)
+        doc = settle(
+            self._load(project_id, session_id, intervention_id),
+            session,
+            repository=self._interventions,
+        )
         return intervention_response(doc, session)
 
     # Respond
@@ -353,7 +356,11 @@ class AgentInterventionService:
     ) -> AgentInterventionResponse:
         """Record an expert's answer and apply it to the session."""
         session = self._load_session(project_id, session_id)
-        doc = settle(self._load(project_id, session_id, intervention_id), session)
+        doc = settle(
+            self._load(project_id, session_id, intervention_id),
+            session,
+            repository=self._interventions,
+        )
         if doc.response is not None and doc.response.idempotency_key == body.idempotency_key:
             expected_node = None
             if body.decision == AgentInterventionDecision.RESUME and doc.checkpoint is not None:
@@ -400,19 +407,10 @@ class AgentInterventionService:
             responded_at=timestamp,
             expected_state_version=body.expected_state_version,
         )
-        claimed = intervention_collection().find_one_and_update(
-            {"intervention_id": intervention_id, "status": AgentInterventionStatus.OPEN.value},
-            {
-                "$set": {
-                    "status": AgentInterventionStatus.RESPONDING.value,
-                    "response": to_bson(record.model_dump()),
-                    "responding_since": timestamp,
-                    "updated_at": timestamp,
-                }
-            },
-            return_document=ReturnDocument.AFTER,
+        claimed = self._interventions.claim_response(
+            intervention_id, to_bson(record.model_dump()), at=timestamp
         )
-        if claimed is None:
+        if not claimed:
             raise conflict("Another response is being recorded for this intervention")
 
         paused_here = (
@@ -438,30 +436,25 @@ class AgentInterventionService:
                     "status": AgentSessionStatus.ACTIVE.value,
                     "active_intervention_id": None,
                 }
-            updated = AgentSessionDocument.get_collection().find_one_and_update(
-                {
-                    "project_id": project_id,
-                    "session_id": session_id,
+            updated = self._sessions.advance_state(
+                project_id,
+                session_id,
+                expect={
                     "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
                     "state_version": body.expected_state_version,
                     "active_intervention_id": intervention_id,
                 },
-                {"$set": next_session, "$inc": {"state_version": 1}},
-                return_document=ReturnDocument.AFTER,
+                fields=next_session,
             )
-            if updated is None:
-                intervention_collection().update_one(
+            if not updated:
+                self._interventions.set_for_response(
+                    intervention_id,
+                    record.response_id,
                     {
-                        "intervention_id": intervention_id,
-                        "response.response_id": record.response_id,
-                    },
-                    {
-                        "$set": {
-                            "status": AgentInterventionStatus.OPEN.value,
-                            "response": None,
-                            "responding_since": None,
-                            "updated_at": now(),
-                        }
+                        "status": AgentInterventionStatus.OPEN.value,
+                        "response": None,
+                        "responding_since": None,
+                        "updated_at": now(),
                     },
                 )
                 raise conflict(
@@ -472,15 +465,10 @@ class AgentInterventionService:
             raise conflict("Resume is not possible: the session is not paused on it")
 
         final_status = status_after_response(doc, body.decision)
-        intervention_collection().update_one(
-            {"intervention_id": intervention_id, "response.response_id": record.response_id},
-            {
-                "$set": {
-                    "status": final_status.value,
-                    "responding_since": None,
-                    "updated_at": now(),
-                }
-            },
+        self._interventions.set_for_response(
+            intervention_id,
+            record.response_id,
+            {"status": final_status.value, "responding_since": None, "updated_at": now()},
         )
         detail = {
             AgentInterventionStatus.STOPPED: (
@@ -491,9 +479,17 @@ class AgentInterventionService:
                 f"Authorized a resume from node {resume_node_id}; waiting for the runner"
             ),
         }[final_status]
-        push_event(intervention_id, username, body.decision.value, detail)
+        push_event(
+            intervention_id,
+            username,
+            body.decision.value,
+            detail,
+            repository=self._interventions,
+        )
         session = self._load_session(project_id, session_id)
-        return intervention_response(reload_intervention(intervention_id), session)
+        return intervention_response(
+            reload_intervention(intervention_id, self._interventions), session
+        )
 
     # Resume
 
@@ -508,7 +504,11 @@ class AgentInterventionService:
     ) -> AgentInterventionResponse:
         """Reactivate the session for exactly one runner, after an authorized resume."""
         session = self._load_session(project_id, session_id)
-        doc = settle(self._load(project_id, session_id, intervention_id), session)
+        doc = settle(
+            self._load(project_id, session_id, intervention_id),
+            session,
+            repository=self._interventions,
+        )
         if doc.status == AgentInterventionStatus.RESUMED:
             if doc.resume_claim_key == body.claim_key:
                 return intervention_response(doc, session)
@@ -527,38 +527,33 @@ class AgentInterventionService:
             raise conflict("Resume is not possible: " + "; ".join(blockers))
 
         timestamp = now()
-        updated = AgentSessionDocument.get_collection().find_one_and_update(
-            {
-                "project_id": project_id,
-                "session_id": session_id,
+        updated = self._sessions.advance_state(
+            project_id,
+            session_id,
+            expect={
                 "status": AgentSessionStatus.WAITING_FOR_HUMAN.value,
                 "active_intervention_id": intervention_id,
                 "intervention_resolution_id": doc.response.response_id,
                 **ADMITTED_FILTER,
             },
-            {
-                "$set": {
-                    "status": AgentSessionStatus.ACTIVE.value,
-                    "active_intervention_id": None,
-                    "resume_claim_key": body.claim_key,
-                    "updated_at": timestamp,
-                },
-                "$inc": {"state_version": 1},
+            fields={
+                "status": AgentSessionStatus.ACTIVE.value,
+                "active_intervention_id": None,
+                "resume_claim_key": body.claim_key,
+                "updated_at": timestamp,
             },
-            return_document=ReturnDocument.AFTER,
         )
-        if updated is None:
+        if not updated:
             raise conflict("Agent session changed while the resume was claimed")
-        intervention_collection().update_one(
-            {"intervention_id": intervention_id, "status": "resume_authorized"},
+        self._interventions.set_from_status(
+            intervention_id,
+            "resume_authorized",
             {
-                "$set": {
-                    "status": AgentInterventionStatus.RESUMED.value,
-                    "resume_claim_key": body.claim_key,
-                    "resumed_by": username,
-                    "resumed_at": timestamp,
-                    "updated_at": timestamp,
-                }
+                "status": AgentInterventionStatus.RESUMED.value,
+                "resume_claim_key": body.claim_key,
+                "resumed_by": username,
+                "resumed_at": timestamp,
+                "updated_at": timestamp,
             },
         )
         push_event(
@@ -566,9 +561,12 @@ class AgentInterventionService:
             username,
             "resumed",
             f"A runner resumed the plan from node {doc.response.resume_node_id}",
+            repository=self._interventions,
         )
         session = self._load_session(project_id, session_id)
-        return intervention_response(reload_intervention(intervention_id), session)
+        return intervention_response(
+            reload_intervention(intervention_id, self._interventions), session
+        )
 
     def record_resume_outcome(
         self,
@@ -581,7 +579,11 @@ class AgentInterventionService:
     ) -> AgentInterventionResponse:
         """Record how the resumed run ended, once, for the runner that claimed it."""
         session = self._load_session(project_id, session_id)
-        doc = settle(self._load(project_id, session_id, intervention_id), session)
+        doc = settle(
+            self._load(project_id, session_id, intervention_id),
+            session,
+            repository=self._interventions,
+        )
         if doc.status != AgentInterventionStatus.RESUMED:
             raise conflict(f"The intervention was not resumed: {doc.status.value}")
         if doc.resume_claim_key != body.claim_key:
@@ -596,14 +598,12 @@ class AgentInterventionService:
                 return intervention_response(doc, session)
             raise conflict("The resume outcome was already recorded")
         if body.follow_up_intervention_id is not None:
-            follow_up = AgentInterventionDocument.find_one(
-                {
-                    "project_id": project_id,
-                    "session_id": session_id,
-                    "intervention_id": body.follow_up_intervention_id,
-                    "previous_intervention_id": intervention_id,
-                }
-            ).run()
+            follow_up = self._interventions.find_in_session(
+                project_id,
+                session_id,
+                body.follow_up_intervention_id,
+                previous_intervention_id=intervention_id,
+            )
             if follow_up is None:
                 raise invalid("The follow-up intervention does not continue this one")
         outcome = AgentResumeOutcomeRecord(
@@ -613,12 +613,19 @@ class AgentInterventionService:
             recorded_by=username,
             recorded_at=now(),
         )
-        intervention_collection().update_one(
-            {"intervention_id": intervention_id, "resume_outcome": None},
-            {"$set": {"resume_outcome": to_bson(outcome.model_dump()), "updated_at": now()}},
+        self._interventions.record_resume_outcome(
+            intervention_id, to_bson(outcome.model_dump()), at=now()
         )
-        push_event(intervention_id, username, "resume_outcome", f"{body.transition}: {body.reason}")
-        return intervention_response(reload_intervention(intervention_id), session)
+        push_event(
+            intervention_id,
+            username,
+            "resume_outcome",
+            f"{body.transition}: {body.reason}",
+            repository=self._interventions,
+        )
+        return intervention_response(
+            reload_intervention(intervention_id, self._interventions), session
+        )
 
     # Slack
 
@@ -639,18 +646,17 @@ class AgentInterventionService:
         lease = ensure_timezone(doc.notification.lease_until)
         if doc.notification.status == AgentNotificationStatus.SENDING and lease and lease > now():
             raise conflict("A Slack delivery attempt is already in progress")
-        push_event(intervention_id, username, "notification_retry")
+        push_event(intervention_id, username, "notification_retry", repository=self._interventions)
         self.deliver_notification(intervention_id, explicit=True)
-        return intervention_response(reload_intervention(intervention_id), session)
+        return intervention_response(
+            reload_intervention(intervention_id, self._interventions), session
+        )
 
-    @staticmethod
-    def materialize_pending_pauses(*, limit: int = 20) -> None:
+    def materialize_pending_pauses(self, *, limit: int = 20) -> None:
         """Write the intervention records of pauses whose request crashed before writing them."""
-        pending = AgentSessionDocument.find(
-            {"pending_intervention": {"$ne": None}}, limit=limit
-        ).run()
+        pending = self._sessions.list_with_pending_intervention(limit=limit)
         for session in pending:
-            materialize_pending_intervention(session)
+            materialize_pending_intervention(session, intervention_repository=self._interventions)
 
     def retry_due_notifications(self, *, limit: int = 20) -> int:
         """Attempt every delivery that is due; used by the API's background sweeper."""

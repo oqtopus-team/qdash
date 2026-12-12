@@ -71,5 +71,9 @@ export async function parkingWait<P extends object, T>(
   if (value !== undefined) return spec.result(client, params, value);
   const now = api.now();
   if (now >= deadline) throw spec.timeoutError(params, timing);
-  return { kind: "sleep", checkpoint: { deadline }, until: now + timing.pollIntervalSeconds * 1_000 };
+  return {
+    kind: "sleep",
+    checkpoint: { deadline },
+    until: now + timing.pollIntervalSeconds * 1_000,
+  };
 }

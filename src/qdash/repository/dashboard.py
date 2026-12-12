@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TypeAlias
+
 from qdash.dbmodel.dashboard import DashboardDocument
 from qdash.dbmodel.odm import DocumentNotFound
+
+# The stored dashboard this repository returns and accepts. Services name it through this alias
+# so they depend on the repository's contract, not on the persistence model.
+DashboardRecord: TypeAlias = DashboardDocument
 
 
 class MongoDashboardRepository:

@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
-from qdash.workflow.engine.backend.fake import FakeBackend
-from qdash.workflow.engine.backend.qubex.params_updater import QubexParamsUpdater
+from qdash.workflow.backends.fake import FakeBackend
+from qdash.workflow.backends.qubex.params_updater import QubexParamsUpdater
 from qdash.workflow.service import agent_candidate_apply_flow
 
 

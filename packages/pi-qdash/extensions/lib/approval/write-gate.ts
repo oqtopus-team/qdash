@@ -96,20 +96,33 @@ export function installQDashWriteGate(pi: ExtensionAPI, options: WriteGateOption
     let preview: ApprovalPreview | undefined;
     if (needsApprovalPreview(event.toolName, JSON.parse(approved))) {
       if (!options.resolvePreview) {
-        return { block: true, reason: `${event.toolName} was not run: this pi session cannot fetch the stored plan to show it for approval.` };
+        return {
+          block: true,
+          reason: `${event.toolName} was not run: this pi session cannot fetch the stored plan to show it for approval.`,
+        };
       }
       try {
         // Snapshot it at once: the dialog text and the recorded approval are both built from
         // this copy, so a resolver that later changes the object it returned changes neither.
-        preview = structuredClone(await options.resolvePreview(event.toolName, JSON.parse(approved) as Record<string, unknown>, signal));
+        preview = structuredClone(
+          await options.resolvePreview(event.toolName, JSON.parse(approved) as Record<string, unknown>, signal),
+        );
       } catch (error) {
         if (signal?.aborted) return { block: true, reason: cancelledApprovalMessage(event.toolName) };
-        return { block: true, reason: `${event.toolName} was not run: ${error instanceof Error ? error.message : String(error)}` };
+        return {
+          block: true,
+          reason: `${event.toolName} was not run: ${error instanceof Error ? error.message : String(error)}`,
+        };
       }
     }
 
     // The whole review text is fixed here from the snapshot (write-review.ts).
-    const ok = await reviewWrite(ctx, "Approve QDash write operation?", gateDialogMessage(event.toolName, approved, preview), signal);
+    const ok = await reviewWrite(
+      ctx,
+      "Approve QDash write operation?",
+      gateDialogMessage(event.toolName, approved, preview),
+      signal,
+    );
     if (signal?.aborted) return { block: true, reason: cancelledApprovalMessage(event.toolName) };
     if (!ok) return { block: true, reason: "QDash write operation rejected by user" };
     if (canonicalArgs(event.input) !== approved) {

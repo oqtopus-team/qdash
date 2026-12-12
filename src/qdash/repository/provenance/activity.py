@@ -104,6 +104,12 @@ class MongoActivityRepository:
         """
         return ActivityDocument.find_one({"activity_id": activity_id}).run()
 
+    def get_in_project(self, project_id: str, activity_id: str) -> ActivityDocument | None:
+        """Get an activity by ID within a project, or None if the project has no such activity."""
+        return ActivityDocument.find_one(
+            {"project_id": project_id, "activity_id": activity_id}
+        ).run()
+
     def get_by_execution(
         self,
         project_id: str,

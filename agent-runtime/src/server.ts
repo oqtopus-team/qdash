@@ -1,6 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { hasBearerToken, readJsonBody, RequestError, runtimeToken, sendJson } from "./server/http.ts";
+import {
+  ensureRuntimeTokenFile,
+  hasBearerToken,
+  readJsonBody,
+  RequestError,
+  runtimeToken,
+  sendJson,
+} from "./server/http.ts";
 import { handleActiveChat, handleChat } from "./server/chat-routes.ts";
 import { handleEvaluate, handleEvaluationPrompts } from "./server/evaluation-routes.ts";
 import { handleSteer, handleSteerStatus } from "./server/steer-routes.ts";
@@ -23,6 +30,7 @@ const MAX_BODY_BYTES = Number(process.env.MAX_REQUEST_BODY_BYTES ?? 20 * 1024 * 
 // How long a stop of a chat whose work only the store remembers waits for that
 // work to end, when it may start scheduling (see stored-stop.ts).
 const STORED_STOP_SETTLE_MS = Number(process.env.STORED_STOP_SETTLE_MS ?? 5_000);
+ensureRuntimeTokenFile();
 const RUNTIME_TOKEN = runtimeToken();
 
 const runtime = await SharedRuntime.create();
@@ -64,7 +72,9 @@ function handleSystemPrompt(req: IncomingMessage, res: ServerResponse): Promise<
     sendJson(
       res,
       200,
-      runtime.chatSystemPrompt(typeof body.user_instructions === "string" ? body.user_instructions : undefined),
+      runtime.chatSystemPrompt(
+        typeof body.user_instructions === "string" ? body.user_instructions : undefined,
+      ),
     ),
   );
 }
@@ -74,8 +84,9 @@ function handleSkills(res: ServerResponse): void {
 }
 
 function handleChatModels(res: ServerResponse): Promise<void> {
-  return Promise.all([runtime.chatModels(), runtime.evaluationModels()]).then(([chatModels, evaluationModels]) =>
-    sendJson(res, 200, { chat_models: chatModels, evaluation_models: evaluationModels }),
+  return Promise.all([runtime.chatModels(), runtime.evaluationModels()]).then(
+    ([chatModels, evaluationModels]) =>
+      sendJson(res, 200, { chat_models: chatModels, evaluation_models: evaluationModels }),
   );
 }
 
@@ -101,17 +112,37 @@ function bound(
 
 const PROTECTED_ROUTES: readonly ProtectedRoute[] = [
   { method: "POST", url: "/evaluate", label: "evaluate", handle: bound(handleEvaluate) },
-  { method: "POST", url: "/evaluation-prompts", label: "evaluation-prompts", handle: bound(handleEvaluationPrompts) },
+  {
+    method: "POST",
+    url: "/evaluation-prompts",
+    label: "evaluation-prompts",
+    handle: bound(handleEvaluationPrompts),
+  },
   { method: "POST", url: "/chat", label: "request", handle: bound(handleChat) },
   { method: "POST", url: "/system-prompt", label: "system prompt", handle: handleSystemPrompt },
   { method: "GET", url: "/skills", label: "skills", handle: (_req, res) => handleSkills(res) },
-  { method: "GET", url: "/chat-models", label: "chat models", handle: (_req, res) => handleChatModels(res) },
+  {
+    method: "GET",
+    url: "/chat-models",
+    label: "chat models",
+    handle: (_req, res) => handleChatModels(res),
+  },
   { method: "POST", url: "/chat/active", label: "active turn", handle: bound(handleActiveChat) },
-  { method: "POST", url: "/chat/steer/status", label: "steer status", handle: bound(handleSteerStatus) },
+  {
+    method: "POST",
+    url: "/chat/steer/status",
+    label: "steer status",
+    handle: bound(handleSteerStatus),
+  },
   { method: "POST", url: "/chat/steer", label: "steer", handle: bound(handleSteer) },
   { method: "POST", url: "/chat/abort", label: "abort", handle: bound(handleAbortChat) },
   { method: "POST", url: "/chat/branch", label: "branch", handle: bound(handleBranch) },
-  { method: "DELETE", url: "/session", label: "session delete", handle: bound(handleDeleteSession) },
+  {
+    method: "DELETE",
+    url: "/session",
+    label: "session delete",
+    handle: bound(handleDeleteSession),
+  },
 ];
 
 /** The protected route a request names, if any. */

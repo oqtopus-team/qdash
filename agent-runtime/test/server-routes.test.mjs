@@ -7,8 +7,11 @@ import { test } from "node:test";
 // unauthenticated health route, the 404 fallback, and the label and response
 // each route's failure maps to. The server runs in its own process with a
 // mocked runtime whose methods record calls and can be made to fail.
-test("server routes: exact matching, runtime auth, health, fallback, and route errors", { timeout: 60_000 }, () => {
-  const script = `
+test(
+  "server routes: exact matching, runtime auth, health, fallback, and route errors",
+  { timeout: 60_000 },
+  () => {
+    const script = `
     import assert from "node:assert/strict";
     import { once } from "node:events";
     import { Server } from "node:http";
@@ -188,11 +191,12 @@ test("server routes: exact matching, runtime auth, health, fallback, and route e
     }
     console.log("SCENARIO OK");
   `;
-  const result = spawnSync("bun", ["--eval", script], {
-    cwd: new URL(".", import.meta.url),
-    encoding: "utf8",
-    timeout: 50_000,
-  });
-  assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
-  assert.match(result.stdout, /SCENARIO OK/);
-});
+    const result = spawnSync("bun", ["--eval", script], {
+      cwd: new URL(".", import.meta.url),
+      encoding: "utf8",
+      timeout: 50_000,
+    });
+    assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);
+    assert.match(result.stdout, /SCENARIO OK/);
+  },
+);

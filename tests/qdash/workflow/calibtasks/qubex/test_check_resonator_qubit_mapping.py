@@ -2,7 +2,6 @@
 
 import json
 from contextlib import nullcontext
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
@@ -13,12 +12,13 @@ from typing_extensions import override
 
 import qdash.workflow.calibtasks.qubex as qubex_tasks
 from qdash.analysis.spectroscopy import QubitFrequencyWindowResult, ResonatorCandidate
+from qdash.api.lib.task_catalog import load_builtin_task_catalog
 from qdash.common.config.backend import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.active_protocols import is_mux_task
 from qdash.workflow.calibtasks.qubex._multiplexed_sweep import MultiplexedReadout
 from qdash.workflow.calibtasks.qubex.base import QubexTask
-from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping
+from qdash.workflow.calibtasks.qubex.cw import check_resonator_qubit_mapping, mapping_windows
 from qdash.workflow.calibtasks.qubex.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
@@ -27,7 +27,7 @@ from qdash.workflow.calibtasks.qubex.cw.resonator_candidates import assign_reado
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 else:
     QubexBackend = Any
 
@@ -471,7 +471,7 @@ def test_window_is_omitted_when_mapped_column_is_telegraph_at_every_power(monkey
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["drive_power"].value = 0.0
     monkeypatch.setattr(
-        check_resonator_qubit_mapping,
+        mapping_windows,
         "detect_telegraph_columns",
         lambda _frequencies, grid: [True] * len(grid[0]),
     )
@@ -494,7 +494,7 @@ def test_failed_window_omits_window_outputs_but_publishes_mapping(monkeypatch) -
         reason="no significant response",
     )
     monkeypatch.setattr(
-        check_resonator_qubit_mapping,
+        mapping_windows,
         "estimate_qubit_frequency_window",
         lambda *_args, **_kwargs: failed,
     )
@@ -762,9 +762,8 @@ def test_task_is_registered_in_catalog_and_backend() -> None:
     assert is_mux_task("CheckResonatorQubitMapping", "qubex")
     assert "CheckResonatorQubitMapping" in get_tasks("qubex")
 
-    catalog_path = Path(qubex_tasks.__file__).parent.parent / "task_catalog.json"
-    catalog = json.loads(catalog_path.read_text())
-    assert "CheckResonatorQubitMapping" in json.dumps(catalog)
+    catalog = load_builtin_task_catalog()
+    assert "CheckResonatorQubitMapping" in {task["name"] for task in catalog["backends"]["qubex"]}
 
 
 # ------------------------------------------------------------------ review fixes

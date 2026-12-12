@@ -1,5 +1,3 @@
-"use client";
-
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./Dialog";
 
 interface ImagePreviewDialogProps {
@@ -16,10 +14,7 @@ export function ImagePreviewDialog({ alt = "Preview", onClose, src }: ImagePrevi
         <DialogDescription className="sr-only">
           Expanded preview of the selected image.
         </DialogDescription>
-        {src && (
-          // eslint-disable-next-line @next/next/no-img-element -- preview supports runtime API image URLs
-          <img src={src} alt={alt} className="h-auto w-full" />
-        )}
+        {src && <img src={src} alt={alt} className="h-auto w-full" />}
       </DialogContent>
     </Dialog>
   );

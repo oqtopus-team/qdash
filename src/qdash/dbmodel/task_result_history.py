@@ -164,9 +164,23 @@ class TaskResultHistoryDocument(Document):
         indexes: ClassVar = [
             # Primary indexes
             IndexModel([("project_id", ASCENDING), ("task_id", ASCENDING)], unique=True),
-            IndexModel([("project_id", ASCENDING), ("execution_id", ASCENDING)]),
+            # Tasks of one execution in run order (fetch_execution_tasks).
             IndexModel(
-                [("project_id", ASCENDING), ("chip_id", ASCENDING), ("start_at", DESCENDING)]
+                [("project_id", ASCENDING), ("execution_id", ASCENDING), ("start_at", ASCENDING)]
+            ),
+            # Project-wide task results, newest first.
+            IndexModel([("project_id", ASCENDING), ("start_at", DESCENDING)]),
+            # Stable task result pagination with and without a chip filter.
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("chip_id", ASCENDING),
+                    ("start_at", DESCENDING),
+                    ("task_id", ASCENDING),
+                ]
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("start_at", DESCENDING), ("task_id", ASCENDING)]
             ),
             # Index for latest task result queries (task_result.py: get_latest_*_task_results)
             IndexModel(
@@ -197,11 +211,11 @@ class TaskResultHistoryDocument(Document):
                     ("start_at", ASCENDING),
                 ]
             ),
-            # Index for metrics aggregation queries (metrics.py: aggregate_*_metrics)
+            # Metrics aggregation (repository _metric_match_stage)
             IndexModel(
                 [
+                    ("project_id", ASCENDING),
                     ("chip_id", ASCENDING),
-                    ("username", ASCENDING),
                     ("task_type", ASCENDING),
                     ("status", ASCENDING),
                     ("start_at", DESCENDING),

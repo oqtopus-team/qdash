@@ -6,7 +6,8 @@ import type * as QDashApi from "../index.js";
  * One page of execution diagnoses of the project, newest first.
  */
 export interface ListExecutionTriagesResponse {
-    evaluations: QDashApi.ExecutionTriageResponse[];
+    /** The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report */
+    evaluations: QDashApi.ExecutionTriageListItemResponse[];
     /** Newer diagnoses skipped before this page */
     skip: number;
     /** Most diagnoses this page could hold */

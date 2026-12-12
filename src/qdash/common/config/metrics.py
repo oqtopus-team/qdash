@@ -87,7 +87,7 @@ class MetricsConfig(BaseModel):
     qubit_metrics: dict[str, MetricMetadata]
     coupling_metrics: dict[str, MetricMetadata]
     color_scale: ColorScaleConfig
-    cdf_groups: CdfGroupsConfig = CdfGroupsConfig()
+    cdf_groups: CdfGroupsConfig = Field(default_factory=CdfGroupsConfig)
 
 
 @lru_cache(maxsize=1)

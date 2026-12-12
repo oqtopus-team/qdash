@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { newFlowTemplateHref, pickDefaultTemplate } from "@/lib/flowTemplates";
 import type { FlowTemplate } from "@/schemas";

@@ -6,7 +6,10 @@
  * tests can run the same assembly.
  */
 
-import type { ModelRuntime, ToolDefinition as CodingAgentTool } from "@earendil-works/pi-coding-agent";
+import type {
+  ModelRuntime,
+  ToolDefinition as CodingAgentTool,
+} from "@earendil-works/pi-coding-agent";
 import {
   createRegistry,
   defineExtension,
@@ -18,9 +21,20 @@ import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit"
 import { createCodingTools, type ImageProcessor } from "@earendil-works/pi-durable/tools";
 
 import type { QDashConnection } from "../server/auth.ts";
-import { buildCodemodeExtensions, createCodemodeSandbox, modelOnlyTools, type InternalCalls } from "../tools/codemode.ts";
+import {
+  buildCodemodeExtensions,
+  createCodemodeSandbox,
+  modelOnlyTools,
+  type InternalCalls,
+} from "../tools/codemode.ts";
 import { buildQDashExtension, type QDashWriteTools } from "../durable/durable-tools.ts";
-import { buildPageContextSection, buildProposeCodeEditTool, editorOf, PAGE_SECTION, type PageContext } from "../context/page-context.ts";
+import {
+  buildPageContextSection,
+  buildProposeCodeEditTool,
+  editorOf,
+  PAGE_SECTION,
+  type PageContext,
+} from "../context/page-context.ts";
 import { buildUserInstructionsSection } from "../context/prompt.ts";
 
 /** Section key of the user's preferences in the system prompt. */
@@ -31,7 +45,10 @@ export const USER_PREFERENCES_SECTION = "user-preferences";
  * or end the turn, so they are model-only, except an internal tool that
  * already names its callers (present_results' classifier).
  */
-export function buildAgentExtension(systemPrompt: string, tools: readonly ToolRegistration[]): Extension {
+export function buildAgentExtension(
+  systemPrompt: string,
+  tools: readonly ToolRegistration[],
+): Extension {
   return modelOnlyTools(
     defineExtension({
       name: "qdash-agent",
@@ -43,7 +60,10 @@ export function buildAgentExtension(systemPrompt: string, tools: readonly ToolRe
 
 /** What every chat registry is built from. */
 export interface ChatRegistryParts {
-  extensions: ReadonlyArray<{ path?: string; tools?: Map<string, { definition: CodingAgentTool }> }>;
+  extensions: ReadonlyArray<{
+    path?: string;
+    tools?: Map<string, { definition: CodingAgentTool }>;
+  }>;
   modelRuntime: ModelRuntime;
   workDir: string;
   /** Bundled roots trusted as a whole, as `buildQDashExtension` takes them. */
@@ -124,7 +144,9 @@ export function buildChatRegistry(
   // The model calls them; Code Mode scripts do not.
   if (parts.codingTools) {
     registry.install(
-      modelOnlyTools(createCodingTools(parts.imageProcessor ? { images: parts.imageProcessor } : undefined)),
+      modelOnlyTools(
+        createCodingTools(parts.imageProcessor ? { images: parts.imageProcessor } : undefined),
+      ),
     );
   }
   // Code Mode, tool_search, and the hooks that keep scripts to the audited

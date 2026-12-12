@@ -4,9 +4,25 @@
  * Pure functions only, so they can be tested without a running agent.
  */
 
-import { CLASSIFY_CHAT_TOOL, CLASSIFY_LIMITS, type ClassificationDetails } from "../tools/classify-tool.ts";
+import {
+  CLASSIFY_CHAT_TOOL,
+  CLASSIFY_LIMITS,
+  type ClassificationDetails,
+} from "../tools/classify-tool.ts";
 import { recordFromDetails, type EvaluateResult } from "../context/evaluate.ts";
 import { uiBlockFromDetails, type UiBlockPayload } from "../tools/ui-tool.ts";
+import { redactCredentials } from "@oqtopus-team/pi-qdash/extensions/lib/query/credential-redaction.ts";
+import triageReportContract from "@oqtopus-team/pi-qdash/extensions/tools/triage-report-contract.json" with { type: "json" };
+
+/** The tokens and cost of one chat turn, summed over every model request it made. */
+export interface TurnUsage {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  total_tokens: number;
+  cost_usd?: number;
+}
 
 export type NdjsonEvent =
   | { type: "tool_start"; name: string; id?: string; args?: unknown }
@@ -26,6 +42,16 @@ export type NdjsonEvent =
        * own result details (never from the model's arguments or text), for the chat to show.
        */
       calibrationSession?: CreatedCalibrationSession;
+      /**
+       * The context a successful `qdash_build_execution_triage_context` call assembled (its result's `details.data`),
+       * so a diagnosis can keep the evidence it was given; omitted above `MAX_TRIAGE_CONTEXT_BYTES`.
+       */
+      triageContext?: Record<string, unknown>;
+      /**
+       * The report a successful `qdash_submit_triage_report` call accepted (its result's `details.triage_report`),
+       * so a triage can keep the structured findings; omitted above `MAX_TRIAGE_REPORT_BYTES`.
+       */
+      triageReport?: Record<string, unknown>;
       /** What a workspace tool printed or answered, for the chat to show under the step; bounded. */
       output?: string;
       /** A command's exit status (`bash`). */
@@ -76,8 +102,11 @@ export type NdjsonEvent =
    * runtime died answered a steer of that turn (`before_turn`) first. `answer` is the text that run ended with.
    */
   | { type: "turn_start"; answer: string }
-  /** `entry_id`: the durable entry of the answer. */
-  | { type: "done"; text: string; entry_id?: string }
+  /**
+   * `entry_id`: the durable entry of the answer. `usage`: the tokens and cost of every model request the turn made,
+   * when its provider reported them.
+   */
+  | { type: "done"; text: string; entry_id?: string; usage?: TurnUsage }
   /** A continue found nothing to answer: no request was sent and nothing was added. */
   | { type: "noop"; reason: "nothing_to_answer" }
   | { type: "error"; message: string; code?: "compaction_failed" | "turn_not_started" }
@@ -109,8 +138,74 @@ export function createdCalibrationSessionFromDetails(
   if (details.tool !== CREATE_CALIBRATION_SESSION_TOOL) return undefined;
   const id = details.calibrationSessionId;
   if (typeof id !== "string" || !CALIBRATION_SESSION_ID.test(id)) return undefined;
-  const chipId = typeof details.chipId === "string" && details.chipId ? details.chipId.slice(0, 200) : undefined;
+  const chipId =
+    typeof details.chipId === "string" && details.chipId ? details.chipId.slice(0, 200) : undefined;
   return { calibrationSessionId: id, ...(chipId ? { chipId } : {}) };
+}
+
+/** Tool whose successful result carries the execution triage context. */
+export const EXECUTION_TRIAGE_TOOL = "qdash_build_execution_triage_context";
+/** Largest serialized triage context a tool_end line carries, so one huge result cannot bloat the stream. */
+export const MAX_TRIAGE_CONTEXT_BYTES = 200_000;
+
+/**
+ * The context a `qdash_build_execution_triage_context` result assembled, when the call succeeded and its details
+ * (written by the pi-qdash tool) name the tool and carry the context as an object no larger than
+ * `MAX_TRIAGE_CONTEXT_BYTES` serialized. Anything else yields nothing.
+ */
+export function triageContextFromDetails(
+  toolName: string | undefined,
+  details: Record<string, unknown> | undefined,
+  isError: boolean,
+): Record<string, unknown> | undefined {
+  if (isError || toolName !== EXECUTION_TRIAGE_TOOL || !details) return undefined;
+  if (details.tool !== EXECUTION_TRIAGE_TOOL) return undefined;
+  const data = details.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return undefined;
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(data);
+  } catch {
+    return undefined;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRIAGE_CONTEXT_BYTES) return undefined;
+  return data as Record<string, unknown>;
+}
+
+/** Tool whose successful result carries a triage's structured report. */
+export const SUBMIT_TRIAGE_REPORT_TOOL = "qdash_submit_triage_report";
+/**
+ * Largest triage report a tool_end line carries, as compact JSON in UTF-8: the bound of the shared contract
+ * (generated from src/qdash/datamodel/triage_report.py), which the tool and QDash enforce too.
+ */
+export const MAX_TRIAGE_REPORT_BYTES: number = triageReportContract.limits.maxReportBytes;
+
+/**
+ * The report a `qdash_submit_triage_report` result accepted, when the call succeeded and its details (written by the
+ * pi-qdash tool) name the tool and carry the report as an object. Credentials under secret-named keys or inside
+ * any text are redacted first, and the redacted report must be at most `MAX_TRIAGE_REPORT_BYTES` as compact JSON.
+ * Anything else yields nothing; QDash validates the report again before keeping it.
+ */
+export function triageReportFromDetails(
+  toolName: string | undefined,
+  details: Record<string, unknown> | undefined,
+  isError: boolean,
+): Record<string, unknown> | undefined {
+  if (isError || toolName !== SUBMIT_TRIAGE_REPORT_TOOL || !details) return undefined;
+  if (details.tool !== SUBMIT_TRIAGE_REPORT_TOOL) return undefined;
+  const report = details.triage_report;
+  if (!report || typeof report !== "object" || Array.isArray(report)) return undefined;
+  // The tool redacts its report already; a trusted replacement of it may not, so the stream
+  // never carries a credential written into a finding.
+  const redacted = redactCredentials(report as Record<string, unknown>);
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(redacted);
+  } catch {
+    return undefined;
+  }
+  if (Buffer.byteLength(serialized, "utf8") > MAX_TRIAGE_REPORT_BYTES) return undefined;
+  return redacted;
 }
 
 /**
@@ -320,9 +415,11 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
   if (event.type === "tool_execution_end") {
     const out: NdjsonEvent[] = [];
     const durableResult = event.entry?.model?.[0];
-    const chart = chartFromDetails(event.result?.details) ?? chartFromDetails(durableResult?.details);
+    const chart =
+      chartFromDetails(event.result?.details) ?? chartFromDetails(durableResult?.details);
     if (chart) out.push({ type: "chart", chart });
-    const ui = uiBlockFromDetails(event.result?.details) ?? uiBlockFromDetails(durableResult?.details);
+    const ui =
+      uiBlockFromDetails(event.result?.details) ?? uiBlockFromDetails(durableResult?.details);
     if (ui) out.push({ type: "ui", ui });
     // Interactive requests end the turn; the UI renders them as cards.
     const details = (event.result?.details ?? durableResult?.details) as
@@ -338,7 +435,13 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
     const classification =
       event.toolName === CLASSIFY_CHAT_TOOL ? classificationFromDetails(details) : undefined;
     const isError = event.isError === true || durableResult?.isError === true;
-    const calibrationSession = createdCalibrationSessionFromDetails(event.toolName, details, isError);
+    const calibrationSession = createdCalibrationSessionFromDetails(
+      event.toolName,
+      details,
+      isError,
+    );
+    const triageContext = triageContextFromDetails(event.toolName, details, isError);
+    const triageReport = triageReportFromDetails(event.toolName, details, isError);
     out.push({
       type: "tool_end",
       name: event.toolName ?? "unknown",
@@ -346,6 +449,8 @@ export function toNdjsonEvents(event: SessionEventLike): NdjsonEvent[] {
       ...(evaluation ? { evaluation } : {}),
       ...(classification ? { classification } : {}),
       ...(calibrationSession ? { calibrationSession } : {}),
+      ...(triageContext ? { triageContext } : {}),
+      ...(triageReport ? { triageReport } : {}),
       ...toolOutput(event),
       isError,
       ...(event.toolCallId ? { id: event.toolCallId } : {}),
@@ -400,7 +505,11 @@ function evaluationFromDetails(
   };
 }
 
-const CLASSIFICATION_OUTCOMES = new Set<ClassificationDetails["outcome"]>(["classified", "ambiguous", "failed"]);
+const CLASSIFICATION_OUTCOMES = new Set<ClassificationDetails["outcome"]>([
+  "classified",
+  "ambiguous",
+  "failed",
+]);
 /** Longest category name, classifier label or failure reason a tool_end line carries. */
 export const MAX_CLASSIFICATION_TEXT_CHARS = 200;
 
@@ -440,7 +549,9 @@ export function classificationFromDetails(
     outcome,
     ...(category ? { category } : {}),
     ...(probability(fields.probability) ? { probability: fields.probability } : {}),
-    ...(typeof fields.margin === "number" && Number.isFinite(fields.margin) ? { margin: fields.margin } : {}),
+    ...(typeof fields.margin === "number" && Number.isFinite(fields.margin)
+      ? { margin: fields.margin }
+      : {}),
     ...(probabilities.length ? { probabilities } : {}),
     ...(reason ? { reason } : {}),
   };

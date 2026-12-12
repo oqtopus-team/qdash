@@ -103,7 +103,9 @@ export async function branchReceipt(
 ): Promise<BranchReceipt | undefined> {
   return harness.commit(async (tx) => {
     const receipt = (await tx.doc(BRANCHES_DOC)).targets[target];
-    return receipt ? { conversation: receipt.conversation, source: receipt.source, at: receipt.at } : undefined;
+    return receipt
+      ? { conversation: receipt.conversation, source: receipt.source, at: receipt.at }
+      : undefined;
   }, context);
 }
 
@@ -111,13 +113,19 @@ export async function branchReceipt(
  * The branch conversation `id` of this store. Only a conversation the runtime
  * forked as a branch opens: a subagent's or any other conversation does not.
  */
-export async function openBranch(harness: Harness, id: ConversationId, context: Context): Promise<Conversation> {
+export async function openBranch(
+  harness: Harness,
+  id: ConversationId,
+  context: Context,
+): Promise<Conversation> {
   const known = await harness.commit(
-    async (tx) => Object.values((await tx.doc(BRANCHES_DOC)).targets).some((r) => r.conversation === id),
+    async (tx) =>
+      Object.values((await tx.doc(BRANCHES_DOC)).targets).some((r) => r.conversation === id),
     context,
   );
   const conversation = known ? await harness.conversation(id, context) : undefined;
-  if (!conversation) throw new BranchError("conversation_not_found", "the chat's conversation was not found");
+  if (!conversation)
+    throw new BranchError("conversation_not_found", "the chat's conversation was not found");
   return conversation;
 }
 
@@ -225,7 +233,10 @@ export async function branchFrom(
     throw new BranchError("conflict", "this branch already exists from another answer");
   }
 
-  const busy = await source.commit(async (tx) => (await tx.doc(LiveDoc, source.id)).run !== undefined, context);
+  const busy = await source.commit(
+    async (tx) => (await tx.doc(LiveDoc, source.id)).run !== undefined,
+    context,
+  );
   // Any conversation of the store, not only the source: work a crash left in
   // another branch resumes with the store's next turn and shares its workspace.
   if (busy || (await unfinishedWork(harness, context)).length > 0) {
@@ -252,7 +263,10 @@ export async function branchFrom(
     throw new BranchError("not_final_answer", "only a completed final answer can be branched from");
   }
   if (awaitsUser(view.entries)) {
-    throw new BranchError("awaiting_user", "this answer waits for the user's answer, approval, or decision");
+    throw new BranchError(
+      "awaiting_user",
+      "this answer waits for the user's answer, approval, or decision",
+    );
   }
 
   const branch = await source.fork(

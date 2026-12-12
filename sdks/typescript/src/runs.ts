@@ -68,7 +68,10 @@ export class Executions {
    */
   async wait(executionId: string, options: WaitOptions = {}): Promise<ExecutionResponseDetail> {
     const timeoutSeconds = checkedSeconds("timeoutSeconds", options.timeoutSeconds ?? 3600);
-    const pollIntervalSeconds = checkedSeconds("pollIntervalSeconds", options.pollIntervalSeconds ?? 5);
+    const pollIntervalSeconds = checkedSeconds(
+      "pollIntervalSeconds",
+      options.pollIntervalSeconds ?? 5,
+    );
     const deadline = this.context.now() + timeoutSeconds * 1_000;
     let attempted = false;
     while (true) {

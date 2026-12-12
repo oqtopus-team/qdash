@@ -20,7 +20,7 @@ from qdash.workflow.calibtasks.qubex.cw.check_qubit_spectroscopy import (
 from qdash.workflow.service.one_qubit_stage_runner import batch_capable_tasks
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.backend.qubex import QubexBackend
+    from qdash.workflow.backends.qubex import QubexBackend
 
 
 class _FakeControlBox:

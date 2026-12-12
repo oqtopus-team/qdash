@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
-from qdash.common.mux_mapping import canonical_qid, resolve_chip_mux_mapping
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.common.mux_mapping import canonical_qid
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping

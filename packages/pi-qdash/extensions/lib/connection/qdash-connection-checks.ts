@@ -22,19 +22,30 @@ export function defined<T extends Record<string, unknown>>(values: T): T {
 }
 
 /** Throw before any request when an optional option is not an integer within bounds. */
-export function checkInteger(name: string, value: number | undefined, minimum: number, maximum: number | undefined, hint?: string): void {
+export function checkInteger(
+  name: string,
+  value: number | undefined,
+  minimum: number,
+  maximum: number | undefined,
+  hint?: string,
+): void {
   if (value === undefined) return;
   if (Number.isInteger(value) && value >= minimum && (maximum === undefined || value <= maximum)) return;
   const range = maximum === undefined ? `${minimum} or more` : `from ${minimum} to ${maximum}`;
-  throw new QDashValidationError(`${name} must be an integer ${range} (got ${String(value)})${hint ? `. ${hint}.` : "."}`, {
-    body: { field: name, value },
-  });
+  throw new QDashValidationError(
+    `${name} must be an integer ${range} (got ${String(value)})${hint ? `. ${hint}.` : "."}`,
+    {
+      body: { field: name, value },
+    },
+  );
 }
 
 const EXECUTION_LIST_OPTIONS = new Set(["chipId", "skip", "limit", "date", "timezone"]);
 
 function isIntegerIn(value: unknown, minimum: number, maximum?: number): boolean {
-  return Number.isInteger(value) && (value as number) >= minimum && (maximum === undefined || (value as number) <= maximum);
+  return (
+    Number.isInteger(value) && (value as number) >= minimum && (maximum === undefined || (value as number) <= maximum)
+  );
 }
 
 /**
@@ -55,9 +66,14 @@ export function executionListProblems(options: Readonly<Record<string, unknown>>
   const unknown = Object.keys(options).filter(
     (key) => supplied(key) && key !== "flowName" && key !== "status" && !EXECUTION_LIST_OPTIONS.has(key),
   );
-  if (unknown.length > 0) problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of listExecutions`);
+  if (unknown.length > 0)
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of listExecutions`,
+    );
   if (supplied("limit") && !isIntegerIn(options.limit, 1, EXECUTIONS_MAX_PAGE_SIZE)) {
-    problems.push(`limit must be an integer from 1 to ${EXECUTIONS_MAX_PAGE_SIZE} (got ${JSON.stringify(options.limit)})`);
+    problems.push(
+      `limit must be an integer from 1 to ${EXECUTIONS_MAX_PAGE_SIZE} (got ${JSON.stringify(options.limit)})`,
+    );
   }
   if (supplied("skip") && !isIntegerIn(options.skip, 0)) {
     problems.push(`skip must be an integer of 0 or more (got ${JSON.stringify(options.skip)})`);
@@ -76,7 +92,10 @@ export function requireText(field: string, value: unknown, purpose: string): str
   throw new QDashValidationError(`${field} is required to ${purpose}.`, { body: { field, value } });
 }
 
-export function checkTaskHistoryOptions(options: Readonly<Record<string, unknown>>, target: "qid" | "couplingId"): void {
+export function checkTaskHistoryOptions(
+  options: Readonly<Record<string, unknown>>,
+  target: "qid" | "couplingId",
+): void {
   const supplied = Object.keys(options).filter((key) => options[key] !== undefined);
   const problems: string[] = [];
   if (supplied.includes("date")) {
@@ -85,7 +104,10 @@ export function checkTaskHistoryOptions(options: Readonly<Record<string, unknown
     );
   }
   const unknown = supplied.filter((key) => key !== "date" && !["chipId", "task", target].includes(key));
-  if (unknown.length > 0) problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of a task history`);
+  if (unknown.length > 0)
+    problems.push(
+      `${unknown.join(", ")} ${unknown.length === 1 ? "is not an option" : "are not options"} of a task history`,
+    );
   if (problems.length > 0) throw new QDashValidationError(`${problems.join("; ")}.`, { body: { problems } });
 }
 
@@ -101,7 +123,8 @@ export function checkTaskHistory(payload: unknown, route: string): TaskHistoryRe
       problems.push("a data entry is not an object");
     }
   }
-  if (problems.length > 0) throw new QDashApiError(`Unexpected GET ${route} response: ${problems.join("; ")}`, { body: payload });
+  if (problems.length > 0)
+    throw new QDashApiError(`Unexpected GET ${route} response: ${problems.join("; ")}`, { body: payload });
   return body as TaskHistoryResponse;
 }
 
@@ -112,10 +135,12 @@ export function checkTaskResultPage(payload: unknown): TaskResultListResponse {
   if (!page || typeof page !== "object") problems.push("the body is not an object");
   else {
     if (!Array.isArray(page.items)) problems.push("items is not an array");
-    else if (page.items.some((item) => !item || typeof item.task_id !== "string")) problems.push("an item has no task_id");
+    else if (page.items.some((item) => !item || typeof item.task_id !== "string"))
+      problems.push("an item has no task_id");
     if (!Number.isInteger(page.total)) problems.push("total is not an integer");
   }
-  if (problems.length > 0) throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, { body: payload });
+  if (problems.length > 0)
+    throw new QDashApiError(`Unexpected GET /task-results response: ${problems.join("; ")}`, { body: payload });
   return page as TaskResultListResponse;
 }
 

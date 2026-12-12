@@ -12,12 +12,12 @@ Keep routes thin and rendering in named `*PageContent` components. Use the locat
 schemas. Reuse `TaskResultPreviewSidebar` for result previews.
 Split a component before it grows past about 800 to 1,000 lines: move data and interaction
 logic into hooks and sections into subcomponents under the feature's folder in
-`ui/src/components/features/`.
+`ui/src/features/`.
 
 ## Name and Export Modules
 
 Use PascalCase for components and contexts, `useCamelCase` for hooks, and camelCase for utilities.
-Ordinary modules use named exports; `page.tsx` and `layout.tsx` use default exports.
+Modules use named exports; a route file under `ui/src/routes/` exports only its `Route`.
 Use established aliases: `@/contexts`, `@/hooks/url-state`, `@/lib/utils`, `@/client`, and `@/schemas`.
 
 ## Keep Boundaries Explicit
@@ -44,7 +44,7 @@ changes.
 | Stat numeral | `stat-value` |
 
 Use sentence case, regular or medium weight, and no arbitrary or responsive text sizes.
-Geist fonts come from `ui/src/app/layout.tsx`; libraries needing explicit fonts use
+Geist fonts come from the Fontsource imports in `ui/src/styles/globals.css`; libraries needing explicit fonts use
 `ui/src/lib/fonts.ts`. Editors, error pages, sign-in heroes, and scalable topology cells have
 special sizing needs.
 
@@ -92,6 +92,36 @@ Build a form with more than one field with React Hook Form and a Zod schema pass
 required fields, lengths, and numeric ranges, so the form rejects what the API would reject.
 Show field errors next to their inputs. Check a new or changed form with
 `expectNoA11yViolations()`, as described in [Check Accessibility](/developer-guide/ui/testing/#check-accessibility).
+
+## Validate URL Search Params on the Route
+
+Keep shareable filters, pages, and views in the URL. Each page declares its search params on
+its route:
+
+- Give the route `validateSearch` with a Zod schema that ends every field in `.catch(default)`
+  or `.optional().catch(undefined)`, so a missing, repeated, or malformed value reads as its
+  default instead of failing. Reuse `searchPage` and `searchFlag` from
+  `ui/src/lib/router/searchSchema.ts`.
+- The schema reads two inputs: the strings that `ui/src/lib/router/search.ts` keeps from the URL,
+  and, while the router builds a navigation, the typed values the schema returned. It must
+  accept both and return its own output unchanged.
+- Add `search: { middlewares: [stripSearchParams(DEFAULTS)] }` with the same defaults, so default
+  values stay out of the URL.
+- Read and write through a hook in `ui/src/hooks/url-state/` that calls
+  `getRouteApi("<route id>")`. Update with `navigate({ search: (prev) => ({ ...prev, ...changes }) })`
+  to keep params the hook does not own, and pass `hash: true` and `resetScroll: false` so a
+  filter change keeps the hash and the scroll position.
+
+Router navigation applies after the setter returns, not at once. A setter that a caller must
+wait for returns the navigation promise; await it inside `useTransition` before acting on the
+new view, as `ExecutionPageContent` does for focus. For the same reason, a text input that shows
+the URL's value would snap back while the user types. Spread `useSearchTextInput(value, write)`
+from `ui/src/hooks/url-state/` onto such an input instead; it shows the typed text until the
+URL reads it back.
+
+Keep each parameter's name, default, and omission from the URL unchanged when you change a
+route's schema, so existing links keep working. `useInboxUrlState` and `useExecutionUrlState`
+show the pattern; test such a hook or page with `renderAtRoute` from `@/test/router`.
 
 ## Draw Charts from One Theme
 

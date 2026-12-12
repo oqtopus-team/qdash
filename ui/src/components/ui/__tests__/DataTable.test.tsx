@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { DataTable } from "@/components/ui/DataTable";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";

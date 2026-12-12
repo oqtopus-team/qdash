@@ -162,77 +162,38 @@ def test_get_latest_results_coupling_uses_coupling_ids() -> None:
     assert repo.last_latest_call["task_names"] == ["CheckCrossResonance"]
 
 
-def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -> None:
+def _insert_task_result(**fields: Any) -> None:
+    """Store a task result row as the worker writes it."""
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    TaskResultHistoryDocument.get_collection().insert_one(
+        _stored_task_result(**fields).to_bson(include_id=False)
+    )
+
+
+def test_list_task_results_filters_failed_rows_and_paginates(init_db: Any) -> None:
     now = datetime(2026, 5, 5, tzinfo=UTC)
-    docs = [
-        _doc("failed-q0", "0", now),
-        _doc("failed-q1", "1", now - timedelta(minutes=5)),
-        _doc("completed-q2", "2", now - timedelta(minutes=10)),
-    ]
-    docs[0].status = "failed"
-    docs[0].message = "RuntimeError: bad calibration"
-    docs[0].stack_trace = "Traceback..."
-    docs[1].status = "failed"
-    docs[1].message = "Timeout waiting for backend"
-
-    class _Finder:
-        def __init__(self, rows: list[_TaskResultDoc]) -> None:
-            self.rows: list[_TaskResultDoc] = rows
-            self.offset = 0
-            self.page_limit: int | None = None
-
-        def count(self) -> int:
-            return len(self.rows)
-
-        def sort(self, sort: list[tuple[str, Any]]) -> _Finder:
-            self.rows = sorted(
-                self.rows,
-                key=lambda doc: (doc.start_at or datetime.min.replace(tzinfo=UTC), doc.task_id),
-                reverse=True,
-            )
-            return self
-
-        def skip(self, skip: int) -> _Finder:
-            self.offset = skip
-            return self
-
-        def limit(self, limit: int) -> _Finder:
-            self.page_limit = limit
-            return self
-
-        def run(self) -> list[_TaskResultDoc]:
-            end = None if self.page_limit is None else self.offset + self.page_limit
-            return self.rows[self.offset : end]
-
-    class _Aggregate:
-        def run(self) -> list[dict[str, Any]]:
-            return [{"_id": "completed", "count": 1}, {"_id": "failed", "count": 2}]
-
-    class _Document:
-        @staticmethod
-        def find(query: dict[str, Any]) -> _Finder:
-            filtered = [
-                doc
-                for doc in docs
-                if doc.project_id == query["project_id"]
-                and (not query.get("status") or doc.status == query["status"])
-                and (not query.get("chip_id") or doc.chip_id == query["chip_id"])
-                and (not query.get("message") or "calibration" in doc.message)
-                and all(
-                    getattr(doc.invocation, field, None) == query[f"invocation.{field}"]
-                    for field in ("step_id", "call_id")
-                    if f"invocation.{field}" in query
-                )
-            ]
-            return _Finder(filtered)
-
-        @staticmethod
-        def aggregate(pipeline: list[dict[str, Any]]) -> _Aggregate:
-            return _Aggregate()
-
-    import qdash.dbmodel.task_result_history as task_result_history
-
-    monkeypatch.setattr(task_result_history, "TaskResultHistoryDocument", _Document)
+    _insert_task_result(
+        task_id="failed-q0",
+        qid="0",
+        start_at=now,
+        status="failed",
+        message="RuntimeError: bad calibration",
+        stack_trace="Traceback...",
+    )
+    _insert_task_result(
+        task_id="failed-q1",
+        qid="1",
+        start_at=now - timedelta(minutes=5),
+        status="failed",
+        message="Timeout waiting for backend",
+    )
+    _insert_task_result(
+        task_id="completed-q2",
+        qid="2",
+        start_at=now - timedelta(minutes=10),
+        message="calibration converged",
+    )
 
     response = _service(_TaskResultRepo([])).list_task_results(
         project_id="proj-1",
@@ -244,74 +205,135 @@ def test_list_task_results_filters_failed_rows_and_paginates(monkeypatch: Any) -
     )
 
     assert response.total == 1
-    assert response.status_counts == {"completed": 1, "failed": 2}
-    assert response.items[0].task_id == "failed-q0"
-    assert response.items[0].status == "failed"
+    assert response.status_counts == {"completed": 1, "failed": 1}
+    assert [item.task_id for item in response.items] == ["failed-q0"]
     assert response.items[0].message == "RuntimeError: bad calibration"
     assert response.items[0].has_stack_trace is True
     assert response.items[0].invocation is None
 
 
-def test_list_task_results_selects_one_call_by_its_identity(monkeypatch: Any) -> None:
-    from qdash.datamodel.task_invocation import TaskInvocation
-
+def test_list_task_results_pages_newest_first_and_totals_every_status(init_db: Any) -> None:
     now = datetime(2026, 5, 5, tzinfo=UTC)
-    coarse = _doc("coarse-q0", "0", now)
-    fine = _doc("fine-q0", "0", now - timedelta(minutes=1))
-    coarse.invocation = TaskInvocation(step_id="ramsey", call_id="ramsey_coarse")
-    fine.invocation = TaskInvocation(step_id="ramsey", call_id="ramsey_fine")
-    queries: list[dict[str, Any]] = []
+    for minutes, (task_id, status) in enumerate(
+        [("t0", "completed"), ("t1", "failed"), ("t2", "completed"), ("t3", "running")]
+    ):
+        _insert_task_result(
+            task_id=task_id, status=status, start_at=now - timedelta(minutes=minutes)
+        )
 
-    class _Finder:
-        def __init__(self, rows: list[_TaskResultDoc]) -> None:
-            self.rows = rows
+    service = _service(_TaskResultRepo([]))
+    first = service.list_task_results(project_id="proj-1", skip=0, limit=2)
+    second = service.list_task_results(project_id="proj-1", skip=2, limit=2)
 
-        def count(self) -> int:
-            return len(self.rows)
+    assert [item.task_id for item in first.items] == ["t0", "t1"]
+    assert [item.task_id for item in second.items] == ["t2", "t3"]
+    assert first.total == 4
+    assert first.status_counts == {"completed": 2, "failed": 1, "running": 1}
+    assert first.items[0].has_stack_trace is False
 
-        def sort(self, sort: list[tuple[str, Any]]) -> _Finder:
-            return self
 
-        def skip(self, skip: int) -> _Finder:
-            return self
+def test_list_task_results_breaks_start_time_ties_by_task_id(init_db: Any) -> None:
+    """Results that started together keep one order, so no page repeats or skips one."""
+    same = datetime(2026, 5, 5, tzinfo=UTC)
+    for task_id in ["t-c", "t-a", "t-d", "t-b"]:
+        _insert_task_result(task_id=task_id, start_at=same)
+    _insert_task_result(task_id="t-newest", start_at=same + timedelta(minutes=1))
 
-        def limit(self, limit: int) -> _Finder:
-            return self
+    service = _service(_TaskResultRepo([]))
+    pages = [
+        service.list_task_results(project_id="proj-1", skip=skip, limit=2) for skip in (0, 2, 4)
+    ]
 
-        def run(self) -> list[_TaskResultDoc]:
-            return self.rows
+    assert [item.task_id for page in pages for item in page.items] == [
+        "t-newest",
+        "t-a",
+        "t-b",
+        "t-c",
+        "t-d",
+    ]
 
-    class _Aggregate:
-        def run(self) -> list[dict[str, Any]]:
-            return []
 
-    class _Document:
-        @staticmethod
-        def find(query: dict[str, Any]) -> _Finder:
-            queries.append(query)
-            return _Finder(
-                [
-                    doc
-                    for doc in (coarse, fine)
-                    if doc.invocation.call_id == query.get("invocation.call_id")
-                ]
-            )
+def test_task_result_indexes_cover_the_list_sort() -> None:
+    """Both list scopes, with and without a chip, sort on an index instead of in memory."""
+    from pymongo import ASCENDING, DESCENDING
 
-        @staticmethod
-        def aggregate(pipeline: list[dict[str, Any]]) -> _Aggregate:
-            return _Aggregate()
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
-    import qdash.dbmodel.task_result_history as task_result_history
+    keys = [
+        list(index.document["key"].items()) for index in TaskResultHistoryDocument.Settings.indexes
+    ]
+    sort = [("start_at", DESCENDING), ("task_id", ASCENDING)]
+    assert [("project_id", ASCENDING), ("chip_id", ASCENDING), *sort] in keys
+    assert [("project_id", ASCENDING), *sort] in keys
 
-    monkeypatch.setattr(task_result_history, "TaskResultHistoryDocument", _Document)
+
+def test_list_task_results_total_counts_only_the_stored_status_filtered_on(
+    init_db: Any,
+) -> None:
+    """A row stored without a status is counted as unknown but never matches status=unknown."""
+    _insert_task_result(task_id="blank", status="")
+    _insert_task_result(task_id="done", status="completed")
+
+    service = _service(_TaskResultRepo([]))
+    unknown = service.list_task_results(project_id="proj-1", status="unknown")
+    blank_filter = service.list_task_results(project_id="proj-1", status="")
+
+    assert unknown.items == []
+    assert unknown.total == 0
+    assert unknown.status_counts == {"completed": 1, "unknown": 1}
+    assert blank_filter.total == 2
+    assert len(blank_filter.items) == 2
+
+
+def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
+    """Parameters, notes and figures stay in MongoDB, so a row the full model rejects lists."""
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.repository.task_result_history import TaskResultListRow
+
+    row = _stored_task_result(task_id="heavy").to_bson(include_id=False)
+    row["input_parameters"] = "not a parameter map"
+    row["note"] = {"stage_results": "x" * 1000}
+    TaskResultHistoryDocument.get_collection().insert_one(row)
+
+    response = _service(_TaskResultRepo([])).list_task_results(project_id="proj-1")
+
+    assert [item.task_id for item in response.items] == ["heavy"]
+    heavy = {
+        "input_parameters",
+        "output_parameters",
+        "output_parameter_names",
+        "run_parameters",
+        "note",
+        "user_note",
+        "figure_path",
+        "json_figure_path",
+        "raw_data_path",
+        "system_info",
+        "tags",
+        "quality_metrics",
+    }
+    assert heavy.isdisjoint(TaskResultListRow.Settings.projection)
+
+
+def test_list_task_results_selects_one_call_by_its_identity(init_db: Any) -> None:
+    now = datetime(2026, 5, 5, tzinfo=UTC)
+    _insert_task_result(
+        task_id="coarse-q0",
+        start_at=now,
+        invocation={"step_id": "ramsey", "call_id": "ramsey_coarse"},
+    )
+    _insert_task_result(
+        task_id="fine-q0",
+        start_at=now - timedelta(minutes=1),
+        invocation={"step_id": "ramsey", "call_id": "ramsey_fine"},
+    )
 
     response = _service(_TaskResultRepo([])).list_task_results(
         project_id="proj-1", step_id="ramsey", call_id="ramsey_fine"
     )
 
-    assert queries[0]["invocation.step_id"] == "ramsey"
-    assert queries[0]["invocation.call_id"] == "ramsey_fine"
     assert [item.task_id for item in response.items] == ["fine-q0"]
+    assert response.total == 1
     assert response.items[0].invocation is not None
     assert response.items[0].invocation.call_id == "ramsey_fine"
 
@@ -355,6 +377,26 @@ def test_get_timeseries_filters_by_tag() -> None:
     assert repo.last_query["project_id"] == "proj-1"
     assert repo.last_query["chip_id"] == "chip-1"
     assert repo.last_query["output_parameter_names"] == "t1"
+
+
+def test_get_timeseries_filters_by_qid_in_the_query() -> None:
+    repo = _TaskResultRepo([])
+
+    _service(repo).get_timeseries(
+        chip_id="chip-1", tag=None, parameter="t1", project_id="proj-1", target_qid="3"
+    )
+
+    assert repo.last_query is not None
+    assert repo.last_query["qid"] == "3"
+
+
+def test_get_timeseries_reads_every_qid_without_a_target() -> None:
+    repo = _TaskResultRepo([])
+
+    _service(repo).get_timeseries(chip_id="chip-1", tag=None, parameter="t1", project_id="proj-1")
+
+    assert repo.last_query is not None
+    assert "qid" not in repo.last_query
 
 
 def _timeseries_row(qid: str, parameter: str, data: dict[str, Any]) -> _TaskResultDoc:
@@ -489,6 +531,12 @@ def _stored_task_result(**fields: Any) -> Any:
     return TaskResultHistoryDocument.model_validate(row)
 
 
+def _list_row(doc: Any) -> Any:
+    from qdash.repository.task_result_history import TaskResultListRow
+
+    return TaskResultListRow.model_validate(doc.to_bson(include_id=False))
+
+
 def test_task_result_schemas_expose_warnings(init_db: Any) -> None:
     from qdash.api.services.task_result_service import _document_to_task_result
 
@@ -500,7 +548,7 @@ def test_task_result_schemas_expose_warnings(init_db: Any) -> None:
     )
 
     result = _document_to_task_result(doc).model_dump(mode="json")
-    item = TaskResultService._document_to_list_item(doc).model_dump(mode="json")
+    item = TaskResultService._row_to_list_item(_list_row(doc)).model_dump(mode="json")
 
     expected = [
         {"code": "frequency_near_window_edge", "message": "Fit sits at the scan edge"},
@@ -516,4 +564,128 @@ def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db:
     doc = _stored_task_result()
 
     assert _document_to_task_result(doc).warnings == []
-    assert TaskResultService._document_to_list_item(doc).warnings == []
+    assert TaskResultService._row_to_list_item(_list_row(doc)).warnings == []
+
+
+def _insert_raw_task_result(**fields: Any) -> None:
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    start_at = fields.pop("start_at", datetime(2026, 5, 5, 9, tzinfo=UTC))
+    row: dict[str, Any] = {
+        "project_id": "proj-1",
+        "username": "alice",
+        "task_id": "task-1",
+        "name": "CheckRabi",
+        "upstream_id": "",
+        "status": "completed",
+        "message": "",
+        "stack_trace": "",
+        "input_parameters": {},
+        "output_parameters": {},
+        "output_parameter_names": [],
+        "note": {},
+        "figure_path": [],
+        "start_at": start_at,
+        "end_at": start_at + timedelta(minutes=1),
+        "elapsed_time": 60.0,
+        "task_type": "qubit",
+        "system_info": {},
+        "qid": "0",
+        "execution_id": "exec-1",
+        "tags": [],
+        "chip_id": "chip-1",
+        **fields,
+    }
+    TaskResultHistoryDocument.get_collection().insert_one(row)
+
+
+def test_get_historical_results_keeps_the_latest_result_per_qid_in_the_window(
+    init_db: Any,
+) -> None:
+    day = datetime(2026, 5, 5, tzinfo=UTC)
+    _insert_raw_task_result(task_id="q0-early", qid="0", start_at=day.replace(hour=1))
+    _insert_raw_task_result(task_id="q0-late", qid="0", start_at=day.replace(hour=5))
+    _insert_raw_task_result(task_id="q1", qid="1", start_at=day.replace(hour=3))
+    # Outside the window, or another task: never chosen even when newer.
+    _insert_raw_task_result(task_id="q1-next-day", qid="1", start_at=day + timedelta(days=1))
+    _insert_raw_task_result(
+        task_id="q0-other-task", qid="0", name="CheckT1", start_at=day.replace(hour=9)
+    )
+
+    resp = _service(_TaskResultRepo([])).get_historical_results(
+        "proj-1",
+        "chip-1",
+        "CheckRabi",
+        "qubit",
+        "20260505",
+        start_at=day,
+        end_at=day + timedelta(days=1),
+    )
+
+    assert resp.result["0"].task_id == "q0-late"
+    assert resp.result["1"].task_id == "q1"
+    # qid "2" exists on the chip but ran nothing in the window.
+    assert resp.result["2"].task_id is None
+
+
+def test_get_historical_results_breaks_end_at_ties_by_task_id(init_db: Any) -> None:
+    day = datetime(2026, 5, 5, tzinfo=UTC)
+    for task_id in ("tie-b", "tie-a", "tie-c"):
+        _insert_raw_task_result(task_id=task_id, qid="0", start_at=day.replace(hour=4))
+
+    resp = _service(_TaskResultRepo([])).get_historical_results(
+        "proj-1",
+        "chip-1",
+        "CheckRabi",
+        "qubit",
+        "20260505",
+        start_at=day,
+        end_at=day + timedelta(days=1),
+    )
+
+    assert resp.result["0"].task_id == "tie-a"
+
+
+def test_find_task_result_is_scoped_to_the_project(init_db: Any) -> None:
+    _insert_task_result(task_id="task-1")
+
+    assert TaskResultService.find_task_result("proj-1", "task-1") is not None
+    assert TaskResultService.find_task_result("proj-other", "task-1") is None
+
+
+def test_set_excluded_records_who_excluded_it_and_clears_the_reason_on_restore(
+    init_db: Any,
+) -> None:
+    _insert_task_result(task_id="task-1")
+    service = _service(_TaskResultRepo([]))
+
+    excluded = service.set_excluded(
+        "proj-1", "task-1", excluded=True, reason="drifted", user_id="u-1", username="alice"
+    )
+    assert excluded is not None
+    stored = TaskResultService.find_task_result("proj-1", "task-1")
+    assert stored is not None
+    assert (stored.excluded, stored.excluded_reason) == (True, "drifted")
+    assert (stored.excluded_by_user_id, stored.excluded_by) == ("u-1", "alice")
+    assert stored.excluded_at is not None
+
+    restored = service.set_excluded(
+        "proj-1", "task-1", excluded=False, reason="ignored", user_id="u-2", username="bob"
+    )
+    assert restored is not None
+    assert (restored.excluded, restored.excluded_reason, restored.excluded_by) == (
+        False,
+        "",
+        "bob",
+    )
+
+
+def test_set_excluded_returns_none_for_a_missing_task_result(init_db: Any) -> None:
+    service = _service(_TaskResultRepo([]))
+
+    assert (
+        service.set_excluded(
+            "proj-1", "missing", excluded=True, reason="", user_id="u-1", username="alice"
+        )
+        is None
+    )

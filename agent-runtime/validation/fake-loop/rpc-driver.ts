@@ -13,7 +13,7 @@
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 
-import { isReviewedWriteTool } from "../../../packages/pi-qdash/extensions/lib/policy/tool-policy.ts";
+import { isReviewedWriteTool } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import { GUARD_MESSAGES } from "./guard-extension.ts";
 
 export interface DialogRequest {
@@ -35,7 +35,10 @@ export interface DialogAnswer {
   reason: string;
 }
 
-export type DialogHandler = (request: DialogRequest, call: PendingCall | undefined) => Promise<DialogAnswer>;
+export type DialogHandler = (
+  request: DialogRequest,
+  call: PendingCall | undefined,
+) => Promise<DialogAnswer>;
 
 export type CallOutcome = "ok" | "error" | "guard_blocked" | "declined" | "not_finished";
 
@@ -87,24 +90,34 @@ const MAX_ARG_STRING = 600;
 
 /** A JSON copy of tool arguments with long strings cut, so a transcript stays small. */
 export function compactArgs(value: unknown, depth = 0): unknown {
-  if (typeof value === "string") return value.length > MAX_ARG_STRING ? `${value.slice(0, MAX_ARG_STRING)}...` : value;
+  if (typeof value === "string")
+    return value.length > MAX_ARG_STRING ? `${value.slice(0, MAX_ARG_STRING)}...` : value;
   if (value === null || typeof value !== "object") return value;
   if (depth > 6) return "[nested]";
   if (Array.isArray(value)) return value.slice(0, 50).map((item) => compactArgs(item, depth + 1));
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, compactArgs(item, depth + 1)]));
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, compactArgs(item, depth + 1)]),
+  );
 }
 
 function resultText(result: unknown): string {
   const content = (result as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return "";
-  return content.map((block) => (block && typeof block === "object" && (block as { type?: string }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("\n");
+  return content
+    .map((block) =>
+      block && typeof block === "object" && (block as { type?: string }).type === "text"
+        ? String((block as { text?: unknown }).text ?? "")
+        : "",
+    )
+    .join("\n");
 }
 
 /** How a finished tool call ended, from pi's flag and the fixed guard and approval messages. */
 export function classifyOutcome(isError: boolean, result: unknown): CallOutcome {
   if (!isError) return "ok";
   const text = resultText(result);
-  if (Object.values(GUARD_MESSAGES).some((message) => text.includes(message))) return "guard_blocked";
+  if (Object.values(GUARD_MESSAGES).some((message) => text.includes(message)))
+    return "guard_blocked";
   if (DECLINED.some((pattern) => pattern.test(text))) return "declined";
   return "error";
 }
@@ -113,7 +126,13 @@ function assistantText(message: unknown): string {
   const content = (message as { content?: unknown } | undefined)?.content;
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.map((block) => (block && typeof block === "object" && (block as { type?: string }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "")).join("");
+  return content
+    .map((block) =>
+      block && typeof block === "object" && (block as { type?: string }).type === "text"
+        ? String((block as { text?: unknown }).text ?? "")
+        : "",
+    )
+    .join("");
 }
 
 /** Split a byte stream into LF-terminated records. */
@@ -173,7 +192,9 @@ export async function runPrompt(options: RunOptions): Promise<RunTranscript> {
   });
 
   const pendingWrites = () =>
-    [...calls.values()].filter((call) => call.outcome === "not_finished" && isReviewedWriteTool(call.toolName));
+    [...calls.values()].filter(
+      (call) => call.outcome === "not_finished" && isReviewedWriteTool(call.toolName),
+    );
 
   const handleDialog = async (record: Record<string, unknown>) => {
     const method = String(record.method);
@@ -187,15 +208,30 @@ export async function runPrompt(options: RunOptions): Promise<RunTranscript> {
     };
     if (method !== "confirm") {
       send({ type: "extension_ui_response", id, cancelled: true });
-      transcript.approvals.push({ title: request.title, toolName: null, toolCallId: null, confirmed: false, reason: "only confirmations are answered" });
+      transcript.approvals.push({
+        title: request.title,
+        toolName: null,
+        toolCallId: null,
+        confirmed: false,
+        reason: "only confirmations are answered",
+      });
       return;
     }
     // A confirm belongs to the one unfinished reviewed write; with none or several, decline.
     const pending = pendingWrites();
-    const call = pending.length === 1 ? { toolCallId: pending[0].toolCallId, toolName: pending[0].toolName, args: pending[0].args } : undefined;
+    const call =
+      pending.length === 1
+        ? {
+            toolCallId: pending[0].toolCallId,
+            toolName: pending[0].toolName,
+            args: pending[0].args,
+          }
+        : undefined;
     let answer: DialogAnswer;
     try {
-      answer = call ? await options.onDialog(request, call) : { confirmed: false, reason: "the dialog could not be matched to one tool call" };
+      answer = call
+        ? await options.onDialog(request, call)
+        : { confirmed: false, reason: "the dialog could not be matched to one tool call" };
     } catch {
       answer = { confirmed: false, reason: "the approval policy failed" };
     }
@@ -238,11 +274,14 @@ export async function runPrompt(options: RunOptions): Promise<RunTranscript> {
         break;
       }
       case "message_end": {
-        const message = record.message as { role?: string; usage?: { totalTokens?: number } } | undefined;
+        const message = record.message as
+          | { role?: string; usage?: { totalTokens?: number } }
+          | undefined;
         if (message?.role === "assistant") {
           const text = assistantText(message).trim();
           if (text) transcript.finalText = text;
-          if (typeof message.usage?.totalTokens === "number") transcript.totalTokens += message.usage.totalTokens;
+          if (typeof message.usage?.totalTokens === "number")
+            transcript.totalTokens += message.usage.totalTokens;
         }
         break;
       }
@@ -266,9 +305,12 @@ export async function runPrompt(options: RunOptions): Promise<RunTranscript> {
   };
 
   child.stdout.on("data", lineSplitter(onRecord));
-  child.stderr.on("data", lineSplitter(() => {
-    transcript.stderrLines += 1;
-  }));
+  child.stderr.on(
+    "data",
+    lineSplitter(() => {
+      transcript.stderrLines += 1;
+    }),
+  );
 
   const timer = setTimeout(() => {
     transcript.timedOut = true;

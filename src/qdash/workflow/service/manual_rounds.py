@@ -26,7 +26,7 @@ from qdash.common.manual_rounds import (
     qubit_candidate_issues,
     qubit_round_issues,
 )
-from qdash.workflow.engine.backend.qubex.paths import get_qubex_paths
+from qdash.workflow.backends.qubex.paths import get_qubex_paths
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

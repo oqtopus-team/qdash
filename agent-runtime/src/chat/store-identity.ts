@@ -18,7 +18,16 @@
  * a legacy store.
  */
 
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
 
 /** What the generation record holds: the store's current generation, and those removed before. */
 interface GenerationRecord {
@@ -48,7 +57,9 @@ function readRecord(storePath: string): GenerationRecord {
   const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<GenerationRecord>;
   return {
     ...(typeof parsed.current === "string" ? { current: parsed.current } : {}),
-    retired: Array.isArray(parsed.retired) ? parsed.retired.filter((g) => typeof g === "string") : [],
+    retired: Array.isArray(parsed.retired)
+      ? parsed.retired.filter((g) => typeof g === "string")
+      : [],
   };
 }
 
@@ -99,7 +110,8 @@ export function claimStore(
   if (record.retired.includes(generation)) return "stale";
   if (exists && record.current !== undefined) return record.current === generation ? "ok" : "stale";
   // A new store, or a legacy store adopted by its first request that names a generation.
-  if (record.current !== generation) writeRecord(storePath, { current: generation, retired: record.retired });
+  if (record.current !== generation)
+    writeRecord(storePath, { current: generation, retired: record.retired });
   return "ok";
 }
 
@@ -135,7 +147,9 @@ export function removeStore(
     // Retired also when no store exists: a request of this generation still on
     // its way must not create one after the removal was confirmed.
     writeRecord(storePath, {
-      retired: record.retired.includes(generation) ? record.retired : [...record.retired, generation],
+      retired: record.retired.includes(generation)
+        ? record.retired
+        : [...record.retired, generation],
     });
   }
   for (const suffix of ["", "-wal", "-shm"]) rmSync(`${storePath}${suffix}`, { force: true });

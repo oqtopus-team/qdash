@@ -1,12 +1,9 @@
-"use client";
-
-import dynamic from "next/dynamic";
+import { lazyComponent } from "@/lib/lazyComponent";
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 
-const PlotlyRenderer = dynamic(
-  () => import("@/components/charts/PlotlyRenderer").then((mod) => mod.PlotlyRenderer),
-  { ssr: false },
-);
+const PlotlyRenderer = lazyComponent(async () => ({
+  default: (await import("@/components/charts/PlotlyRenderer")).PlotlyRenderer,
+}));
 
 interface InteractiveFigureContentProps {
   figureJsonPath: string;

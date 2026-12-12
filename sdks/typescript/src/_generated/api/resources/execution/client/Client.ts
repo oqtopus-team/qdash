@@ -71,9 +71,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -150,9 +148,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -221,9 +217,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             paths,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -302,9 +296,7 @@ export class ExecutionClient {
         const _queryParams: Record<string, unknown> = {
             path,
         };
-        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
-            _authRequest.headers,
             this._options?.headers,
             mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
             requestOptions?.headers,
@@ -1040,7 +1032,9 @@ export class ExecutionClient {
      * one read-only Agent turn runs in the background in a chat of the caller; it never runs a
      * task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
      * task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
-     * for this diagnosis; unset, the default chat model runs at its configured effort. Poll
+     * for this diagnosis; unset, the default chat model runs at its configured effort.
+     * ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+     * unset, the first available configured evaluation model is used, if any. Poll
      * ``GET /executions/{execution_id}/triage`` for its progress.
      *
      * @param {QDashApi.TriageExecutionBody} request
@@ -1162,6 +1156,7 @@ export class ExecutionClient {
      * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -1212,6 +1207,11 @@ export class ExecutionClient {
             switch (_response.error.statusCode) {
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,

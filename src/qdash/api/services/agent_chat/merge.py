@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.api.services.chat_transcript import to_json
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSessionDocument
+    from qdash.repository.agent_chat_session import AgentChatMessage, AgentChatSessionRecord
 
 
 def _feedback_of(content: str) -> tuple[bool, Any, dict[str, Any] | None]:
@@ -150,7 +150,7 @@ def _comparable(m: AgentChatMessage) -> tuple[Any, ...]:
 
 
 def merge_saved_messages(
-    doc: AgentChatSessionDocument, incoming: list[AgentChatMessage]
+    doc: AgentChatSessionRecord, incoming: list[AgentChatMessage]
 ) -> list[AgentChatMessage]:
     """What a client save of ``incoming`` stores, keeping every server-recorded turn.
 

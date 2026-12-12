@@ -1,10 +1,9 @@
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineTool } from "@earendil-works/pi-durable";
 
-// The catalog, validation and fallback text are shared with the chat, which
-// validates the stored spec again before rendering it. The Dockerfile copies
-// this file into the image. Its imports resolve from the root workspace's
-// node_modules, so the root package.json declares them, not this package.
+// The catalog, validation and fallback text are shared with the chat through the
+// @oqtopus-team/agent-ui-spec workspace package; the chat validates the stored
+// spec again before rendering it.
 import {
   UI_BLOCK_VERSION,
   UI_SPEC_LIMITS,
@@ -13,7 +12,7 @@ import {
   validateUiSpec,
   type UiBlockPayload,
   type UiSpec,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 import {
   UI_INPUT_GROUPS,
   UI_TOOL_PARAMETERS,
@@ -28,7 +27,7 @@ export {
   UI_SPEC_LIMITS,
   validateUiSpec,
   type UiBlockPayload,
-} from "../../../ui/src/lib/agentUiSpec.ts";
+} from "@oqtopus-team/agent-ui-spec";
 
 /** A `ui` block read back from tool details, re-validated so replayed entries are checked too. */
 export function uiBlockFromDetails(details: unknown): UiBlockPayload | undefined {
@@ -88,7 +87,8 @@ function locateBracketProblem(text: string): string | undefined {
     }
   }
   if (inString) return "a string is not terminated";
-  if (open.length > 0) return `${open.length} bracket(s) are not closed; expected "${open.reverse().join("")}" at the end`;
+  if (open.length > 0)
+    return `${open.length} bracket(s) are not closed; expected "${open.reverse().join("")}" at the end`;
   return undefined;
 }
 
@@ -111,7 +111,9 @@ function parseSpecString(spec: string): unknown {
     );
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`render_ui spec string must hold a JSON object with root and elements. ${advice}`);
+    throw new Error(
+      `render_ui spec string must hold a JSON object with root and elements. ${advice}`,
+    );
   }
   return parsed;
 }
@@ -132,7 +134,8 @@ function parseGroupString(group: string, text: string): unknown {
       `render_ui ${group} was sent as a string that is not valid JSON (${reason})${where ? `; ${where}` : ""}. ${advice}`,
     );
   }
-  if (!Array.isArray(parsed)) throw new Error(`render_ui ${group} string must hold a JSON array. ${advice}`);
+  if (!Array.isArray(parsed))
+    throw new Error(`render_ui ${group} string must hold a JSON array. ${advice}`);
   return parsed;
 }
 
@@ -147,7 +150,9 @@ function prepareElement(group: string, item: unknown): unknown {
     const keys = item.columns.map((column) => (isRecord(column) ? column.key : undefined));
     // Rows keyed by column, as the stored spec keeps them, become cell lists.
     const rows = item.rows.map((row) =>
-      isRecord(row) ? keys.map((key) => (typeof key === "string" && Object.hasOwn(row, key) ? row[key] : null)) : row,
+      isRecord(row)
+        ? keys.map((key) => (typeof key === "string" && Object.hasOwn(row, key) ? row[key] : null))
+        : row,
     );
     return { ...item, rows };
   }
@@ -182,7 +187,9 @@ export function prepareUiArguments(args: unknown): UiToolArgs {
     let items = prepared[group];
     if (items === undefined || items === null) items = [];
     if (typeof items === "string") items = parseGroupString(group, items);
-    prepared[group] = Array.isArray(items) ? items.map((item) => prepareElement(group, item)) : items;
+    prepared[group] = Array.isArray(items)
+      ? items.map((item) => prepareElement(group, item))
+      : items;
   }
   return prepared as UiToolArgs;
 }
@@ -213,7 +220,10 @@ const MAX_REPORTED_REPAIRS = 8;
 function repairNote(repairs: string[]): string {
   if (repairs.length === 0) return "";
   const shown = repairs.slice(0, MAX_REPORTED_REPAIRS).join("; ");
-  const more = repairs.length > MAX_REPORTED_REPAIRS ? `; and ${repairs.length - MAX_REPORTED_REPAIRS} more` : "";
+  const more =
+    repairs.length > MAX_REPORTED_REPAIRS
+      ? `; and ${repairs.length - MAX_REPORTED_REPAIRS} more`
+      : "";
   return ` The element tree was repaired: ${shown}${more}. Next time list each element in the children of exactly one container, and place every element under root.`;
 }
 

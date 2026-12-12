@@ -17,7 +17,7 @@ npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 pi install npm:@oqtopus-team/pi-qcaleval
 ```
 
-Requires Node.js 20 or later. Append `@beta` to the extension package for a prerelease.
+Requires Node.js 22.19.0 or later. Append `@beta` to the extension package for a prerelease.
 
 ## Quick Start
 

@@ -19,12 +19,11 @@ from tests.qdash.api.routers.test_flow import test_project  # noqa: F401 - pytes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 SOURCE = "def coherence_check(qids=None, shots=1024):\n    pass\n"
 
 
-def save(project_id: str, name: str, file_path: Path) -> None:
+def save(project_id: str, name: str) -> None:
     FlowDocument(
         project_id=project_id,
         name=name,
@@ -33,7 +32,8 @@ def save(project_id: str, name: str, file_path: Path) -> None:
         description="T1 and T2 echo",
         flow_function_name=name,
         default_parameters={"qids": ["0"], "shots": 1024},
-        file_path=str(file_path),
+        file_path=f"{project_id}/{name}.py",
+        code=SOURCE,
         deployment_id=f"{name}-deployment",
         created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
@@ -42,11 +42,9 @@ def save(project_id: str, name: str, file_path: Path) -> None:
 
 
 @pytest.fixture
-def flows(test_project: Any, tmp_path: Path) -> None:  # noqa: F811
-    path = tmp_path / "coherence_check.py"
-    path.write_text(SOURCE, encoding="utf-8")
-    save("test_project", "coherence_check", path)
-    save("other_project", "other_check", path)
+def flows(test_project: Any) -> None:  # noqa: F811
+    save("test_project", "coherence_check")
+    save("other_project", "other_check")
 
 
 @pytest.fixture
@@ -61,7 +59,7 @@ def qdash(test_client: Any, flows: None) -> Iterator[QDash]:
 def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
     create_flow_run = AsyncMock(return_value="flow-run-1")
     with patch(
-        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         run = qdash.workflows.get("coherence_check").run(**kwargs)
@@ -72,7 +70,7 @@ def run_parameters(qdash: QDash, **kwargs: Any) -> tuple[Any, dict[str, Any]]:
 def test_list_and_get_read_the_project_workflows_without_dispatch(qdash: QDash) -> None:
     create_flow_run = AsyncMock()
     with patch(
-        "qdash.api.services.flow.prefect_gateway.PrefectGateway.create_flow_run",
+        "qdash.api.adapters.prefect.gateway.PrefectGateway.create_flow_run",
         new=create_flow_run,
     ):
         names = [(w.name, w.chip_id) for w in qdash.workflows.list()]

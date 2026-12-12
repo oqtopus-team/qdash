@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.repository import FilesystemCalibDataSaver
+from qdash.workflow.calibtasks.raw_data import to_netcdf_artifacts
 from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
@@ -45,7 +46,7 @@ logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
@@ -121,6 +122,7 @@ class TaskExecutor:
             history_recorder=self.history_recorder,
             backend_saver=self._backend_saver,
             mux_mapping=mux_mapping,
+            input_resolver=self._input_resolver,
         )
 
     def execute_task(
@@ -523,7 +525,9 @@ class TaskExecutor:
         """Save raw artifacts and retain any paths already recorded."""
         if not raw_data:
             return
-        new_paths = self.data_saver.save_raw_data(raw_data, task_name, task_type, qid)
+        new_paths = self.data_saver.save_raw_data(
+            to_netcdf_artifacts(raw_data), task_name, task_type, qid
+        )
         task_model = self.state_manager.get_task(task_name, task_type, qid)
         self.state_manager.set_raw_data_paths(
             task_name, task_type, qid, [*task_model.raw_data_path, *new_paths]

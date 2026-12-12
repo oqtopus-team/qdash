@@ -7,9 +7,17 @@ import { randomUUID } from "node:crypto";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ModelRuntime, ToolDefinition as CodingAgentTool } from "@earendil-works/pi-coding-agent";
+import type {
+  ModelRuntime,
+  ToolDefinition as CodingAgentTool,
+} from "@earendil-works/pi-coding-agent";
 
-import { answerText, type OpenDurableSession, type SessionRequest, type ThinkingLevel } from "../chat/session-api.ts";
+import {
+  answerText,
+  type OpenDurableSession,
+  type SessionRequest,
+  type ThinkingLevel,
+} from "../chat/session-api.ts";
 import { extensionPackage } from "../config/bundled-extensions.ts";
 import { PROVIDER_ALIASES } from "../config/models-config.ts";
 import { runCodingAgentTool } from "../durable/durable-tools.ts";
@@ -31,7 +39,12 @@ import {
   type PromptPreviewRequest,
   type ToolRun,
 } from "./evaluate.ts";
-import { examplesOf, fetchKnowledgeDraft, fetchTaskKnowledgeResponse, renderReference } from "./knowledge-context.ts";
+import {
+  examplesOf,
+  fetchKnowledgeDraft,
+  fetchTaskKnowledgeResponse,
+  renderReference,
+} from "./knowledge-context.ts";
 import type { TaskKnowledgeLike } from "./knowledge-context.ts";
 
 /** An enabled extension tool and the file that defines it. */
@@ -58,7 +71,11 @@ export interface EvaluationSessions {
 }
 
 /** Where an evaluation reads its knowledge: an uploaded draft when named, else the task's shared knowledge. */
-function knowledgeSource(connection: QDashConnection, draftId: string | undefined, signal?: AbortSignal) {
+function knowledgeSource(
+  connection: QDashConnection,
+  draftId: string | undefined,
+  signal?: AbortSignal,
+) {
   if (draftId) return draftKnowledge(() => fetchKnowledgeDraft(connection, draftId, signal));
   // One knowledge request per task serves both the reference and the examples.
   const responses = new Map<string, Promise<TaskKnowledgeLike | undefined>>();
@@ -93,7 +110,10 @@ export class EvaluationRunner {
   ) {}
 
   /** A configured model named by the request, or none when the request names none. */
-  private resolveModel(provider: string | undefined, modelName: string | undefined): Model<Api> | undefined {
+  private resolveModel(
+    provider: string | undefined,
+    modelName: string | undefined,
+  ): Model<Api> | undefined {
     if (!provider && !modelName) return undefined;
     if (!provider || !modelName) {
       throw new EvaluationError("request", "model needs both provider and name", 400);
@@ -111,7 +131,10 @@ export class EvaluationRunner {
   }
 
   /** Resolve an optional request pair into qcal_evaluate's `provider/modelId` form. */
-  private resolveModelSpec(provider: string | undefined, modelName: string | undefined): string | undefined {
+  private resolveModelSpec(
+    provider: string | undefined,
+    modelName: string | undefined,
+  ): string | undefined {
     const model = this.resolveModel(provider, modelName);
     return model ? `${model.provider}/${model.id}` : undefined;
   }
@@ -131,7 +154,11 @@ export class EvaluationRunner {
     const evaluation = this.enabledTools.get(EVALUATION_TOOL);
     if (!evidence || !evaluation) {
       const missing = [!evidence && EVIDENCE_TOOL, !evaluation && EVALUATION_TOOL].filter(Boolean);
-      throw new EvaluationError("request", `evaluation tools not loaded: ${missing.join(", ")}`, 503);
+      throw new EvaluationError(
+        "request",
+        `evaluation tools not loaded: ${missing.join(", ")}`,
+        503,
+      );
     }
     const model = this.resolveModel(request.provider, request.modelName);
     const evaluationModel = this.resolveModelSpec(
@@ -140,24 +167,29 @@ export class EvaluationRunner {
     );
     const connection = await createQDashConnection(auth);
     try {
-      return await evaluateTask({ ...request, evaluationModel }, {
-        runTool: async (name, args) => {
-          const tool = this.enabledTools.get(name);
-          if (!tool) throw new EvaluationError("request", `tool ${name} is not enabled`, 503);
-          return (await runCodingAgentTool(
-            tool.definition,
-            `evaluate:${randomUUID()}`,
-            args,
-            signal,
-            this.modelRuntime,
-            this.config.workDir,
-            connection,
-            model,
-          )) as ToolRun;
+      return await evaluateTask(
+        { ...request, evaluationModel },
+        {
+          runTool: async (name, args) => {
+            const tool = this.enabledTools.get(name);
+            if (!tool) throw new EvaluationError("request", `tool ${name} is not enabled`, 503);
+            return (await runCodingAgentTool(
+              tool.definition,
+              `evaluate:${randomUUID()}`,
+              args,
+              signal,
+              this.modelRuntime,
+              this.config.workDir,
+              connection,
+              model,
+            )) as ToolRun;
+          },
+          ...knowledgeSource(connection, request.knowledgeDraftId, signal),
+          evaluator: evaluation.path
+            ? extensionPackage(evaluation.path, this.config.bundledPaths)
+            : undefined,
         },
-        ...knowledgeSource(connection, request.knowledgeDraftId, signal),
-        evaluator: evaluation.path ? extensionPackage(evaluation.path, this.config.bundledPaths) : undefined,
-      });
+      );
     } finally {
       await connection.close();
     }
@@ -219,7 +251,11 @@ export class EvaluationRunner {
     }
     if (request.knowledgeDraftId) {
       // The planner's qcal_evaluate call is filled with the shared knowledge.
-      throw new EvaluationError("request", "a knowledge draft can only be evaluated in direct mode", 400);
+      throw new EvaluationError(
+        "request",
+        "a knowledge draft can only be evaluated in direct mode",
+        400,
+      );
     }
     this.resolveModel(request.provider, request.modelName);
     const evaluationModel = this.resolveModelSpec(
@@ -297,7 +333,9 @@ export class EvaluationRunner {
       return recordFromDetails(request.taskId, outcome.details, {
         mode: "planner",
         usage: outcome.usage,
-        evaluator: evaluation.path ? extensionPackage(evaluation.path, this.config.bundledPaths) : undefined,
+        evaluator: evaluation.path
+          ? extensionPackage(evaluation.path, this.config.bundledPaths)
+          : undefined,
         planner: {
           model: `${providerId}/${request.modelName}`,
           answer,

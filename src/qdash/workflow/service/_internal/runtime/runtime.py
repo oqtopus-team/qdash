@@ -47,7 +47,7 @@ if TYPE_CHECKING:
         ExecutionCounterRepository,
         ExecutionLockRepository,
     )
-    from qdash.workflow.engine.backend.base import BaseBackend
+    from qdash.workflow.backends.base import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.runner import (
         BatchTaskRunResults,

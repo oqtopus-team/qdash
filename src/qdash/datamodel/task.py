@@ -83,6 +83,10 @@ class TaskDocumentation(BaseModel):
     ``prerequisites`` explains to readers what the task expects; it is not
     enforced. The task's ``input_spec`` remains the only declaration that decides
     which calibration values must exist before the task runs.
+
+    ``evaluation_guidance`` tells an AI triage or diagnosis how to judge the
+    task's results and figures; the triage opening lists it for each flagged
+    task that declares one.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -100,6 +104,13 @@ class TaskDocumentation(BaseModel):
         description=(
             "Calibration state the task expects, explained for readers. Not enforced; "
             "input parameter metadata carries the enforced requirements."
+        ),
+    )
+    evaluation_guidance: str = Field(
+        default="",
+        description=(
+            "How an AI triage or diagnosis should evaluate the task's results and figures, "
+            "for example which figure indices to pass to qcal_evaluate and in which order."
         ),
     )
 
@@ -391,7 +402,8 @@ class ParameterModel(BaseModel):
             - "coupling": Use coupling qid as-is (for 2-qubit tasks)
         value: The parameter value.
         value_type: The type of the value (default: "float").
-        error: The error/uncertainty of the value.
+        error: The error/uncertainty of the value; None when not reported, distinct from
+            a measured zero.
         unit: The unit of measurement.
         description: Description of the parameter.
         calibrated_at: When the calibration was performed.
@@ -406,7 +418,7 @@ class ParameterModel(BaseModel):
     required: bool = False
     value: float | int | None = 0
     value_type: str = "float"
-    error: float = 0
+    error: float | None = None
     unit: str = ""
     description: str = ""
     calibrated_at: datetime = Field(
@@ -445,7 +457,7 @@ class TaskResultParameterModel(BaseModel):
     required: bool = False
     value: Any = None
     value_type: str = ""
-    error: float = 0
+    error: float | None = None
     unit: str = ""
     description: str = ""
     calibrated_at: datetime | None = None

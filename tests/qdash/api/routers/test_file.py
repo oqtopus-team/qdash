@@ -1,6 +1,7 @@
 """The file routes read server files, so they need a user and stay inside their trees."""
 
 import logging
+import traceback
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -204,3 +205,146 @@ def test_config_file_expected_errors_and_success_keep_their_payloads(
     )
     assert read.status_code == 200
     assert read.json()["content"] == "a: 2\n"
+
+
+def test_git_pull_without_credentials_returns_code_and_logged_error_id(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for name in ("GITHUB_USER", "GITHUB_TOKEN", "CONFIG_REPO_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+    with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+        response = test_client.post("/config/files/git/pull", headers=headers)
+
+    assert_operation_failure(
+        response,
+        caplog,
+        code="git_config_invalid",
+        message="The config Git repository is not configured",
+        cause=RuntimeError,
+        hidden=("GITHUB_TOKEN", "CONFIG_REPO_URL", "environment variables"),
+    )
+
+
+def test_zip_failure_returns_code_and_logged_error_id(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from qdash.api.services.file_service import FileService
+
+    (config_workspace / "settings.yaml").write_text("a: 1\n", encoding="utf-8")
+    secret = f"No space left on device: '{config_workspace}'"
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError(secret)
+
+    monkeypatch.setattr(FileService, "_write_zip", fail)
+
+    with caplog.at_level(logging.ERROR, logger=ERRORS_LOGGER):
+        response = test_client.get("/files/zip", params={"path": "settings.yaml"}, headers=headers)
+
+    assert_operation_failure(
+        response,
+        caplog,
+        code="file_zip_failed",
+        message="Failed to create the ZIP archive",
+        cause=OSError,
+        hidden=(str(config_workspace), "No space left"),
+    )
+
+
+def test_workspace_expected_errors_keep_their_payloads(
+    test_client: TestClient, headers: dict[str, str], config_workspace: Path
+) -> None:
+    unsupported = test_client.post(
+        "/config/files/validate", json={"content": "a = 1", "file_type": "toml"}, headers=headers
+    )
+    assert unsupported.status_code == 400
+    assert unsupported.json() == {"detail": "Unsupported file type. Use 'yaml' or 'json'"}
+
+    outside = test_client.get("/files/zip", params={"path": "/etc"}, headers=headers)
+    assert outside.status_code == 400
+    assert outside.json() == {"detail": "Path outside config directory"}
+
+    missing_image = test_client.get(
+        "/config/files/image", params={"path": "missing.png"}, headers=headers
+    )
+    assert missing_image.status_code == 404
+    assert missing_image.json() == {"detail": "File not found: missing.png"}
+
+
+@pytest.mark.parametrize("operation", ["pull", "push"])
+def test_git_failure_keeps_the_token_out_of_the_response_and_the_log(
+    test_client: TestClient,
+    headers: dict[str, str],
+    config_workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    operation: str,
+) -> None:
+    from git import Repo
+    from git.exc import GitCommandError
+
+    planted = "FAKE-CREDENTIAL-0123456789"
+    monkeypatch.setenv("GITHUB_USER", "bot")
+    monkeypatch.setenv("GITHUB_TOKEN", planted)
+    monkeypatch.setenv("CONFIG_REPO_URL", "https://github.com/example/config.git")
+    stderr = (
+        f"fatal: unable to access 'https://bot:{planted}@github.com/example/config.git/': "
+        f"denied for {planted}"
+    )
+
+    def clone_from(*_args: Any, **_kwargs: Any) -> Repo:
+        raise GitCommandError(["git", "clone"], 128, stderr)
+
+    monkeypatch.setattr(Repo, "clone_from", clone_from)
+    with caplog.at_level(logging.DEBUG):
+        response = test_client.post(
+            f"/config/files/git/{operation}", json={"commit_message": "Update"}, headers=headers
+        )
+
+    assert response.status_code == 500
+    body = response.json()
+    assert body["code"] == f"git_{operation}_failed"
+    assert planted not in response.text
+    assert planted not in caplog.text
+    for record in caplog.records:
+        assert planted not in record.getMessage()
+        if isinstance(record.exc_info, tuple) and record.exc_info[1] is not None:
+            assert planted not in "".join(traceback.format_exception(record.exc_info[1]))
+    [summary] = [
+        record
+        for record in caplog.records
+        if record.name == "qdash.api.services.file_service"
+        and getattr(record, "error_id", None) == body["error_id"]
+    ]
+    assert "https://***@github.com/example/config.git/" in summary.getMessage()
+    assert "denied for ***" in summary.getMessage()
+
+
+def test_workspace_responses_keep_their_variable_shapes(
+    test_client: TestClient, headers: dict[str, str], config_workspace: Path
+) -> None:
+    """Typed responses send only the keys the service set, as the dict responses did."""
+    status = test_client.get("/config/files/git/status", headers=headers)
+    valid = test_client.post(
+        "/config/files/validate", json={"content": "a: 1", "file_type": "yaml"}, headers=headers
+    )
+    invalid = test_client.post(
+        "/config/files/validate", json={"content": "{", "file_type": "json"}, headers=headers
+    )
+
+    assert status.json() == {
+        "is_git_repo": False,
+        "message": "Config directory is not a Git repository",
+    }
+    assert valid.json() == {"valid": True, "message": "Valid YAML"}
+    assert set(invalid.json()) == {"valid", "message", "error"}
+    assert invalid.json()["valid"] is False

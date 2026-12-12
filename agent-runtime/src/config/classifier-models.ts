@@ -4,7 +4,12 @@ import { createProvider, type ClassifierModel, type Provider } from "@earendil-w
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { parse } from "yaml";
 
-import { CF_ACCESS_ENV, PROVIDER_ALIASES, resolveBaseUrl, usesCloudflareAccess } from "./models-config.ts";
+import {
+  CF_ACCESS_ENV,
+  PROVIDER_ALIASES,
+  resolveBaseUrl,
+  usesCloudflareAccess,
+} from "./models-config.ts";
 
 /**
  * The classifier models of config/agent/classifier.yaml, set up on pi's
@@ -51,7 +56,10 @@ export const SYSTEM_ONE_PROVIDER_PREFIX = "system-one";
  * OPENAI_COMPATIBLE_BASE_URL_<SUFFIX> are for chat.
  */
 export const CLASSIFIER_BASE_URL_ENV = "CLASSIFIER_BASE_URL";
-const CLASSIFIER_ACCESS_VARIABLES = [CLASSIFIER_BASE_URL_ENV, `${CLASSIFIER_BASE_URL_ENV}_`] as const;
+const CLASSIFIER_ACCESS_VARIABLES = [
+  CLASSIFIER_BASE_URL_ENV,
+  `${CLASSIFIER_BASE_URL_ENV}_`,
+] as const;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENTRY_KEYS = new Set(["provider", "name", "base_url", "api_key_env"]);
 
@@ -78,7 +86,9 @@ export function classifierModelsFrom(classifierYaml: string | undefined): Classi
     if (model.endpoint) {
       // One endpoint per provider id, so each keeps its own URL and token.
       if (endpointProviders.has(model.provider)) {
-        throw new Error(`classifier_models: provider ${model.provider} names more than one endpoint`);
+        throw new Error(
+          `classifier_models: provider ${model.provider} names more than one endpoint`,
+        );
       }
       endpointProviders.add(model.provider);
     }
@@ -87,7 +97,8 @@ export function classifierModelsFrom(classifierYaml: string | undefined): Classi
 }
 
 function classifierEntry(raw: unknown, where: string): ClassifierModelConfig {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${where} must be a mapping`);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    throw new Error(`${where} must be a mapping`);
   const entry = raw as Record<string, unknown>;
   const unknown = Object.keys(entry).filter((key) => !ENTRY_KEYS.has(key));
   if (unknown.length > 0) {
@@ -101,18 +112,26 @@ function classifierEntry(raw: unknown, where: string): ClassifierModelConfig {
   }
   if (entry.base_url === undefined || entry.base_url === null) {
     if (entry.api_key_env !== undefined) {
-      throw new Error(`${where}.api_key_env needs base_url; a catalog provider reads its own credentials`);
+      throw new Error(
+        `${where}.api_key_env needs base_url; a catalog provider reads its own credentials`,
+      );
     }
     return { provider: PROVIDER_ALIASES[provider] ?? provider, name };
   }
   const { base_url: baseUrl, api_key_env: apiKeyEnv } = entry;
-  if (typeof baseUrl !== "string" || !/^(env:[A-Za-z_][A-Za-z0-9_]*|https?:\/\/\S+)$/.test(baseUrl)) {
+  if (
+    typeof baseUrl !== "string" ||
+    !/^(env:[A-Za-z_][A-Za-z0-9_]*|https?:\/\/\S+)$/.test(baseUrl)
+  ) {
     throw new Error(`${where}.base_url must be env:NAME or an http(s) URL`);
   }
   if (typeof apiKeyEnv !== "string" || !ENV_NAME.test(apiKeyEnv)) {
     throw new Error(`${where}.api_key_env must name the variable holding the endpoint's token`);
   }
-  if (provider !== SYSTEM_ONE_PROVIDER_PREFIX && !provider.startsWith(`${SYSTEM_ONE_PROVIDER_PREFIX}-`)) {
+  if (
+    provider !== SYSTEM_ONE_PROVIDER_PREFIX &&
+    !provider.startsWith(`${SYSTEM_ONE_PROVIDER_PREFIX}-`)
+  ) {
     throw new Error(
       `${where}.provider must be ${SYSTEM_ONE_PROVIDER_PREFIX} or start with ${SYSTEM_ONE_PROVIDER_PREFIX}- when base_url is set`,
     );
@@ -140,7 +159,8 @@ export function classifierEndpointProvider(
   const { endpoint } = config;
   const baseUrl = resolveBaseUrl(endpoint.baseUrl, env)?.trim();
   if (!baseUrl) throw new Error(`base_url ${endpoint.baseUrl} does not resolve`);
-  if (!/^https?:\/\//.test(baseUrl)) throw new Error(`base_url ${endpoint.baseUrl} must resolve to an http(s) URL`);
+  if (!/^https?:\/\//.test(baseUrl))
+    throw new Error(`base_url ${endpoint.baseUrl} must resolve to an http(s) URL`);
   const access = usesCloudflareAccess(endpoint.baseUrl, env, CLASSIFIER_ACCESS_VARIABLES);
   const model: ClassifierModel<"typesafe-system-one"> = {
     type: "classifier",
@@ -154,7 +174,10 @@ export function classifierEndpointProvider(
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 32_768,
   };
-  const variables = [endpoint.apiKeyEnv, ...(access ? [CF_ACCESS_ENV.clientId, CF_ACCESS_ENV.clientSecret] : [])];
+  const variables = [
+    endpoint.apiKeyEnv,
+    ...(access ? [CF_ACCESS_ENV.clientId, CF_ACCESS_ENV.clientSecret] : []),
+  ];
   return createProvider({
     id: config.provider,
     name: `QDash classifier (${config.provider})`,
@@ -164,14 +187,21 @@ export function classifierEndpointProvider(
         // Only the environment, as models.json `$NAME` references: a stored
         // credential for this id is not consulted.
         resolve: async ({ ctx }) => {
-          const values = await Promise.all(variables.map(async (name) => (await ctx.env(name))?.trim()));
+          const values = await Promise.all(
+            variables.map(async (name) => (await ctx.env(name))?.trim()),
+          );
           if (values.some((value) => !value)) return undefined;
           const [apiKey, clientId, clientSecret] = values as string[];
           return {
             auth: {
               apiKey,
               ...(access
-                ? { headers: { "CF-Access-Client-Id": clientId, "CF-Access-Client-Secret": clientSecret } }
+                ? {
+                    headers: {
+                      "CF-Access-Client-Id": clientId,
+                      "CF-Access-Client-Secret": clientSecret,
+                    },
+                  }
                 : {}),
             },
             source: variables.join(", "),
@@ -185,7 +215,10 @@ export function classifierEndpointProvider(
 }
 
 /** Which of the endpoint's variables are unset, for a startup message; never their values. */
-export function missingEndpointVariables(endpoint: ClassifierEndpoint, env: NodeJS.ProcessEnv = process.env): string[] {
+export function missingEndpointVariables(
+  endpoint: ClassifierEndpoint,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
   const names = [
     ...(endpoint.baseUrl.startsWith("env:") ? [endpoint.baseUrl.slice(4)] : []),
     endpoint.apiKeyEnv,
@@ -243,15 +276,22 @@ export function configureClassifierModels(
       unavailable.set(label, reason);
       log.warn(`[agent-runtime] classifier ${label} unavailable: ${reason}`);
     } else {
-      log.log(`[agent-runtime] classifier ${label}${model.endpoint ? " (System One endpoint)" : ""} ready`);
+      log.log(
+        `[agent-runtime] classifier ${label}${model.endpoint ? " (System One endpoint)" : ""} ready`,
+      );
     }
   }
   return { declared, unavailable };
 }
 
-function prepare(model: ClassifierModelConfig, runtime: ClassifierRuntime, env: NodeJS.ProcessEnv): string | undefined {
+function prepare(
+  model: ClassifierModelConfig,
+  runtime: ClassifierRuntime,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
   if (!model.endpoint) {
-    if (!runtime.getModelOfType("classifier", model.provider, model.name)) return "not in the model catalog";
+    if (!runtime.getModelOfType("classifier", model.provider, model.name))
+      return "not in the model catalog";
     if (!runtime.hasConfiguredAuth(model.provider)) return `no credentials for ${model.provider}`;
     return undefined;
   }
@@ -261,7 +301,9 @@ function prepare(model: ClassifierModelConfig, runtime: ClassifierRuntime, env: 
     return `provider "${model.provider}" already exists; give the endpoint its own provider id`;
   }
   try {
-    runtime.registerNativeProvider(classifierEndpointProvider({ ...model, endpoint: model.endpoint }, env));
+    runtime.registerNativeProvider(
+      classifierEndpointProvider({ ...model, endpoint: model.endpoint }, env),
+    );
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -280,17 +322,30 @@ export function selectClassifierModel(
 ): { model: ClassifierModelConfig } | { error: string } {
   if (models.error) return { error: `classifier.yaml is invalid: ${models.error}` };
   if (!selection) {
-    if (models.declared.length === 0) return { error: "classifier.yaml declares no classifier_models" };
+    if (models.declared.length === 0)
+      return { error: "classifier.yaml declares no classifier_models" };
     const usable = models.declared.find((m) => !models.unavailable.has(classifierLabel(m)));
     if (usable) return { model: usable };
-    const reasons = models.declared.map((m) => `${classifierLabel(m)} unavailable: ${models.unavailable.get(classifierLabel(m))}`);
+    const reasons = models.declared.map(
+      (m) => `${classifierLabel(m)} unavailable: ${models.unavailable.get(classifierLabel(m))}`,
+    );
     return { error: `no usable classifier: ${reasons.join("; ")}` };
   }
-  const wanted = { ...selection, provider: PROVIDER_ALIASES[selection.provider] ?? selection.provider };
-  const model = models.declared.find((m) => m.provider === wanted.provider && m.name === wanted.name);
-  if (!model) return { error: `classifier ${classifierLabel(wanted)} is not in classifier.yaml's classifier_models` };
+  const wanted = {
+    ...selection,
+    provider: PROVIDER_ALIASES[selection.provider] ?? selection.provider,
+  };
+  const model = models.declared.find(
+    (m) => m.provider === wanted.provider && m.name === wanted.name,
+  );
+  if (!model)
+    return {
+      error: `classifier ${classifierLabel(wanted)} is not in classifier.yaml's classifier_models`,
+    };
   const reason = models.unavailable.get(classifierLabel(model));
-  return reason ? { error: `classifier ${classifierLabel(model)} unavailable: ${reason}` } : { model };
+  return reason
+    ? { error: `classifier ${classifierLabel(model)} unavailable: ${reason}` }
+    : { model };
 }
 
 /** The file's text, or undefined when it does not exist: classifier.yaml is optional. */

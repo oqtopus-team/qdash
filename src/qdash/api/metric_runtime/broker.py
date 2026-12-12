@@ -125,7 +125,7 @@ def data_timeout(timeout: float) -> Generator[None, None, None]:
         with pymongo.timeout(timeout):
             yield
     except Exception as exc:
-        # MetricsService wraps aggregation failures in HTTPException with the driver
+        # MetricsService wraps aggregation failures in OperationFailedError with the driver
         # error as its explicit cause. Preserve timeout semantics through that wrapper.
         cause = exc.__cause__ if exc.__cause__ is not None else exc
         if isinstance(cause, PyMongoError) and cause.timeout:

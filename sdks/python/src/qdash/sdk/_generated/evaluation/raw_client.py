@@ -21,6 +21,7 @@ from ..types.evaluation_item import EvaluationItem
 from ..types.evaluation_model_selection import EvaluationModelSelection
 from ..types.evaluation_run_detail_response import EvaluationRunDetailResponse
 from ..types.evaluation_run_summary import EvaluationRunSummary
+from ..types.execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
 from ..types.execution_triage_response import ExecutionTriageResponse
 from ..types.knowledge_draft_response import KnowledgeDraftResponse
 from ..types.list_evaluation_runs_response import ListEvaluationRunsResponse
@@ -519,6 +520,73 @@ class RawEvaluationClient:
                     ExecutionTriageResponse,
                     parse_obj_as(
                         type_=ExecutionTriageResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ExecutionDiagnosisBundleResponse]:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ExecutionDiagnosisBundleResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"evaluations/executions/{quote_path_param(evaluation_id)}/bundle",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ExecutionDiagnosisBundleResponse,
+                    parse_obj_as(
+                        type_=ExecutionDiagnosisBundleResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1459,6 +1527,73 @@ class AsyncRawEvaluationClient:
                     ExecutionTriageResponse,
                     parse_obj_as(
                         type_=ExecutionTriageResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ExecutionDiagnosisBundleResponse]:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ExecutionDiagnosisBundleResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"evaluations/executions/{quote_path_param(evaluation_id)}/bundle",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ExecutionDiagnosisBundleResponse,
+                    parse_obj_as(
+                        type_=ExecutionDiagnosisBundleResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

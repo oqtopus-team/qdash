@@ -60,7 +60,7 @@ from qdash.datamodel.metric_script import (
     resolve_period,
 )
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.repository.metric_script import MetricScriptRecord
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
@@ -269,31 +269,31 @@ class MetricScriptService:
     # -- permissions -------------------------------------------------------
 
     @staticmethod
-    def is_owner(doc: MetricScriptDocument, ctx: ProjectContext) -> bool:
+    def is_owner(doc: MetricScriptRecord, ctx: ProjectContext) -> bool:
         return doc.user_id is not None and doc.user_id == ctx.user.user_id
 
     @classmethod
-    def can_view(cls, doc: MetricScriptDocument, ctx: ProjectContext) -> bool:
+    def can_view(cls, doc: MetricScriptRecord, ctx: ProjectContext) -> bool:
         return doc.visibility == "project" or cls.is_owner(doc, ctx)
 
     @classmethod
-    def can_edit(cls, doc: MetricScriptDocument, ctx: ProjectContext) -> bool:
+    def can_edit(cls, doc: MetricScriptRecord, ctx: ProjectContext) -> bool:
         return cls.is_owner(doc, ctx) or ctx.role == ProjectRole.OWNER
 
-    def find_visible(self, ctx: ProjectContext, script_id: str) -> MetricScriptDocument | None:
+    def find_visible(self, ctx: ProjectContext, script_id: str) -> MetricScriptRecord | None:
         """Return the script if it exists in the project and the caller may view it."""
         doc = self._repo.get(project_id=ctx.project_id, script_id=script_id)
         if doc is None or not self.can_view(doc, ctx):
             return None
         return doc
 
-    def _get_visible(self, ctx: ProjectContext, script_id: str) -> MetricScriptDocument:
+    def _get_visible(self, ctx: ProjectContext, script_id: str) -> MetricScriptRecord:
         doc = self.find_visible(ctx, script_id)
         if doc is None:
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         return doc
 
-    def _get_editable(self, ctx: ProjectContext, script_id: str) -> MetricScriptDocument:
+    def _get_editable(self, ctx: ProjectContext, script_id: str) -> MetricScriptRecord:
         doc = self._get_visible(ctx, script_id)
         if not self.can_edit(doc, ctx):
             raise HTTPException(
@@ -305,7 +305,7 @@ class MetricScriptService:
     # -- responses ---------------------------------------------------------
 
     @classmethod
-    def _summary_fields(cls, doc: MetricScriptDocument, ctx: ProjectContext) -> dict[str, Any]:
+    def _summary_fields(cls, doc: MetricScriptRecord, ctx: ProjectContext) -> dict[str, Any]:
         return {
             "script_id": doc.script_id,
             "project_id": doc.project_id,
@@ -325,7 +325,7 @@ class MetricScriptService:
         }
 
     @classmethod
-    def _to_response(cls, doc: MetricScriptDocument, ctx: ProjectContext) -> MetricScriptResponse:
+    def _to_response(cls, doc: MetricScriptRecord, ctx: ProjectContext) -> MetricScriptResponse:
         return MetricScriptResponse(
             **cls._summary_fields(doc, ctx),
             source=doc.source,
@@ -381,7 +381,7 @@ class MetricScriptService:
         )
 
     @staticmethod
-    def _apply_source(doc: MetricScriptDocument, source: str, result: ValidationResult) -> None:
+    def _apply_source(doc: MetricScriptRecord, source: str, result: ValidationResult) -> None:
         """Record ``source`` as a new revision; advance ``active_*`` only when it validated.
 
         Old revisions beyond ``MAX_REVISIONS`` are evicted, except the new and active ones
@@ -441,11 +441,11 @@ class MetricScriptService:
         visibility: str,
         source: str,
         template_id: str | None = None,
-    ) -> MetricScriptDocument:
+    ) -> MetricScriptRecord:
         """Format, validate and insert a new script owned by the caller."""
         source = _source_to_store(source)
         result = validate_source(source)
-        doc = MetricScriptDocument(
+        doc = MetricScriptRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,
@@ -486,7 +486,7 @@ class MetricScriptService:
 
     def find_template_script(
         self, ctx: ProjectContext, template_id: str, required_metrics: set[str]
-    ) -> MetricScriptDocument | None:
+    ) -> MetricScriptRecord | None:
         """The project's shared script from ``template_id`` that defines ``required_metrics``.
 
         Reads only; ``ensure_template_script`` reuses the same choice.
@@ -500,7 +500,7 @@ class MetricScriptService:
 
     def ensure_template_script(
         self, ctx: ProjectContext, template_id: str, required_metrics: set[str]
-    ) -> MetricScriptDocument:
+    ) -> MetricScriptRecord:
         """Reuse the project's shared script from ``template_id`` or create one.
 
         A script qualifies when it is project-visible and its active revision still defines
@@ -525,7 +525,7 @@ class MetricScriptService:
         return doc
 
     def _pinning_dashboards(
-        self, ctx: ProjectContext, doc: MetricScriptDocument, *, shared_only: bool
+        self, ctx: ProjectContext, doc: MetricScriptRecord, *, shared_only: bool
     ) -> list[str]:
         """Describe the dashboards that pin ``doc`` for an error message.
 
@@ -614,7 +614,7 @@ class MetricScriptService:
         source = self._get_visible(ctx, script_id)
         if source.active_source is None or source.active_revision is None:
             raise HTTPException(status_code=422, detail="The script has no valid revision to copy")
-        doc = MetricScriptDocument(
+        doc = MetricScriptRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,

@@ -61,7 +61,6 @@ class CouplingDocument(Document):
                 ],
                 unique=True,
             ),
-            IndexModel([("project_id", ASCENDING), ("chip_id", ASCENDING)]),
         ]
 
     @staticmethod

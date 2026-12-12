@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003 - Pydantic field type
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from qdash.datamodel.run_triage import RunTriageMode, RunTriageStatus
+from qdash.datamodel.triage_report import TriageReport  # noqa: TC001 - Pydantic field
 
 # A diagnosis in one of these states holds its scope: another of the same scope is refused.
 ACTIVE_EXECUTION_TRIAGE_STATUSES = frozenset(
@@ -36,8 +37,62 @@ class ExecutionTriageEvidenceTask(BaseModel):
     figure_path: list[str] = Field(default_factory=list)
 
 
-class ExecutionTriageModel(BaseModel):
-    """One diagnosis of an execution, as stored and as the API returns it."""
+class ExecutionTriageUsage(BaseModel):
+    """The tokens and cost of the diagnosis's Agent turn, summed over its model requests."""
+
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    cache_read_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    cost_usd: float | None = Field(
+        default=None, description="Cost in US dollars, when the provider reported one"
+    )
+
+
+class ExecutionTriageEvaluationSummary(BaseModel):
+    """What one ``qcal_evaluate`` call of a diagnosis judged, read from its evaluation record."""
+
+    model: str | None = Field(default=None, description="The judging model (provider/name)")
+    fallback: bool | None = Field(
+        default=None, description="True when the conversation's model judged instead"
+    )
+    task_id: str | None = Field(default=None, description="The task result the figures came from")
+    task_name: str | None = None
+    status: str | None = Field(
+        default=None, description="The calibration_diagnosis status code, such as SUCCESS"
+    )
+    outcome: str | None = Field(
+        default=None,
+        description="The experimental_conclusion outcome (expected, suboptimal, anomalous, ...)",
+    )
+    fit_reliability: str | None = Field(
+        default=None, description="The fit_reliability assessment (reliable, unreliable, no_fit)"
+    )
+    success: bool | None = Field(default=None, description="The status is SUCCESS")
+
+
+class ExecutionTriageToolStep(BaseModel):
+    """One tool call of a diagnosis's Agent turn, in the order the calls started."""
+
+    tool: str
+    label: str = ""
+    args: dict[str, JsonValue] | None = Field(
+        default=None,
+        description="The call's arguments, with secrets redacted and long values truncated",
+    )
+    is_error: bool = False
+    duration_ms: int | None = Field(
+        default=None, description="Milliseconds from the call's start to its end, when it ended"
+    )
+    figures: list[str] = Field(default_factory=list, description="Figure paths the call fetched")
+    evaluation: ExecutionTriageEvaluationSummary | None = Field(
+        default=None, description="What a qcal_evaluate call judged"
+    )
+
+
+class ExecutionTriageListItemModel(BaseModel):
+    """One diagnosis of an execution as lists show it: everything but its structured report."""
 
     evaluation_id: str = Field(description="Diagnosis identifier (etr_<hex>)")
     project_id: str
@@ -60,7 +115,10 @@ class ExecutionTriageModel(BaseModel):
     )
     evidence_tasks: list[ExecutionTriageEvidenceTask] = Field(
         default_factory=list,
-        description="Task results the report cites, then the flagged ones, with their figures",
+        description=(
+            "Task results the structured report's findings cite, then those the summary cites, "
+            "then the flagged ones, with their figures"
+        ),
     )
     chat_session_id: str | None = Field(
         default=None, description="The Agent chat session of triggered_by the diagnosis ran in"
@@ -73,15 +131,58 @@ class ExecutionTriageModel(BaseModel):
     thinking: str | None = Field(
         default=None, description="Thinking level requested for this diagnosis, when one was set"
     )
+    evaluation_model: str | None = Field(
+        default=None, description="Evaluation model used for qcal_evaluate calls (provider/name)"
+    )
+    include_provenance: bool | None = Field(
+        default=None,
+        description=(
+            "Whether the Agent read the chip-scoped parameter history and lineage; unset when "
+            "no Agent turn ran"
+        ),
+    )
+    duration_ms: int | None = Field(
+        default=None, description="How long the Agent turn ran, in milliseconds"
+    )
+    usage: ExecutionTriageUsage | None = Field(
+        default=None,
+        description="Tokens and cost of the Agent turn, when its provider reported them",
+    )
+    tool_call_count: int | None = Field(
+        default=None, description="Tool calls the Agent turn made, when its trace was recorded"
+    )
+    has_evidence_bundle: bool = Field(
+        default=False,
+        description=(
+            "A triage context or tool trace was recorded; read it from the diagnosis bundle"
+        ),
+    )
     error: str | None = None
     requested_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None = None
 
 
+class ExecutionTriageModel(ExecutionTriageListItemModel):
+    """One diagnosis of an execution, as stored and as the API returns it."""
+
+    report: TriageReport | None = Field(
+        default=None,
+        description=(
+            "The structured report the Agent submitted with qdash_submit_triage_report: one "
+            "finding per flagged qubit or coupling. Unset when it submitted none; the summary "
+            "then holds the whole report"
+        ),
+    )
+
+
 __all__ = [
     "ACTIVE_EXECUTION_TRIAGE_STATUSES",
+    "ExecutionTriageEvaluationSummary",
     "ExecutionTriageEvidenceTask",
+    "ExecutionTriageListItemModel",
     "ExecutionTriageModel",
+    "ExecutionTriageToolStep",
+    "ExecutionTriageUsage",
     "execution_triage_scope_key",
 ]

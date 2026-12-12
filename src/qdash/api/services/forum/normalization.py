@@ -6,12 +6,13 @@ from typing import TYPE_CHECKING, cast
 
 from starlette.exceptions import HTTPException
 
-from qdash.dbmodel.forum import FORUM_THREAD_STATUSES
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.forum import FORUM_THREAD_STATUSES
+from qdash.repository.project_membership import MongoProjectMembershipRepository
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
     from qdash.api.schemas.forum import ForumThreadStatus
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 
 def normalize_forum_target(
@@ -35,13 +36,13 @@ def normalize_forum_target(
     return chip[:128], kind, target[:128]
 
 
-def linked_task_result(project_id: str, task_id: str | None) -> TaskResultHistoryDocument | None:
+def linked_task_result(project_id: str, task_id: str | None) -> TaskResultHistoryRecord | None:
     """The task result a thread is about, when one is named; unknown ids are rejected."""
     value = task_id.strip() if isinstance(task_id, str) and task_id.strip() else None
     if value is None:
         return None
-    doc = TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": value}).run()
-    if not isinstance(doc, TaskResultHistoryDocument):
+    doc = MongoTaskResultHistoryRepository().find_by_task_id(project_id=project_id, task_id=value)
+    if doc is None:
         raise HTTPException(status_code=404, detail=f"Task result {value} not found")
     return doc
 
@@ -63,9 +64,9 @@ def ensure_project_assignee(project_id: str, assignee_username: str | None) -> s
     assignee = normalize_forum_assignee(assignee_username)
     if assignee is None:
         return None
-    membership = ProjectMembershipDocument.find_one(
+    membership = MongoProjectMembershipRepository().find_one(
         {"project_id": project_id, "username": assignee, "status": "active"}
-    ).run()
+    )
     if membership is None:
         raise HTTPException(status_code=422, detail="Assignee must be an active project member")
     return assignee

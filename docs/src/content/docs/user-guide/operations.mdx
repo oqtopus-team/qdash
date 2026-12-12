@@ -26,7 +26,7 @@ Use your configured host and port if different.
 docker compose logs -f api
 ```
 
-Replace `api` with `caddy`, `ui`, `deployment-service`, `user-flow-worker`, `prefect-server`, or
+Replace `api` with `caddy`, `ui`, `user-flow-worker`, `prefect-server`, or
 `agent-runtime`. Ctrl+C stops following the log, not the service.
 
 ## Restart a Service
@@ -96,6 +96,30 @@ Some file and workflow errors display **Error ID** after the message.
 
 Not every error has an ID. For those errors, use the operation and time to locate the API logs.
 
+### Release a Stuck Execution Lock
+
+Use this when new executions stay blocked by a lock whose run is no longer active, for example
+after a worker crash. You need the system admin role.
+
+<Steps>
+
+1. Open **Admin**, select the **System** tab, and find the project under **Execution locks**.
+   Check its claims and open executions against the Prefect dashboard.
+2. Select **Reconcile**. It releases only the claims whose Prefect flow runs have ended; claims
+   of runs that are still active stay held.
+3. If the lock is still held and you have confirmed that its run is stuck, select **Release** on
+   one claim, or **Force release** to clear every claim on the project, and confirm.
+4. Read the result. QDash asks Prefect to cancel the active flow runs, marks the open executions
+   and their tasks `failed`, and clears the claims. A warning means Prefect could not be reached
+   or did not cancel a run.
+
+</Steps>
+
+<Aside type="caution" title="Check the hardware before restarting">
+Force release does not stop hardware control that is still running. Confirm that the
+measurement hardware is idle before starting a new execution; otherwise the two can overlap.
+</Aside>
+
 ### Other Failures
 
 Open the symptom you see.
@@ -114,10 +138,10 @@ Check the active project, chip, time range, and filters. If requests fail, inspe
 <Collapsible title="A Workflow Run Reports a Missing Work Pool">
 
 ```bash
-docker compose restart deployment-service user-flow-worker
+docker compose restart user-flow-worker
 ```
 
-Both services create the missing work pool.
+The worker creates the missing work pool at startup, and the API creates it on the next flow save.
 
 </Collapsible>
 

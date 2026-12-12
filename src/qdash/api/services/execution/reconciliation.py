@@ -11,9 +11,6 @@ import logging
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from prefect.client.orchestration import get_client
-from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     OPEN_EXECUTION_STATUSES,
@@ -25,14 +22,18 @@ from qdash.api.services.execution_reconciliation import (
     older_than,
     reconcile_outcome,
 )
+from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-    from qdash.repository.execution_history import MongoExecutionHistoryRepository
+    from qdash.api.services.orchestration import FlowRunController
+    from qdash.repository.execution_history import (
+        ExecutionHistoryRecord,
+        MongoExecutionHistoryRepository,
+    )
     from qdash.repository.execution_lock import LockClaimInfo, MongoExecutionLockRepository
 
 logger = logging.getLogger(__name__)
@@ -45,25 +46,21 @@ RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS = 30.0
 _RECONCILED_ON_EVERY_POLL = (ExecutionStatusModel.SCHEDULED, ExecutionStatusModel.CANCELLING)
 
 
-def read_flow_run_states(flow_run_ids: list[str]) -> dict[str, str | None]:
+def read_flow_run_states(
+    flow_run_ids: list[str], flow_runs: FlowRunController | None = None
+) -> dict[str, str | None]:
     """The Prefect state type of each flow run, in one request.
 
     A run Prefect does not report is absent; one it reports without a state maps to None.
     Raises when Prefect cannot be read.
     """
-    uuids = [UUID(flow_run_id) for flow_run_id in flow_run_ids]
-    with get_client(
-        sync_client=True,
-        httpx_settings={"timeout": RECONCILE_TIMEOUT_SECONDS},
-    ) as client:
-        runs = client.read_flow_runs(
-            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=uuids)),
-            limit=len(uuids),
-        )
-    return {str(run.id): (run.state.type.value.upper() if run.state else None) for run in runs}
+    controller = flow_runs or default_flow_run_controller()
+    return controller.read_flow_run_states(flow_run_ids, timeout=RECONCILE_TIMEOUT_SECONDS)
 
 
-def reconcile_with_prefect(executions: list[ExecutionHistoryDocument]) -> None:
+def reconcile_with_prefect(
+    executions: list[ExecutionHistoryRecord], flow_runs: FlowRunController | None = None
+) -> None:
     """Close executions whose Prefect flow run has already finished.
 
     When the Prefect runner dies before an execution's own closing hooks run, the execution
@@ -76,7 +73,7 @@ def reconcile_with_prefect(executions: list[ExecutionHistoryDocument]) -> None:
     are left untouched. Failures are logged, never raised.
     """
     try:
-        targets: dict[str, list[ExecutionHistoryDocument]] = {}
+        targets: dict[str, list[ExecutionHistoryRecord]] = {}
         for doc in executions:
             if doc.status not in OPEN_EXECUTION_STATUSES:
                 continue
@@ -92,7 +89,7 @@ def reconcile_with_prefect(executions: list[ExecutionHistoryDocument]) -> None:
         if not targets:
             return
 
-        run_states = read_flow_run_states(list(targets))
+        run_states = read_flow_run_states(list(targets), flow_runs)
         current = now()
 
         for flow_run_id, docs in targets.items():
@@ -103,7 +100,7 @@ def reconcile_with_prefect(executions: list[ExecutionHistoryDocument]) -> None:
             state = run_states.get(flow_run_id)
             reported = flow_run_id in run_states
 
-            by_outcome: dict[ReconcileOutcome, list[ExecutionHistoryDocument]] = {}
+            by_outcome: dict[ReconcileOutcome, list[ExecutionHistoryRecord]] = {}
             for doc in docs:
                 outcome = reconcile_outcome(
                     state,
@@ -132,13 +129,15 @@ class LockReconciler:
         self,
         history_repo: MongoExecutionHistoryRepository,
         lock_repo: MongoExecutionLockRepository,
+        flow_runs: FlowRunController | None = None,
     ) -> None:
         self._history_repo = history_repo
         self._lock_repo = lock_repo
+        self._flow_runs = flow_runs
 
     def reconcile(
         self, project_id: str, *, include_running: bool = True
-    ) -> ExecutionHistoryDocument | None:
+    ) -> ExecutionHistoryRecord | None:
         """Reconcile a project's lock claims; return its latest execution, as reconciled.
 
         Without ``include_running`` only scheduled and cancelling owners and unrecorded
@@ -165,7 +164,7 @@ class LockReconciler:
         reconciled = OPEN_EXECUTION_STATUSES if include_running else _RECONCILED_ON_EVERY_POLL
         targets = [doc for doc in candidates.values() if doc.status in reconciled]
         if targets:
-            reconcile_with_prefect(targets)
+            reconcile_with_prefect(targets, self._flow_runs)
 
         current = now()
         for claim in unrecorded:
@@ -197,7 +196,7 @@ class LockReconciler:
         if not flow_run_ids:
             return
         try:
-            states = read_flow_run_states(flow_run_ids)
+            states = read_flow_run_states(flow_run_ids, self._flow_runs)
         except Exception:
             logger.warning("Prefect reconciliation of flow lock claims failed", exc_info=True)
             return

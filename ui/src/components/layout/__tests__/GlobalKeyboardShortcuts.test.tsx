@@ -1,19 +1,22 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalKeyboardShortcuts } from "@/components/layout/GlobalKeyboardShortcuts";
 import { openKeyboardShortcutsHelp } from "@/components/layout/keyboardShortcuts";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
-const push = vi.fn();
 const toggleSidebar = vi.fn();
 const mockCanEdit = vi.hoisted(() => vi.fn(() => true));
-const mockPathname = vi.hoisted(() => vi.fn(() => "/home"));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
-  usePathname: () => mockPathname(),
-}));
+/** The router's navigate spy from the latest render. */
+let navigate: ReturnType<typeof renderWithRouter>["navigate"];
+
+function renderShortcuts() {
+  const result = renderWithRouter(<GlobalKeyboardShortcuts />, { url: "/home" });
+  navigate = result.navigate;
+  return result;
+}
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ canEdit: mockCanEdit() }),
@@ -41,12 +44,11 @@ describe("GlobalKeyboardShortcuts", () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     mockCanEdit.mockReturnValue(true);
-    mockPathname.mockReturnValue("/home");
     document.body.innerHTML = "";
   });
 
   it("opens the help dialog with ? and closes it with Escape", async () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("?", { shiftKey: true });
 
@@ -64,7 +66,7 @@ describe("GlobalKeyboardShortcuts", () => {
   });
 
   it("closes the help dialog with ? and the close button", () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("?", { shiftKey: true });
     press("?", { shiftKey: true });
@@ -76,7 +78,7 @@ describe("GlobalKeyboardShortcuts", () => {
   });
 
   it("returns focus to the previously focused element when the dialog closes", async () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
     const before = document.createElement("button");
     before.textContent = "Before";
     document.body.appendChild(before);
@@ -91,7 +93,7 @@ describe("GlobalKeyboardShortcuts", () => {
   });
 
   it("returns focus to the element a caller hands over, such as the palette opener", async () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
     const opener = document.createElement("button");
     opener.textContent = "Commands";
     document.body.appendChild(opener);
@@ -102,21 +104,20 @@ describe("GlobalKeyboardShortcuts", () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
-  it("cancels a pending chord when the route changes", () => {
-    const { rerender } = render(<GlobalKeyboardShortcuts />);
+  it("cancels a pending chord when the route changes", async () => {
+    const { setUrl } = renderShortcuts();
 
     press("g");
     expect(screen.getByRole("status")).toBeTruthy();
-    mockPathname.mockReturnValue("/chip");
-    rerender(<GlobalKeyboardShortcuts />);
+    await setUrl("/chip");
 
     expect(screen.queryByRole("status")).toBeNull();
     press("c");
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("toggles the sidebar with [", () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("[");
 
@@ -124,30 +125,30 @@ describe("GlobalKeyboardShortcuts", () => {
   });
 
   it("navigates with g chords and shows a pending indicator", () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("g");
     expect(screen.getByRole("status").textContent).toContain("then key");
     press("c");
-    expect(push).toHaveBeenLastCalledWith("/chip");
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/chip" }));
     expect(screen.queryByRole("status")).toBeNull();
 
     press("g");
     press("e");
-    expect(push).toHaveBeenLastCalledWith("/execution");
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/execution" }));
 
     press("g");
     press("w");
-    expect(push).toHaveBeenLastCalledWith("/workflow");
+    expect(navigate).toHaveBeenLastCalledWith(expect.objectContaining({ href: "/workflow" }));
   });
 
   it("hides and ignores the workflow chord for members who cannot edit", () => {
     mockCanEdit.mockReturnValue(false);
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("g");
     press("w");
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
 
     press("?", { shiftKey: true });
     expect(screen.queryByText("Go to Workflow")).toBeNull();
@@ -156,13 +157,13 @@ describe("GlobalKeyboardShortcuts", () => {
 
   it("cancels the chord on Escape and after the timeout", () => {
     vi.useFakeTimers();
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("g");
     press("Escape");
     expect(screen.queryByRole("status")).toBeNull();
     press("c");
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
 
     press("g");
     act(() => vi.advanceTimersByTime(999));
@@ -170,7 +171,7 @@ describe("GlobalKeyboardShortcuts", () => {
     act(() => vi.advanceTimersByTime(1));
     expect(screen.queryByRole("status")).toBeNull();
     press("c");
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -186,7 +187,7 @@ describe("GlobalKeyboardShortcuts", () => {
       },
     ],
   ])("ignores shortcuts while focus is in %s", (_name, create) => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
     const field = create();
     document.body.appendChild(field);
     field.focus();
@@ -198,11 +199,11 @@ describe("GlobalKeyboardShortcuts", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(toggleSidebar).not.toHaveBeenCalled();
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("ignores shortcuts while another dialog is open", () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
     const otherDialog = document.createElement("div");
     otherDialog.setAttribute("role", "dialog");
     document.body.appendChild(otherDialog);
@@ -214,17 +215,17 @@ describe("GlobalKeyboardShortcuts", () => {
 
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
     expect(toggleSidebar).not.toHaveBeenCalled();
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("ignores keys with modifiers", () => {
-    render(<GlobalKeyboardShortcuts />);
+    renderShortcuts();
 
     press("[", { ctrlKey: true });
     press("g", { metaKey: true });
     press("c");
 
     expect(toggleSidebar).not.toHaveBeenCalled();
-    expect(push).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useMemo } from "react";
 import { forgetStoredTurn } from "@/lib/agentChat/agentTurnStore";
 import type { AnswerFeedback, ChatMessage, TaskChatContext } from "@/types/agentChat";
@@ -41,13 +39,16 @@ export type UpdateSessionMessages = (
 /**
  * The session list and each session's transcript: the initial load, the lazy load of
  * a session's messages, session create/rename/delete, and ordered transcript saves.
+ * The list is fetched once `listWanted` is true.
  */
 export function useSessions(
   store: ChatStore,
   sessions: AgentChatSession[],
   activeSessionId: string | null,
+  listWanted = true,
 ) {
   useEffect(() => {
+    if (!listWanted) return;
     let cancelled = false;
     apiListSessions()
       .then((list) => {
@@ -68,7 +69,7 @@ export function useSessions(
     return () => {
       cancelled = true;
     };
-  }, [store]);
+  }, [store, listWanted]);
 
   /** The session's saved messages: the ones loaded, or fetched now and kept. */
   const loadSessionMessages = useCallback(

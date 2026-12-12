@@ -18,4 +18,5 @@ for development and releases.
 - Put a helper in the `extensions/lib/` subdirectory for its concern: `connection/`, `context/`,
   `query/`, `render/`, `guidance/`, `policy/`, `approval/`, `scripts/`, `session/`, `qcal/`,
   `figures/`, `forum/`, `analysis/`, or `reports/`. Do not add files directly under `lib/`.
-  The QDash Agent Runtime imports some helpers by path, so update its imports when moving one.
+  The QDash Agent Runtime imports some helpers by package subpath
+  (`@oqtopus-team/pi-qdash/extensions/lib/...`), so update its imports when moving one.

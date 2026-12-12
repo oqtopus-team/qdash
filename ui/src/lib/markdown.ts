@@ -12,18 +12,56 @@ const SCHEME_RE = /^([a-z][a-z0-9+.-]*):/i;
 const SAFE_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
 const SAFE_DATA_IMAGE_RE = /^data:image\/(png|jpe?g|gif|webp);base64,/i;
 
-function withoutControlChars(value: string): string {
+// Control characters, plus Unicode format characters (\p{Cf}) such as zero-width
+// spaces and joiners, bidi controls, the BOM and soft hyphens. Models sometimes
+// emit them inside link destinations, where a leading U+200C turns the
+// root-relative `/task-results/...` into a relative path.
+const INVISIBLE_URL_CHARS_RE = /[\p{Cc}\p{Cf}]/gu;
+const PERCENT_RUN_RE = /(?:%[0-9A-Fa-f]{2})+/g;
+const FORMAT_CHAR_RE = /^\p{Cf}$/u;
+
+/** The byte length of the UTF-8 sequence a lead byte starts, or 0 for a stray byte. */
+function utf8Length(lead: number): number {
+  if (lead < 0x80) return 1;
+  if (lead >= 0xc2 && lead < 0xe0) return 2;
+  if (lead >= 0xe0 && lead < 0xf0) return 3;
+  if (lead >= 0xf0 && lead < 0xf5) return 4;
+  return 0;
+}
+
+/** Drop the percent-encoded format characters from a run of `%XX` escapes, keeping the rest as written. */
+function withoutEncodedFormatChars(run: string): string {
   let result = "";
-  for (const char of value) {
-    const code = char.charCodeAt(0);
-    if (code > 0x1f && code !== 0x7f) result += char;
+  for (let at = 0; at < run.length;) {
+    const length = utf8Length(Number.parseInt(run.slice(at + 1, at + 3), 16)) || 1;
+    const escape = run.slice(at, at + length * 3);
+    let char: string | null = null;
+    try {
+      char = decodeURIComponent(escape);
+    } catch {
+      // Not valid UTF-8: keep the escape as written.
+    }
+    if (char === null || !FORMAT_CHAR_RE.test(char)) result += escape;
+    at += escape.length;
   }
   return result;
 }
 
 /**
+ * Remove control and invisible format characters from a URL, both raw and
+ * percent-encoded (`%E2%80%8C`), so neither can hide a scheme or break a path.
+ * Other escapes, such as encoded non-ASCII text, are kept as written.
+ */
+export function stripInvisibleUrlChars(url: string): string {
+  return url.replace(INVISIBLE_URL_CHARS_RE, "").replace(PERCENT_RUN_RE, withoutEncodedFormatChars);
+}
+
+/**
  * Allows relative URLs and the http, https, mailto and tel schemes, plus
  * inline raster base64 images, which the task-knowledge API returns.
+ * Control and invisible format characters, raw or percent-encoded, are removed
+ * first, so they can neither hide a scheme (`java\u200cscript:`,
+ * `java%E2%80%8Cscript:`) nor break an internal path.
  *
  * The scheme is read with all whitespace removed, which conservatively blocks
  * a split `java script:` as well (browsers drop tabs and newlines in URLs). Unlike the renderer's default, an
@@ -32,7 +70,7 @@ function withoutControlChars(value: string): string {
  * and an image as its alt text.
  */
 export const safeUrlTransform = ((url, kind) => {
-  const cleaned = withoutControlChars(url).trim();
+  const cleaned = stripInvisibleUrlChars(url).trim();
   const compact = cleaned.replace(/\s+/g, "");
   if (kind === "image" && SAFE_DATA_IMAGE_RE.test(compact)) return compact;
   const scheme = SCHEME_RE.exec(compact)?.[1].toLowerCase();
@@ -200,3 +238,36 @@ export const markdownOptions = {
   urlTransform: safeUrlTransform,
   extensions: [indentedCodeExtension, autolinksExtension(), gfmAutolinksExtension],
 } satisfies MarkdownReactOptions;
+
+/**
+ * The GitHub-style anchor of a heading: lowercase, punctuation dropped, spaces as hyphens, so
+ * `/knowledge/<TaskName>#failure-modes` reaches the "Failure Modes" section of a task.md.
+ * Letters and digits of any script are kept, as GitHub keeps them.
+ */
+export function headingSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+/**
+ * Unique heading anchors in document order, as GitHub assigns them: a repeated heading gets
+ * `-1`, `-2`, ..., skipping a suffix a heading's own text already claimed ("Failure Modes 1").
+ * A heading without letters or digits is anchored as `section`.
+ */
+export function createHeadingSlugger(): (text: string) => string {
+  const occurrences = new Map<string, number>();
+  return (text) => {
+    const base = headingSlug(text) || "section";
+    let slug = base;
+    while (occurrences.has(slug)) {
+      const count = (occurrences.get(base) ?? 0) + 1;
+      occurrences.set(base, count);
+      slug = `${base}-${count}`;
+    }
+    occurrences.set(slug, 0);
+    return slug;
+  };
+}

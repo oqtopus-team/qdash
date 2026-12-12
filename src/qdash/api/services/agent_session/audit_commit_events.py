@@ -10,7 +10,7 @@ from qdash.api.services.audit_timeline import recorded_model, utc
 
 if TYPE_CHECKING:
     from qdash.api.services.agent_session.audit_records import SessionAuditRecords
-    from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
+    from qdash.repository.agent_candidate_commit import CandidateCommitRecord
 
 FAILED_PERSISTENCE = "Candidate persistence failed"
 
@@ -79,7 +79,7 @@ def candidate_commit_events(records: SessionAuditRecords) -> list[AgentAuditEven
     return events
 
 
-def _backend_apply_event(commit: AgentCandidateCommitDocument) -> AgentAuditEvent:
+def _backend_apply_event(commit: CandidateCommitRecord) -> AgentAuditEvent:
     return AgentAuditEvent(
         sequence=0,
         event_id=f"backend_apply:{commit.commit_id}",

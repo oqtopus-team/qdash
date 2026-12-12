@@ -3,8 +3,14 @@
 The opening asks for a ``## Triage Summary`` table followed by ``## Detailed Findings``. The
 report kept is everything from the first of those headings on, so the explanation is never
 dropped; the Agent's working notes before it are left in the chat. The evidence tasks are the
-execution's task results the report cites by ID, then the flagged ones, so the UI can link each
-one and preview its figures.
+execution's task results the structured report's findings cite (when the Agent submitted one
+with ``qdash_submit_triage_report``), then those the summary cites by ID, then the flagged ones, so
+the UI can link each one and preview its figures.
+
+Models sometimes put invisible Unicode format characters (category ``Cf``, such as U+200C) in a
+link destination, which turns a root-relative ``/task-results/...`` into a broken relative URL.
+The kept report drops them from link destinations (see ``markdown_link_destinations``); code and
+prose are stored as written.
 """
 
 from __future__ import annotations
@@ -12,11 +18,16 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from qdash.api.services.markdown_link_destinations import sanitize_link_destinations
+from qdash.api.services.triage_structured_report import finding_task_ids
 from qdash.datamodel.execution_triage import ExecutionTriageEvidenceTask
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_triage import ExecutionTriageDocument
+    from collections.abc import Sequence
+
+    from qdash.datamodel.triage_report import TriageFinding
+    from qdash.repository.execution_triage import ExecutionTriageRecord
 
 REPORT_LIMIT = 16_000
 MAX_EVIDENCE_TASKS = 12
@@ -26,9 +37,12 @@ _REPORT_HEADING = re.compile(
 
 
 def execution_triage_summary(answer: str) -> str:
-    """The answer's report, from its Triage Summary or Detailed Findings on, else the answer."""
+    """The answer's report, from its Triage Summary or Detailed Findings on, else the answer.
+
+    Link destinations lose any invisible format characters; code and prose are kept as written.
+    """
     match = _REPORT_HEADING.search(answer)
-    report = (answer[match.start() :] if match else answer).strip()
+    report = sanitize_link_destinations((answer[match.start() :] if match else answer).strip())
     if len(report) > REPORT_LIMIT:
         report = report[:REPORT_LIMIT].rstrip() + "\n\n[... clipped]"
     return report
@@ -41,20 +55,24 @@ def _first_citation(task_id: str, text: str) -> int | None:
 
 
 def evidence_tasks(
-    doc: ExecutionTriageDocument, summary: str | None
+    doc: ExecutionTriageRecord,
+    summary: str | None,
+    findings: Sequence[TriageFinding] = (),
 ) -> list[ExecutionTriageEvidenceTask]:
-    """The execution's task results the report cites, in citation order, then the flagged ones.
+    """The execution's task results the findings cite, then those the report cites, then the
+    flagged ones.
 
-    Only task results of the diagnosed execution are kept, each once, at most
-    ``MAX_EVIDENCE_TASKS``.
+    The findings' task IDs come first, in finding order (each finding's primary task, then its
+    other evidence); the report's follow in citation order. Only task results of the
+    diagnosed execution are kept, each once, at most ``MAX_EVIDENCE_TASKS``.
     """
-    results = TaskResultHistoryDocument.find(
+    results = MongoTaskResultHistoryRepository().find(
         {
             "project_id": doc.project_id,
             "chip_id": doc.chip_id,
             "execution_id": doc.execution_id,
         }
-    ).run()
+    )
     by_id = {result.task_id: result for result in results}
     text = summary or ""
     cited = sorted(
@@ -62,7 +80,8 @@ def evidence_tasks(
         for task_id in by_id
         if (position := _first_citation(task_id, text)) is not None
     )
-    ordered = [task_id for _, task_id in cited]
+    ordered = [task_id for task_id in finding_task_ids(findings) if task_id in by_id]
+    ordered += [task_id for _, task_id in cited if task_id not in ordered]
     ordered += [
         task_id for task_id in doc.flagged_task_ids if task_id in by_id and task_id not in ordered
     ]

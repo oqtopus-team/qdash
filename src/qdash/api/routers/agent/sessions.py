@@ -15,31 +15,22 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response  # noqa: TC002 - FastAPI resolves annotations
-from fastapi.security import (
-    HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
-)
 
-from qdash.api.dependencies import (
-    get_agent_chat_session_service,
-    get_agent_chat_share_service,
-)
-from qdash.api.lib.auth import bearer_scheme, get_current_active_user
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_id_from_header,
-)
+from qdash.api.dependencies import get_agent_chat_share_service
+from qdash.api.dependencies.aliases import AgentChatSessionServiceDep
+from qdash.api.lib.auth import BearerCredentialsDep, CurrentUserDep
+from qdash.api.lib.project import ProjectContextDep, get_project_context, get_project_id_from_header
 from qdash.api.schemas.agent_chat_session import (
     AgentChatSessionResponse,
     CreateAgentChatBranchRequest,
     CreateAgentChatSessionRequest,
+    DeleteAgentChatSessionResponse,
     ListAgentChatSessionsResponse,
     UpdateAgentChatSessionRequest,
 )
 from qdash.api.schemas.auth import User
 from qdash.api.services import pi_chat
 from qdash.api.services.agent_chat import (
-    AgentChatSessionService,
     ForkedBranch,
     ReleaseStore,
     RuntimeTarget,
@@ -82,9 +73,9 @@ def _deleted_chat_stopper(username: str, auth: pi_chat.QDashAuth) -> StopChat:
     response_model=ListAgentChatSessionsResponse,
 )
 async def list_agent_chat_sessions(
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
+    service: AgentChatSessionServiceDep,
 ) -> ListAgentChatSessionsResponse:
     """Return all persisted chat sessions owned by the current user.
 
@@ -119,9 +110,9 @@ async def list_agent_chat_sessions(
 def get_agent_chat_session(
     session_id: str,
     response: Response,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     project_id: Annotated[str | None, Depends(get_project_id_from_header)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    service: AgentChatSessionServiceDep,
 ) -> AgentChatSessionResponse:
     """Return one chat session including the full message list.
 
@@ -155,8 +146,8 @@ def _readable_project(user: User, project_id: str | None) -> str | None:
 )
 def create_agent_chat_session(
     request: CreateAgentChatSessionRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    current_user: CurrentUserDep,
+    service: AgentChatSessionServiceDep,
 ) -> AgentChatSessionResponse:
     """Create a new chat session owned by the current user."""
     return service.create_session(username=current_user.username, request=request)
@@ -171,8 +162,8 @@ def create_agent_chat_session(
 def update_agent_chat_session(
     session_id: str,
     request: UpdateAgentChatSessionRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    current_user: CurrentUserDep,
+    service: AgentChatSessionServiceDep,
 ) -> AgentChatSessionResponse:
     """Update title, context, or messages of an existing chat session."""
     return service.update_session(
@@ -186,15 +177,14 @@ def update_agent_chat_session(
     "/chat/sessions/{session_id}",
     summary="Delete a chat session",
     operation_id="deleteAgentChatSession",
-    response_model=dict[str, bool],
 )
 async def delete_agent_chat_session(
     session_id: str,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
+    service: AgentChatSessionServiceDep,
     share_service: Annotated[AgentChatShareService, Depends(get_agent_chat_share_service)],
-) -> dict[str, bool]:
+) -> DeleteAgentChatSessionResponse:
     """Delete a chat session owned by the current user.
 
     The chat's own running turn is stopped; a turn of another branch is not.
@@ -226,7 +216,7 @@ async def delete_agent_chat_session(
         release_store=_store_release(username, attempts=3),
         on_hidden=remove_shares,
     )
-    return {"deleted": True}
+    return DeleteAgentChatSessionResponse(deleted=True)
 
 
 @router.post(
@@ -238,10 +228,10 @@ async def delete_agent_chat_session(
 async def branch_agent_chat_session(
     session_id: str,
     request: CreateAgentChatBranchRequest,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[AgentChatSessionService, Depends(get_agent_chat_session_service)],
+    current_user: CurrentUserDep,
+    credentials: BearerCredentialsDep,
+    ctx: ProjectContextDep,
+    service: AgentChatSessionServiceDep,
 ) -> AgentChatSessionResponse:
     """Start a new chat session from a saved answer of one of the user's chats.
 

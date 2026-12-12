@@ -12,7 +12,7 @@ from qdash.common.utils.datetime import ensure_timezone, now
 
 if TYPE_CHECKING:
     from qdash.api.services.provenance.types import ParameterVersionRecord
-    from qdash.dbmodel.provenance import ParameterVersionDocument
+    from qdash.repository.provenance import ParameterVersionEntity
     from qdash.repository.provenance_types import LineageNode
 
 
@@ -43,7 +43,7 @@ def sanitize_error(value: Any) -> float:
 
 
 def build_version_response(
-    entity: ParameterVersionDocument | Mapping[str, Any],
+    entity: ParameterVersionEntity | Mapping[str, Any],
 ) -> ParameterVersionResponse:
     """A ParameterVersionResponse from a version document or a raw dict."""
     if isinstance(entity, Mapping):
@@ -103,11 +103,11 @@ def build_version_from_metadata(item: LineageNode) -> ParameterVersionResponse |
         version=metadata.get("version", 1),
         valid_from=now(),
         valid_until=None,
-        execution_id="",
-        task_id="",
+        execution_id=metadata.get("execution_id", ""),
+        task_id=metadata.get("task_id", ""),
         task_name=metadata.get("task_name", ""),
         project_id="",
-        chip_id="",
+        chip_id=metadata.get("chip_id", ""),
     )
 
 
@@ -118,7 +118,7 @@ def build_activity_from_metadata(item: LineageNode) -> ActivityResponse | None:
         return None
     return ActivityResponse(
         activity_id=item.get("id", ""),
-        execution_id="",
+        execution_id=metadata.get("execution_id", ""),
         task_id=metadata.get("task_id", ""),
         task_name=metadata.get("task_name", ""),
         task_type="",
@@ -127,5 +127,5 @@ def build_activity_from_metadata(item: LineageNode) -> ActivityResponse | None:
         ended_at=None,
         status=metadata.get("status", ""),
         project_id="",
-        chip_id="",
+        chip_id=metadata.get("chip_id", ""),
     )

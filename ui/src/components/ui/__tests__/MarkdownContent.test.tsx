@@ -1,14 +1,14 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { MarkdownContent } from "../MarkdownContent";
 
-vi.mock("@/components/features/chat/ChatPlotlyChart", () => ({
-  ChatPlotlyChart: ({ data }: { data: unknown[] }) => (
+vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({
+  ExpandablePlotlyChart: ({ data }: { data: unknown[] }) => (
     <div data-testid="plotly-chart">{data.length} traces</div>
   ),
 }));
-vi.mock("@/components/features/chat/CodeBlock", () => ({
+vi.mock("@/components/ui/CodeBlock", () => ({
   CodeBlock: ({ language, children }: { language: string; children: string }) => (
     <div data-testid="code-block" data-language={language}>
       {children}
@@ -65,6 +65,41 @@ describe("MarkdownContent URL policy", () => {
       "mailto:a@example.com",
     );
     expect(screen.getByRole("link", { name: "rel" })).toHaveAttribute("href", "./doc.md");
+  });
+
+  it("drops invisible format characters from link URLs but not from code", () => {
+    const { container } = render(
+      <MarkdownContent
+        content={
+          "[result](\u200c/task-results/123) [web](https://example.com/\u200ba) [bad](java\u200cscript:alert(1)) `[code](\u200c/x)`"
+        }
+      />,
+    );
+    expect(screen.getByRole("link", { name: "result" })).toHaveAttribute(
+      "href",
+      "/task-results/123",
+    );
+    expect(screen.getByRole("link", { name: "web" })).toHaveAttribute(
+      "href",
+      "https://example.com/a",
+    );
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(container.querySelector("code")).toHaveTextContent("[code](\u200c/x)");
+  });
+
+  it("drops percent-encoded format characters before checking the scheme", () => {
+    const { container } = render(
+      <MarkdownContent
+        content={
+          "[link](%E2%80%8C/task-results/1) [bad](java%E2%80%8Cscript:alert(1)) [vb](vb%E2%80%8Bscript:x) [data](da%C2%ADta:text/html,hi)"
+        }
+      />,
+    );
+    expect(screen.getByRole("link", { name: "link" })).toHaveAttribute("href", "/task-results/1");
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "vb" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "data" })).toBeNull();
+    expect(container.querySelectorAll("a")).toHaveLength(1);
   });
 });
 
@@ -215,5 +250,57 @@ describe("MarkdownContent preview", () => {
     expect(root).not.toHaveClass("prose-p:my-0");
     rerender(<MarkdownContent preview content="x" />);
     expect(container.firstElementChild).toHaveClass("prose-p:my-0", "prose-img:my-0");
+  });
+});
+
+describe("MarkdownContent heading anchors", () => {
+  // The renderer's own ids are ASCII-only and collapse runs ("fit-rules"); task.md links
+  // follow GitHub's slugs, which keep each dropped character's space ("fit--rules").
+  it("gives every heading a GitHub-style id that a section link scrolls to", () => {
+    render(
+      <MarkdownContent
+        content={
+          "# CheckT1\n\n## Failure Modes\n\n### Evaluation criteria (v2)\n\n#### `fit` & **rules**"
+        }
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "CheckT1" })).toHaveAttribute("id", "checkt1");
+    const failureModes = screen.getByRole("heading", { name: "Failure Modes" });
+    expect(failureModes).toHaveAttribute("id", "failure-modes");
+    expect(failureModes).toHaveClass("scroll-mt-20");
+    expect(screen.getByRole("heading", { name: "Evaluation criteria (v2)" })).toHaveAttribute(
+      "id",
+      "evaluation-criteria-v2",
+    );
+    expect(screen.getByRole("heading", { name: "fit & rules" })).toHaveAttribute(
+      "id",
+      "fit--rules",
+    );
+  });
+
+  it("anchors repeated headings uniquely in order, and the same way on every render", () => {
+    const content = [
+      "## Failure Modes 1",
+      "## Failure Modes",
+      "## Failure Modes",
+      "> ## Failure Modes",
+      "## Failure Modes",
+    ].join("\n\n");
+    const ids = () => screen.getAllByRole("heading").map((heading) => heading.getAttribute("id"));
+    const { rerender } = render(<MarkdownContent content={content} />);
+
+    const expected = [
+      "failure-modes-1",
+      "failure-modes",
+      "failure-modes-2",
+      "failure-modes-3",
+      "failure-modes-4",
+    ];
+    expect(ids()).toEqual(expected);
+    rerender(<MarkdownContent content={content} className="mt-2" />);
+    expect(ids()).toEqual(expected);
+    rerender(<MarkdownContent content={content} />);
+    expect(ids()).toEqual(expected);
   });
 });

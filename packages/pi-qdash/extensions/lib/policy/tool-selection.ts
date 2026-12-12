@@ -56,14 +56,22 @@ export function branchSelection(
   const isManaged = (name: unknown): name is ManagedTool => managed.includes(name as ManagedTool);
   for (const entry of entries) {
     if (entry?.type === "message" && entry.message?.role === "system") {
-      for (const [list, active] of [[entry.message.toolsAdded, true], [entry.message.toolsRemoved, false]] as const) {
+      for (const [list, active] of [
+        [entry.message.toolsAdded, true],
+        [entry.message.toolsRemoved, false],
+      ] as const) {
         for (const tool of list ?? []) {
           if (!isManaged(tool?.name)) continue;
           selection[tool.name] = active;
           fromPi.add(tool.name);
         }
       }
-    } else if (entry?.type === "custom" && entry.customType === SELECTION_ENTRY && entry.data && typeof entry.data === "object") {
+    } else if (
+      entry?.type === "custom" &&
+      entry.customType === SELECTION_ENTRY &&
+      entry.data &&
+      typeof entry.data === "object"
+    ) {
       for (const [name, active] of Object.entries(entry.data as Record<string, unknown>)) {
         if (!isManaged(name) || typeof active !== "boolean") continue;
         selection[name] = active;

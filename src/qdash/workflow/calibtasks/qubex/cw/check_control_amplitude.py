@@ -20,6 +20,7 @@ from qdash.datamodel.task import (
     TaskDocumentation,
     TaskWarning,
 )
+from qdash.workflow.backends.qubex import QubexBackend
 from qdash.workflow.calibtasks.base import (
     PostProcessResult,
     RunResult,
@@ -43,7 +44,6 @@ from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import (
 )
 from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import AttemptFit as _AttemptFit
 from qdash.workflow.calibtasks.qubex.cw.control_amplitude_fit import finite as _finite
-from qdash.workflow.engine.backend.qubex import QubexBackend
 from qdash.workflow.logging_config import run_logger
 
 if TYPE_CHECKING:

@@ -56,7 +56,9 @@ function waitingTool() {
       started.open();
       await new Promise((resolve, reject) => {
         release.promise.then(resolve);
-        toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+        toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), {
+          once: true,
+        });
       });
       return { output: [{ type: "text", text: "calibration finished" }] };
     },
@@ -64,7 +66,11 @@ function waitingTool() {
   return { tool, started: started.promise, release: release.open };
 }
 
-async function openChat({ tools = [], storage = new MemoryStorage(), faux = fauxProvider({ tokensPerSecond: 0 }) } = {}) {
+async function openChat({
+  tools = [],
+  storage = new MemoryStorage(),
+  faux = fauxProvider({ tokensPerSecond: 0 }),
+} = {}) {
   const models = createModels();
   models.setProvider(faux.provider);
   const model = faux.getModel();
@@ -75,7 +81,9 @@ async function openChat({ tools = [], storage = new MemoryStorage(), faux = faux
     { models, registry, settings: { retry: { enabled: false }, ...CHAT_QUEUE_SETTINGS } },
     context,
   );
-  const conversation = await harness.root(context, { agent: { model: { provider: model.provider, modelId: model.id } } });
+  const conversation = await harness.root(context, {
+    agent: { model: { provider: model.provider, modelId: model.id } },
+  });
   harness.resume();
   return { faux, harness, conversation };
 }
@@ -89,7 +97,9 @@ async function transcript(conversation) {
     if (UserEntry.is(entry)) return [`user:${text(message)}`];
     if (ToolResultEntry.is(entry)) return [`tool:${message.toolName}`];
     if (AssistantEntry.is(entry)) {
-      return message.stopReason === "toolUse" ? ["assistant:tools"] : [`assistant:${text(message)}`];
+      return message.stopReason === "toolUse"
+        ? ["assistant:tools"]
+        : [`assistant:${text(message)}`];
     }
     return [];
   });
@@ -97,7 +107,10 @@ async function transcript(conversation) {
 
 function text(message) {
   if (typeof message?.content === "string") return message.content;
-  return (message?.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("");
+  return (message?.content ?? [])
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("");
 }
 
 /** The last user-side message the model received in a request. */
@@ -110,7 +123,12 @@ function lastUserText(transcriptContext) {
 async function recordEvents(conversation) {
   const events = [];
   const watch = await conversation.watch(context);
-  const stream = new ViewEventStream(conversation, watch.value, (event) => events.push(event), context);
+  const stream = new ViewEventStream(
+    conversation,
+    watch.value,
+    (event) => events.push(event),
+    context,
+  );
   watch.start(async (call) => {
     if (call.kind === "value") await stream.push(call.value);
   });
@@ -130,7 +148,9 @@ test("a steer sent while a tool waits is read in the same run, after the tool ro
   const { faux, harness, conversation } = await openChat({ tools: [tool] });
   const seen = [];
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+      stopReason: "toolUse",
+    }),
     (transcriptContext) => {
       seen.push(lastUserText(transcriptContext));
       return fauxAssistantMessage(fauxText("Using Q5 instead."));
@@ -139,7 +159,10 @@ test("a steer sent while a tool waits is read in the same run, after the tool ro
   const recorder = await recordEvents(conversation);
   try {
     const active = new ActiveChat("project-a", context);
-    const own = await conversation.submit({ type: "input", content: "Calibrate Q4", requestId: "turn-1" }, context);
+    const own = await conversation.submit(
+      { type: "input", content: "Calibrate Q4", requestId: "turn-1" },
+      context,
+    );
     active.ready(harness, conversation);
     await started;
     const steered = await active.steer("steer-1", "Use Q5 instead");
@@ -163,7 +186,11 @@ test("a steer sent while a tool waits is read in the same run, after the tool ro
     ]);
     // The stream reports the steer where it landed: after the tool ended, before the answer.
     const order = recorder.events
-      .map((event) => (event.type === "message_update" ? event.changes.some((c) => c.type === "text_delta") && "text" : event.type))
+      .map((event) =>
+        event.type === "message_update"
+          ? event.changes.some((c) => c.type === "text_delta") && "text"
+          : event.type,
+      )
       .filter(Boolean);
     const placed = order.indexOf("steer_placed");
     assert.ok(placed > order.indexOf("tool_execution_end"));
@@ -173,7 +200,10 @@ test("a steer sent while a tool waits is read in the same run, after the tool ro
     assert.equal(event.text, "Use Q5 instead");
     assert.equal(event.answer, "");
     // After settling, a late steer is refused instead of starting a run.
-    assert.deepEqual(await active.steer("steer-late", "One more thing"), { status: "rejected", reason: "idle" });
+    assert.deepEqual(await active.steer("steer-late", "One more thing"), {
+      status: "rejected",
+      reason: "idle",
+    });
     assert.equal((await transcript(conversation)).length, 5);
   } finally {
     await harness.close(context);
@@ -190,7 +220,8 @@ test("a steer that arrives after the last tool round follows the answer and star
       await hold.promise;
       return fauxAssistantMessage(fauxText("T1 is 42 us."));
     },
-    (transcriptContext) => fauxAssistantMessage(fauxText(`Answering: ${lastUserText(transcriptContext)}`)),
+    (transcriptContext) =>
+      fauxAssistantMessage(fauxText(`Answering: ${lastUserText(transcriptContext)}`)),
   ]);
   const recorder = await recordEvents(conversation);
   try {
@@ -242,7 +273,9 @@ test("a steer retried with its request ID is placed once, and steers keep their 
   const { tool, started, release } = waitingTool();
   const { faux, harness, conversation } = await openChat({ tools: [tool] });
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+      stopReason: "toolUse",
+    }),
     fauxAssistantMessage(fauxText("Noted both.")),
   ]);
   try {
@@ -269,7 +302,9 @@ test("a steer retried with its request ID is placed once, and steers keep their 
       "assistant:Noted both.",
     ]);
     // Retried after it was placed, it reports where it landed.
-    const placed = steerOutcomeOf(await (await harness.submission(first.submissionId, context)).status(context));
+    const placed = steerOutcomeOf(
+      await (await harness.submission(first.submissionId, context)).status(context),
+    );
     assert.equal(placed.status, "applied");
   } finally {
     await harness.close(context);
@@ -297,7 +332,9 @@ test("a steer retried from an earlier turn never becomes a later turn's final an
       open();
       await new Promise((resolve, reject) => {
         released.then(resolve);
-        toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), { once: true });
+        toolContext.abortSignal?.addEventListener("abort", () => reject(new Error("cancelled")), {
+          once: true,
+        });
       });
       return { output: [{ type: "text", text: "finished" }] };
     },
@@ -305,7 +342,8 @@ test("a steer retried from an earlier turn never becomes a later turn's final an
   const { harness, conversation, faux } = await openChat({ tools: [tool] });
   const answering = gate();
   const hold = gate();
-  const waitCall = (id) => fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id })], { stopReason: "toolUse" });
+  const waitCall = (id) =>
+    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id })], { stopReason: "toolUse" });
   faux.setResponses([
     waitCall("w1"),
     fauxAssistantMessage(fauxText("Answer 1")),
@@ -405,17 +443,27 @@ test("a run that failed with a model error continues without a new user message,
   try {
     faux.setResponses([
       fauxAssistantMessage([], { stopReason: "error", errorMessage: "HTTP 500" }),
-      (transcriptContext) => fauxAssistantMessage(fauxText(`Answer to: ${lastUserText(transcriptContext)}`)),
+      (transcriptContext) =>
+        fauxAssistantMessage(fauxText(`Answer to: ${lastUserText(transcriptContext)}`)),
     ]);
     let { conversation, harness } = opened;
-    const failed = await (await conversation.submit({ type: "input", content: "Explain T1" }, context)).wait(context);
+    const failed = await (
+      await conversation.submit({ type: "input", content: "Explain T1" }, context)
+    ).wait(context);
     assert.equal(failed.reason, "model_error");
     assert.equal(await continueBlocker(conversation, context), undefined);
 
-    const continued = await conversation.submit({ type: "continue", requestId: "continue-1" }, context);
+    const continued = await conversation.submit(
+      { type: "continue", requestId: "continue-1" },
+      context,
+    );
     const done = await continued.wait(context);
     assert.equal(done.status, "done");
-    assert.deepEqual(await transcript(conversation), ["user:Explain T1", "assistant:", "assistant:Answer to: Explain T1"]);
+    assert.deepEqual(await transcript(conversation), [
+      "user:Explain T1",
+      "assistant:",
+      "assistant:Answer to: Explain T1",
+    ]);
     assert.equal(await continueBlocker(conversation, context), "nothing_to_continue");
 
     // After a reopen, the same request ID finds the original continue before any gate.
@@ -439,16 +487,28 @@ test("a steer's receipt is read from the store after its turn closed, scoped to 
   const path = join(dir, "session.sqlite");
   const { tool, started, release } = waitingTool();
   const faux = fauxProvider({ tokensPerSecond: 0 });
-  const { harness, conversation } = await openChat({ tools: [tool], storage: await openNodeSqliteStorage(path), faux });
+  const { harness, conversation } = await openChat({
+    tools: [tool],
+    storage: await openNodeSqliteStorage(path),
+    faux,
+  });
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
-    (transcriptContext) => fauxAssistantMessage(fauxText(`Answer: ${lastUserText(transcriptContext)}`)),
+    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+      stopReason: "toolUse",
+    }),
+    (transcriptContext) =>
+      fauxAssistantMessage(fauxText(`Answer: ${lastUserText(transcriptContext)}`)),
   ]);
   let closed = false;
   try {
-    assert.deepEqual(await readSteerReceipt(join(dir, "missing.sqlite"), "p1", "s1", context), { status: "not_found" });
+    assert.deepEqual(await readSteerReceipt(join(dir, "missing.sqlite"), "p1", "s1", context), {
+      status: "not_found",
+    });
     const active = new ActiveChat("p1", context);
-    const own = await conversation.submit({ type: "input", content: "Calibrate Q4", requestId: "s1" }, context);
+    const own = await conversation.submit(
+      { type: "input", content: "Calibrate Q4", requestId: "s1" },
+      context,
+    );
     active.ready(harness, conversation);
     await started;
     const queued = await active.steer("s1", "Use Q5");
@@ -472,7 +532,10 @@ test("a steer's receipt is read from the store after its turn closed, scoped to 
     const reopened = await openNodeSqliteStorage(path);
     try {
       const page = await reopened.scanSubmissions({}, 100, undefined, context);
-      assert.deepEqual(page.items.map((r) => r.requestId).sort(), ["s1", steerKey("p1", "s1")].sort());
+      assert.deepEqual(
+        page.items.map((r) => r.requestId).sort(),
+        ["s1", steerKey("p1", "s1")].sort(),
+      );
     } finally {
       await reopened.close(context);
     }
@@ -493,7 +556,9 @@ test("a steer lookup that cannot get the store's lock fails within its busy time
   try {
     holder.exec("BEGIN IMMEDIATE");
     const started = Date.now();
-    await assert.rejects(readSteerReceipt(path, "p1", "s1", context), (error) => /locked|busy/i.test(String(error?.message ?? error)));
+    await assert.rejects(readSteerReceipt(path, "p1", "s1", context), (error) =>
+      /locked|busy/i.test(String(error?.message ?? error)),
+    );
     const waited = Date.now() - started;
     assert.ok(waited >= STEER_RECEIPT_BUSY_TIMEOUT_MS - 100, `gave up after ${waited} ms`);
     assert.ok(waited < STEER_RECEIPT_BUSY_TIMEOUT_MS * 4, `waited ${waited} ms`);
@@ -526,7 +591,9 @@ test("a stopped run continues, and its queued steer was withdrawn by the stop", 
   const { tool, started } = waitingTool();
   const { faux, harness, conversation } = await openChat({ tools: [tool] });
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("wait_calibration", {}, { id: "w1" })], {
+      stopReason: "toolUse",
+    }),
     fauxAssistantMessage(fauxText("Resumed.")),
   ]);
   try {
@@ -543,7 +610,10 @@ test("a stopped run continues, and its queued steer was withdrawn by the stop", 
     const resumed = await (await conversation.submit({ type: "continue" }, context)).wait(context);
     assert.equal(resumed.status, "done");
     const entries = await transcript(conversation);
-    assert.equal(entries.filter((entry) => entry.startsWith("user:") || entry.startsWith("steer:")).length, 1);
+    assert.equal(
+      entries.filter((entry) => entry.startsWith("user:") || entry.startsWith("steer:")).length,
+      1,
+    );
     assert.equal(entries.at(-1), "assistant:Resumed.");
   } finally {
     await harness.close(context);
@@ -556,7 +626,11 @@ test("a continue is refused while a question or an approval waits for the user",
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall("ask_user", { question: "Which qubit?", options: [{ label: "Q1" }, { label: "Q2" }] }, { id: "a1" }),
+        fauxToolCall(
+          "ask_user",
+          { question: "Which qubit?", options: [{ label: "Q1" }, { label: "Q2" }] },
+          { id: "a1" },
+        ),
         fauxToolCall("wait_calibration", {}, { id: "w1" }),
       ],
       { stopReason: "toolUse" },
@@ -580,7 +654,11 @@ test("a continue is refused while a question or an approval waits for the user",
     model: [{ role: "toolResult", toolCallId: "c", toolName, content: [], details, isError }],
   });
   const user = { kind: "pi.user", model: [{ role: "user", content: "x" }] };
-  const steer = { kind: "qdash.steer", data: { requestId: "s" }, model: [{ role: "user", content: "y" }] };
+  const steer = {
+    kind: "qdash.steer",
+    data: { requestId: "s" },
+    model: [{ role: "user", content: "y" }],
+  };
   assert.equal(awaitsUser([user, toolResult("qdash_save_flow", { approval })]), true);
   assert.equal(awaitsUser([user, toolResult("propose_code_edit", {})]), true);
   assert.equal(awaitsUser([user, toolResult("ask_user", {}, true)]), false);
@@ -592,10 +670,24 @@ test("a steer after an approval request makes the approval stale", async () => {
   const approval = { id: "ap2", tool: "qdash_save_flow", label: "Save", args: {} };
   const entries = [
     { kind: "pi.user", model: [{ role: "user", content: "save" }] },
-    { kind: "pi.tool-result", model: [{ role: "toolResult", toolCallId: "c", toolName: "qdash_save_flow", content: [], details: { approval } }] },
+    {
+      kind: "pi.tool-result",
+      model: [
+        {
+          role: "toolResult",
+          toolCallId: "c",
+          toolName: "qdash_save_flow",
+          content: [],
+          details: { approval },
+        },
+      ],
+    },
   ];
   const conversation = (list) => ({ context: async () => ({ entries: list }) });
   assert.deepEqual(await pendingApproval(conversation(entries), "ap2"), approval);
-  const steered = [...entries, { kind: "qdash.steer", data: { requestId: "s" }, model: [{ role: "user", content: "no" }] }];
+  const steered = [
+    ...entries,
+    { kind: "qdash.steer", data: { requestId: "s" }, model: [{ role: "user", content: "no" }] },
+  ];
   assert.equal(await pendingApproval(conversation(steered), "ap2"), undefined);
 });

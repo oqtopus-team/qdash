@@ -6,26 +6,28 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "prefect[dask]==3.9.6",
     "pymongo==4.18.3",
-    "slack-sdk==3.41.0",
-    "python-dotenv>=1.2.2",
     "numpy>=1.26.0",
     "pint>=0.24",
     "scipy",
     "matplotlib>=3.8.0,<4.0.0",
     "pyyaml==6.0.3",
-    "qubex[backend]",
+    "netcdf4>=1.7.4",
     "filelock>=3.17.0",
     "gitpython>=3.1.62",
-    "reportlab>=4.4.1",
+    # Not imported directly; keeps the security floor on matplotlib's Pillow dependency.
     "pillow>=12.2.0",
     "ruamel.yaml>=0.18.0",
     "pydantic",
     "pydantic-settings",
-    "openai",
-    "fastapi",
-    "uvicorn[standard]",
+    # Not imported directly; keeps the security floor on pydantic-settings' python-dotenv.
+    "python-dotenv>=1.2.2",
     "typing-extensions>=4.12.0",
 ]
+
+[project.optional-dependencies]
+# The Qubex backend and its built-in tasks. A worker that runs only a custom backend can
+# sync without this extra; the default image and development environments include it.
+qubex = ["qubex[backend]"]
 
 [tool.uv]
 package = false

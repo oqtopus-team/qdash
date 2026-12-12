@@ -63,6 +63,31 @@ class ActivityResponse(BaseModel):
     chip_id: Annotated[str, Field(title="Chip Id")] = ""
 
 
+class AdminExecutionLockClaim(BaseModel):
+    """
+    One hardware-resource claim held on a project's execution lock.
+    """
+
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    chip_id: Annotated[str, Field(title="Chip Id")] = ""
+    resources: Annotated[list[str] | None, Field(title="Resources")] = None
+    exclusive: Annotated[bool, Field(title="Exclusive")] = False
+    claimed_at: Annotated[AwareDatetime | None, Field(title="Claimed At")] = None
+
+
+class AdminOpenExecution(BaseModel):
+    """
+    An execution of a locked project that is still open.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    name: Annotated[str, Field(title="Name")]
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    status: Annotated[str, Field(title="Status")]
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    flow_run_id: Annotated[str | None, Field(title="Flow Run Id")] = None
+
+
 class AgentActionDecision(StrEnum):
     """
     Platform authorization decision for an action proposal.
@@ -1669,7 +1694,10 @@ class CellReference(BaseModel):
 
 class ChatModelSelection(BaseModel):
     """
-    A configured chat model (one of ``chat_models``) selected to run a diagnosis.
+    A configured model selected for a diagnosis, by provider and name.
+
+    It names one of ``chat_models`` as ``chat_model`` and one of ``evaluation_models`` as
+    ``evaluation_model``.
     """
 
     provider: Annotated[str, Field(min_length=1, title="Provider")]
@@ -1813,6 +1841,23 @@ class CloseCalibrationSessionRequest(BaseModel):
     """
     Close although some pipeline runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a pipeline run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
     """
+
+
+class ColorRange(BaseModel):
+    """
+    Default heatmap color range for a metric, in raw (unscaled) units.
+    """
+
+    min: Annotated[float, Field(title="Min")]
+    max: Annotated[float, Field(title="Max")]
+
+
+class ColorScaleConfig(BaseModel):
+    """
+    Ordered palette shared by every metric heatmap, low to high.
+    """
+
+    colors: Annotated[list[str], Field(min_length=2, title="Colors")]
 
 
 class DecisionId(RootModel[str]):
@@ -2011,6 +2056,10 @@ class CalibrationSessionId1(RootModel[str]):
     """
 
 
+class TrackedParameter(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[A-Za-z0-9_.]{1,100}$")]
+
+
 class CreateCalibrationSessionRequest(BaseModel):
     """
     Start a calibration session for one objective on one chip.
@@ -2020,6 +2069,12 @@ class CreateCalibrationSessionRequest(BaseModel):
     objective: Annotated[str, Field(max_length=500, min_length=1, title="Objective")]
     """
     What the calibration is for, in a person's words; shown with every run
+    """
+    tracked_parameters: Annotated[
+        list[TrackedParameter] | None, Field(max_length=20, title="Tracked Parameters")
+    ] = None
+    """
+    Task output parameters the session's experiment comparison shows, in this order. Duplicates are dropped. When empty, the comparison shows every numeric output parameter the target's completed tasks published
     """
 
 
@@ -2222,6 +2277,14 @@ class DegradationTrendsResponse(BaseModel):
     """
 
 
+class DeleteAgentChatSessionResponse(BaseModel):
+    """
+    Confirms that a chat session was deleted.
+    """
+
+    deleted: Annotated[bool, Field(title="Deleted")]
+
+
 class DeleteScheduleResponse(BaseModel):
     """
     Response for deleting a schedule.
@@ -2308,6 +2371,20 @@ class EvaluationCallModel(BaseModel):
     """
     Diagnosis keys the call's answer lacked
     """
+
+
+class Mode1(StrEnum):
+    maximize = "maximize"
+    minimize = "minimize"
+    none = "none"
+
+
+class EvaluationConfig(BaseModel):
+    """
+    Evaluation configuration for a metric.
+    """
+
+    mode: Annotated[Mode1, Field(title="Mode")]
 
 
 class EvaluationFigureModel(BaseModel):
@@ -2466,7 +2543,7 @@ class Trigger1(StrEnum):
     chat = "chat"
 
 
-class Mode1(StrEnum):
+class Mode2(StrEnum):
     direct = "direct"
     planner = "planner"
 
@@ -2922,6 +2999,42 @@ class ExecutionPlanStep(BaseModel):
     """
 
 
+class ExecutionTriageEvaluationSummary(BaseModel):
+    """
+    What one ``qcal_evaluate`` call of a diagnosis judged, read from its evaluation record.
+    """
+
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    The judging model (provider/name)
+    """
+    fallback: Annotated[bool | None, Field(title="Fallback")] = None
+    """
+    True when the conversation's model judged instead
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    The task result the figures came from
+    """
+    task_name: Annotated[str | None, Field(title="Task Name")] = None
+    status: Annotated[str | None, Field(title="Status")] = None
+    """
+    The calibration_diagnosis status code, such as SUCCESS
+    """
+    outcome: Annotated[str | None, Field(title="Outcome")] = None
+    """
+    The experimental_conclusion outcome (expected, suboptimal, anomalous, ...)
+    """
+    fit_reliability: Annotated[str | None, Field(title="Fit Reliability")] = None
+    """
+    The fit_reliability assessment (reliable, unreliable, no_fit)
+    """
+    success: Annotated[bool | None, Field(title="Success")] = None
+    """
+    The status is SUCCESS
+    """
+
+
 class ExecutionTriageEvidenceTask(BaseModel):
     """
     One task result of the execution a diagnosis cites or flagged, with its figures.
@@ -2934,6 +3047,22 @@ class ExecutionTriageEvidenceTask(BaseModel):
     figure_path: Annotated[list[str] | None, Field(title="Figure Path")] = None
 
 
+class ExecutionTriageUsage(BaseModel):
+    """
+    The tokens and cost of the diagnosis's Agent turn, summed over its model requests.
+    """
+
+    input_tokens: Annotated[int, Field(title="Input Tokens")]
+    output_tokens: Annotated[int, Field(title="Output Tokens")]
+    total_tokens: Annotated[int, Field(title="Total Tokens")]
+    cache_read_tokens: Annotated[int | None, Field(title="Cache Read Tokens")] = None
+    cache_write_tokens: Annotated[int | None, Field(title="Cache Write Tokens")] = None
+    cost_usd: Annotated[float | None, Field(title="Cost Usd")] = None
+    """
+    Cost in US dollars, when the provider reported one
+    """
+
+
 class FidelityCondition(BaseModel):
     """
     Condition for fidelity filtering.
@@ -2942,7 +3071,31 @@ class FidelityCondition(BaseModel):
     min: Annotated[float, Field(title="Min")]
     max: Annotated[float, Field(title="Max")]
     is_within_24h: Annotated[bool, Field(title="Is Within 24H")] = True
+    """
+    Use only values calibrated within the last 24 hours. Ignored when `within` is set.
+    """
+    within: Annotated[
+        str | None,
+        Field(examples=["72h", "all", "2026-12-08T09:00:00+09:00"], title="Within"),
+    ] = None
+    """
+    Freshness window for calibrated values; overrides `is_within_24h` when set. Accepts 'all' or 'none' for no time restriction, a relative duration built from w/d/h/m/s units (for example '30m', '6h', '72h', '3d', '1w', '2d12h'), or an ISO 8601 date or datetime cutoff (for example '2026-12-08' or '2026-12-08T09:00:00+09:00'). Naive and date-only values are interpreted as UTC. Values calibrated before the cutoff fall back to defaults.
+    """
     metric: Annotated[str | None, Field(title="Metric")] = None
+
+
+class FileContentResponse(BaseModel):
+    """
+    A workspace text file and what its content was at the last commit.
+    """
+
+    content: Annotated[str, Field(title="Content")]
+    base_content: Annotated[str, Field(title="Base Content")]
+    is_saved_change: Annotated[bool, Field(title="Is Saved Change")]
+    path: Annotated[str, Field(title="Path")]
+    name: Annotated[str, Field(title="Name")]
+    size: Annotated[int, Field(title="Size")]
+    modified: Annotated[str, Field(title="Modified")]
 
 
 class FileTreeNode(BaseModel):
@@ -3169,6 +3322,31 @@ class FlowTemplateWithCode(BaseModel):
     """
     Python code content
     """
+
+
+class ForceReleaseExecutionLockRequest(BaseModel):
+    """
+    Release one claim owner, or the whole project lock when omitted.
+    """
+
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    Claim owner to release; omit to release every claim on the project
+    """
+
+
+class ForceReleaseExecutionLockResponse(BaseModel):
+    """
+    Outcome of a force release of an execution lock.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    released: Annotated[bool, Field(title="Released")]
+    cancelled_flow_run_ids: Annotated[list[str] | None, Field(title="Cancelled Flow Run Ids")] = (
+        None
+    )
+    closed_execution_ids: Annotated[list[str] | None, Field(title="Closed Execution Ids")] = None
+    warnings: Annotated[list[str] | None, Field(title="Warnings")] = None
 
 
 class FormatSourceDiagnostic(BaseModel):
@@ -3820,12 +3998,58 @@ class GetFlowResponse(BaseModel):
     """
 
 
+class GitPullResponse(BaseModel):
+    """
+    Result of pulling a workspace from its Git repository.
+    """
+
+    success: Annotated[bool, Field(title="Success")]
+    commit: Annotated[str, Field(title="Commit")]
+    commit_message: Annotated[str, Field(title="Commit Message")]
+    message: Annotated[str, Field(title="Message")]
+
+
 class GitPushRequest(BaseModel):
     """
     Request model for Git push operation.
     """
 
     commit_message: Annotated[str, Field(title="Commit Message")] = "Update files from UI"
+
+
+class GitPushResponse(BaseModel):
+    """
+    Result of opening a pull request with the workspace changes.
+
+    With nothing to commit, ``commit`` is null and the pull request fields are absent.
+    """
+
+    success: Annotated[bool, Field(title="Success")]
+    message: Annotated[str, Field(title="Message")]
+    commit: Annotated[str | None, Field(title="Commit")]
+    commit_message: Annotated[str | None, Field(title="Commit Message")] = None
+    pr_url: Annotated[str | None, Field(title="Pr Url")] = None
+    pr_number: Annotated[int | None, Field(title="Pr Number")] = None
+    branch: Annotated[str | None, Field(title="Branch")] = None
+
+
+class GitStatusResponse(BaseModel):
+    """
+    Git status of a workspace.
+
+    Outside a Git repository only ``is_git_repo`` and ``message`` are present; inside one,
+    every field but ``message``.
+    """
+
+    is_git_repo: Annotated[bool, Field(title="Is Git Repo")]
+    message: Annotated[str | None, Field(title="Message")] = None
+    branch: Annotated[str | None, Field(title="Branch")] = None
+    commit: Annotated[str | None, Field(title="Commit")] = None
+    commit_message: Annotated[str | None, Field(title="Commit Message")] = None
+    is_dirty: Annotated[bool | None, Field(title="Is Dirty")] = None
+    changed_files: Annotated[list[str] | None, Field(title="Changed Files")] = None
+    untracked_files: Annotated[list[str] | None, Field(title="Untracked Files")] = None
+    has_remote_updates: Annotated[bool | None, Field(title="Has Remote Updates")] = None
 
 
 class InputParameterModel(BaseModel):
@@ -4056,6 +4280,14 @@ class ManualParameterUpdateResponse(BaseModel):
     github_sync: CalibrationGitHubSync | None = None
 
 
+class MarkNotificationsReadResponse(BaseModel):
+    """
+    Number of notifications that changed to read.
+    """
+
+    updated: Annotated[int, Field(title="Updated")]
+
+
 class MeasError(BaseModel):
     """
     Measurement error of the qubit.
@@ -4121,7 +4353,7 @@ class InputParameters(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4164,7 +4396,7 @@ class OutputParameters(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4450,6 +4682,33 @@ class MetricsSummaryResponse(BaseModel):
     averages: Annotated[dict[str, float | None], Field(title="Averages")] = {}
 
 
+class ModelConfig(BaseModel):
+    """
+    One model as the Pi Agent Runtime declares it.
+    """
+
+    provider: Annotated[str, Field(title="Provider")] = "openai"
+    name: Annotated[str, Field(title="Name")] = "gpt-4.1"
+    temperature: Annotated[float | None, Field(title="Temperature")] = 0.7
+    max_output_tokens: Annotated[int, Field(title="Max Output Tokens")] = 16384
+    base_url: Annotated[str | None, Field(title="Base Url")] = None
+    api_key_env: Annotated[str | None, Field(title="Api Key Env")] = None
+    keep_alive: Annotated[str | None, Field(title="Keep Alive")] = None
+    num_ctx: Annotated[int | None, Field(title="Num Ctx")] = None
+    top_p: Annotated[float | None, Field(title="Top P")] = None
+    top_k: Annotated[int | None, Field(title="Top K")] = None
+    sampling_params: Annotated[dict[str, Any] | None, Field(title="Sampling Params")] = None
+    sampling_params_by_thinking_level: Annotated[
+        dict[str, dict[str, Any]] | None,
+        Field(title="Sampling Params By Thinking Level"),
+    ] = None
+    reasoning_effort: Annotated[str | None, Field(title="Reasoning Effort")] = None
+    disable_thinking_instruction: Annotated[bool, Field(title="Disable Thinking Instruction")] = (
+        False
+    )
+    api_style: Annotated[str, Field(title="Api Style")] = "responses"
+
+
 class MoveFlowRequest(BaseModel):
     """
     Request to move a Flow to another folder of its creator's space.
@@ -4502,7 +4761,7 @@ class InputParameters1(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4534,7 +4793,7 @@ class OutputParameters1(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -4845,7 +5104,8 @@ class ParameterModel(BaseModel):
             - "coupling": Use coupling qid as-is (for 2-qubit tasks)
         value: The parameter value.
         value_type: The type of the value (default: "float").
-        error: The error/uncertainty of the value.
+        error: The error/uncertainty of the value; None when not reported, distinct from
+            a measured zero.
         unit: The unit of measurement.
         description: Description of the parameter.
         calibrated_at: When the calibration was performed.
@@ -4859,7 +5119,7 @@ class ParameterModel(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[float | int | None, Field(title="Value")] = 0
     value_type: Annotated[str, Field(title="Value Type")] = "float"
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -5142,6 +5402,15 @@ class QubitMetricHistoryResponse(BaseModel):
     metric_name: Annotated[str, Field(title="Metric Name")]
     username: Annotated[str, Field(title="Username")]
     history: Annotated[list[MetricHistoryItem], Field(title="History")]
+
+
+class QubitPosition(BaseModel):
+    """
+    Position of a qubit in the grid.
+    """
+
+    row: Annotated[int, Field(title="Row")]
+    col: Annotated[int, Field(title="Col")]
 
 
 class QubitResponse(BaseModel):
@@ -5491,6 +5760,16 @@ class RecommendedTaskResponse(BaseModel):
     """
     Explanation for recommendation
     """
+
+
+class ReconcileExecutionLockResponse(BaseModel):
+    """
+    A project's execution lock state after reconciliation against Prefect.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    locked: Annotated[bool, Field(title="Locked")]
+    remaining_claim_count: Annotated[int, Field(title="Remaining Claim Count")]
 
 
 class EvidenceActionId(RootModel[str]):
@@ -5881,6 +6160,15 @@ class SaveFileRequest(BaseModel):
     content: Annotated[str, Field(title="Content")]
 
 
+class SaveFileResponse(BaseModel):
+    """
+    Result of saving a workspace file.
+    """
+
+    message: Annotated[str, Field(title="Message")]
+    path: Annotated[str, Field(title="Path")]
+
+
 class SaveFlowRequest(BaseModel):
     """
     Request to save a Flow.
@@ -6049,6 +6337,23 @@ class SeedImportSource(StrEnum):
 
     qubex_params = "qubex_params"
     manual = "manual"
+
+
+class Status15(StrEnum):
+    new = "new"
+    same = "same"
+    different = "different"
+
+
+class SeedQubitComparison(BaseModel):
+    """
+    A seed value next to the value QDash holds for the same qubit.
+    """
+
+    yaml_qid: Annotated[str, Field(title="Yaml Qid")]
+    yaml_value: Annotated[Any, Field(title="Yaml Value")]
+    qdash_value: Annotated[Any, Field(title="Qdash Value")]
+    status: Annotated[Status15, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -6284,7 +6589,7 @@ class InputParameters2(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6316,7 +6621,7 @@ class OutputParameters2(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6379,6 +6684,15 @@ class TaskCall(BaseModel):
     """
 
 
+class TaskChatConfig(BaseModel):
+    """
+    How a chat about one task result opens.
+    """
+
+    multimodal: Annotated[bool, Field(title="Multimodal")] = True
+    max_expected_images: Annotated[int | None, Field(title="Max Expected Images")] = None
+
+
 class TaskDocumentation(BaseModel):
     """
     Human-readable guidance a task class declares about itself.
@@ -6391,6 +6705,10 @@ class TaskDocumentation(BaseModel):
     ``prerequisites`` explains to readers what the task expects; it is not
     enforced. The task's ``input_spec`` remains the only declaration that decides
     which calibration values must exist before the task runs.
+
+    ``evaluation_guidance`` tells an AI triage or diagnosis how to judge the
+    task's results and figures; the triage opening lists it for each flagged
+    task that declares one.
     """
 
     model_config = ConfigDict(
@@ -6407,6 +6725,10 @@ class TaskDocumentation(BaseModel):
     prerequisites: Annotated[list[str], Field(title="Prerequisites")] = []
     """
     Calibration state the task expects, explained for readers. Not enforced; input parameter metadata carries the enforced requirements.
+    """
+    evaluation_guidance: Annotated[str, Field(title="Evaluation Guidance")] = ""
+    """
+    How an AI triage or diagnosis should evaluate the task's results and figures, for example which figure indices to pass to qcal_evaluate and in which order.
     """
 
 
@@ -6578,7 +6900,7 @@ class InputParameters3(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6610,7 +6932,7 @@ class OutputParameters3(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6665,7 +6987,7 @@ class InputParameters4(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6697,7 +7019,7 @@ class OutputParameters4(BaseModel):
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
-    error: Annotated[float, Field(title="Error")] = 0
+    error: Annotated[float | None, Field(title="Error")] = None
     unit: Annotated[str, Field(title="Unit")] = ""
     description: Annotated[str, Field(title="Description")] = ""
     calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
@@ -6774,6 +7096,16 @@ class TemplateScriptToCreate(BaseModel):
     """
 
 
+class ThresholdRange(BaseModel):
+    """
+    Range configuration for threshold slider.
+    """
+
+    min: Annotated[float, Field(title="Min")]
+    max: Annotated[float, Field(title="Max")]
+    step: Annotated[float, Field(title="Step")]
+
+
 class TimeSeriesData(BaseModel):
     """
     Response model for time series data.
@@ -6795,6 +7127,27 @@ class TokenResponse(BaseModel):
     username: Annotated[str, Field(title="Username")]
     default_project_id: Annotated[str | None, Field(title="Default Project Id")] = None
     must_change_password: Annotated[bool, Field(title="Must Change Password")] = False
+
+
+class MuxesSource(StrEnum):
+    """
+    Derived: canonical 'muxes' or the legacy 'mux' variant it was read from
+    """
+
+    muxes = "muxes"
+    legacy_groups = "legacy_groups"
+    legacy_qid_div_4 = "legacy_qid_div_4"
+    legacy_disabled = "legacy_disabled"
+
+
+class TopologySummary(BaseModel):
+    """
+    One topology template in the list.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    num_qubits: Annotated[int, Field(title="Num Qubits")]
 
 
 class Kind8(StrEnum):
@@ -6928,6 +7281,35 @@ class TriageExecutionRequest(BaseModel):
     """
     How much the Agent thinks; unset keeps the model's configured effort
     """
+    evaluation_model: ChatModelSelection | None = None
+    """
+    Configured evaluation model (one of evaluation_models) the Agent passes to its qcal_evaluate calls; defaults to the first configured evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown). Unset with none available, qcal_evaluate falls back to its own default model
+    """
+    include_provenance: Annotated[bool, Field(title="Include Provenance")] = True
+    """
+    Let the Agent read the chip-scoped parameter history and lineage of the flagged qubits; false diagnoses from the execution alone, to compare the two
+    """
+
+
+class TriageProposedAction(BaseModel):
+    """
+    A stored follow-up; ``kind`` is any code, known or not.
+    """
+
+    kind: Annotated[str, Field(title="Kind")]
+    task_name: Annotated[str | None, Field(title="Task Name")] = None
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
+    rationale: Annotated[str, Field(title="Rationale")]
+
+
+class TriageSubject(BaseModel):
+    """
+    The target of a stored finding; ``kind`` is any code, known or not.
+    """
+
+    kind: Annotated[str, Field(title="Kind")]
+    id: Annotated[str, Field(title="Id")]
 
 
 class UITaskFilesSettings(BaseModel):
@@ -6938,6 +7320,30 @@ class UITaskFilesSettings(BaseModel):
     default_backend: Annotated[str | None, Field(title="Default Backend")] = None
     default_view_mode: Annotated[str | None, Field(title="Default View Mode")] = None
     sort_order: Annotated[str | None, Field(title="Sort Order")] = None
+
+
+class Unit(StrEnum):
+    """
+    A canonical QDash unit label.
+    """
+
+    Hz = "Hz"
+    kHz = "kHz"
+    MHz = "MHz"
+    GHz = "GHz"
+    s = "s"
+    ms = "ms"
+    us = "μs"
+    ns = "ns"
+    au = "a.u."
+    percent = "%"
+    dB = "dB"
+    rad = "rad"
+    MHz_per_au = "MHz/a.u."
+    ndelay = "ndelay"
+    word = "word"
+    samples = "samples"
+    none = ""
 
 
 class UnreadNotificationCountResponse(BaseModel):
@@ -7212,6 +7618,16 @@ class ValidateFileRequest(BaseModel):
     file_type: Annotated[str, Field(title="File Type")]
 
 
+class ValidateFileResponse(BaseModel):
+    """
+    Whether YAML or JSON content parses; ``error`` is present only when it does not.
+    """
+
+    valid: Annotated[bool, Field(title="Valid")]
+    message: Annotated[str, Field(title="Message")]
+    error: Annotated[str | None, Field(title="Error")] = None
+
+
 class ValidatePipelineRequest(BaseModel):
     """
     A spec to check against the project, chip, and backend.
@@ -7234,6 +7650,21 @@ class ValidationError(BaseModel):
     type: Annotated[str, Field(title="Error Type")]
     input: Annotated[Any | None, Field(title="Input")] = None
     ctx: Annotated[dict[str, Any] | None, Field(title="Context")] = None
+
+
+class VisualizationConfig(BaseModel):
+    """
+    Visualization settings for UI rendering.
+
+    ``show_mux_boundaries`` only controls whether the UI draws MUX outlines;
+    MUX membership itself always comes from ``muxes``.
+    """
+
+    show_mux_boundaries: Annotated[bool, Field(title="Show Mux Boundaries")] = False
+    region_size: Annotated[int, Field(title="Region Size")] = 4
+    """
+    Grid region size for zoom
+    """
 
 
 class QdashApiSchemasAdminProjectListResponse(BaseModel):
@@ -7285,6 +7716,10 @@ class BringUpStep(BaseModel):
     )
     """
     How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. Bring-up has no manual rounds.
+    """
+    continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
+    """
+    Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
 
 
@@ -7644,6 +8079,34 @@ class AddMemberRequest(BaseModel):
 
     username: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$", title="Username")]
     role: ProjectRole = ProjectRole.viewer
+
+
+class AdminExecutionLockItem(BaseModel):
+    """
+    A project's execution lock, with its claims and open executions.
+    """
+
+    project_id: Annotated[str, Field(title="Project Id")]
+    project_name: Annotated[str | None, Field(title="Project Name")] = None
+    locked: Annotated[bool, Field(title="Locked")]
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    Top-level lock owner, set by legacy project-wide locks
+    """
+    updated_at: Annotated[AwareDatetime | None, Field(title="Updated At")] = None
+    claims: Annotated[list[AdminExecutionLockClaim] | None, Field(title="Claims")] = None
+    open_executions: Annotated[list[AdminOpenExecution] | None, Field(title="Open Executions")] = (
+        None
+    )
+
+
+class AdminExecutionLockListResponse(BaseModel):
+    """
+    Execution locks that are held or still carry claims.
+    """
+
+    locks: Annotated[list[AdminExecutionLockItem], Field(title="Locks")]
+    total: Annotated[int, Field(title="Total")]
 
 
 class AgentActionResponse(BaseModel):
@@ -8014,6 +8477,23 @@ class AgentChatShareStatusResponse(BaseModel):
     share: AgentChatShareSummary | None = None
 
 
+class AgentConfigResponse(BaseModel):
+    """
+    The fields of ``AgentConfig``, with only the models the runtime holds a credential for.
+
+    ``model`` is the default chat model, or null when none of ``chat_models`` is available,
+    which ``AgentConfig.model`` cannot express.
+    """
+
+    enabled: Annotated[bool, Field(title="Enabled")]
+    response_language: Annotated[str, Field(title="Response Language")]
+    thinking_language: Annotated[str, Field(title="Thinking Language")]
+    chat_models: Annotated[list[ModelConfig] | None, Field(title="Chat Models")] = None
+    evaluation_models: Annotated[list[ModelConfig] | None, Field(title="Evaluation Models")] = None
+    task_chat: TaskChatConfig
+    model: ModelConfig | None
+
+
 class AgentDecisionResponse(BaseModel):
     """
     One recorded agent decision with QDash's frozen reading of its evidence.
@@ -8327,15 +8807,11 @@ class CalibrationExperimentMeasurement(BaseModel):
     pipeline_dispatch_status: CalibrationPipelineRunStatus | None = None
     execution_ids: Annotated[list[str] | None, Field(title="Execution Ids")] = None
     tasks: Annotated[list[CalibrationMeasuredTask] | None, Field(title="Tasks")] = None
-    gate_time_ns: CalibrationMeasuredValue | None = None
+    measurements: Annotated[
+        dict[str, CalibrationMeasuredValue] | None, Field(title="Measurements")
+    ] = None
     """
-    zx90_gate_time of the latest completed task that published it
-    """
-    cr_duration_ns: CalibrationMeasuredValue | None = None
-    cr_amplitude: CalibrationMeasuredValue | None = None
-    gate_fidelity: CalibrationMeasuredValue | None = None
-    """
-    zx90_gate_fidelity, with the benchmark's error
+    Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name
     """
     task_seconds: Annotated[float | None, Field(title="Task Seconds")] = None
     """
@@ -8522,6 +8998,10 @@ class CalibrationSessionResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
     objective: Annotated[str, Field(title="Objective")]
+    tracked_parameters: Annotated[list[str] | None, Field(title="Tracked Parameters")] = None
+    """
+    Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter
+    """
     created_by: Annotated[str, Field(title="Created By")]
     """
     The signed-in user who created it
@@ -8556,6 +9036,26 @@ class CalibrationSessionResponse(BaseModel):
     """
     Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates.
     """
+
+
+class CdfGroup(BaseModel):
+    """
+    CDF chart group configuration.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    title: Annotated[str, Field(title="Title")]
+    unit: Unit
+    metrics: Annotated[list[str], Field(title="Metrics")]
+
+
+class CdfGroupsConfig(BaseModel):
+    """
+    CDF groups configuration by metric type.
+    """
+
+    qubit: Annotated[list[CdfGroup], Field(title="Qubit", validate_default=True)] = []
+    coupling: Annotated[list[CdfGroup], Field(title="Coupling", validate_default=True)] = []
 
 
 class CellAssessment(BaseModel):
@@ -9141,7 +9641,7 @@ class EvaluationRunSummary(BaseModel):
     File name of that draft's zip
     """
     trigger: Annotated[Trigger1, Field(title="Trigger")]
-    mode: Annotated[Mode1, Field(title="Mode")]
+    mode: Annotated[Mode2, Field(title="Mode")]
     with_examples: Annotated[bool, Field(title="With Examples")] = False
     planner_model: Annotated[str | None, Field(title="Planner Model")] = None
     evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
@@ -9372,9 +9872,9 @@ class ExecutionResponseSummary(BaseModel):
     """
 
 
-class ExecutionTriageResponse(BaseModel):
+class ExecutionTriageListItemResponse(BaseModel):
     """
-    One read-only Agent diagnosis of an execution.
+    One diagnosis as a list of diagnoses shows it, without its structured report.
     """
 
     evaluation_id: Annotated[str, Field(title="Evaluation Id")]
@@ -9412,7 +9912,7 @@ class ExecutionTriageResponse(BaseModel):
         list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
     ] = None
     """
-    Task results the report cites, then the flagged ones, with their figures
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
     """
     chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
     """
@@ -9430,25 +9930,59 @@ class ExecutionTriageResponse(BaseModel):
     """
     Thinking level requested for this diagnosis, when one was set
     """
+    evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
     error: Annotated[str | None, Field(title="Error")] = None
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
     completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
 
 
-class ExecutionTriagesResponse(BaseModel):
+class ExecutionTriageToolStep(BaseModel):
     """
-    The diagnoses of one execution, newest first.
+    One tool call of a diagnosis's Agent turn, in the order the calls started.
     """
 
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    latest: ExecutionTriageResponse | None = None
+    tool: Annotated[str, Field(title="Tool")]
+    label: Annotated[str, Field(title="Label")] = ""
+    args: Annotated[dict[str, Any] | None, Field(title="Args")] = None
     """
-    The newest diagnosis of the whole execution, if any
+    The call's arguments, with secrets redacted and long values truncated
     """
-    evaluations: Annotated[list[ExecutionTriageResponse] | None, Field(title="Evaluations")] = None
+    is_error: Annotated[bool, Field(title="Is Error")] = False
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
     """
-    Recent diagnoses of every scope, newest first
+    Milliseconds from the call's start to its end, when it ended
+    """
+    figures: Annotated[list[str] | None, Field(title="Figures")] = None
+    """
+    Figure paths the call fetched
+    """
+    evaluation: ExecutionTriageEvaluationSummary | None = None
+    """
+    What a qcal_evaluate call judged
     """
 
 
@@ -9856,7 +10390,10 @@ class ListExecutionTriagesResponse(BaseModel):
     One page of execution diagnoses of the project, newest first.
     """
 
-    evaluations: Annotated[list[ExecutionTriageResponse], Field(title="Evaluations")]
+    evaluations: Annotated[list[ExecutionTriageListItemResponse], Field(title="Evaluations")]
+    """
+    The diagnoses of this page, without their structured reports; read one diagnosis or its bundle for its report
+    """
     skip: Annotated[int, Field(title="Skip")]
     """
     Newer diagnoses skipped before this page
@@ -10576,9 +11113,9 @@ class RunTriageConfig(BaseModel):
     """
 
 
-class RunTriageState(BaseModel):
+class RunTriageListItem(BaseModel):
     """
-    A run's triage: its configuration, where it is, and what it found.
+    A run's triage as lists of runs show it: everything but its structured report.
     """
 
     config: RunTriageConfig
@@ -10690,6 +11227,15 @@ class SeedImportResponse(BaseModel):
     """
     Activity ID for provenance tracking
     """
+
+
+class SeedParameterComparison(BaseModel):
+    """
+    Seed comparison of one parameter, keyed by the QDash qubit ID.
+    """
+
+    unit: Annotated[str, Field(title="Unit")]
+    qubits: Annotated[dict[str, SeedQubitComparison] | None, Field(title="Qubits")] = None
 
 
 class StopAgentSessionResponse(BaseModel):
@@ -10945,6 +11491,101 @@ class TaskResultResponse(BaseModel):
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class ThresholdConfig(BaseModel):
+    """
+    Threshold configuration for a metric.
+    """
+
+    value: Annotated[float, Field(title="Value")]
+    range: ThresholdRange
+
+
+class TopologyDetail(BaseModel):
+    """
+    A topology template with the MUX membership every client renders.
+
+    The fields of :class:`TopologyDefinition` plus the derived ``mux_slots`` and
+    ``standalone_qubits``. It is not a subclass because those two names are methods there.
+    """
+
+    id: Annotated[str, Field(title="Id")]
+    name: Annotated[str, Field(title="Name")]
+    description: Annotated[str, Field(title="Description")]
+    grid_size: Annotated[int, Field(title="Grid Size")]
+    num_qubits: Annotated[int, Field(title="Num Qubits")]
+    layout_type: Annotated[str, Field(title="Layout Type")]
+    """
+    Layout type: grid, hex, linear
+    """
+    direction_convention: Annotated[str, Field(title="Direction Convention")]
+    """
+    Coupling direction convention: 'checkerboard_cr' means [control, target] order based on (row+col)%2 parity
+    """
+    qubits: Annotated[dict[str, QubitPosition], Field(title="Qubits")]
+    couplings: Annotated[list[list[int]], Field(title="Couplings")]
+    muxes: Annotated[dict[str, list[int]], Field(title="Muxes")]
+    """
+    MUX ID to member qubit IDs. A member's array index is its local slot; qubits no MUX lists are standalone
+    """
+    muxes_source: Annotated[MuxesSource, Field(title="Muxes Source")]
+    """
+    Derived: canonical 'muxes' or the legacy 'mux' variant it was read from
+    """
+    visualization: VisualizationConfig
+    mux_slots: Annotated[dict[str, int], Field(title="Mux Slots")]
+    """
+    Qubit ID to its hardware slot within its MUX, for every multiplexed qubit
+    """
+    standalone_qubits: Annotated[list[int], Field(title="Standalone Qubits")]
+    """
+    Known qubits that no MUX lists, in ascending order
+    """
+
+
+class TopologyListResponse(BaseModel):
+    """
+    Topology templates, optionally only those of one size.
+    """
+
+    topologies: Annotated[list[TopologySummary], Field(title="Topologies")]
+
+
+class TopologyResponse(BaseModel):
+    """
+    A topology template.
+    """
+
+    data: TopologyDetail
+
+
+class TriageFinding(BaseModel):
+    """
+    A stored finding; its codes are any strings, so unknown ones still load.
+    """
+
+    subject: TriageSubject
+    cause: Annotated[str, Field(title="Cause")]
+    status: Annotated[str, Field(title="Status")]
+    confidence: Annotated[str, Field(title="Confidence")]
+    primary_task_id: Annotated[str | None, Field(title="Primary Task Id")] = None
+    evidence_task_ids: Annotated[list[str] | None, Field(title="Evidence Task Ids")] = None
+    summary: Annotated[str, Field(title="Summary")]
+    evidence: Annotated[str, Field(title="Evidence")]
+    next_step: Annotated[str, Field(title="Next Step")]
+    evidence_gaps: Annotated[list[str] | None, Field(title="Evidence Gaps")] = None
+    proposed_action: TriageProposedAction | None = None
+
+
+class TriageReport(BaseModel):
+    """
+    The structured report a triage kept: its findings and an optional overall summary.
+    """
+
+    schema_version: Annotated[int, Field(title="Schema Version")] = 1
+    findings: Annotated[list[TriageFinding] | None, Field(title="Findings")] = None
+    overall_summary: Annotated[str | None, Field(title="Overall Summary")] = None
 
 
 class UISettings(BaseModel):
@@ -11456,6 +12097,114 @@ class ExecuteFlowRequest(BaseModel):
     """
 
 
+class ExecutionDiagnosisBundleResponse(BaseModel):
+    """
+    One diagnosis with the evidence its Agent turn worked from, for post-analysis.
+
+    Self-contained: the diagnosis's settings (model, evaluation model, thinking, provenance),
+    its duration, usage, flags, report, and cited tasks, plus the triage context the Agent
+    was given and the ordered trace of its tool calls.
+    """
+
+    evaluation_id: Annotated[str, Field(title="Evaluation Id")]
+    """
+    Diagnosis identifier (etr_<hex>)
+    """
+    project_id: Annotated[str, Field(title="Project Id")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    execution_name: Annotated[str, Field(title="Execution Name")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling, when set
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    Only this task result, when set
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    Always triage_only: a diagnosis reads and never measures
+    """
+    status: RunTriageStatus = RunTriageStatus.pending
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+    evidence_tasks: Annotated[
+        list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
+    ] = None
+    """
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session of triggered_by the diagnosis ran in
+    """
+    triggered_by: Annotated[str, Field(title="Triggered By")]
+    """
+    The user the diagnosis runs as
+    """
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+    thinking: Annotated[str | None, Field(title="Thinking")] = None
+    """
+    Thinking level requested for this diagnosis, when one was set
+    """
+    evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
+    bundle_version: Annotated[Literal[1], Field(title="Bundle Version")] = 1
+    """
+    Version of this bundle's shape
+    """
+    triage_context: Annotated[dict[str, Any] | None, Field(title="Triage Context")] = None
+    """
+    What qdash_build_execution_triage_context returned to the Agent: the Execution Tree, provenance, cooldown wiring, and figure handles of the flagged qubits. Unset when the tool did not run, failed, or its context exceeded the stored size bound
+    """
+    tool_trace: Annotated[list[ExecutionTriageToolStep] | None, Field(title="Tool Trace")] = None
+    """
+    The Agent turn's tool calls in the order they started
+    """
+
+
 class ExecutionGroupItem(BaseModel):
     """
     One row of the grouped Execution list: an execution, an agent session, or a
@@ -11512,6 +12261,114 @@ class ExecutionGroupItem(BaseModel):
     The row's latest admitted agent sessions (at most 20), oldest first
     """
     nested_agent_sessions_omitted: Annotated[int, Field(title="Nested Agent Sessions Omitted")] = 0
+
+
+class ExecutionTriageResponse(BaseModel):
+    """
+    One read-only Agent diagnosis of an execution.
+    """
+
+    evaluation_id: Annotated[str, Field(title="Evaluation Id")]
+    """
+    Diagnosis identifier (etr_<hex>)
+    """
+    project_id: Annotated[str, Field(title="Project Id")]
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    execution_name: Annotated[str, Field(title="Execution Name")] = ""
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    """
+    Only this qubit or coupling, when set
+    """
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    """
+    Only this task result, when set
+    """
+    mode: RunTriageMode = RunTriageMode.triage_only
+    """
+    Always triage_only: a diagnosis reads and never measures
+    """
+    status: RunTriageStatus = RunTriageStatus.pending
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's report: the Triage Summary table and its Detailed Findings
+    """
+    evidence_tasks: Annotated[
+        list[ExecutionTriageEvidenceTask] | None, Field(title="Evidence Tasks")
+    ] = None
+    """
+    Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session of triggered_by the diagnosis ran in
+    """
+    triggered_by: Annotated[str, Field(title="Triggered By")]
+    """
+    The user the diagnosis runs as
+    """
+    model: Annotated[str | None, Field(title="Model")] = None
+    """
+    Agent model used for this diagnosis (provider/name); unset when none ran
+    """
+    thinking: Annotated[str | None, Field(title="Thinking")] = None
+    """
+    Thinking level requested for this diagnosis, when one was set
+    """
+    evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
+    """
+    Evaluation model used for qcal_evaluate calls (provider/name)
+    """
+    include_provenance: Annotated[bool | None, Field(title="Include Provenance")] = None
+    """
+    Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran
+    """
+    duration_ms: Annotated[int | None, Field(title="Duration Ms")] = None
+    """
+    How long the Agent turn ran, in milliseconds
+    """
+    usage: ExecutionTriageUsage | None = None
+    """
+    Tokens and cost of the Agent turn, when its provider reported them
+    """
+    tool_call_count: Annotated[int | None, Field(title="Tool Call Count")] = None
+    """
+    Tool calls the Agent turn made, when its trace was recorded
+    """
+    has_evidence_bundle: Annotated[bool, Field(title="Has Evidence Bundle")] = False
+    """
+    A triage context or tool trace was recorded; read it from the diagnosis bundle
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report
+    """
+
+
+class ExecutionTriagesResponse(BaseModel):
+    """
+    The diagnoses of one execution, newest first.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    latest: ExecutionTriageResponse | None = None
+    """
+    The newest diagnosis of the whole execution, if any
+    """
+    evaluations: Annotated[list[ExecutionTriageResponse] | None, Field(title="Evaluations")] = None
+    """
+    Recent diagnoses of every scope, newest first
+    """
 
 
 class ImpactResponse(BaseModel):
@@ -11611,6 +12468,20 @@ class ListMetricScriptsResponse(BaseModel):
     total: Annotated[int, Field(title="Total")]
 
 
+class MetricMetadata(BaseModel):
+    """
+    Metadata for a single metric.
+    """
+
+    title: Annotated[str, Field(title="Title")]
+    unit: Unit
+    scale: Annotated[float, Field(title="Scale")]
+    description: Annotated[str | None, Field(title="Description")] = None
+    evaluation: EvaluationConfig
+    threshold: ThresholdConfig | None = None
+    color_range: ColorRange | None = None
+
+
 class MetricScriptResponse(BaseModel):
     """
     A script with its source, last-good source and revision list.
@@ -11638,6 +12509,17 @@ class MetricScriptResponse(BaseModel):
     active_source: Annotated[str | None, Field(title="Active Source")]
     diagnostics: Annotated[list[ScriptDiagnostic], Field(title="Diagnostics")]
     revisions: Annotated[list[MetricScriptRevision], Field(title="Revisions")]
+
+
+class MetricsConfig(BaseModel):
+    """
+    Complete metrics configuration.
+    """
+
+    qubit_metrics: Annotated[dict[str, MetricMetadata], Field(title="Qubit Metrics")]
+    coupling_metrics: Annotated[dict[str, MetricMetadata], Field(title="Coupling Metrics")]
+    color_scale: ColorScaleConfig
+    cdf_groups: CdfGroupsConfig | None = None
 
 
 class MuxDetailResponse(BaseModel):
@@ -11741,6 +12623,59 @@ class ResolvedPipelineStep(BaseModel):
     """
     For filters: the step and call they read, or null for the default.
     """
+
+
+class RunTriageState(BaseModel):
+    """
+    A run's triage: its configuration, where it is, and what it found.
+    """
+
+    config: RunTriageConfig
+    status: RunTriageStatus = RunTriageStatus.pending
+    attempt_id: Annotated[str | None, Field(title="Attempt Id")] = None
+    """
+    The claim that runs the triage now, set when it is claimed; every later write of that attempt requires it, so a stale attempt never overwrites a newer one
+    """
+    flagged_count: Annotated[int, Field(title="Flagged Count")] = 0
+    """
+    Task results the gate flagged
+    """
+    flagged_qids: Annotated[list[str] | None, Field(title="Flagged Qids")] = None
+    flagged_task_ids: Annotated[list[str] | None, Field(title="Flagged Task Ids")] = None
+    triggered_by: Annotated[str | None, Field(title="Triggered By")] = None
+    """
+    The user the triage runs as and whose Agent chat holds it
+    """
+    chat_session_id: Annotated[str | None, Field(title="Chat Session Id")] = None
+    """
+    The Agent chat session the triage ran in
+    """
+    agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
+    """
+    The bounded agent session of an auto_recover triage
+    """
+    summary: Annotated[str | None, Field(title="Summary")] = None
+    """
+    The Agent's final triage summary
+    """
+    error: Annotated[str | None, Field(title="Error")] = None
+    started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
+    completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
+    report: TriageReport | None = None
+    """
+    The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict
+    """
+
+
+class SeedCompareResponse(BaseModel):
+    """
+    Seed values of a chip compared with the values QDash holds.
+    """
+
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    parameters: Annotated[dict[str, SeedParameterComparison] | None, Field(title="Parameters")] = (
+        None
+    )
 
 
 class TaskHistoryResponse(BaseModel):
@@ -11878,9 +12813,9 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run
     """
-    triage: RunTriageState | None = None
+    triage: RunTriageListItem | None = None
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it
     """
 
 
@@ -11958,7 +12893,7 @@ class CalibrationRunStateResponse(BaseModel):
     """
     triage: RunTriageState | None = None
     """
-    The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one
+    The run's post-run Agent triage with its structured report; null for a run without one
     """
     flow_status: RunFlowStatus
     """
@@ -11987,6 +12922,10 @@ class CalibrationSessionDetailResponse(BaseModel):
     project_id: Annotated[str, Field(title="Project Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
     objective: Annotated[str, Field(title="Objective")]
+    tracked_parameters: Annotated[list[str] | None, Field(title="Tracked Parameters")] = None
+    """
+    Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter
+    """
     created_by: Annotated[str, Field(title="Created By")]
     """
     The signed-in user who created it

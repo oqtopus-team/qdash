@@ -6,7 +6,7 @@ import csv
 import logging
 import secrets
 from io import StringIO
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 
@@ -27,6 +27,7 @@ from qdash.api.schemas.admin import (
     UserListItem,
     UserListResponse,
 )
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import generate_temporary_password
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
@@ -36,11 +37,12 @@ from qdash.datamodel.user import (
     generate_user_id,
     is_valid_username,
 )
-from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
-from qdash.repository.project_membership import MongoProjectMembershipRepository
+from qdash.repository.project import MongoProjectRepository
+from qdash.repository.project_membership import (
+    MongoProjectMembershipRepository,
+    ProjectMembershipRecord,
+)
+from qdash.repository.user import MongoUserRepository, UserRecord
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.datamodel.project import ProjectRole
+    from qdash.repository.user import UserProfileRow
 
 
 MAX_BULK_IMPORT_ROWS = 500
@@ -63,9 +66,19 @@ SUPPORTED_BULK_IMPORT_COLUMNS = {
 class AdminService:
     """Service for admin user and project management operations."""
 
+    def __init__(
+        self,
+        user_repo: MongoUserRepository | None = None,
+        project_repo: MongoProjectRepository | None = None,
+        membership_repo: MongoProjectMembershipRepository | None = None,
+    ) -> None:
+        self._user_repo = user_repo or MongoUserRepository()
+        self._project_repo = project_repo or MongoProjectRepository()
+        self._membership_repo = membership_repo or MongoProjectMembershipRepository()
+
     @staticmethod
-    def _user_to_detail(user: UserDocument) -> UserDetailResponse:
-        """Convert a UserDocument to UserDetailResponse."""
+    def _user_to_detail(user: UserRecord) -> UserDetailResponse:
+        """Convert a UserRecord to UserDetailResponse."""
         return UserDetailResponse(
             user_id=user.user_id,
             username=user.username,
@@ -161,7 +174,7 @@ class AdminService:
             try:
                 system_role = self._parse_system_role(row.get("system_role"))
 
-                existing_user = UserDocument.find_one({"username": username}).run()
+                existing_user = self._user_repo.find_by_username(username)
                 if existing_user:
                     results.append(
                         self._bulk_result(
@@ -175,7 +188,7 @@ class AdminService:
                     continue
 
                 initial_password = generate_temporary_password()
-                user = UserDocument(
+                user = UserRecord(
                     user_id=generate_user_id(),
                     username=username,
                     display_name=row.get("display_name") or None,
@@ -187,7 +200,7 @@ class AdminService:
                     must_change_password=True,
                     system_info=SystemInfoModel(),
                 )
-                user.insert()
+                self._user_repo.insert(user)
 
                 results.append(
                     self._bulk_result(
@@ -216,11 +229,11 @@ class AdminService:
 
     def list_users(self, skip: int = 0, limit: int = 100) -> UserListResponse:
         """List all users with project mapping."""
-        total = UserDocument.find_all().count()
-        users = list(UserDocument.find_all().skip(skip).limit(limit).run())
+        total = self._user_repo.count()
+        users = self._user_repo.list_page(skip=skip, limit=limit)
 
         usernames = [u.username for u in users]
-        projects = list(ProjectDocument.find({"owner_username": {"$in": usernames}}).run())
+        projects = self._project_repo.find({"owner_username": {"$in": usernames}})
         owner_project_map = {p.owner_username: p.project_id for p in projects}
 
         user_list = []
@@ -244,7 +257,7 @@ class AdminService:
 
     def get_user_details(self, username: str) -> UserDetailResponse:
         """Get detailed information about a user."""
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -263,7 +276,7 @@ class AdminService:
         system_role: SystemRole | None = None,
     ) -> UserDetailResponse:
         """Update user settings with validation."""
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -276,7 +289,7 @@ class AdminService:
             and system_role != user.system_role
             and user.system_role == SystemRole.ADMIN
         ):
-            admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
+            admin_count = self._user_repo.count_with_role(SystemRole.ADMIN)
             if admin_count <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -308,11 +321,11 @@ class AdminService:
         if user.system_info:
             user.system_info.updated_at = now()
 
-        user.save()
+        self._user_repo.save(user)
         invalidate_user_auth_cache(user.user_id)
         return self._user_to_detail(user)
 
-    def delete_user(self, username: str, admin_username: str) -> dict[str, str]:
+    def delete_user(self, username: str, admin_username: str) -> SuccessResponse:
         """Delete a user with safety checks."""
         if username == admin_username:
             raise HTTPException(
@@ -320,7 +333,7 @@ class AdminService:
                 detail="Cannot delete your own account",
             )
 
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -328,52 +341,43 @@ class AdminService:
             )
 
         if user.system_role == SystemRole.ADMIN:
-            admin_count = UserDocument.find({"system_role": SystemRole.ADMIN}).count()
+            admin_count = self._user_repo.count_with_role(SystemRole.ADMIN)
             if admin_count <= 1:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Cannot delete the last admin user",
                 )
 
-        owned_projects = list(
-            ProjectDocument.find(
-                {
-                    "$or": [
-                        {"owner_user_id": user.user_id},
-                        {"owner_username": username},
-                    ]
-                }
-            ).run()
-        )
-        for project in owned_projects:
-            ProjectMembershipDocument.find({"project_id": project.project_id}).delete().run()
-            UserDocument.find({"default_project_id": project.project_id}).update_many(
-                {"$set": {"default_project_id": None}}
-            ).run()
-            project.delete()
-            invalidate_project_cache(project.project_id)
-
-        ProjectMembershipDocument.find(
+        owned_projects = self._project_repo.find(
             {
                 "$or": [
-                    {"user_id": user.user_id},
-                    {"username": username},
+                    {"owner_user_id": user.user_id},
+                    {"owner_username": username},
                 ]
             }
-        ).delete().run()
-        user.delete()
+        )
+        for project in owned_projects:
+            self._membership_repo.delete_by_project(project.project_id)
+            self._user_repo.clear_default_project(project.project_id)
+            self._project_repo.delete(project)
+            invalidate_project_cache(project.project_id)
+
+        self._membership_repo.delete_for_user(user_id=user.user_id, username=username)
+        self._user_repo.delete(user)
         invalidate_user_auth_cache()
         invalidate_membership_cache(user_id=user.user_id)
-        return {"message": f"User '{username}' deleted successfully"}
+        return SuccessResponse(message=f"User '{username}' deleted successfully")
 
     # --- Project Management ---
 
     def list_projects(self, skip: int = 0, limit: int = 100) -> ProjectListResponse:
         """List all projects with active member counts."""
-        total = ProjectDocument.find_all().count()
-        projects = list(ProjectDocument.find_all().skip(skip).limit(limit).run())
+        total = self._project_repo.count()
+        projects = self._project_repo.list_page(skip=skip, limit=limit)
 
-        member_counts = self._active_member_counts([p.project_id for p in projects])
+        member_counts = self._membership_repo.count_active_by_project(
+            [p.project_id for p in projects]
+        )
         project_list = []
         for p in projects:
             member_count = member_counts.get(p.project_id, 0)
@@ -391,40 +395,16 @@ class AdminService:
 
         return ProjectListResponse(projects=project_list, total=total)
 
-    @staticmethod
-    def _active_member_counts(project_ids: list[str]) -> dict[str, int]:
-        """Active members per project, counted in one aggregation."""
-        if not project_ids:
-            return {}
-        rows = ProjectMembershipDocument.get_collection().aggregate(
-            [
-                {"$match": {"project_id": {"$in": project_ids}, "status": "active"}},
-                {"$group": {"_id": "$project_id", "count": {"$sum": 1}}},
-            ]
-        )
-        return {row["_id"]: row["count"] for row in rows}
-
-    @staticmethod
-    def _member_profiles(usernames: list[str]) -> dict[str, dict[str, Any]]:
-        """The profile fields of each named user, read in one query."""
-        if not usernames:
-            return {}
-        rows = UserDocument.get_collection().find(
-            {"username": {"$in": usernames}},
-            {"_id": 0, "username": 1, "display_name": 1, "organization": 1, "avatar_key": 1},
-        )
-        return {row["username"]: row for row in rows}
-
-    def delete_project(self, project_id: str, admin_username: str) -> dict[str, str]:
+    def delete_project(self, project_id: str, admin_username: str) -> SuccessResponse:
         """Delete a project with cascade cleanup."""
-        project = ProjectDocument.find_one({"project_id": project_id}).run()
+        project = self._project_repo.find_by_id(project_id)
         if not project:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
-        admin_user_id = user_id_for_username(admin_username)
+        admin_user_id = self._user_repo.user_id_for_username(admin_username)
         if (
             admin_user_id is not None
             and admin_user_id != ""
@@ -435,36 +415,32 @@ class AdminService:
                 detail="Cannot delete your own project",
             )
 
-        ProjectMembershipDocument.find({"project_id": project_id}).delete().run()
-        UserDocument.find({"default_project_id": project_id}).update_many(
-            {"$set": {"default_project_id": None}}
-        ).run()
-        project.delete()
+        self._membership_repo.delete_by_project(project_id)
+        self._user_repo.clear_default_project(project_id)
+        self._project_repo.delete(project)
         invalidate_project_cache(project_id)
         invalidate_user_auth_cache()
 
         logger.info("Deleted project %s (%s)", project_id, project.name)
-        return {"message": f"Project '{project.name}' deleted successfully"}
+        return SuccessResponse(message=f"Project '{project.name}' deleted successfully")
 
     # --- Member Management ---
 
     def list_project_members(self, project_id: str) -> MemberListResponse:
         """List active members of a project."""
-        project = ProjectDocument.find_one({"project_id": project_id}).run()
+        project = self._project_repo.find_by_id(project_id)
         if not project:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
-        memberships = list(
-            ProjectMembershipDocument.find({"project_id": project_id, "status": "active"}).run()
-        )
+        memberships = self._membership_repo.find_by_project(project_id, status="active")
 
-        profiles = self._member_profiles([m.username for m in memberships])
+        profiles = self._user_repo.find_profiles([m.username for m in memberships])
         members = []
         for m in memberships:
-            user = profiles.get(m.username, {})
+            user: UserProfileRow = profiles.get(m.username, {})
             members.append(
                 MemberItem(
                     user_id=m.user_id,
@@ -483,21 +459,21 @@ class AdminService:
         self, project_id: str, username: str, role: ProjectRole, admin_username: str
     ) -> MemberItem:
         """Add a member to a project."""
-        project = ProjectDocument.find_one({"project_id": project_id}).run()
+        project = self._project_repo.find_by_id(project_id)
         if not project:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
             )
 
-        existing = MongoProjectMembershipRepository().find_for_user(
+        existing = self._membership_repo.find_for_user(
             project_id=project_id,
             username=username,
             user_id=user.user_id,
@@ -513,9 +489,9 @@ class AdminService:
             existing.status = "active"
             existing.user_id = user.user_id
             existing.invited_by = admin_username
-            existing.invited_by_user_id = user_id_for_username(admin_username)
+            existing.invited_by_user_id = self._user_repo.user_id_for_username(admin_username)
             existing.system_info.update_time()
-            existing.save()
+            self._membership_repo.save(existing)
             invalidate_membership_cache(project_id)
             logger.info("Reactivated %s in project %s as %s", username, project_id, role.value)
             return MemberItem(
@@ -528,17 +504,17 @@ class AdminService:
                 status=existing.status,
             )
 
-        membership = ProjectMembershipDocument(
+        membership = ProjectMembershipRecord(
             project_id=project_id,
             user_id=user.user_id,
             username=username,
             role=role,
             status="active",
-            invited_by_user_id=user_id_for_username(admin_username),
+            invited_by_user_id=self._user_repo.user_id_for_username(admin_username),
             invited_by=admin_username,
             system_info=SystemInfoModel(),
         )
-        membership.insert()
+        self._membership_repo.insert(membership)
 
         logger.info("Added %s to project %s as %s", username, project_id, role.value)
         return MemberItem(
@@ -551,16 +527,16 @@ class AdminService:
             status=membership.status,
         )
 
-    def remove_project_member(self, project_id: str, username: str) -> dict[str, str]:
+    def remove_project_member(self, project_id: str, username: str) -> SuccessResponse:
         """Remove a member from a project."""
-        project = ProjectDocument.find_one({"project_id": project_id}).run()
+        project = self._project_repo.find_by_id(project_id)
         if not project:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Project '{project_id}' not found",
             )
 
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -573,7 +549,7 @@ class AdminService:
                 detail="Cannot remove the project owner",
             )
 
-        membership = MongoProjectMembershipRepository().find_for_user(
+        membership = self._membership_repo.find_for_user(
             project_id=project_id,
             username=username,
             user_id=user.user_id,
@@ -588,28 +564,28 @@ class AdminService:
 
         membership.status = "revoked"
         membership.system_info.update_time()
-        membership.save()
+        self._membership_repo.save(membership)
         invalidate_membership_cache(project_id)
 
-        return {"message": f"Member '{username}' removed from project"}
+        return SuccessResponse(message=f"Member '{username}' removed from project")
 
     def create_project_for_user(self, username: str) -> UserDetailResponse:
         """Create a default project for a user."""
         from qdash.api.services.project_service import ProjectService
 
-        user = UserDocument.find_one({"username": username}).run()
+        user = self._user_repo.find_by_username(username)
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"User '{username}' not found",
             )
 
-        existing_project = ProjectDocument.find_one({"owner_user_id": user.user_id}).run()
+        existing_project = self._project_repo.find_one({"owner_user_id": user.user_id})
         if existing_project:
             user.default_project_id = existing_project.project_id
             if user.system_info:
                 user.system_info.updated_at = now()
-            user.save()
+            self._user_repo.save(user)
             invalidate_user_auth_cache(user.user_id)
             logger.info("Linked existing project to user %s", username)
             return self._user_to_detail(user)
@@ -629,7 +605,7 @@ class AdminService:
         user.default_project_id = project.project_id
         if user.system_info:
             user.system_info.updated_at = now()
-        user.save()
+        self._user_repo.save(user)
         invalidate_user_auth_cache(user.user_id)
 
         return self._user_to_detail(user)

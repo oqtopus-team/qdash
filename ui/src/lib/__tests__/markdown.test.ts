@@ -1,8 +1,8 @@
 import { parseMarkdown } from "@tanstack/markdown/parser";
 import type { BlockNode, InlineNode } from "@tanstack/markdown";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { markdownOptions, safeUrlTransform } from "../markdown";
+import { createHeadingSlugger, headingSlug, markdownOptions, safeUrlTransform } from "../markdown";
 
 function parse(source: string): BlockNode[] {
   return parseMarkdown(source, markdownOptions).children;
@@ -32,6 +32,14 @@ describe("safeUrlTransform", () => {
     ["#anchor", "link", "#anchor"],
     ["data:image/png;base64,iVBO", "image", "data:image/png;base64,iVBO"],
     ["./a\tb.png", "image", "./ab.png"],
+    ["\u200c/task-results/123", "link", "/task-results/123"],
+    ["%E2%80%8C/task-results/1", "link", "/task-results/1"],
+    ["%ef%bb%bf/a%E2%80%8Bb%20c", "link", "/ab%20c"],
+    ["/%E3%83%86%E3%82%B9%E3%83%88", "link", "/%E3%83%86%E3%82%B9%E3%83%88"],
+    ["/bad%E2%80%FF", "link", "/bad%E2%80%FF"],
+    ["\ufeff\u200b/executions/e1\u2060", "link", "/executions/e1"],
+    ["https://exa\u00admple.com/\u202ea", "link", "https://example.com/a"],
+    ["/forum/\u30c6\u30b9\u30c8", "link", "/forum/\u30c6\u30b9\u30c8"],
   ] as const)("accepts %j as %s", (url, kind, expected) => {
     expect(safeUrlTransform(url, kind)).toBe(expected);
   });
@@ -41,6 +49,13 @@ describe("safeUrlTransform", () => {
     ["java script:alert(1)", "link"],
     ["java\tscript:alert(1)", "image"],
     ["JAVASCRIPT:alert(1)", "link"],
+    ["java\u200cscript:alert(1)", "link"],
+    ["java%E2%80%8Cscript:alert(1)", "link"],
+    ["%E2%80%8Bjavascript:alert(1)", "link"],
+    ["vb%E2%80%8Dscript:msgbox(1)", "image"],
+    ["da%C2%ADta:text/html,hi", "link"],
+    ["\u200bjavascript:alert(1)", "link"],
+    ["java\u00adscript:alert(1)", "image"],
     ["vbscript:msgbox(1)", "image"],
     ["data:text/html,hi", "link"],
     ["data:image/png;base64,iVBO", "link"],
@@ -163,5 +178,32 @@ describe("markdownOptions", () => {
         { children: [{ type: "paragraph" }, { type: "code", value: "code in item" }] },
       ],
     });
+  });
+});
+
+describe("headingSlug", () => {
+  it.each([
+    ["Failure Modes", "failure-modes"],
+    ["Evaluation Criteria", "evaluation-criteria"],
+    ["  T1 (fit) & Q-factor  ", "t1-fit--q-factor"],
+    ["snake_case_rule", "snake_case_rule"],
+    ["判定基準", "判定基準"],
+  ])("anchors %j as %j, as GitHub does", (heading, slug) => {
+    expect(headingSlug(heading)).toBe(slug);
+  });
+});
+
+describe("createHeadingSlugger", () => {
+  it("numbers repeats in order and skips a suffix another heading claimed", () => {
+    const slug = createHeadingSlugger();
+    expect(
+      ["Failure Modes", "Failure Modes 1", "Failure Modes", "Failure Modes", "!!"].map(slug),
+    ).toEqual([
+      "failure-modes",
+      "failure-modes-1",
+      "failure-modes-2",
+      "failure-modes-3",
+      "section",
+    ]);
   });
 });

@@ -1,10 +1,20 @@
 """Flow repository implementation."""
 
-from typing import Any
+from typing import Any, TypeAlias
+
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.flow import FlowDocument
 from qdash.dbmodel.lookups import user_id_for_username
+
+# The stored flow this repository returns and accepts. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+FlowRecord: TypeAlias = FlowDocument
+
+
+class DuplicateFlowError(Exception):
+    """The project already stores a flow with this name (its unique index rejected the write)."""
 
 
 class MongoFlowRepository:
@@ -36,6 +46,19 @@ class MongoFlowRepository:
             FlowDocument if found, None otherwise
         """
         return FlowDocument.find_by_project_and_name(project_id, name)
+
+    def get_flow_code(self, project_id: str, name: str) -> str | None:
+        """Return the stored source of a flow.
+
+        Args:
+            project_id: Project identifier
+            name: Flow name
+
+        Returns:
+            The flow's source, or None when the flow does not exist
+        """
+        flow = FlowDocument.find_by_project_and_name(project_id, name)
+        return None if flow is None else flow.code
 
     def list_by_user(
         self, username: str, project_id: str, *, include_archived: bool = False
@@ -117,10 +140,11 @@ class MongoFlowRepository:
         flow_function_name: str,
         default_parameters: dict[str, Any],
         file_path: str,
-        deployment_id: str,
+        deployment_id: str | None,
         tags: list[str],
         default_run_parameters: dict[str, Any] | None = None,
         folder: str = "",
+        code: str = "",
     ) -> FlowDocument:
         """Create a new flow document.
 
@@ -132,14 +156,18 @@ class MongoFlowRepository:
             description: Flow description
             flow_function_name: Entry point function name
             default_parameters: Default parameters for execution
-            file_path: Path to .py file
-            deployment_id: Prefect deployment ID
+            file_path: Display path of the flow
+            deployment_id: Prefect deployment ID, or None until one is registered
             tags: Tags for categorization
             default_run_parameters: Default run parameters for all tasks
             folder: Folder path inside the creator's space (empty = root)
+            code: Python source of the flow
 
         Returns:
             Created FlowDocument
+
+        Raises:
+            DuplicateFlowError: The project already stores a flow with this name.
         """
         flow_doc = FlowDocument(
             project_id=project_id,
@@ -152,11 +180,15 @@ class MongoFlowRepository:
             default_parameters=default_parameters,
             default_run_parameters=default_run_parameters or {},
             file_path=file_path,
+            code=code,
             deployment_id=deployment_id,
             tags=tags,
             folder=folder,
         )
-        flow_doc.insert()
+        try:
+            flow_doc.insert()
+        except DuplicateKeyError as exc:
+            raise DuplicateFlowError(name) from exc
         return flow_doc
 
     def update_flow(
@@ -171,6 +203,7 @@ class MongoFlowRepository:
         deployment_id: str | None = None,
         tags: list[str] | None = None,
         folder: str | None = None,
+        code: str | None = None,
     ) -> FlowDocument:
         """Update an existing flow document.
 
@@ -181,10 +214,11 @@ class MongoFlowRepository:
             flow_function_name: New function name (optional)
             default_parameters: New parameters (optional)
             default_run_parameters: New run parameters (optional)
-            file_path: New file path (optional)
+            file_path: New display path (optional)
             deployment_id: New deployment ID (optional)
             tags: New tags (optional)
             folder: New folder path (optional)
+            code: New Python source (optional)
 
         Returns:
             Updated FlowDocument
@@ -199,6 +233,7 @@ class MongoFlowRepository:
             "deployment_id": deployment_id,
             "tags": tags,
             "folder": folder,
+            "code": code,
         }
         fields = {key: value for key, value in candidates.items() if value is not None}
         fields["updated_at"] = now()

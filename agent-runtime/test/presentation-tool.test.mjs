@@ -2,14 +2,27 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createProvider, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import {
+  createProvider,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { createRegistry, defineTool, Harness, MemoryStorage, ToolResultEntry } from "@earendil-works/pi-durable";
+import {
+  createRegistry,
+  defineTool,
+  Harness,
+  MemoryStorage,
+  ToolResultEntry,
+} from "@earendil-works/pi-durable";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Type } from "typebox";
+import { parse } from "yaml";
 
 import { buildSystemPrompt } from "../src/context/prompt.ts";
 import {
@@ -22,7 +35,10 @@ import {
   decideCategory,
   renderTemplate,
 } from "../src/tools/presentation-tool.ts";
-import { classifierEndpointProvider, configureClassifierModels } from "../src/config/classifier-models.ts";
+import {
+  classifierEndpointProvider,
+  configureClassifierModels,
+} from "../src/config/classifier-models.ts";
 import { uiBlockFromDetails, uiTool, validateUiSpec } from "../src/tools/ui-tool.ts";
 
 const thresholds = { minProbability: 0.6, minMargin: 0.2 };
@@ -37,12 +53,22 @@ const config = (overrides = {}) => ({
 
 const choice = (category, probabilities) => ({
   stopReason: "stop",
-  answers: { category: { type: "choice", choice: category, probabilities, confidence: probabilities[category] } },
+  answers: {
+    category: {
+      type: "choice",
+      choice: category,
+      probabilities,
+      confidence: probabilities[category],
+    },
+  },
 });
 const probs = (top, p = 0.85) => {
   const rest = (1 - p) / 3;
   return Object.fromEntries(
-    ["calibration_summary", "execution_comparison", "failure_list", "text"].map((c) => [c, c === top ? p : rest]),
+    ["calibration_summary", "execution_comparison", "failure_list", "text"].map((c) => [
+      c,
+      c === top ? p : rest,
+    ]),
   );
 };
 
@@ -51,8 +77,20 @@ const summaryArgs = {
   sources: ["qdash_get_metrics"],
   title: "Chip 64Qv1, 2026-11-08",
   records: [
-    { subject: "Q03", status: "ok", values: [{ name: "t1", value: 42.13, unit: "us" }, { name: "x90_fidelity", value: 0.9971 }] },
-    { subject: "Q04", status: "failed", message: "fit did not converge", values: [{ name: "t1", value: 38.5, unit: "us" }] },
+    {
+      subject: "Q03",
+      status: "ok",
+      values: [
+        { name: "t1", value: 42.13, unit: "us" },
+        { name: "x90_fidelity", value: 0.9971 },
+      ],
+    },
+    {
+      subject: "Q04",
+      status: "failed",
+      message: "fit did not converge",
+      values: [{ name: "t1", value: 38.5, unit: "us" }],
+    },
   ],
 };
 
@@ -61,7 +99,8 @@ function shownValues(spec) {
   const out = [];
   for (const element of Object.values(spec.elements)) {
     if (element.type === "Metric") out.push(element.props.value);
-    if (element.type === "Table") for (const row of element.props.rows) out.push(...Object.values(row));
+    if (element.type === "Table")
+      for (const row of element.props.rows) out.push(...Object.values(row));
   }
   return out.filter((value) => value !== null);
 }
@@ -88,15 +127,18 @@ function allowedValues(args) {
 
 // --- config ---
 
-const repoFile = (name) => readFileSync(new URL(`../../config/agent/${name}`, import.meta.url), "utf8");
+const repoFile = (name) =>
+  readFileSync(new URL(`../../config/agent/${name}`, import.meta.url), "utf8");
 
 function fakeRuntime({ providers = [], catalog = [], auth = [] } = {}) {
   const registered = [];
   return {
     registered,
-    getProvider: (id) => (providers.includes(id) || registered.some((p) => p.id === id) ? {} : undefined),
+    getProvider: (id) =>
+      providers.includes(id) || registered.some((p) => p.id === id) ? {} : undefined,
     registerNativeProvider: (provider) => registered.push(provider),
-    getModelOfType: (_type, provider, id) => (catalog.includes(`${provider}/${id}`) ? {} : undefined),
+    getModelOfType: (_type, provider, id) =>
+      catalog.includes(`${provider}/${id}`) ? {} : undefined,
     hasConfiguredAuth: (provider) => auth.includes(provider),
   };
 }
@@ -141,12 +183,26 @@ test("the repository offers present_results with its System One classifier once 
 
 test("compose hardcodes no classifier endpoint: its URL and token come from .env only", () => {
   const compose = readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8");
-  const service = compose.slice(compose.indexOf("\n  agent-runtime:\n"), compose.indexOf("\n  agent-exec:\n"));
-  assert.match(service, /\n    env_file:\n      - \.env\n/);
+  // Resolve `<<: *qdash-service` the way Compose does, so the inherited env_file counts.
+  const services = parse(compose, { merge: true }).services;
+  assert.ok(services["agent-runtime"].env_file.includes(".env"));
+  for (const [name, service] of Object.entries(services)) {
+    const environment = Array.isArray(service.environment)
+      ? service.environment.map((entry) => String(entry).split("=", 1)[0])
+      : Object.keys(service.environment ?? {});
+    assert.deepEqual(
+      environment.filter((key) => /^CLASSIFIER_|^SYSTEM_ONE_/.test(key)),
+      [],
+      name,
+    );
+  }
   assert.doesNotMatch(compose, /CLASSIFIER_BASE_URL[A-Z_]*=|CLASSIFIER_API_KEY[A-Z_]*=/);
   assert.doesNotMatch(compose, /SYSTEM_ONE_/);
   // The repository's classifier reads its URL from the environment, never a literal endpoint.
-  assert.match(repoFile("classifier.yaml"), /\n    base_url: env:CLASSIFIER_BASE_URL\n    api_key_env: CLASSIFIER_API_KEY\n/);
+  assert.match(
+    repoFile("classifier.yaml"),
+    /\n    base_url: env:CLASSIFIER_BASE_URL\n    api_key_env: CLASSIFIER_API_KEY\n/,
+  );
   const envExample = readFileSync(new URL("../../.env.example", import.meta.url), "utf8");
   assert.match(envExample, /\nCLASSIFIER_BASE_URL=\nCLASSIFIER_API_KEY=\n/);
 });
@@ -157,12 +213,19 @@ test("without the endpoint URL the repository's classifier is unavailable and th
   const classifiers = configureClassifierModels(
     repoFile("classifier.yaml"),
     runtime,
-    { CLASSIFIER_API_KEY: "secret-token-value", CF_ACCESS_CLIENT_ID: "a", CF_ACCESS_CLIENT_SECRET: "b" },
+    {
+      CLASSIFIER_API_KEY: "secret-token-value",
+      CF_ACCESS_CLIENT_ID: "a",
+      CF_ACCESS_CLIENT_SECRET: "b",
+    },
     log,
   );
   assert.equal(runtime.registered.length, 0);
   assert.equal(configurePresentation(classifiers, log), undefined);
-  assert.match(lines.join("\n"), /present_results not offered: no usable classifier: system-one-classifier\/ZefanCai\/Open-Jev-2B unavailable: CLASSIFIER_BASE_URL not set/);
+  assert.match(
+    lines.join("\n"),
+    /present_results not offered: no usable classifier: system-one-classifier\/ZefanCai\/Open-Jev-2B unavailable: CLASSIFIER_BASE_URL not set/,
+  );
   assert.doesNotMatch(lines.join("\n"), /secret-token-value/);
 });
 
@@ -172,12 +235,19 @@ test("without the token the repository's classifier is unavailable and the chat 
   const classifiers = configureClassifierModels(
     repoFile("classifier.yaml"),
     runtime,
-    { CLASSIFIER_BASE_URL: "https://classifier.example/jev/v1", CF_ACCESS_CLIENT_ID: "a", CF_ACCESS_CLIENT_SECRET: "b" },
+    {
+      CLASSIFIER_BASE_URL: "https://classifier.example/jev/v1",
+      CF_ACCESS_CLIENT_ID: "a",
+      CF_ACCESS_CLIENT_SECRET: "b",
+    },
     log,
   );
   assert.equal(runtime.registered.length, 0);
   assert.equal(configurePresentation(classifiers, log), undefined);
-  assert.match(lines.join("\n"), /present_results not offered: no usable classifier: system-one-classifier\/ZefanCai\/Open-Jev-2B unavailable: CLASSIFIER_API_KEY not set/);
+  assert.match(
+    lines.join("\n"),
+    /present_results not offered: no usable classifier: system-one-classifier\/ZefanCai\/Open-Jev-2B unavailable: CLASSIFIER_API_KEY not set/,
+  );
 });
 
 test("present_results uses the first usable declared classifier, and only a declared one", () => {
@@ -194,11 +264,17 @@ test("present_results uses the first usable declared classifier, and only a decl
     timeoutMs: 5000,
   });
   // The first entry has no endpoint: the next usable one is used.
-  assert.equal(configurePresentation(classifiersFor(yaml, {}, fakeRuntime(catalog)), capturedLog().log).name, "jev-latest");
+  assert.equal(
+    configurePresentation(classifiersFor(yaml, {}, fakeRuntime(catalog)), capturedLog().log).name,
+    "jev-latest",
+  );
   // None usable: not offered, with each reason logged. Pi's catalog is never used unasked.
   const { lines, log } = capturedLog();
   assert.equal(configurePresentation(classifiersFor(yaml, {}, fakeRuntime()), log), undefined);
-  assert.match(lines.join("\n"), /present_results not offered: no usable classifier: .*CLASSIFIER_API_KEY not set; typesafe\/jev-latest unavailable: not in the model catalog/);
+  assert.match(
+    lines.join("\n"),
+    /present_results not offered: no usable classifier: .*CLASSIFIER_API_KEY not set; typesafe\/jev-latest unavailable: not in the model catalog/,
+  );
   // No classifier.yaml, or an empty list: not offered.
   const none = capturedLog();
   assert.equal(configurePresentation(classifiersFor(undefined), none.log), undefined);
@@ -207,10 +283,18 @@ test("present_results uses the first usable declared classifier, and only a decl
 
 test("an invalid classifier.yaml disables only present_results", () => {
   const { lines, log } = capturedLog();
-  const broken = configureClassifierModels("classifier_models: {}\n", fakeRuntime(), endpointEnv, log);
+  const broken = configureClassifierModels(
+    "classifier_models: {}\n",
+    fakeRuntime(),
+    endpointEnv,
+    log,
+  );
   assert.equal(broken.declared.length, 0);
   assert.equal(configurePresentation(broken, log), undefined);
-  assert.match(lines.join("\n"), /present_results not offered: classifier.yaml is invalid: classifier_models must be a list/);
+  assert.match(
+    lines.join("\n"),
+    /present_results not offered: classifier.yaml is invalid: classifier_models must be a list/,
+  );
 });
 
 // --- the System One endpoint through pi-ai's typesafe-system-one adapter ---
@@ -223,9 +307,15 @@ const endpointConfig = (baseUrl) => ({
 
 async function classifyThrough(provider, env, response) {
   const requests = [];
-  const models = createModels({ authContext: { env: async (name) => env[name], fileExists: async () => false } });
+  const models = createModels({
+    authContext: { env: async (name) => env[name], fileExists: async () => false },
+  });
   models.setProvider(provider);
-  const model = models.getModelOfType("classifier", "system-one-classifier", "ZefanCai/Open-Jev-2B");
+  const model = models.getModelOfType(
+    "classifier",
+    "system-one-classifier",
+    "ZefanCai/Open-Jev-2B",
+  );
   assert.ok(model, "the endpoint's classifier is in the catalog");
   const result = await models.classify(
     model,
@@ -235,14 +325,22 @@ async function classifyThrough(provider, env, response) {
         intent: {
           type: "choice",
           instructions: "Choose the customer intent.",
-          criteria: { billing: "A payment or refund issue", technical: "A malfunction or setup issue", other: "Another request" },
+          criteria: {
+            billing: "A payment or refund issue",
+            technical: "A malfunction or setup issue",
+            other: "Another request",
+          },
         },
       },
     },
     {
       maxRetries: 0,
       fetch: async (url, init) => {
-        requests.push({ url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) });
+        requests.push({
+          url: String(url),
+          headers: new Headers(init.headers),
+          body: JSON.parse(init.body),
+        });
         return Response.json(response);
       },
     },
@@ -256,7 +354,11 @@ const intentAnswer = {
     intent: {
       type: "choice",
       choice: "billing",
-      probabilities: { billing: 0.9521461497351157, technical: 0.004638120136589315, other: 0.04321573012829503 },
+      probabilities: {
+        billing: 0.9521461497351157,
+        technical: 0.004638120136589315,
+        other: 0.04321573012829503,
+      },
       confidence: 0.9282192246026734,
     },
   },
@@ -311,7 +413,11 @@ test("without the Access token the endpoint gets no Access headers; without the 
   assert.equal(requests[0].headers.get("CF-Access-Client-Id"), null);
 
   // The token disappears after startup: an error result, no request, and no other provider.
-  const { result, requests: none } = await classifyThrough(provider, { CLASSIFIER_BASE_URL: "x" }, intentAnswer);
+  const { result, requests: none } = await classifyThrough(
+    provider,
+    { CLASSIFIER_BASE_URL: "x" },
+    intentAnswer,
+  );
   assert.equal(result.stopReason, "error");
   assert.equal(none.length, 0);
 });
@@ -324,7 +430,10 @@ test("a suffixed CLASSIFIER_BASE_URL_<SUFFIX> gets the Access headers; another v
     CF_ACCESS_CLIENT_ID: "a",
     CF_ACCESS_CLIENT_SECRET: "b",
   };
-  const suffixed = classifierEndpointProvider(endpointConfig("env:CLASSIFIER_BASE_URL_SECOND"), env);
+  const suffixed = classifierEndpointProvider(
+    endpointConfig("env:CLASSIFIER_BASE_URL_SECOND"),
+    env,
+  );
   const { requests } = await classifyThrough(suffixed, env, intentAnswer);
   assert.equal(requests[0].url, "https://classifier.example/v1/systemone");
   assert.equal(requests[0].headers.get("CF-Access-Client-Id"), "a");
@@ -337,7 +446,10 @@ test("a suffixed CLASSIFIER_BASE_URL_<SUFFIX> gets the Access headers; another v
 
 test("a literal base URL gets no shared Access token", async () => {
   const env = { CLASSIFIER_API_KEY: "t", CF_ACCESS_CLIENT_ID: "a", CF_ACCESS_CLIENT_SECRET: "b" };
-  const provider = classifierEndpointProvider(endpointConfig("https://classifier.example/jev/v1"), env);
+  const provider = classifierEndpointProvider(
+    endpointConfig("https://classifier.example/jev/v1"),
+    env,
+  );
   const { requests } = await classifyThrough(provider, env, intentAnswer);
   assert.equal(requests[0].url, "https://classifier.example/jev/v1/systemone");
   assert.equal(requests[0].headers.get("CF-Access-Client-Id"), null);
@@ -353,12 +465,18 @@ test("decideCategory accepts a clear answer and falls back on everything else", 
     margin: 0.85 - 0.05,
   });
   const fallback = (result, t = thresholds) => decideCategory(result, t).reason;
-  assert.match(fallback({ stopReason: "error", errorMessage: "401", answers: {} }), /classifier error: 401/);
+  assert.match(
+    fallback({ stopReason: "error", errorMessage: "401", answers: {} }),
+    /classifier error: 401/,
+  );
   assert.match(fallback({ stopReason: "aborted", answers: {} }), /classifier aborted/);
   assert.match(fallback(undefined), /no classifier result/);
   assert.match(fallback({ stopReason: "stop", answers: {} }), /no category choice/);
   assert.match(fallback(choice("chart", probs("text"))), /unknown category/);
-  assert.match(fallback(choice("text", { ...probs("text"), failure_list: Number.NaN })), /out of range/);
+  assert.match(
+    fallback(choice("text", { ...probs("text"), failure_list: Number.NaN })),
+    /out of range/,
+  );
   assert.match(fallback(choice("text", probs("failure_list"))), /not the most probable/);
   // A low winning probability, and a clear winner without a clear lead.
   assert.match(fallback(choice("text", probs("text", 0.4))), /ambiguous/);
@@ -367,7 +485,10 @@ test("decideCategory accepts a clear answer and falls back on everything else", 
     fallback(choice("calibration_summary", close), { minProbability: 0.6, minMargin: 0.3 }),
     /ambiguous classification \(calibration_summary 0\.62, lead 0\.24\)/,
   );
-  assert.equal(decideCategory(choice("calibration_summary", close), thresholds).outcome, "category");
+  assert.equal(
+    decideCategory(choice("calibration_summary", close), thresholds).outcome,
+    "category",
+  );
 });
 
 test("decisions read the probabilities, never the answer's separate confidence score", () => {
@@ -375,8 +496,18 @@ test("decisions read the probabilities, never the answer's separate confidence s
     stopReason: "stop",
     answers: { category: { type: "choice", choice: "failure_list", probabilities, confidence } },
   });
-  const clear = { calibration_summary: 0.02, execution_comparison: 0.01, failure_list: 0.95, text: 0.02 };
-  const split = { calibration_summary: 0.45, execution_comparison: 0.05, failure_list: 0.5, text: 0 };
+  const clear = {
+    calibration_summary: 0.02,
+    execution_comparison: 0.01,
+    failure_list: 0.95,
+    text: 0.02,
+  };
+  const split = {
+    calibration_summary: 0.45,
+    execution_comparison: 0.05,
+    failure_list: 0.5,
+    text: 0,
+  };
   // A low confidence score does not reject a clear distribution, nor does a high one rescue a split.
   assert.equal(decideCategory(answer(clear, 0.1), thresholds).outcome, "category");
   assert.equal(decideCategory(answer(clear, 0.1), thresholds).probability, 0.95);
@@ -392,9 +523,13 @@ for (const category of ["calibration_summary", "execution_comparison", "failure_
     const valid = validateUiSpec(built.spec);
     assert.equal(valid.ok, true, valid.errors?.join("\n"));
     const allowed = allowedValues(summaryArgs);
-    for (const value of shownValues(valid.spec)) assert.ok(allowed.has(value), `${category} shows ${JSON.stringify(value)}`);
+    for (const value of shownValues(valid.spec))
+      assert.ok(allowed.has(value), `${category} shows ${JSON.stringify(value)}`);
     const text = JSON.stringify(valid.spec);
-    assert.match(text, /Values as reported by the assistant from these tool results: qdash_get_metrics/);
+    assert.match(
+      text,
+      /Values as reported by the assistant from these tool results: qdash_get_metrics/,
+    );
     assert.doesNotMatch(text, /verified/i);
   });
 }
@@ -415,7 +550,11 @@ test("each template lays out the records its own way", () => {
     comparison.elements.table.props.columns.map((column) => column.label),
     ["Value", "Q03", "Q04"],
   );
-  assert.deepEqual(comparison.elements.table.props.rows[1], { name: "t1 (us)", r0: 42.13, r1: 38.5 });
+  assert.deepEqual(comparison.elements.table.props.rows[1], {
+    name: "t1 (us)",
+    r0: 42.13,
+    r1: 38.5,
+  });
 
   const failures = renderTemplate("failure_list", summaryArgs).spec;
   assert.deepEqual(failures.elements.table.props.rows, [
@@ -423,22 +562,40 @@ test("each template lays out the records its own way", () => {
   ]);
   assert.equal(failures.elements.alert.props.tone, "error");
 
-  const single = renderTemplate("calibration_summary", { ...summaryArgs, records: [summaryArgs.records[0]] }).spec;
-  assert.deepEqual(single.elements.m0.props, { label: "t1", value: 42.13, unit: "us", detail: "Q03", tone: "success" });
+  const single = renderTemplate("calibration_summary", {
+    ...summaryArgs,
+    records: [summaryArgs.records[0]],
+  }).spec;
+  assert.deepEqual(single.elements.m0.props, {
+    label: "t1",
+    value: 42.13,
+    unit: "us",
+    detail: "Q03",
+    tone: "success",
+  });
 });
 
 test("templates refuse records they cannot hold", () => {
   const one = { ...summaryArgs, records: [summaryArgs.records[0]] };
   assert.match(renderTemplate("execution_comparison", one).reason, /at least two records/);
-  assert.match(renderTemplate("failure_list", one).reason, /no record has a failed or warning status/);
+  assert.match(
+    renderTemplate("failure_list", one).reason,
+    /no record has a failed or warning status/,
+  );
   const wide = {
     ...summaryArgs,
-    records: [{ subject: "Q1", values: Array.from({ length: 10 }, (_, i) => ({ name: `p${i}`, value: i })) }, {
-      subject: "Q2",
-      status: "ok",
-      message: "m",
-      values: [{ name: "extra", value: 1 }],
-    }],
+    records: [
+      {
+        subject: "Q1",
+        values: Array.from({ length: 10 }, (_, i) => ({ name: `p${i}`, value: i })),
+      },
+      {
+        subject: "Q2",
+        status: "ok",
+        message: "m",
+        values: [{ name: "extra", value: 1 }],
+      },
+    ],
   };
   assert.match(renderTemplate("calibration_summary", wide).reason, /do not fit/);
   const mixed = {
@@ -449,10 +606,10 @@ test("templates refuse records they cannot hold", () => {
     ],
   };
   // Mixed units keep each value's own unit instead of converting.
-  assert.deepEqual(renderTemplate("calibration_summary", mixed).spec.elements.table.props.rows.map((r) => r.v0), [
-    "40 us",
-    "40000 ns",
-  ]);
+  assert.deepEqual(
+    renderTemplate("calibration_summary", mixed).spec.elements.table.props.rows.map((r) => r.v0),
+    ["40 us", "40000 ns"],
+  );
 });
 
 test("the classifier sees the request and the data's shape, not its values", () => {
@@ -460,7 +617,8 @@ test("the classifier sees the request and the data's shape, not its values", () 
   assert.deepEqual(state.value_names, ["t1", "x90_fidelity"]);
   assert.deepEqual(state.statuses, ["ok", "failed"]);
   const text = JSON.stringify(state);
-  for (const value of ["42.13", "0.9971", "38.5", "converge"]) assert.ok(!text.includes(value), value);
+  for (const value of ["42.13", "0.9971", "38.5", "converge"])
+    assert.ok(!text.includes(value), value);
 });
 
 // --- a real Harness: the model calls present_results, which asks the classifier ---
@@ -470,7 +628,9 @@ const dataTool = defineTool({
   description: "Metrics",
   parameters: Type.Object({}),
   replay: "safe",
-  execute: async () => ({ output: [{ type: "text", text: "Q03 t1=42.13us x90=0.9971; Q04 t1=38.5us failed" }] }),
+  execute: async () => ({
+    output: [{ type: "text", text: "Q03 t1=42.13us x90=0.9971; Q04 t1=38.5us failed" }],
+  }),
 });
 
 function classifierProvider(classify) {
@@ -494,7 +654,13 @@ function classifierProvider(classify) {
   });
 }
 
-async function openChat({ classify, presentationConfig = config(), presentArgs = summaryArgs, storage, extraResponses }) {
+async function openChat({
+  classify,
+  presentationConfig = config(),
+  presentArgs = summaryArgs,
+  storage,
+  extraResponses,
+}) {
   const calls = [];
   const faux = fauxProvider({ tokensPerSecond: 0 });
   const models = createModels();
@@ -508,8 +674,12 @@ async function openChat({ classify, presentationConfig = config(), presentArgs =
   const model = faux.getModel();
   faux.setResponses(
     extraResponses ?? [
-      fauxAssistantMessage([fauxToolCall("qdash_get_metrics", {}, { id: "d1" })], { stopReason: "toolUse" }),
-      fauxAssistantMessage([fauxToolCall(PRESENT_TOOL, presentArgs, { id: "p1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("qdash_get_metrics", {}, { id: "d1" })], {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage([fauxToolCall(PRESENT_TOOL, presentArgs, { id: "p1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("Q04 failed its fit.")),
     ],
   );
@@ -518,7 +688,9 @@ async function openChat({ classify, presentationConfig = config(), presentArgs =
   registry.install({ name: "test", tools: [dataTool, uiTool, ...tools] });
   const context = BACKGROUND_CONTEXT;
   const harness = await Harness.open(storage ?? new MemoryStorage(), { models, registry }, context);
-  const conversation = await harness.root(context, { agent: { model: { provider: model.provider, modelId: model.id } } });
+  const conversation = await harness.root(context, {
+    agent: { model: { provider: model.provider, modelId: model.id } },
+  });
   harness.resume();
   return { harness, conversation, context, calls };
 }
@@ -534,17 +706,27 @@ async function toolResults(conversation, context) {
 async function runTurn(options) {
   const chat = await openChat(options);
   try {
-    const submission = await chat.conversation.submit({ type: "input", content: "show results" }, chat.context);
+    const submission = await chat.conversation.submit(
+      { type: "input", content: "show results" },
+      chat.context,
+    );
     const settled = await submission.wait(chat.context);
     const results = await toolResults(chat.conversation, chat.context);
-    return { settled, results, calls: chat.calls, present: results.find((r) => r.toolName === PRESENT_TOOL) };
+    return {
+      settled,
+      results,
+      calls: chat.calls,
+      present: results.find((r) => r.toolName === PRESENT_TOOL),
+    };
   } finally {
     await chat.harness.close(chat.context);
   }
 }
 
 test("present_results renders the template the classifier picks, from the passed values", async () => {
-  const { settled, present, calls } = await runTurn({ classify: async () => choice("failure_list", probs("failure_list")) });
+  const { settled, present, calls } = await runTurn({
+    classify: async () => choice("failure_list", probs("failure_list")),
+  });
   assert.equal(settled.status, "done");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, "test-classifier/jev");
@@ -568,7 +750,9 @@ test("present_results renders the template the classifier picks, from the passed
 });
 
 test("the text category shows no UI", async () => {
-  const { present, settled } = await runTurn({ classify: async () => choice("text", probs("text")) });
+  const { present, settled } = await runTurn({
+    classify: async () => choice("text", probs("text")),
+  });
   assert.equal(settled.status, "done");
   assert.equal(present.details.presentation.outcome, "text");
   assert.equal(present.details.ui, undefined);
@@ -576,10 +760,24 @@ test("the text category shows no UI", async () => {
 });
 
 for (const [name, classify, reason] of [
-  ["an error result", async () => ({ stopReason: "error", errorMessage: "401 Unauthorized", answers: {} }), /classifier error: 401/],
+  [
+    "an error result",
+    async () => ({ stopReason: "error", errorMessage: "401 Unauthorized", answers: {} }),
+    /classifier error: 401/,
+  ],
   ["an ambiguous answer", async () => choice("text", probs("text", 0.45)), /ambiguous/],
-  ["an invalid answer", async () => ({ stopReason: "stop", answers: { category: { type: "bool", probability: 1 } } }), /invalid classifier answer/],
-  ["a throwing implementation", async () => { throw new Error("boom"); }, /classifier error: boom/],
+  [
+    "an invalid answer",
+    async () => ({ stopReason: "stop", answers: { category: { type: "bool", probability: 1 } } }),
+    /invalid classifier answer/,
+  ],
+  [
+    "a throwing implementation",
+    async () => {
+      throw new Error("boom");
+    },
+    /classifier error: boom/,
+  ],
 ]) {
   test(`${name} falls back to render_ui or text and the turn still answers`, async () => {
     const { settled, present, calls } = await runTurn({ classify });
@@ -648,14 +846,22 @@ test("the classifier tool is never offered to the model", async () => {
 test("without presentation, render_ui works as before and no classifier is asked", async () => {
   const renderArgs = {
     root: "m",
-    stacks: [], cards: [], tables: [], alerts: [], texts: [], charts: [], links: [],
+    stacks: [],
+    cards: [],
+    tables: [],
+    alerts: [],
+    texts: [],
+    charts: [],
+    links: [],
     metrics: [{ id: "m", label: "T1", value: 42.13, unit: "us" }],
   };
   const { settled, results, calls } = await runTurn({
     classify: async () => choice("failure_list", probs("failure_list")),
     presentationConfig: null,
     extraResponses: [
-      fauxAssistantMessage([fauxToolCall("render_ui", renderArgs, { id: "u1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("render_ui", renderArgs, { id: "u1" })], {
+        stopReason: "toolUse",
+      }),
       fauxAssistantMessage(fauxText("Done.")),
     ],
   });
@@ -664,15 +870,27 @@ test("without presentation, render_ui works as before and no classifier is asked
   const ui = uiBlockFromDetails(results.find((r) => r.toolName === "render_ui").details);
   assert.equal(ui.spec.elements.m.props.value, 42.13);
   assert.doesNotMatch(buildSystemPrompt("en", "en"), /present_results/);
-  assert.match(buildSystemPrompt("en", "en", [], null, null, false, PRESENTATION_GUIDELINE), /`present_results`/);
+  assert.match(
+    buildSystemPrompt("en", "en", [], null, null, false, PRESENTATION_GUIDELINE),
+    /`present_results`/,
+  );
 });
 
 test("with present_results, the prompt prefers it to a hand-built render_ui view for its fixed layouts", () => {
   const prompt = buildSystemPrompt("en", "en", [], null, null, false, PRESENTATION_GUIDELINE);
-  assert.match(PRESENTATION_GUIDELINE, /call `present_results` first instead of composing the view with `render_ui`/);
-  assert.match(PRESENTATION_GUIDELINE, /Use `render_ui` only when it finds no layout or the user needs a view these layouts do not cover/);
+  assert.match(
+    PRESENTATION_GUIDELINE,
+    /call `present_results` first instead of composing the view with `render_ui`/,
+  );
+  assert.match(
+    PRESENTATION_GUIDELINE,
+    /Use `render_ui` only when it finds no layout or the user needs a view these layouts do not cover/,
+  );
   // The general render_ui rule stays; the present_results rule follows it and narrows it.
-  assert.ok(prompt.indexOf(PRESENTATION_GUIDELINE) > prompt.indexOf("- Use `render_ui` for a compact read-only view"));
+  assert.ok(
+    prompt.indexOf(PRESENTATION_GUIDELINE) >
+      prompt.indexOf("- Use `render_ui` for a compact read-only view"),
+  );
 });
 
 test("a restart during classification does not ask the classifier again", async (t) => {
@@ -691,7 +909,8 @@ test("a restart during classification does not ask the classifier again", async 
       }),
   });
   await first.conversation.submit({ type: "input", content: "show results" }, first.context);
-  for (let i = 0; i < 200 && first.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 200 && first.calls.length === 0; i++)
+    await new Promise((r) => setTimeout(r, 10));
   assert.equal(first.calls.length, 1, "the classifier was asked once before the restart");
   await first.harness.close(first.context);
   release?.(choice("failure_list", probs("failure_list")));
@@ -704,11 +923,16 @@ test("a restart during classification does not ask the classifier again", async 
   try {
     await second.conversation.waitForIdle?.(second.context);
     for (let i = 0; i < 200; i++) {
-      const present = (await toolResults(second.conversation, second.context)).find((r) => r.toolName === PRESENT_TOOL);
+      const present = (await toolResults(second.conversation, second.context)).find(
+        (r) => r.toolName === PRESENT_TOOL,
+      );
       if (present) {
         assert.equal(second.calls.length, 0, "no classifier request after the restart");
         // The rerun reattached to the nested call, which a restart interrupts rather than retries.
-        assert.match(present.details.presentation.reason, /classifier did not finish: .*interrupted/);
+        assert.match(
+          present.details.presentation.reason,
+          /classifier did not finish: .*interrupted/,
+        );
         assert.equal(present.details.presentation.outcome, "fallback");
         assert.equal(present.details.ui, undefined);
         return;
@@ -745,22 +969,41 @@ test("on pi's ModelRuntime the repository's classifier is registered and reached
     modelsStorePath: join(directory, "models-store.json"),
     refreshOnCreate: false,
   });
-  const classifiers = configureClassifierModels(repoFile("classifier.yaml"), runtime, process.env, capturedLog().log);
+  const classifiers = configureClassifierModels(
+    repoFile("classifier.yaml"),
+    runtime,
+    process.env,
+    capturedLog().log,
+  );
   assert.equal(classifiers.unavailable.size, 0);
   const config = configurePresentation(classifiers, capturedLog().log);
   assert.equal(config.name, "ZefanCai/Open-Jev-2B");
-  const model = runtime.getModelOfType("classifier", "system-one-classifier", "ZefanCai/Open-Jev-2B");
+  const model = runtime.getModelOfType(
+    "classifier",
+    "system-one-classifier",
+    "ZefanCai/Open-Jev-2B",
+  );
   assert.ok(model);
   const requests = [];
   const result = await runtime.classify(
     model,
-    { state: { request: "summary of Q03" }, questions: { category: { type: "choice", instructions: "x", criteria: { a: "A", b: "B" } } } },
+    {
+      state: { request: "summary of Q03" },
+      questions: { category: { type: "choice", instructions: "x", criteria: { a: "A", b: "B" } } },
+    },
     {
       maxRetries: 0,
       fetch: async (url, init) => {
         requests.push({ url: String(url), headers: new Headers(init.headers) });
         return Response.json({
-          answers: { category: { type: "choice", choice: "a", probabilities: { a: 0.9, b: 0.1 }, confidence: 0.9 } },
+          answers: {
+            category: {
+              type: "choice",
+              choice: "a",
+              probabilities: { a: 0.9, b: 0.1 },
+              confidence: 0.9,
+            },
+          },
         });
       },
     },
@@ -773,17 +1016,27 @@ test("on pi's ModelRuntime the repository's classifier is registered and reached
   assert.equal(requests[0].headers.get("CF-Access-Client-Secret"), "client-secret-placeholder");
 });
 
-
 test("malformed probability totals fall back while rounding noise is accepted", () => {
   for (const distribution of [
     { calibration_summary: 0.9, execution_comparison: 0.4, failure_list: 0.1, text: 0.1 },
     { calibration_summary: 0.7, execution_comparison: 0.1, failure_list: 0, text: 0 },
     { ...probs("calibration_summary"), unexpected: 0 },
   ]) {
-    assert.match(decideCategory(choice("calibration_summary", distribution), thresholds).reason, /sum to one/);
+    assert.match(
+      decideCategory(choice("calibration_summary", distribution), thresholds).reason,
+      /sum to one/,
+    );
   }
-  const rounded = { calibration_summary: 0.85, execution_comparison: 0.05, failure_list: 0.05, text: 0.05000001 };
-  assert.equal(decideCategory(choice("calibration_summary", rounded), thresholds).outcome, "category");
+  const rounded = {
+    calibration_summary: 0.85,
+    execution_comparison: 0.05,
+    failure_list: 0.05,
+    text: 0.05000001,
+  };
+  assert.equal(
+    decideCategory(choice("calibration_summary", rounded), thresholds).outcome,
+    "category",
+  );
 });
 
 test("all templates refuse duplicate value names instead of dropping facts", () => {

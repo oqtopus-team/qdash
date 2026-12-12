@@ -13,11 +13,8 @@ from qdash.common.execution_resources import (
     ExecutionResourceScope,
     resolve_execution_resource_scope,
 )
-from qdash.common.mux_mapping import (
-    MuxMappingError,
-    check_qubex_mux_mapping,
-    resolve_chip_mux_mapping,
-)
+from qdash.common.mux_mapping import MuxMappingError, check_qubex_mux_mapping
+from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -90,7 +87,9 @@ class RuntimeTopology:
             MuxMappingError: A target is not defined in the chip topology.
         """
         from qdash.workflow.calibtasks.base import BaseTask
+        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
+        ensure_backend_tasks_loaded(backend_name)
         task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
         if getattr(task_class, "task_type", None) in ("system", "global"):
             return

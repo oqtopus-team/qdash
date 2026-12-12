@@ -1,6 +1,5 @@
 """FastAPI application factory for QDash API."""
 
-from copy import deepcopy
 from typing import Any
 
 from fastapi import FastAPI
@@ -8,14 +7,19 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.models import Schema
 from fastapi.routing import APIRoute
-from fastapi.utils import deep_dict_update
 from pydantic import BaseModel, TypeAdapter
 from pydantic.json_schema import GenerateJsonSchema
 
-from qdash.api.app.metadata import API_METADATA, OPENAPI_EXTRA
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.app.metadata import API_METADATA
 from qdash.api.app.router_registry import register_routers
 from qdash.api.db.session import lifespan
-from qdash.api.lib.errors import register_error_handlers
+from qdash.api.lib.request_limits import (
+    DEFAULT_MAX_BODY_BYTES,
+    FORM_MAX_FIELDS,
+    FORM_MAX_FILES,
+    FORM_MAX_PART_BYTES,
+)
 from qdash.api.middleware.request_id import RequestIdMiddleware
 from qdash.api.middleware.timing import ServerTimingMiddleware
 from qdash.config import Settings, get_settings, resolve_api_cors_origins
@@ -112,7 +116,7 @@ def _add_component_models(schema: dict[str, Any], models: tuple[type[BaseModel],
 
 
 def _configure_openapi_schema(app: FastAPI) -> None:
-    """Add API security metadata and normalize OpenAPI 3.1 schema details."""
+    """Publish extra component models and normalize OpenAPI 3.1 schema details."""
     generate_openapi = app.openapi
 
     def openapi() -> dict[str, Any]:
@@ -122,7 +126,6 @@ def _configure_openapi_schema(app: FastAPI) -> None:
         # FastAPI has already cached ``schema``; drop a partly transformed copy on failure
         # so the next call regenerates it and fails the same way.
         try:
-            deep_dict_update(schema, deepcopy(OPENAPI_EXTRA))
             _add_component_models(schema, OPENAPI_COMPONENT_MODELS)
             _add_binary_formats(schema)
             _plain_optional_query_arrays(schema)
@@ -142,6 +145,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         separate_input_output_schemas=False,
         lifespan=lifespan,
         swagger_ui_parameters={"defaultModelsExpandDepth": -1},
+        max_body_size=DEFAULT_MAX_BODY_BYTES,
+        form_limits={
+            "max_fields": FORM_MAX_FIELDS,
+            "max_files": FORM_MAX_FILES,
+            "max_part_size": FORM_MAX_PART_BYTES,
+        },
     )
     # FastAPI deprecated the ``root_path`` constructor argument, but ``__call__`` still
     # injects ``app.root_path`` into every scope. Assigning it keeps the /api prefix for

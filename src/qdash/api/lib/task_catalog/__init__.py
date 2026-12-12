@@ -8,16 +8,18 @@ modules, so listing tasks cannot run workflow code:
 - ``parameters``: parameter spec declarations.
 - ``extraction``: ``TaskInfo`` records from one source file.
 - ``discovery``: confined walk over a backend directory.
-- ``catalog``: deterministic ``task_catalog.json`` generation.
+- ``catalog``: deterministic catalog generation.
+- ``manifest``: the versioned catalog schema and the packaged built-in manifest.
+- ``overlay``: layering of ``CALIB_TASKS_EXTRA_PATHS`` directories over the base tasks.
 
-``scripts/generate_task_catalog.py`` publishes the catalog, and ``TaskFileService``
-loads it at runtime, using ``discover_tasks`` only as a fallback.
+``scripts/generate_task_catalog.py`` writes the catalog of ``src/qdash/workflow/calibtasks/``
+to ``builtin_task_catalog.json`` in this package. ``TaskFileService`` serves the built-in
+tasks from that manifest without reading the workflow sources, and parses sources with
+``discover_tasks`` only for task directories an operator configures: ``CALIB_TASKS_PATH``
+replaces the built-in tasks, and each ``CALIB_TASKS_EXTRA_PATHS`` directory is overlaid on them.
 """
 
 from qdash.api.lib.task_catalog.catalog import (
-    TASK_CATALOG_FILENAME,
-    TASK_CATALOG_VERSION,
-    TaskCatalog,
     TaskCatalogError,
     build_task_catalog,
     render_task_catalog,
@@ -26,6 +28,7 @@ from qdash.api.lib.task_catalog.constants import ConstantCollector, default_impo
 from qdash.api.lib.task_catalog.discovery import (
     TaskDiscovery,
     discover_tasks,
+    is_extension_task_entry,
     iter_python_files,
     task_constant_collector,
 )
@@ -34,6 +37,20 @@ from qdash.api.lib.task_catalog.expressions import (
     evaluate_expression,
 )
 from qdash.api.lib.task_catalog.extraction import SourceExtraction, extract_tasks_from_source
+from qdash.api.lib.task_catalog.manifest import (
+    BUILTIN_TASK_CATALOG_PATH,
+    TASK_CATALOG_FILENAME,
+    TASK_CATALOG_VERSION,
+    TaskCatalog,
+    TaskCatalogFormatError,
+    load_builtin_task_catalog,
+    parse_task_catalog,
+)
+from qdash.api.lib.task_catalog.overlay import (
+    borrow_overlay_tasks,
+    merge_overlay_layers,
+    overlay_tasks,
+)
 from qdash.api.lib.task_catalog.parameters import (
     RABI_NORMALIZATION_INPUT_UNITS,
     extract_parameter_metadata,
@@ -41,6 +58,7 @@ from qdash.api.lib.task_catalog.parameters import (
 )
 
 __all__ = [
+    "BUILTIN_TASK_CATALOG_PATH",
     "RABI_NORMALIZATION_INPUT_UNITS",
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
@@ -48,8 +66,10 @@ __all__ = [
     "SourceExtraction",
     "TaskCatalog",
     "TaskCatalogError",
+    "TaskCatalogFormatError",
     "TaskDiscovery",
     "UnsupportedExpressionError",
+    "borrow_overlay_tasks",
     "build_task_catalog",
     "default_import_roots",
     "discover_tasks",
@@ -57,7 +77,12 @@ __all__ = [
     "extract_parameter_metadata",
     "extract_run_parameters",
     "extract_tasks_from_source",
+    "is_extension_task_entry",
     "iter_python_files",
+    "load_builtin_task_catalog",
+    "merge_overlay_layers",
+    "overlay_tasks",
+    "parse_task_catalog",
     "render_task_catalog",
     "task_constant_collector",
 ]

@@ -1,7 +1,5 @@
-"use client";
-
 import { MessagesSquare, Play, Target } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 import { useEffect, useState } from "react";
 
 import { useListCalibrationSessions } from "@/client/calibration-session/calibration-session";

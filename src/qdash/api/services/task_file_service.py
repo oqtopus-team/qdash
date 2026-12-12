@@ -1,21 +1,42 @@
-"""Service for task file operations."""
+"""Service for task file operations.
+
+Built-in tasks are served from the catalog manifest packaged with the API, so the API
+needs no access to ``src/qdash/workflow/calibtasks/``. The service reads task directories only
+when an operator configures them, each through its ``task_catalog.json`` if present, otherwise
+its sources, parsed statically and never imported:
+
+- ``CALIB_TASKS_PATH`` (or an explicit ``calibtasks_base_path``) replaces the built-in tasks.
+- Each ``CALIB_TASKS_EXTRA_PATHS`` directory (or explicit ``extra_paths``) is overlaid on the
+  base tasks in order, as the workflow registers them: a task replaces the base task of the
+  same name, and a backend directory the base lacks adds a backend. These directories are
+  always parsed from source with the workflow loader's naming and last-wins rules, never
+  through a ``task_catalog.json``, so the API lists exactly the classes the worker runs.
+"""
 
 from __future__ import annotations
 
 import contextlib
 import json
 import logging
-from pathlib import Path
-from typing import Any, Final
+from pathlib import Path, PurePath
+from typing import TYPE_CHECKING, Final
 
 from fastapi import HTTPException
 
 from qdash.api.lib.task_catalog import (
     TASK_CATALOG_FILENAME,
-    TASK_CATALOG_VERSION,
+    TaskCatalog,
+    TaskCatalogFormatError,
+    borrow_overlay_tasks,
     discover_tasks,
+    is_extension_task_entry,
     iter_python_files,
+    load_builtin_task_catalog,
+    merge_overlay_layers,
+    overlay_tasks,
+    parse_task_catalog,
 )
+from qdash.api.lib.task_catalog.catalog import INHERITED_BACKEND, INHERITING_BACKEND
 from qdash.api.schemas.task_file import (
     BackendConfigResponse,
     ListTaskFileBackendsResponse,
@@ -32,7 +53,14 @@ from qdash.common.config.backend import (
     load_backend_config,
 )
 from qdash.common.config.loader import ConfigLoader
-from qdash.common.config.path_resolver import resolve_calibtasks_base_path
+from qdash.common.config.path_resolver import (
+    is_extension_module_name,
+    resolve_custom_calibtasks_path,
+    resolve_extra_calibtasks_paths,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -43,41 +71,74 @@ class CatalogUnavailableError(ValueError):
     """The generated catalog is missing, unreadable, or lacks the requested backend."""
 
 
-def _catalog_backend_tasks(catalog: Any, backend: str) -> Any:
-    """Return the raw task entries ``catalog`` lists for ``backend``.
+def _catalog_backend_tasks(catalog: TaskCatalog, backend: str) -> list[TaskInfo]:
+    """Return the tasks ``catalog`` lists for ``backend``.
 
-    Raises ``CatalogUnavailableError`` for another schema version or an unlisted backend.
+    Raises ``CatalogUnavailableError`` for an unlisted backend.
     """
-    if catalog.get("version") != TASK_CATALOG_VERSION:
-        raise CatalogUnavailableError(f"unsupported catalog version {catalog.get('version')!r}")
     backend_tasks = catalog["backends"].get(backend)
     if backend_tasks is None:
         raise CatalogUnavailableError(f"catalog does not list backend {backend!r}")
-    return backend_tasks
+    return [TaskInfo.model_validate(task) for task in backend_tasks]
+
+
+def _validate_backend_name(backend: str) -> None:
+    """Reject a backend that is not a single, visible directory-style name.
+
+    Raises
+    ------
+    HTTPException
+        400 for separators, ``..``, absolute paths, and hidden names.
+
+    """
+    if (
+        not backend
+        or backend in {".", ".."}
+        or backend.startswith(".")
+        or backend == "__pycache__"
+        or any(separator in backend for separator in ("/", "\\", "\0"))
+        or PurePath(backend).is_absolute()
+        or PurePath(backend).name != backend
+    ):
+        raise HTTPException(status_code=400, detail=f"Invalid backend name: {backend}")
+
+
+# A custom task directory and one of its backend directories.
+ExtraLayer = tuple[Path, Path]
 
 
 class TaskFileService:
     """Service for task discovery and metadata extraction."""
 
-    def __init__(self, calibtasks_base_path: Path | None = None) -> None:
+    def __init__(
+        self,
+        calibtasks_base_path: Path | None = None,
+        extra_paths: Sequence[Path] | None = None,
+    ) -> None:
         """Initialize the service.
 
         Parameters
         ----------
         calibtasks_base_path : Path | None
-            Base path for calibration task files. Defaults to CALIBTASKS_DIR.
+            Task directory to read instead of the built-in catalog manifest. Defaults
+            to the directory ``CALIB_TASKS_PATH`` names, or None for the built-in tasks.
+        extra_paths : Sequence[Path] | None
+            Custom task directories overlaid on the base tasks, in order. Defaults to
+            the directories ``CALIB_TASKS_EXTRA_PATHS`` lists; missing ones are ignored.
 
         """
-        self._base_path = calibtasks_base_path or resolve_calibtasks_base_path()
+        self._base_path = calibtasks_base_path or resolve_custom_calibtasks_path()
+        configured = resolve_extra_calibtasks_paths() if extra_paths is None else extra_paths
+        self._extra_paths: tuple[Path, ...] = ()
+        for path in configured:
+            if not path.is_dir():
+                logger.debug("Custom calibration task directory %s does not exist", path)
+            elif path not in self._extra_paths and path != self._base_path:
+                self._extra_paths = (*self._extra_paths, path)
         self._task_cache: dict[str, tuple[float, list[TaskInfo]]] = {}
         # Task documentation declarations that could not be read statically, as
         # "<file>:<class>: <reason>". The catalog generator refuses to publish them.
         self.documentation_errors: list[str] = []
-
-    @property
-    def base_path(self) -> Path:
-        """Task base directory that contains the backend directories and the catalog."""
-        return self._base_path
 
     def get_settings(self) -> TaskFileSettings:
         """Get task file settings from config/app/settings.yaml.
@@ -103,34 +164,44 @@ class TaskFileService:
         return TaskFileSettings()
 
     def list_backends(self) -> ListTaskFileBackendsResponse:
-        """List all available backend directories.
+        """List the available backends.
 
         Returns
         -------
         ListTaskFileBackendsResponse
-            List of backend names and paths.
+            The backends of the built-in catalog manifest, or the backend directories
+            of the configured task directory, plus the backend directories of each
+            ``CALIB_TASKS_EXTRA_PATHS`` directory.
 
         Raises
         ------
         HTTPException
-            404 if calibtasks directory not found.
+            404 if the configured task directory does not exist.
 
         """
-        if not self._base_path.exists():
+        if self._base_path is None:
+            names = set(load_builtin_task_catalog()["backends"])
+        elif not self._base_path.exists():
             raise HTTPException(
                 status_code=404, detail=f"Caltasks directory not found: {self._base_path}"
             )
+        else:
+            names = {
+                item.name
+                for item in self._list_directories(self._base_path)
+                if not item.name.startswith(".") and item.name != "__pycache__"
+            }
 
-        backends = []
-        try:
-            for item in sorted(self._base_path.iterdir()):
-                if item.name.startswith(".") or item.name == "__pycache__" or not item.is_dir():
-                    continue
-                backends.append(TaskFileBackend(name=item.name, path=item.name))
-        except PermissionError:
-            logger.warning("Permission denied accessing directory: %s", self._base_path)
+        for root in self._extra_paths:
+            names.update(
+                item.name
+                for item in self._list_directories(root)
+                if is_extension_module_name(item.name)
+            )
 
-        return ListTaskFileBackendsResponse(backends=backends)
+        return ListTaskFileBackendsResponse(
+            backends=[TaskFileBackend(name=name, path=name) for name in sorted(names)]
+        )
 
     def get_backend_config(self) -> BackendConfigResponse:
         """Get backend configuration from config/app/backend.yaml.
@@ -162,7 +233,7 @@ class TaskFileService:
         sort_order: str | None = None,
         enabled_only: bool = False,
     ) -> ListTaskInfoResponse:
-        """List all task definitions found in a backend directory.
+        """List all task definitions of a backend.
 
         Parameters
         ----------
@@ -179,26 +250,37 @@ class TaskFileService:
             List of task information.
 
         """
-        backend_path = self._resolve_backend_path(backend)
+        _validate_backend_name(backend)
+        extra_layers = self._extra_backend_layers(backend)
+        backend_path: Path | None = None
+        # The packaged manifest does not change while the process runs.
+        current_mtime = 0.0
+        if self._base_path is not None:
+            backend_path = self._find_source_backend_path(
+                self._base_path, backend, required=not extra_layers
+            )
+            if backend_path is not None:
+                current_mtime = self._get_directory_mtime_sum(self._base_path, backend_path)
+        mtime_layers = list(extra_layers)
+        if backend == INHERITING_BACKEND:
+            mtime_layers += self._extra_backend_layers(INHERITED_BACKEND)
+        current_mtime += sum(
+            self._get_directory_mtime_sum(root, path, is_extension_task_entry)
+            for root, path in mtime_layers
+        )
 
-        # Check cache
         cache_key = (
             f"v{TASK_METADATA_CACHE_VERSION}:{backend}:{sort_order or 'default'}:{enabled_only}"
         )
-        current_mtime = self._get_directory_mtime_sum(backend_path)
         cached = self._task_cache.get(cache_key)
-
         if cached is not None:
             cached_mtime, cached_tasks = cached
             if cached_mtime == current_mtime:
                 logger.debug("Using cached task list for backend: %s", backend)
                 return ListTaskInfoResponse(tasks=cached_tasks)
 
-        try:
-            tasks = self._load_catalog_tasks(backend)
-        except CatalogUnavailableError as exc:
-            logger.debug("Task catalog unavailable for backend %s: %s", backend, exc)
-            tasks = self.discover_source_tasks(backend_path)
+        base_tasks = self._base_tasks(backend, backend_path, required=not extra_layers)
+        tasks = self._overlay_extra_tasks(backend, base_tasks, extra_layers)
 
         available_tasks = set(get_tasks(backend))
         enriched_tasks = []
@@ -226,14 +308,184 @@ class TaskFileService:
 
         return ListTaskInfoResponse(tasks=enriched_tasks)
 
+    def task_names(self, backend: str) -> list[str]:
+        """Return the task names of ``backend`` in source file order.
+
+        Built-in tasks come from the catalog manifest. For a configured task directory,
+        the backend directory's sources are parsed; a missing backend has no tasks. Tasks
+        of ``CALIB_TASKS_EXTRA_PATHS`` replace base tasks in place or follow them.
+        """
+        _validate_backend_name(backend)
+        extra_layers = self._extra_backend_layers(backend)
+        tasks: list[TaskInfo] = []
+        if self._base_path is None:
+            try:
+                tasks = self._builtin_tasks(backend)
+            except HTTPException as exc:
+                if exc.status_code != 404 or not extra_layers:
+                    raise
+            tasks.sort(key=lambda task: (task.file_path, task.name))
+        else:
+            backend_path = self._base_path / backend
+            if backend_path.is_dir():
+                tasks = self._discover_source_tasks(self._base_path, backend_path)
+            elif not extra_layers:
+                logger.warning("Backend directory not found: %s", backend_path)
+                return []
+        return [task.name for task in self._overlay_extra_tasks(backend, tasks, extra_layers)]
+
     # --- Private helpers ---
 
-    def _resolve_backend_path(self, backend: str) -> Path:
-        """Return the directory of ``backend``, confined to the task base directory.
+    @staticmethod
+    def _list_directories(path: Path) -> list[Path]:
+        """Return the subdirectories of ``path`` in name order; unreadable means none."""
+        try:
+            return sorted(item for item in path.iterdir() if item.is_dir())
+        except OSError as exc:
+            logger.warning("Cannot list task directory %s: %s", path, exc)
+            return []
+
+    def _extra_backend_layers(self, backend: str) -> list[ExtraLayer]:
+        """Return the ``CALIB_TASKS_EXTRA_PATHS`` directories that hold ``backend``.
+
+        Each backend directory must resolve inside its custom task directory; one that
+        does not is skipped with a warning instead of failing the whole catalog.
+        """
+        if not is_extension_module_name(backend):
+            return []
+        layers: list[ExtraLayer] = []
+        for root in self._extra_paths:
+            try:
+                path = self._find_source_backend_path(root, backend, required=False)
+            except HTTPException as exc:
+                logger.warning("Skipping custom task backend %s in %s: %s", backend, root, exc)
+                continue
+            if path is not None:
+                layers.append((root, path))
+        return layers
+
+    def _base_tasks(
+        self, backend: str, backend_path: Path | None, *, required: bool
+    ) -> list[TaskInfo]:
+        """Return the built-in or ``CALIB_TASKS_PATH`` tasks of ``backend``.
+
+        With ``required`` false, a backend the base lacks has no tasks instead of a 404.
+        """
+        if self._base_path is None:
+            try:
+                return self._builtin_tasks(backend)
+            except HTTPException as exc:
+                if required or exc.status_code != 404:
+                    raise
+                return []
+        if backend_path is None:
+            return []
+        return self._source_tasks(self._base_path, backend, backend_path)
+
+    def _overlay_extra_tasks(
+        self, backend: str, tasks: list[TaskInfo], extra_layers: list[ExtraLayer]
+    ) -> list[TaskInfo]:
+        """Overlay the ``CALIB_TASKS_EXTRA_PATHS`` tasks of ``backend`` on ``tasks``.
+
+        The fake backend also follows custom qubex tasks it borrows, as the workflow
+        routes configured fake tasks to the current qubex classes.
+        """
+        if not self._extra_paths:
+            return tasks
+        own_overlay = merge_overlay_layers(
+            self._extension_tasks(root, path) for root, path in extra_layers
+        )
+        tasks = overlay_tasks(tasks, own_overlay)
+        if backend != INHERITING_BACKEND:
+            return tasks
+        lender_layers = self._extra_backend_layers(INHERITED_BACKEND)
+        if not lender_layers:
+            return tasks
+        lender_path = (
+            None
+            if self._base_path is None
+            else self._find_source_backend_path(self._base_path, INHERITED_BACKEND, required=False)
+        )
+        lender_base = {
+            task.name: task
+            for task in self._base_tasks(INHERITED_BACKEND, lender_path, required=False)
+        }
+        return borrow_overlay_tasks(
+            tasks,
+            configured=get_tasks(INHERITING_BACKEND),
+            lender_base=lender_base,
+            lender_overlay=merge_overlay_layers(
+                self._extension_tasks(root, path) for root, path in lender_layers
+            ),
+            own_overlay=own_overlay.keys(),
+        )
+
+    def _discover_source_tasks(
+        self,
+        base_path: Path,
+        backend_path: Path,
+        include: Callable[[str, bool], bool] | None = None,
+    ) -> list[TaskInfo]:
+        """Parse the task sources of a backend directory inside ``base_path``.
+
+        Sources are read statically and never imported; rejected documentation
+        declarations are recorded in ``documentation_errors``. ``include`` filters
+        walked entries, as in ``discover_tasks``.
+        """
+        discovery = discover_tasks(base_path, backend_path, include=include)
+        for error in discovery.documentation_errors:
+            if error not in self.documentation_errors:
+                self.documentation_errors.append(error)
+        return discovery.tasks
+
+    @staticmethod
+    def _builtin_tasks(backend: str) -> list[TaskInfo]:
+        """Return fresh ``TaskInfo`` records of ``backend`` from the built-in manifest.
+
+        Raises
+        ------
+        HTTPException
+            400 for an invalid name, 404 when the manifest does not list ``backend``.
+
+        """
+        _validate_backend_name(backend)
+        try:
+            return _catalog_backend_tasks(load_builtin_task_catalog(), backend)
+        except CatalogUnavailableError as exc:
+            raise HTTPException(
+                status_code=404, detail=f"Backend directory not found: {backend}"
+            ) from exc
+
+    def _extension_tasks(self, root: Path, backend_path: Path) -> list[TaskInfo]:
+        """Parse a ``CALIB_TASKS_EXTRA_PATHS`` backend directory as the workflow loads it.
+
+        Only entries the workflow imports are parsed, in relative path order, so the
+        last declaration of a name is the class the worker registers last.
+        """
+        return self._discover_source_tasks(root, backend_path, is_extension_task_entry)
+
+    def _source_tasks(self, base_path: Path, backend: str, backend_path: Path) -> list[TaskInfo]:
+        """Return the tasks of a configured directory, preferring its generated catalog."""
+        try:
+            return self._load_directory_catalog_tasks(base_path, backend)
+        except CatalogUnavailableError as exc:
+            logger.debug("Task catalog unavailable for backend %s: %s", backend, exc)
+            return self._discover_source_tasks(base_path, backend_path)
+
+    def _find_source_backend_path(
+        self, base_path: Path, backend: str, *, required: bool
+    ) -> Path | None:
+        """Resolve ``backend`` in ``base_path``; a missing one is None unless ``required``."""
+        if not required and not (base_path / backend).exists():
+            return None
+        return self._resolve_source_backend_path(base_path, backend)
+
+    @staticmethod
+    def _resolve_source_backend_path(base_path: Path, backend: str) -> Path:
+        """Return the directory of ``backend``, confined to the configured task directory.
 
         A backend is a single directory name under the base directory, as listed by
-        ``list_backends``; separators, ``..``, absolute paths, and hidden names are
-        rejected, and the resolved directory must stay inside the base directory.
+        ``list_backends``; the resolved directory must stay inside the base directory.
 
         Raises
         ------
@@ -242,49 +494,21 @@ class TaskFileService:
             404 when the backend directory does not exist.
 
         """
-        if (
-            not backend
-            or backend in {".", ".."}
-            or backend.startswith(".")
-            or backend == "__pycache__"
-            or any(separator in backend for separator in ("/", "\\", "\0"))
-            or Path(backend).is_absolute()
-            or Path(backend).name != backend
-        ):
-            raise HTTPException(status_code=400, detail=f"Invalid backend name: {backend}")
-
-        base_path = self._base_path.resolve()
-        candidate = base_path / backend
+        _validate_backend_name(backend)
+        resolved_base = base_path.resolve()
+        candidate = resolved_base / backend
         if not candidate.exists():
             raise HTTPException(status_code=404, detail=f"Backend directory not found: {backend}")
         resolved = candidate.resolve()
-        if resolved == base_path or not resolved.is_relative_to(base_path):
+        if resolved == resolved_base or not resolved.is_relative_to(resolved_base):
             raise HTTPException(status_code=400, detail=f"Invalid backend name: {backend}")
         if not resolved.is_dir():
             raise HTTPException(status_code=400, detail=f"Not a directory: {backend}")
         return resolved
 
-    def discover_source_tasks(self, backend_path: Path) -> list[TaskInfo]:
-        """Runtime fallback: parse the task sources of a backend directory.
-
-        Used when the generated catalog cannot serve a backend. Sources are read
-        statically and never imported; rejected documentation declarations are
-        recorded in ``documentation_errors``.
-
-        Parameters
-        ----------
-        backend_path : Path
-            Backend directory inside the task base directory.
-
-        """
-        discovery = discover_tasks(self._base_path, backend_path)
-        for error in discovery.documentation_errors:
-            if error not in self.documentation_errors:
-                self.documentation_errors.append(error)
-        return discovery.tasks
-
-    def _load_catalog_tasks(self, backend: str) -> list[TaskInfo]:
-        """Return the generated catalog tasks of ``backend``.
+    @staticmethod
+    def _load_directory_catalog_tasks(base_path: Path, backend: str) -> list[TaskInfo]:
+        """Return the tasks of ``backend`` from the configured directory's catalog file.
 
         Raises
         ------
@@ -293,27 +517,30 @@ class TaskFileService:
             version, or does not list ``backend``.
 
         """
-        catalog_path = self._base_path / TASK_CATALOG_FILENAME
+        catalog_path = base_path / TASK_CATALOG_FILENAME
         if not catalog_path.is_file():
             raise CatalogUnavailableError(f"{catalog_path} does not exist")
         try:
-            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-            tasks = [
-                TaskInfo.model_validate(task) for task in _catalog_backend_tasks(catalog, backend)
-            ]
+            catalog = parse_task_catalog(json.loads(catalog_path.read_text(encoding="utf-8")))
+            return _catalog_backend_tasks(catalog, backend)
         except CatalogUnavailableError:
             raise
+        except TaskCatalogFormatError as exc:
+            raise CatalogUnavailableError(str(exc)) from exc
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             logger.warning("Failed to load task catalog %s: %s", catalog_path, exc)
             raise CatalogUnavailableError(str(exc)) from exc
-        return tasks
 
-    def _get_directory_mtime_sum(self, directory: Path) -> float:
+    @staticmethod
+    def _get_directory_mtime_sum(
+        base_path: Path,
+        directory: Path,
+        include: Callable[[str, bool], bool] | None = None,
+    ) -> float:
         """Calculate sum of modification times for all Python files in directory."""
         mtime_sum = sum(
-            entry.stat.st_mtime for entry in iter_python_files(self._base_path, directory)
+            entry.stat.st_mtime for entry in iter_python_files(base_path, directory, include)
         )
-        catalog_path = self._base_path / TASK_CATALOG_FILENAME
         with contextlib.suppress(OSError):
-            mtime_sum += catalog_path.stat().st_mtime
+            mtime_sum += (base_path / TASK_CATALOG_FILENAME).stat().st_mtime
         return mtime_sum

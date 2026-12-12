@@ -12,23 +12,17 @@ import asyncio
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, UploadFile, status
+from fastapi import APIRouter, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
-from fastapi.security import (
-    HTTPAuthorizationCredentials,  # noqa: TC002 - FastAPI resolves annotations
-)
 
-from qdash.api.dependencies import (
-    get_evaluation_service,
-    get_execution_triage_service,
-    get_knowledge_draft_store,
+from qdash.api.dependencies.aliases import (
+    EvaluationServiceDep,
+    ExecutionTriageServiceDep,
+    KnowledgeDraftStoreDep,
 )
-from qdash.api.lib.auth import bearer_scheme
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.lib.auth import BearerCredentialsDep
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
+from qdash.api.lib.request_limits import MULTIPART_OVERHEAD_BYTES
 from qdash.api.schemas.error import Detail
 from qdash.api.schemas.evaluation import (
     CreateEvaluationRunRequest,
@@ -43,24 +37,16 @@ from qdash.api.schemas.evaluation import (
     SetEvaluationVerdictRequest,
 )
 from qdash.api.schemas.execution_triage import (
+    ExecutionDiagnosisBundleResponse,
+    ExecutionTriageListParams,
     ExecutionTriageResponse,
     ListExecutionTriagesResponse,
 )
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
-from qdash.api.services.evaluation import (
-    EvaluationService,
-    RunSelection,
-    runtime_evaluation_availability,
-)
-from qdash.api.services.execution_triage_service import ExecutionTriageService
-from qdash.api.services.knowledge_draft_service import (
-    MAX_ZIP_BYTES,
-    KnowledgeDraft,
-    KnowledgeDraftStore,
-)
+from qdash.api.services.evaluation import RunSelection, runtime_evaluation_availability
+from qdash.api.services.knowledge_draft_service import MAX_ZIP_BYTES, KnowledgeDraft
 from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.task_service import knowledge_response
-from qdash.datamodel.run_triage import RunTriageStatus
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -75,10 +61,10 @@ logger = logging.getLogger(__name__)
 )
 async def create_evaluation_run(
     body: CreateEvaluationRunRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
+    ctx: EditorProjectContextDep,
+    credentials: BearerCredentialsDep,
+    service: EvaluationServiceDep,
+    drafts: KnowledgeDraftStoreDep,
 ) -> CreateEvaluationRunResponse:
     """Queue the latest evaluable result of a task for every entity on a chip.
 
@@ -147,8 +133,8 @@ async def create_evaluation_run(
     response_model=ListEvaluationRunsResponse,
 )
 def list_evaluation_runs(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: ProjectContextDep,
+    service: EvaluationServiceDep,
     chip_id: Annotated[str | None, Query(description="Only runs on this chip")] = None,
     task: Annotated[str | None, Query(description="Only runs of this task")] = None,
     limit: Annotated[int, Query(ge=1, le=200, description="Runs to return")] = 20,
@@ -177,8 +163,8 @@ def list_evaluation_runs(
 )
 def get_evaluation_run(
     run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: ProjectContextDep,
+    service: EvaluationServiceDep,
 ) -> EvaluationRunDetailResponse:
     """One run with every evaluation, including what the model saw and answered."""
     return service.get_run(project_id=ctx.project_id, run_id=run_id)
@@ -193,9 +179,9 @@ def get_evaluation_run(
 )
 async def retry_evaluation_run(
     run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer_scheme)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: EditorProjectContextDep,
+    credentials: BearerCredentialsDep,
+    service: EvaluationServiceDep,
 ) -> RetryEvaluationRunResponse:
     """Reset failed, interrupted or cancelled items and execute them again."""
     # Reserved on the event loop, so a concurrent retry cannot pass the active-run check
@@ -218,8 +204,8 @@ async def retry_evaluation_run(
 )
 async def cancel_evaluation_run(
     run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: EditorProjectContextDep,
+    service: EvaluationServiceDep,
 ) -> EvaluationRunSummary:
     """Cancel evaluations in this run that have not completed."""
     return await asyncio.to_thread(service.cancel_run, project_id=ctx.project_id, run_id=run_id)
@@ -232,17 +218,9 @@ async def cancel_evaluation_run(
     response_model=ListExecutionTriagesResponse,
 )
 def list_execution_triages(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
-    chip_id: Annotated[str | None, Query(description="Only diagnoses on this chip")] = None,
-    execution_id: Annotated[
-        str | None, Query(description="Only diagnoses of this execution")
-    ] = None,
-    triage_status: Annotated[
-        RunTriageStatus | None, Query(alias="status", description="Only diagnoses in this state")
-    ] = None,
-    limit: Annotated[int, Query(ge=1, le=200, description="Diagnoses to return")] = 20,
-    skip: Annotated[int, Query(ge=0, description="Newer diagnoses to skip first")] = 0,
+    ctx: ProjectContextDep,
+    service: ExecutionTriageServiceDep,
+    params: Annotated[ExecutionTriageListParams, Query()],
 ) -> ListExecutionTriagesResponse:
     """List the project's read-only AI diagnoses of executions, newest first.
 
@@ -251,11 +229,11 @@ def list_execution_triages(
     """
     return service.list_page(
         ctx.project_id,
-        chip_id=chip_id,
-        execution_id=execution_id,
-        triage_status=triage_status,
-        skip=skip,
-        limit=limit,
+        chip_id=params.chip_id,
+        execution_id=params.execution_id,
+        triage_status=params.status,
+        skip=params.skip,
+        limit=params.limit,
     )
 
 
@@ -268,14 +246,34 @@ def list_execution_triages(
 )
 def get_execution_diagnosis(
     evaluation_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ExecutionTriageService, Depends(get_execution_triage_service)],
+    ctx: ProjectContextDep,
+    service: ExecutionTriageServiceDep,
 ) -> ExecutionTriageResponse:
     """One read-only AI diagnosis of an execution, with its report and the tasks it cites.
 
     A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
     """
     return service.get(ctx.project_id, evaluation_id)
+
+
+@router.get(
+    "/evaluations/executions/{evaluation_id}/bundle",
+    summary="Get the evidence bundle of one AI diagnosis of an execution",
+    operation_id="getExecutionDiagnosisBundle",
+    response_model=ExecutionDiagnosisBundleResponse,
+    responses={404: {"model": Detail, "description": "No such diagnosis in this project"}},
+)
+def get_execution_diagnosis_bundle(
+    evaluation_id: str,
+    ctx: ProjectContextDep,
+    service: ExecutionTriageServiceDep,
+) -> ExecutionDiagnosisBundleResponse:
+    """One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+    Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+    the Agent was given and the ordered trace of its tool calls, for post-analysis.
+    """
+    return service.bundle(ctx.project_id, evaluation_id)
 
 
 @router.get(
@@ -286,8 +284,8 @@ def get_execution_diagnosis(
 )
 def list_evaluations(
     task_id: Annotated[str, Query(description="Task result ID")],
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: ProjectContextDep,
+    service: EvaluationServiceDep,
 ) -> ListEvaluationsResponse:
     """Every evaluation of one task result across runs, newest first."""
     return ListEvaluationsResponse(
@@ -304,8 +302,8 @@ def list_evaluations(
 def set_evaluation_verdict(
     evaluation_id: str,
     body: SetEvaluationVerdictRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: EditorProjectContextDep,
+    service: EvaluationServiceDep,
 ) -> EvaluationItem:
     """Record whether a person agrees with an evaluation; null agree and no note clears it."""
     return service.set_verdict(
@@ -327,8 +325,8 @@ def set_evaluation_verdict(
 def get_evaluation_figure(
     evaluation_id: str,
     sha256: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[EvaluationService, Depends(get_evaluation_service)],
+    ctx: ProjectContextDep,
+    service: EvaluationServiceDep,
 ) -> Response:
     """The exact image bytes supplied to the model for this evaluation."""
     data, media_type = service.evaluation_asset(
@@ -362,11 +360,14 @@ def _draft_response(draft: KnowledgeDraft) -> KnowledgeDraftResponse:
     operation_id="createKnowledgeDraft",
     response_model=KnowledgeDraftResponse,
     responses={400: {"description": "The zip is not one usable task directory"}},
+    # A zip slightly over MAX_ZIP_BYTES still gets the store's 400; a far larger body is
+    # refused with 413 before it is buffered.
+    max_body_size=MAX_ZIP_BYTES + MULTIPART_OVERHEAD_BYTES,
 )
 async def create_knowledge_draft(
     file: UploadFile,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
+    ctx: EditorProjectContextDep,
+    drafts: KnowledgeDraftStoreDep,
 ) -> KnowledgeDraftResponse:
     """Store one task's knowledge directory, zipped, as a draft of the project.
 
@@ -376,8 +377,13 @@ async def create_knowledge_draft(
     the stored draft.
     """
     data = await file.read(MAX_ZIP_BYTES + 1)
-    draft = drafts.create(
-        ctx.project_id, data, filename=file.filename or "", uploaded_by=ctx.user.username
+    # Hashing, zip validation, and the disk writes are blocking; keep them off the event loop.
+    draft = await asyncio.to_thread(
+        drafts.create,
+        ctx.project_id,
+        data,
+        filename=file.filename or "",
+        uploaded_by=ctx.user.username,
     )
     return _draft_response(draft)
 
@@ -390,8 +396,8 @@ async def create_knowledge_draft(
 )
 def get_knowledge_draft(
     draft_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
+    ctx: ProjectContextDep,
+    drafts: KnowledgeDraftStoreDep,
 ) -> KnowledgeDraftResponse:
     """The draft's task, uploader, generator warnings and derived reference."""
     return _draft_response(drafts.get(ctx.project_id, draft_id))
@@ -405,8 +411,8 @@ def get_knowledge_draft(
 )
 def get_knowledge_draft_knowledge(
     draft_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
+    ctx: ProjectContextDep,
+    drafts: KnowledgeDraftStoreDep,
 ) -> TaskKnowledgeResponse:
     """The draft in the shape of `GET /tasks/{name}/knowledge`, for the Agent Runtime."""
     return knowledge_response(drafts.get(ctx.project_id, draft_id).knowledge)
@@ -423,8 +429,8 @@ def get_knowledge_draft_knowledge(
 )
 def download_knowledge_draft_archive(
     draft_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    drafts: Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)],
+    ctx: ProjectContextDep,
+    drafts: KnowledgeDraftStoreDep,
 ) -> FileResponse:
     """The uploaded zip, byte for byte, so the knowledge a run read can be reused."""
     path, filename = drafts.archive(ctx.project_id, draft_id)

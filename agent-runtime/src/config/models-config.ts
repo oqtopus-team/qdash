@@ -4,11 +4,7 @@ import { clampThinkingLevel, type Api, type Model } from "@earendil-works/pi-ai"
 import { parse } from "yaml";
 
 import { compactionBudget, type CompactionBudget } from "../chat/budget.ts";
-import {
-  readAgentModelYaml,
-  type AgentModelFiles,
-  type AgentModelYaml,
-} from "./agent-profile.ts";
+import { readAgentModelYaml, type AgentModelFiles, type AgentModelYaml } from "./agent-profile.ts";
 
 /**
  * Build pi's models.json from QDash's chat.yaml and evaluation.yaml.
@@ -37,7 +33,13 @@ export const NATIVE_API_KEY_ENV: Readonly<Record<string, string>> = {
 
 /** The thinking levels a chat turn may ask for (the chat's Thinking menu). */
 type ChatThinkingLevel = "off" | "minimal" | "low" | "medium" | "high";
-const CHAT_THINKING_LEVELS: ReadonlySet<string> = new Set(["off", "minimal", "low", "medium", "high"]);
+const CHAT_THINKING_LEVELS: ReadonlySet<string> = new Set([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+]);
 
 /**
  * The level a turn on `model` runs at for the asked `level`: the asked one when the model supports
@@ -57,7 +59,11 @@ export function supportedThinkingLevel<L extends ChatThinkingLevel>(
 }
 
 /** Why a chat on `providerId/modelId` cannot run without a credential, or undefined when it can. */
-export function missingCredentialMessage(providerId: string, modelId: string, hasCredential: boolean): string | undefined {
+export function missingCredentialMessage(
+  providerId: string,
+  modelId: string,
+  hasCredential: boolean,
+): string | undefined {
   const variable = NATIVE_API_KEY_ENV[providerId];
   if (variable === undefined || hasCredential) return undefined;
   return (
@@ -279,7 +285,9 @@ export function buildModelsConfig(
       // ignores it, so keyless local endpoints still need a placeholder.
       ...(headers && (!apiKeyEnv || !env[apiKeyEnv])
         ? { apiKey: "openai-compatible" }
-        : apiKeyEnv ? { apiKey: `$${apiKeyEnv}` } : {}),
+        : apiKeyEnv
+          ? { apiKey: `$${apiKeyEnv}` }
+          : {}),
       ...(headers ? { headers } : {}),
       // Local OpenAI-compatible servers generally implement neither.
       compat: {
@@ -328,7 +336,10 @@ export function buildModelsConfig(
 }
 
 /** The variables of the Cloudflare Access service token shared by QDash's AI endpoints. */
-export const CF_ACCESS_ENV = { clientId: "CF_ACCESS_CLIENT_ID", clientSecret: "CF_ACCESS_CLIENT_SECRET" } as const;
+export const CF_ACCESS_ENV = {
+  clientId: "CF_ACCESS_CLIENT_ID",
+  clientSecret: "CF_ACCESS_CLIENT_SECRET",
+} as const;
 
 /**
  * Whether an endpoint gets the shared Access token: its base URL is one of the

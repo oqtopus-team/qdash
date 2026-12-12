@@ -54,9 +54,9 @@ Generated folders and files are in bold; never edit them by hand.
 
 | Area | Path | Notes |
 | --- | --- | --- |
-| UI | `ui/` | Next.js, React, TypeScript, DaisyUI, TanStack Query |
+| UI | `ui/` | Vite, React, TypeScript, TanStack Router, DaisyUI, TanStack Query |
 | API | `src/qdash/api/` | FastAPI routers, services, schemas, middleware |
-| Workflow | `src/qdash/workflow/` | Prefect flows, deployment service, user flow worker, scheduler, task execution |
+| Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and its MongoDB pull step, system flow registration, scheduler, task execution (`engine/`), calibration tasks (`calibtasks/`), and backends (`backends/`) |
 | Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
 | Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
 | Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
@@ -64,9 +64,11 @@ Generated folders and files are in bold; never edit them by hand.
 | TypeScript SDK | `sdks/typescript/` | `@oqtopus-team/qdash-sdk`: self-contained Fern API client with calibration, workflow, dashboard, and result helpers; used by pi-qdash |
 | Agent runtime | `agent-runtime/` | Agent sessions and host integration for pi tools |
 | Pi extensions | `packages/pi-qdash/`, `packages/pi-qcaleval/` | Independently published tools and skills |
+| Agent UI spec | `packages/agent-ui-spec/` | Private `render_ui` catalog and validation shared by the runtime and the chat UI |
 
-The runtime, TypeScript client and SDK, and pi extensions share the root Bun workspace and
-`bun.lock`. The UI and docs keep separate installs. See [Pi Packages](/developer-guide/agent/packages/)
+The UI, runtime, TypeScript client and SDK, pi extensions, and agent UI spec share the root Bun
+workspace and `bun.lock`, and import each other by package name. The docs site keeps a separate
+install. See [Pi Packages](/developer-guide/agent/packages/)
 for setup and [Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
 
 ## Generated Files
@@ -94,8 +96,14 @@ Important mounted paths:
   `qdash` namespace package without a mount point inside `src/qdash`
 - `CALIB_DATA_PATH` ↔ `/app/calib_data`
 - `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
-- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the API, deployment service, and
-  worker; Compose still accepts the earlier `CALIBTASKS_PATH`
+- `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as
+  `/app/plugins/calibtasks`, that the worker and the API add to the built-in tasks; see
+  [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package)
+- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the worker and
+  `/app/source/qdash/workflow/calibtasks` in the API is the legacy mode that replaces the built-in
+  tasks; Compose still accepts the earlier `CALIBTASKS_PATH`. The API serves built-in task metadata
+  from `src/qdash/api/lib/task_catalog/builtin_task_catalog.json` and parses task sources only from
+  the directories these two settings name
 
 QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
 `config/domain`, and `config/agent`.

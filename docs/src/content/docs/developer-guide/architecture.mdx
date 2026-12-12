@@ -38,22 +38,28 @@ See the [workflow engine](/developer-guide/workflow/engine-architecture/) for li
 
 ## Browser Entry Point
 
-Only Caddy publishes a host port in `compose.yaml`, on `UI_PORT`.
-`config/caddy/Caddyfile` routes requests as follows:
+Only Caddy publishes a host port in `compose.yaml`, on `UI_PORT`. Its image, built from
+`ui/Dockerfile`, holds the built UI and `config/caddy/Caddyfile`, which routes requests as follows:
 
 | Browser path | Destination |
 | --- | --- |
 | `/api/*` | QDash API |
 | `/prefect/api/*` | Prefect API, after a QDash access check |
 | `/prefect/*` | Prefect UI, after a QDash access check |
-| Other paths | Next.js UI |
+| `/files`, `/task-knowledge`, and other renamed pages | Redirect to the current page |
+| `/assets/*` | Built files, cached as immutable |
+| Other paths | Built files, or `index.html` for pages of the app |
 
-Internal services use Compose service names. Separate production stacks need different `ENV`
-and `UI_PORT` values.
+The routes before the UI live in `config/caddy/Caddyfile.common`, shared with the development
+Caddyfile. When the container starts, `config/caddy/entrypoint.sh` writes `ENV` and
+`DEFAULT_THEME` to `/runtime-config.js`, which the UI loads before it starts; `index.html` and
+that file are never cached. Internal services use Compose service names. Separate production
+stacks need different `ENV` and `UI_PORT` values.
 
 ### Development Routing
 
-`task dev-local` adds `compose.dev-local.yaml`: Caddy routes to hot-reload API and UI processes.
+`task dev-local` adds `compose.dev-local.yaml`: Caddy runs `config/caddy/Caddyfile.dev`, which
+routes to hot-reload API and Vite processes instead of serving the built UI.
 On macOS they listen on loopback; on Linux they listen on `0.0.0.0` so Docker can reach them.
 Use `QDASH_DEV_BIND` to restrict a Linux listener. In a DevContainer, the stack must share its `ENV`.
 See [Setup](/developer-guide/setup/#run-the-development-stack) for commands and ports.
@@ -65,8 +71,8 @@ a Linux development listener can extend that trust to the local network.
 Prefect requires QDash sign-in. Administrators can write; other users get only the read operations
 allowed by `src/qdash/api/lib/prefect_access.py`. Keep Prefect CSRF protection enabled.
 
-Caddy also forwards chat streams and Next.js HMR. Preserve incremental delivery and cancellation
-when changing proxy configuration.
+Caddy also forwards chat streams and the Vite HMR websocket. Preserve incremental delivery and
+cancellation when changing proxy configuration.
 
 ### Proxy Tests
 

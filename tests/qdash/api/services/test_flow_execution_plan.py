@@ -8,16 +8,16 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import HTTPException
 
+from qdash.api.lib.errors import AppError
 from qdash.api.services.flow.execution_plan import (
     manual_step_literals,
     resolve_execution_plan,
     uses_manual_rounds,
 )
 from qdash.api.services.flow.plan_preview import build_execution_plan
+from qdash.api.services.flow.save_lock import FlowSaveLock
 from qdash.api.services.flow.service import FlowService
-from qdash.api.services.flow.source_store import FlowSourceStore
 from qdash.api.services.flow.target_defaults import supported_target_modes
 from qdash.api.services.manual_round_checks import ChipRoundModel
 from qdash.common.mux_mapping import MuxMapping
@@ -532,15 +532,13 @@ class _ChipRepository:
 
 
 def _service(tmp_path: Path, code: str, chips: set[str]) -> tuple[FlowService, Any, Any]:
-    path = tmp_path / "my_flow.py"
-    path.write_text(code)
-    repo = _FakeFlowRepository(flow=_make_flow(path, updated_at=UPDATED))
+    repo = _FakeFlowRepository(flow=_make_flow(code=code, updated_at=UPDATED))
     coordinator = _StubCoordinator()
     chip_repo = _ChipRepository(chips)
     service = FlowService(
         flow_repository=cast("Any", repo),
         coordinator=cast("Any", coordinator),
-        source_store=FlowSourceStore(tmp_path),
+        save_lock=FlowSaveLock(tmp_path / "locks"),
         deployment_client=cast("Any", _StubDeploymentClient()),
         chip_repository=cast("Any", chip_repo),
     )
@@ -554,7 +552,6 @@ def test_service_previews_the_saved_source_read_only(
         "qdash.api.services.manual_round_checks.load_wiring_entries", lambda path, chip: WIRING
     )
     service, repo, chips = _service(tmp_path, MANUAL, {"chip-1"})
-    before = (tmp_path / "my_flow.py").read_text()
 
     plan = service.get_execution_plan("my_flow", "alice", "project-1", None)
 
@@ -563,18 +560,17 @@ def test_service_previews_the_saved_source_read_only(
     assert chips.calls == ["find:project-1:chip-1", "couplings:project-1:chip-1"]
     # Nothing is written, dispatched or scheduled.
     assert repo.created == [] and repo.updated == [] and repo.deleted == []
-    assert (tmp_path / "my_flow.py").read_text() == before
 
 
 def test_service_rejects_unknown_flows_and_chips(tmp_path: Path) -> None:
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         service.get_execution_plan("my_flow", "alice", "project-1", "other-chip")
     assert error.value.status_code == 404 and "other-chip" in str(error.value.detail)
 
     empty, _, _ = _service(tmp_path, MANUAL, set())
     cast("Any", empty)._flow_repo.flow = None
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         empty.get_execution_plan("my_flow", "alice", "project-1", "chip-1")
     assert error.value.status_code == 404
 
@@ -586,7 +582,7 @@ async def test_execute_rejects_target_overrides_for_manual_flows(tmp_path: Path)
 
     service, _, _ = _service(tmp_path, MANUAL, {"chip-1"})
     request = ExecuteFlowRequest(target_override=FlowTargetOverride(qids=["0"]))
-    with pytest.raises(HTTPException) as error:
+    with pytest.raises(AppError) as error:
         await service.execute_flow("my_flow", request, "alice", "project-1")
     assert error.value.status_code == 400
     assert "Target overrides are not accepted" in str(error.value.detail)

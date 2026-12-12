@@ -1,5 +1,3 @@
-"use client";
-
 import { Toaster } from "sonner";
 
 import { DARK_THEMES } from "@/constants/themes";

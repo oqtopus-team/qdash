@@ -1,7 +1,5 @@
-"use client";
-
 import { Atom } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/hooks/url-state/useSearchParams";
 
 import { useListChips } from "@/client/chip/chip";
 import { CommandGroup } from "@/components/ui/Command";

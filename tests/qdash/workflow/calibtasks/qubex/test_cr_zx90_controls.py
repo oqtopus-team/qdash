@@ -32,8 +32,8 @@ from qdash.workflow.calibtasks.qubex.two_qubit.create_zx90 import CreateZX90
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.workflow.backends.qubex import QubexBackend
     from qdash.workflow.calibtasks.results import PostProcessResult
-    from qdash.workflow.engine.backend.qubex import QubexBackend
 
 LABEL = "Q00-Q01"
 

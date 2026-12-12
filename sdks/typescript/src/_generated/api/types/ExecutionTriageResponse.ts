@@ -25,7 +25,7 @@ export interface ExecutionTriageResponse {
     flagged_task_ids?: string[] | undefined;
     /** The Agent's report: the Triage Summary table and its Detailed Findings */
     summary?: (string | null) | undefined;
-    /** Task results the report cites, then the flagged ones, with their figures */
+    /** Task results the structured report's findings cite, then those the summary cites, then the flagged ones, with their figures */
     evidence_tasks?: QDashApi.ExecutionTriageEvidenceTask[] | undefined;
     /** The Agent chat session of triggered_by the diagnosis ran in */
     chat_session_id?: (string | null) | undefined;
@@ -35,8 +35,22 @@ export interface ExecutionTriageResponse {
     model?: (string | null) | undefined;
     /** Thinking level requested for this diagnosis, when one was set */
     thinking?: (string | null) | undefined;
+    /** Evaluation model used for qcal_evaluate calls (provider/name) */
+    evaluation_model?: (string | null) | undefined;
+    /** Whether the Agent read the chip-scoped parameter history and lineage; unset when no Agent turn ran */
+    include_provenance?: (boolean | null) | undefined;
+    /** How long the Agent turn ran, in milliseconds */
+    duration_ms?: (number | null) | undefined;
+    /** Tokens and cost of the Agent turn, when its provider reported them */
+    usage?: (QDashApi.ExecutionTriageUsage | null) | undefined;
+    /** Tool calls the Agent turn made, when its trace was recorded */
+    tool_call_count?: (number | null) | undefined;
+    /** A triage context or tool trace was recorded; read it from the diagnosis bundle */
+    has_evidence_bundle?: boolean | undefined;
     error?: (string | null) | undefined;
     requested_at: string;
     started_at?: (string | null) | undefined;
     completed_at?: (string | null) | undefined;
+    /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole report */
+    report?: (QDashApi.TriageReport | null) | undefined;
 }

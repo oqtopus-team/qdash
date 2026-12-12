@@ -26,18 +26,20 @@ import type {
 
 import type {
   AddMemberRequest,
-  AdminDeleteProject200,
+  AdminExecutionLockListResponse,
   BodyBulkImportUsers,
   BulkUserImportResponse,
   ConfigReloadResponse,
-  DeleteUser200,
+  ForceReleaseExecutionLockRequest,
+  ForceReleaseExecutionLockResponse,
   HTTPValidationError,
   ListAllProjectsParams,
   ListAllUsersParams,
   MemberItem,
   QdashApiSchemasAdminMemberListResponse,
   QdashApiSchemasAdminProjectListResponse,
-  RemoveProjectMemberAdmin200,
+  ReconcileExecutionLockResponse,
+  SuccessResponse,
   UpdateUserRequest,
   UserDetailResponse,
   UserListResponse
@@ -391,7 +393,7 @@ export const deleteUser = (
 ) => {
 
 
-      return customInstance<DeleteUser200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/users/${username}`, method: 'DELETE', signal
     },
       options);
@@ -615,7 +617,7 @@ export const adminDeleteProject = (
 ) => {
 
 
-      return customInstance<AdminDeleteProject200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/projects/${projectId}`, method: 'DELETE', signal
     },
       options);
@@ -838,7 +840,7 @@ export const removeProjectMemberAdmin = (
 ) => {
 
 
-      return customInstance<RemoveProjectMemberAdmin200>(
+      return customInstance<SuccessResponse>(
       {url: `/admin/projects/${projectId}/members/${username}`, method: 'DELETE', signal
     },
       options);
@@ -953,4 +955,229 @@ export const useCreateProjectForUser = <TError = void | HTTPValidationError,
         TContext
       > => {
       return useMutation(getCreateProjectForUserMutationOptions(options), queryClient);
+    }
+    /**
+ * List every project whose execution lock is held, with its claims and open executions.
+ * @summary List held execution locks
+ */
+export const listAdminExecutionLocks = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AdminExecutionLockListResponse>(
+      {url: `/admin/execution-locks`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getListAdminExecutionLocksQueryKey = () => {
+    return [
+    `/admin/execution-locks`
+    ] as const;
+    }
+
+
+export const getListAdminExecutionLocksQueryOptions = <TData = Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError = void>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminExecutionLocksQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminExecutionLocks>>> = ({ signal }) => listAdminExecutionLocks(requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdminExecutionLocksQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminExecutionLocks>>>
+export type ListAdminExecutionLocksQueryError = void
+
+
+export function useListAdminExecutionLocks<TData = Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError = void>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminExecutionLocks>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminExecutionLocks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminExecutionLocks<TData = Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminExecutionLocks>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminExecutionLocks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminExecutionLocks<TData = Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List held execution locks
+ */
+
+export function useListAdminExecutionLocks<TData = Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminExecutionLocks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdminExecutionLocksQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Release claims whose flow runs Prefect reports as ended; running claims are kept.
+ * @summary Reconcile an execution lock against Prefect
+ */
+export const reconcileAdminExecutionLock = (
+    projectId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ReconcileExecutionLockResponse>(
+      {url: `/admin/execution-locks/${projectId}/reconcile`, method: 'POST', signal
+    },
+      options);
+    }
+
+
+
+
+export const getReconcileAdminExecutionLockMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileAdminExecutionLock>>, TError,{projectId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof reconcileAdminExecutionLock>>, TError,{projectId: string}, TContext> => {
+
+const mutationKey = ['reconcileAdminExecutionLock'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reconcileAdminExecutionLock>>, {projectId: string}> = (props) => {
+          const {projectId} = props ?? {};
+
+          return  reconcileAdminExecutionLock(projectId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReconcileAdminExecutionLockMutationResult = NonNullable<Awaited<ReturnType<typeof reconcileAdminExecutionLock>>>
+
+    export type ReconcileAdminExecutionLockMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Reconcile an execution lock against Prefect
+ */
+export const useReconcileAdminExecutionLock = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileAdminExecutionLock>>, TError,{projectId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reconcileAdminExecutionLock>>,
+        TError,
+        {projectId: string},
+        TContext
+      > => {
+      return useMutation(getReconcileAdminExecutionLockMutationOptions(options), queryClient);
+    }
+    /**
+ * Cancel the Prefect runs best-effort, fail open executions and tasks, and clear claims.
+ *
+ * Omitting ``execution_id`` releases every claim on the project. Prefect errors are
+ * returned as warnings and never block the release.
+ * @summary Force-release an execution lock
+ */
+export const forceReleaseAdminExecutionLock = (
+    projectId: string,
+    forceReleaseExecutionLockRequest: ForceReleaseExecutionLockRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ForceReleaseExecutionLockResponse>(
+      {url: `/admin/execution-locks/${projectId}/release`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: forceReleaseExecutionLockRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getForceReleaseAdminExecutionLockMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>, TError,{projectId: string;data: ForceReleaseExecutionLockRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>, TError,{projectId: string;data: ForceReleaseExecutionLockRequest}, TContext> => {
+
+const mutationKey = ['forceReleaseAdminExecutionLock'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>, {projectId: string;data: ForceReleaseExecutionLockRequest}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  forceReleaseAdminExecutionLock(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ForceReleaseAdminExecutionLockMutationResult = NonNullable<Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>>
+    export type ForceReleaseAdminExecutionLockMutationBody = ForceReleaseExecutionLockRequest
+    export type ForceReleaseAdminExecutionLockMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Force-release an execution lock
+ */
+export const useForceReleaseAdminExecutionLock = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>, TError,{projectId: string;data: ForceReleaseExecutionLockRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof forceReleaseAdminExecutionLock>>,
+        TError,
+        {projectId: string;data: ForceReleaseExecutionLockRequest},
+        TContext
+      > => {
+      return useMutation(getForceReleaseAdminExecutionLockMutationOptions(options), queryClient);
     }

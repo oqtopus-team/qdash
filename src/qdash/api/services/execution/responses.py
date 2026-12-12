@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from qdash.api.schemas.execution import (
     ExecutionAgentSessionLink,
@@ -12,11 +12,11 @@ from qdash.api.schemas.execution import (
 )
 from qdash.api.services.calibration_session_links import NO_RELATIONS, ExecutionRelations
 from qdash.common.utils.datetime import parse_elapsed_time
-from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_history import LIST_NOTE_KEYS
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from qdash.repository.execution_history import ExecutionHistoryRecord, ExecutionListRow
+    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 
 class ExecutionMetadata(TypedDict):
@@ -28,7 +28,7 @@ class ExecutionMetadata(TypedDict):
     username: str
 
 
-def execution_metadata(execution: ExecutionHistoryDocument) -> ExecutionMetadata:
+def execution_metadata(execution: ExecutionHistoryRecord) -> ExecutionMetadata:
     return {
         "chip_id": execution.chip_id,
         "name": execution.name,
@@ -38,12 +38,16 @@ def execution_metadata(execution: ExecutionHistoryDocument) -> ExecutionMetadata
 
 
 def execution_summary(
-    execution: ExecutionHistoryDocument,
+    execution: ExecutionHistoryRecord | ExecutionListRow,
     agent_session: ExecutionAgentSessionLink | None = None,
     relations: ExecutionRelations = NO_RELATIONS,
 ) -> ExecutionResponseSummary:
     """The list row of one execution, with its verified agent session link if any, and its
-    calibration session and reported origin as ``resolve_execution_relations`` found them."""
+    calibration session and reported origin as ``resolve_execution_relations`` found them.
+
+    The row's note keeps only ``LIST_NOTE_KEYS``: a stored note can hold megabytes of stage
+    results, which only the execution detail returns.
+    """
     return ExecutionResponseSummary(
         name=f"{execution.name}-{execution.execution_id}",
         execution_id=execution.execution_id,
@@ -55,11 +59,16 @@ def execution_summary(
         end_at=execution.end_at,
         elapsed_time=parse_elapsed_time(execution.elapsed_time),
         tags=execution.tags,
-        note=execution.note,
+        note=_list_note(execution.note),
         agent_session=agent_session,
         calibration_session=relations.calibration_session,
         reported_origin=relations.reported_origin,
     )
+
+
+def _list_note(note: dict[str, Any]) -> dict[str, Any]:
+    """The ``LIST_NOTE_KEYS`` of an execution note, the part a list row returns."""
+    return {key: note[key] for key in LIST_NOTE_KEYS if key in note}
 
 
 def _elapsed(seconds: float | None) -> timedelta | None:
@@ -73,18 +82,11 @@ def _elapsed(seconds: float | None) -> timedelta | None:
         return None
 
 
-def fetch_execution_tasks(project_id: str, execution_id: str) -> list[Task]:
+def fetch_execution_tasks(
+    task_results: MongoTaskResultHistoryRepository, project_id: str, execution_id: str
+) -> list[Task]:
     """The task results recorded under one execution, oldest start first."""
-    task_docs = (
-        TaskResultHistoryDocument.find(
-            {
-                "project_id": project_id,
-                "execution_id": execution_id,
-            }
-        )
-        .sort([("start_at", SortDirection.ASCENDING)])
-        .run()
-    )
+    task_docs = task_results.list_by_execution(project_id=project_id, execution_id=execution_id)
     return [
         Task(
             user_id=doc.user_id,

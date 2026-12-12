@@ -21,6 +21,7 @@ from qdash.api.dependencies.cache import (
 from qdash.api.dependencies.cache import (
     clear_dependency_caches as _clear_dependency_caches,
 )
+from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
 from qdash.api.services.agent_chat import AgentChatSessionService
 from qdash.api.services.agent_chat_share_service import AgentChatShareService
@@ -65,6 +66,7 @@ from qdash.repository import (
     MongoActivityRepository,
     MongoBackendRepository,
     MongoCalibrationNoteRepository,
+    MongoChipAdminRepository,
     MongoChipRepository,
     MongoCooldownRepository,
     MongoCooldownWiringEventRepository,
@@ -84,6 +86,7 @@ from qdash.repository import (
     MongoTagRepository,
     MongoTaskDefinitionRepository,
     MongoTaskResultHistoryRepository,
+    MongoTaskResultRecordRepository,
     MongoUserAvatarRepository,
     MongoUserRepository,
 )
@@ -175,6 +178,7 @@ def get_chip_service() -> ChipService:
         chip_repository=get_chip_repository(),
         execution_counter_repository=get_execution_counter_repository(),
         task_result_repository=get_task_result_repository(),
+        chip_admin_repository=MongoChipAdminRepository(),
     )
 
 
@@ -223,6 +227,7 @@ def get_execution_service() -> ExecutionService:
     return ExecutionService(
         execution_history_repository=get_execution_history_repository(),
         execution_lock_repository=get_execution_lock_repository(),
+        task_result_history_repository=get_task_result_repository(),
     )
 
 
@@ -299,6 +304,7 @@ def get_task_result_service() -> TaskResultService:
     return TaskResultService(
         chip_repository=get_chip_repository(),
         task_result_repository=get_task_result_repository(),
+        task_result_record_repository=MongoTaskResultRecordRepository(),
     )
 
 
@@ -382,6 +388,7 @@ def get_seed_import_service() -> SeedImportService:
         param_version_repo=get_parameter_version_repository(),
         relation_repo=get_provenance_relation_repository(),
         user_repository=get_user_repository(),
+        qubit_repo=get_qubit_calibration_repository(),
     )
 
 
@@ -394,6 +401,8 @@ def get_manual_update_service() -> ManualUpdateService:
         activity_repo=get_activity_repository(),
         param_version_repo=get_parameter_version_repository(),
         relation_repo=get_provenance_relation_repository(),
+        task_result_repo=get_task_result_repository(),
+        task_result_record_repo=MongoTaskResultRecordRepository(),
     )
 
 
@@ -451,6 +460,15 @@ def get_admin_service() -> AdminService:
 
 
 @cached_dependency_provider
+def get_admin_execution_lock_service() -> AdminExecutionLockService:
+    """Get the service that inspects and force-releases execution locks."""
+    return AdminExecutionLockService(
+        history_repo=get_execution_history_repository(),
+        lock_repo=get_execution_lock_repository(),
+    )
+
+
+@cached_dependency_provider
 def get_config_service() -> ConfigService:
     """Get the config service instance."""
     return ConfigService()
@@ -461,6 +479,9 @@ def get_task_service() -> TaskService:
     """Get the task service instance."""
     return TaskService(
         task_definition_repository=get_task_definition_repository(),
+        task_result_repository=get_task_result_repository(),
+        task_result_record_repository=MongoTaskResultRecordRepository(),
+        execution_history_repository=get_execution_history_repository(),
     )
 
 

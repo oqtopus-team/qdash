@@ -10,8 +10,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from fastapi import HTTPException
-
+from qdash.api.lib.errors import NotFoundError, OperationFailedError, ValidationError
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
     MetricHistoryItem,
@@ -28,16 +27,20 @@ from qdash.common.units.metrics import (
     resolve_metric_storage_unit,
 )
 from qdash.common.utils.datetime import local_now, now, to_datetime
-from qdash.dbmodel.odm import SortDirection
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from io import BytesIO
 
     from qdash.common.units import Unit
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
+    from qdash.repository.task_result_history import TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
+
+# Codes of unexpected metrics failures; the handler logs the cause under an error ID.
+METRICS_PDF_FAILED = "metrics_pdf_failed"
+METRICS_QUERY_FAILED = "metrics_query_failed"
 
 
 def normalize_qid(qid: str) -> str:
@@ -130,7 +133,7 @@ def _parse_date_range(
 
     Raises:
     ------
-        HTTPException: 400 if values cannot be parsed or the range is inverted.
+        ValidationError: If values cannot be parsed or the range is inverted.
 
     """
     if isinstance(start_at, str) and not start_at.strip():
@@ -142,17 +145,14 @@ def _parse_date_range(
         start_dt = to_datetime(start_at)
         end_dt = to_datetime(end_at)
     except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid date value: {exc}") from exc
+        raise ValidationError(f"Invalid date value: {exc}") from exc
 
     if start_dt is not None and end_dt is not None and start_dt > end_dt:
-        raise HTTPException(
-            status_code=400,
-            detail="start_at must be on or before end_at",
-        )
+        raise ValidationError("start_at must be on or before end_at")
     return start_dt, end_dt
 
 
-def _get_task_timestamp(task_doc: TaskResultHistoryDocument) -> datetime:
+def _get_task_timestamp(task_doc: TaskResultHistoryRecord) -> datetime:
     """Get the best available timestamp for a task history document."""
     return task_doc.start_at or task_doc.end_at or task_doc.system_info.created_at
 
@@ -243,17 +243,14 @@ class MetricsService:
 
         Raises:
         ------
-            HTTPException: 404 if chip not found
+            NotFoundError: If the chip is not found.
 
         """
         qubit_count = self._chip_repo.get_qubit_count(project_id, chip_id)
         if qubit_count == 0:
             chip = self._chip_repo.find_by_id(project_id, chip_id)
             if chip is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Chip {chip_id} not found in project {project_id}",
-                )
+                raise NotFoundError(f"Chip {chip_id} not found in project {project_id}")
 
         start_at_dt, end_at_dt = _parse_date_range(start_at, end_at)
 
@@ -419,14 +416,15 @@ class MetricsService:
 
         Raises:
         ------
-            HTTPException: 404 if chip not found, 500 if PDF generation fails
+            NotFoundError: If the chip is not found.
+            OperationFailedError: If PDF generation fails.
 
         """
         from qdash.api.lib.metrics_pdf import MetricsPDFGenerator
 
         chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
-            raise HTTPException(status_code=404, detail=f"Chip {chip_id} not found")
+            raise NotFoundError(f"Chip {chip_id} not found")
 
         qubit_count = self._chip_repo.get_qubit_count(project_id, chip_id)
 
@@ -459,8 +457,9 @@ class MetricsService:
             )
             pdf_buffer = generator.generate_pdf()
         except Exception as e:
-            logger.exception("Failed to generate PDF report")
-            raise HTTPException(status_code=500, detail=f"PDF generation failed: {e!s}") from e
+            raise OperationFailedError(
+                code=METRICS_PDF_FAILED, message="Failed to generate the metrics PDF report"
+            ) from e
 
         timestamp = local_now().strftime("%Y%m%d_%H%M%S")
         filename = f"metrics_report_{chip_id}_{timestamp}.pdf"
@@ -523,8 +522,9 @@ class MetricsService:
                     target_units=target_units,
                 )
         except Exception as e:
-            logger.exception("Failed to aggregate %s metrics", selection_mode)
-            raise HTTPException(status_code=500, detail=f"Database query failed: {e}") from e
+            raise OperationFailedError(
+                code=METRICS_QUERY_FAILED, message="Failed to query the calibration metrics"
+            ) from e
 
         metrics_data: dict[str, dict[str, MetricValue]] = {key: {} for key in valid_metric_keys}
         for metric_name, entity_values in agg_results.items():

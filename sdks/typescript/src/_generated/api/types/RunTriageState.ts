@@ -25,4 +25,6 @@ export interface RunTriageState {
     error?: (string | null) | undefined;
     started_at?: (string | null) | undefined;
     completed_at?: (string | null) | undefined;
+    /** The structured report the Agent submitted with qdash_submit_triage_report: one finding per flagged qubit or coupling. Unset when it submitted none; the summary then holds the whole verdict */
+    report?: (QDashApi.TriageReport | null) | undefined;
 }
