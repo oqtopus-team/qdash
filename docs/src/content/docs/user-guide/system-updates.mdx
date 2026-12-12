@@ -13,28 +13,55 @@ changes and upgrade steps. Back up affected data and preserve `.env`, configurat
 source changes. A code rollback does not undo data migrations.
 
 Before updating from a release older than v1.10.0, [pin the running MongoDB release](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release).
-If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
-later with FCV `9.0` before QDash v1.12.0 pins MongoDB 9.0 in `compose.yaml`.
+`compose.yaml` starts the MongoDB release that `MONGO_VERSION` in `.env` names, and a QDash update
+never changes it to 9.0. Keep `MONGO_VERSION` at the running release while you update QDash, and
+upgrade MongoDB separately with the [MongoDB upgrade procedure](/user-guide/mongodb-upgrade/).
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
 Updating to the release that renames the Agent workspace service from `agent-exec` to
-`agent-sandbox` starts it with new, empty volumes. Run `docker compose up -d --remove-orphans`
-once to stop the old container, then remove the old `agent-exec-workspace` and
+`agent-sandbox` starts it with new, empty volumes. `docker compose up -d --remove-orphans`, which
+the update steps below and `task deploy` and `task deploy-local` use, stops the old container.
+Then remove the old `agent-exec-workspace` and
 `agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
 
-## Update a CLI Installation
+## Update a Prebuilt Installation
 
-Update the CLI first, then the installation:
+An installation created from `deploy/compose.yaml` updates in its own directory:
 
-```bash
-qdash self-update
-qdash upgrade ~/qdash
-```
+1. Stop the stack with `docker compose down`, and copy the database directory (`mongo_data/` by
+   default) to a backup location.
+2. Download the target release's `deploy/compose.yaml` over the installed `compose.yaml`, and
+   compare `deploy/.env.example` of that release with your `.env` for new settings. Keep local
+   Compose changes in `compose.override.yaml`. Replace `X.Y.Z` with the release:
 
-`upgrade` backs up MongoDB, sets `QDASH_VERSION` to the latest GitHub release (or `--to X.Y.Z`),
-replaces `compose.yaml` with the template bundled in the installed CLI, pulls the images, restarts
-the services, and waits for the API. An older CLI writes its older `compose.yaml` for the new
-images, so run `self-update` before moving to a newer release. When a step fails, `upgrade`
-prints the rollback steps. The next two sections cover a source checkout instead.
+   ```bash
+   curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml"
+   curl -fsSL "https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example" | diff .env -
+   ```
+
+3. Set `QDASH_VERSION` in `.env` to the release, such as `1.12.0`. Leave `MONGO_VERSION` as it is.
+4. Pull the images and restart:
+
+   ```bash
+   docker compose pull
+   docker compose up -d --remove-orphans
+   ```
+
+The API applies pending database migrations when it starts. A failed migration stops it;
+`docker compose logs api` shows the cause. To go back, restore the previous `compose.yaml`,
+`QDASH_VERSION`, and the database backup; an older release may not read a migrated database.
+
+The next sections cover a source checkout instead.
+
+## Check a Source Checkout
+
+Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings:
+
+| Setting | Change |
+| --- | --- |
+| `config/app/backend.yaml` | Rename it to `config/app/plugins.yaml`; QDash refuses to start with only the old file |
+| `SLACK_*` in `.env` | Rename to `QDASH_SLACK_*`, such as `QDASH_SLACK_BOT_TOKEN`; `SLACK_FORUM_CHANNEL_ID` has no replacement |
+| `DEFAULT_BACKEND=fake` in `.env` | Set `DEFAULT_BACKEND=qubex_emulator` |
+| `MONGO_VERSION` in `.env` | Keep the running release |
 
 ## Select a Version
 
@@ -60,7 +87,8 @@ Both commands run `task knowledge-pull`, which resets local knowledge to `origin
 delete and reclone the checkout on failure. Before deploying, merge knowledge changes upstream
 or copy them outside `config/task-knowledge`.
 
-Without Go Task, use `docker compose up -d --build`,
+Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
+removed or renamed. Without Go Task, use `docker compose up -d --build --remove-orphans`,
 retaining your deployment's Compose files and profiles; this does not update knowledge or
 add the tunnel profile.
 

@@ -171,3 +171,51 @@ def test_the_migration_runs_once_through_the_ledger(
         "already_completed": True,
     }
     assert _flow(init_db)["code"] == SOURCE
+
+
+def _ledger(database: Database[Any]) -> dict[str, Any]:
+    entry = database["migration_ledger"].find_one({"migration_id": IMPORT_USER_FLOWS_MIGRATION_ID})
+    assert entry is not None
+    return entry
+
+
+def test_a_run_with_missing_files_stays_retryable_until_they_are_readable(
+    init_db: Database[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "user_flows"
+    monkeypatch.setattr("qdash.dbmodel.migration.user_flows.LEGACY_USER_FLOW_ROOTS", (root,))
+    _insert(init_db, file_path=str(root / "project-1" / "my_flow.py"))
+
+    first = run_pending_database_migrations(init_db, dry_run=False)
+
+    assert first[IMPORT_USER_FLOWS_MIGRATION_ID]["incomplete"] is True
+    assert first[IMPORT_USER_FLOWS_MIGRATION_ID]["stats"]["files_missing"] == 1
+    entry = _ledger(init_db)
+    assert entry["status"] == "incomplete"
+    assert "completed_at" not in entry
+    assert "code" not in _flow(init_db)
+
+    (root / "project-1").mkdir(parents=True)
+    (root / "project-1" / "my_flow.py").write_text(SOURCE, encoding="utf-8")
+    second = run_pending_database_migrations(init_db, dry_run=False)
+
+    assert "incomplete" not in second[IMPORT_USER_FLOWS_MIGRATION_ID]
+    assert second[IMPORT_USER_FLOWS_MIGRATION_ID]["stats"]["migrated"] == 1
+    entry = _ledger(init_db)
+    assert entry["status"] == "completed"
+    assert "completed_at" in entry
+    assert _flow(init_db)["code"] == SOURCE
+
+
+def test_a_run_without_missing_files_is_completed_and_then_skipped(
+    init_db: Database[Any], monkeypatch: pytest.MonkeyPatch, legacy_root: Path
+) -> None:
+    monkeypatch.setattr("qdash.dbmodel.migration.user_flows.LEGACY_USER_FLOW_ROOTS", (legacy_root,))
+    _insert(init_db)
+
+    first = run_pending_database_migrations(init_db, dry_run=False)
+    assert first[IMPORT_USER_FLOWS_MIGRATION_ID]["stats"]["files_missing"] == 0
+    assert _ledger(init_db)["status"] == "completed"
+
+    second = run_pending_database_migrations(init_db, dry_run=False)
+    assert second[IMPORT_USER_FLOWS_MIGRATION_ID]["already_completed"] is True

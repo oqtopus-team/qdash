@@ -1,5 +1,6 @@
 """Ledger-tracked runner for versioned database migrations."""
 
+import logging
 import os
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,8 @@ from qdash.dbmodel.migration.user_flows import (
     IMPORT_USER_FLOWS_MIGRATION_ID,
     migrate_import_user_flows,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _ensure_migration_ledger_index(database: Database[Any]) -> None:
@@ -90,17 +93,35 @@ def _run_versioned_migration(
     )
     try:
         stats = migration(database, False)
-        completed_at = datetime.now(UTC)
-        ledger.update_one(
-            {"migration_id": migration_id},
-            {
-                "$set": {
-                    "status": "completed",
-                    "completed_at": completed_at,
-                    "stats": stats,
-                }
-            },
-        )
+        finished_at = datetime.now(UTC)
+        # Missing source files may become readable later (for example once a legacy
+        # directory is mounted), so such a run stays retryable instead of completed.
+        incomplete = isinstance(stats, dict) and stats.get("files_missing", 0) > 0
+        if incomplete:
+            ledger.update_one(
+                {"migration_id": migration_id},
+                {
+                    "$set": {"status": "incomplete", "updated_at": finished_at, "stats": stats},
+                    "$unset": {"completed_at": ""},
+                },
+            )
+            logger.warning(
+                "Migration %s left %s file(s) missing; it runs again on the next startup "
+                "and completes once the files are readable",
+                migration_id,
+                stats["files_missing"],
+            )
+        else:
+            ledger.update_one(
+                {"migration_id": migration_id},
+                {
+                    "$set": {
+                        "status": "completed",
+                        "completed_at": finished_at,
+                        "stats": stats,
+                    }
+                },
+            )
     except Exception as exc:
         ledger.update_one(
             {"migration_id": migration_id},
@@ -114,6 +135,13 @@ def _run_versioned_migration(
         )
         raise
     else:
+        if incomplete:
+            return {
+                "migration_id": migration_id,
+                "already_completed": False,
+                "incomplete": True,
+                "stats": stats,
+            }
         return {"migration_id": migration_id, "already_completed": False, "stats": stats}
     finally:
         # Release only our own lease: a run that outlived MIGRATION_LOCK_LEASE may have been

@@ -37,7 +37,7 @@ test("a develop push publishes the QDash beta by the package version rule", () =
   assert.equal(imageRelease(input()).version, qdashRelease(input()).version);
 });
 
-test("a QDash tag push publishes the release under the tags qdash upgrade reads", () => {
+test("a QDash tag push publishes the release under the tags installations pin", () => {
   assert.deepEqual(imageRelease(stable()), {
     should_push: true,
     channel: "latest",

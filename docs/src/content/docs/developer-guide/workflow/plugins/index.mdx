@@ -191,7 +191,7 @@ missing module when that name is a dotted module path. This redaction prevents a
 ## Depend on the plugin SDK
 
 `qdash-plugin-sdk` (`sdks/plugin-python/`) installs the `qdash.plugin_sdk` package and is
-published to PyPI with `qdash-client`, `qdash-sdk`, and `qdash-cli`. It depends only on Pydantic
+published to PyPI with `qdash-client` and `qdash-sdk`. It depends only on Pydantic
 and `typing-extensions`, so a plugin can pin its own NumPy, Plotly, or hardware libraries and run
 its unit tests without a QDash server. QDash's own backends and tasks import the same classes, so
 a plugin task registers in the worker's task registry.

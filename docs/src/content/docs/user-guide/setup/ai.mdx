@@ -6,9 +6,9 @@ description: "How to configure model endpoints and deployment profiles for the A
 Configure model endpoints after [Setup](/user-guide/setup/) to enable chat and evaluations. Calibration
 runs do not require AI.
 
-An installation created with `qdash init` runs the Agent only with the `agent` Compose profile:
-pass `--profile agent` to `init`, or set `COMPOSE_PROFILES=agent` in `.env` and run `qdash up`.
-A source checkout always runs it.
+An installation created from `deploy/compose.yaml` runs the Agent only with the `agent` Compose
+profile: set `COMPOSE_PROFILES=agent` in `.env` and run `docker compose up -d`. A source checkout
+always runs it.
 
 ## Connect Model Endpoints
 

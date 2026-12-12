@@ -5,16 +5,19 @@ a local build. The repository-root `compose.yaml` remains the development stack.
 
 ## Start QDash
 
-The [`qdash` CLI](../cli/README.md) writes these two files with generated passwords, checks the
-host, and starts the stack: `qdash init ~/qdash`, then `qdash up ~/qdash`. To set them up by
-hand, copy `compose.yaml` and `.env.example` to a directory on the host, then create `.env`:
+Download this directory's `compose.yaml` and `.env.example` from the release you deploy (the
+`vX.Y.Z` tag) into a directory on the host, saving `.env.example` as `.env`, and create the data
+directories so Docker does not create them owned by root:
 
 ```bash
-cp .env.example .env
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
-Edit `.env`: set `QDASH_VERSION` to a release, replace every `change-me` value, and set
-`CLIENT_URL` to the address browsers use. Then start the stack:
+Edit `.env`: set `QDASH_VERSION` to the release, set `DEFAULT_BACKEND` (`qubex_emulator` runs
+without hardware), replace every `change-me` value, and set `CLIENT_URL` to the address browsers
+use. Then start the stack:
 
 ```bash
 docker compose up -d
@@ -97,17 +100,22 @@ source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to k
 prebuilt images. Switching to a checkout older than the image release can fail when the newer
 release has already migrated the database.
 
-To leave the checkout for a standalone installation, use `qdash init --from` (see
-`cli/README.md`).
+To leave the checkout for a standalone installation, create one as in
+[Start QDash](#start-qdash) and point `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and
+`CALIB_DATA_PATH` in its `.env` at the checkout's data directories, keeping the checkout's
+`MONGO_VERSION` and database credentials. Stop the checkout's stack first, so the two never use
+the same data at once.
 
 ## Upgrade
 
 Replace `compose.yaml` with the one of the new release, keeping local changes in
-`compose.override.yaml`. Set `QDASH_VERSION` in `.env` to the new release, then pull and restart:
+`compose.override.yaml`, and compare the release's `.env.example` with `.env` for new settings.
+Set `QDASH_VERSION` in `.env` to the new release, then pull and restart:
 
 ```bash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
 docker compose pull
-docker compose up -d
+docker compose up -d --remove-orphans
 ```
 
 The `api` service applies pending database migrations when it starts, before it accepts
@@ -124,6 +132,6 @@ Rename `./config/app/backend.yaml` to `./config/app/plugins.yaml`; the services 
 while only the legacy name exists.
 
 A release that names the Agent workspace service `agent-sandbox` replaces `agent-exec` and its
-volumes. Run `docker compose up -d --remove-orphans` once to stop the old container, and remove
+volumes. `docker compose up -d --remove-orphans` stops the old container; remove
 the old `agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their
 files.

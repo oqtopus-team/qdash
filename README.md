@@ -32,17 +32,26 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
-Try QDash with the Qubex emulator — no quantum hardware required. With Docker running, install
-the `qdash` CLI and start QDash from prebuilt images:
+Try QDash with the Qubex emulator — no quantum hardware required. With Docker running, download
+a release's deployment files (replace `X.Y.Z` with a release from
+[GitHub Releases](https://github.com/oqtopus-team/qdash/releases)):
 
 ```sh
-curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/main/cli/install.sh | sh
-qdash init --local ~/qdash
-qdash up ~/qdash
+mkdir -p ~/qdash && cd ~/qdash
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
+curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
-Open http://localhost:5714 (or the port `qdash init` reports) and sign in with the administrator
-password it prints.
+In `.env`, set `QDASH_VERSION=X.Y.Z` and `DEFAULT_BACKEND=qubex_emulator`, and replace every
+`change-me` value with a unique password. Then start QDash from prebuilt images:
+
+```sh
+docker compose up -d
+```
+
+Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
+from `.env`. To build from source instead, clone the repository and run `task deploy-local`.
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)
