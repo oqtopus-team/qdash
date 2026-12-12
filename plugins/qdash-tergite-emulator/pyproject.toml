@@ -1,0 +1,76 @@
+[project]
+name = "qdash-tergite-emulator"
+version = "0.0.1"
+description = "Experimental QDash backend and calibration tasks that run Tergite Tuner nodes in its dummy measurement mode"
+readme = "README.md"
+license = "Apache-2.0"
+# The base package (spec, adapter, tasks) runs wherever QDash runs, so the API can discover the
+# backend and list its tasks. Running a node needs the `backend` extra: tergite-tuner 2026.10
+# requires Python >=3.13,<3.14.
+requires-python = ">=3.11"
+# The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
+# same package, so the plugin's tasks register with the worker's task registry.
+dependencies = [
+    "numpy>=1.26.0",
+    "qdash-plugin-sdk",
+    "typing-extensions>=4.12.0",
+]
+
+[project.optional-dependencies]
+# backend/runtime.py targets the tergite-tuner 2026.10 run_node API, which keeps the device
+# state in memory (2026.6 needed a Redis server and had no dummy T1 dataset).
+backend = ["tergite-tuner>=2026.10.0,<2027"]
+
+[project.entry-points."qdash.plugins"]
+tergite_emulator = "qdash_tergite_emulator.plugin:PLUGIN"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_tergite_emulator"]
+
+# Lint with the QDash settings; tests follow the same relaxations as the root tests/.
+[tool.ruff]
+extend = "../../pyproject.toml"
+src = ["src", "../../sdks/plugin-python/src", "../../src"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["ANN", "S101", "S603", "T201", "RUF002"]
+
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
+
+# `uv run --project ../.. ty check` from this directory type checks the plugin against the
+# plugin SDK in this checkout; the tests also import the QDash server. Task classes narrow
+# BaseTask's class-level specs on purpose, as QDash's own calibtasks do, and
+# backend/runtime.py needs tergite-tuner, which QDash's environment does not install.
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = [
+    "src",
+    "../../sdks/plugin-python/src",
+    "../../src",
+    "../../sdks/python/src",
+    "../../clients/python/src",
+]
+
+[tool.ty.rules]
+all = "error"
+
+[[tool.ty.overrides]]
+include = ["src/qdash_tergite_emulator/tasks/**"]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"
+incompatible-method-override = "ignore"
+
+[[tool.ty.overrides]]
+include = ["src/qdash_tergite_emulator/backend/runtime.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
