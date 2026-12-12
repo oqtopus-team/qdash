@@ -11,9 +11,6 @@ Start with [Architecture](/developer-guide/agent/architecture/) for how the part
   <Card title="Architecture" icon="ph:tree-structure" href="/developer-guide/agent/architecture/">
     How the chat UI, the Pi runtime, and QDash tools fit together, and where each part runs.
   </Card>
-  <Card title="Agent Platform" icon="ph:shield" href="/developer-guide/agent/agent-platform/">
-    The session contract that lets an agent propose calibration actions while QDash keeps execution, authorization, and audit.
-  </Card>
   <Card title="Model Configuration" icon="ph:sliders" href="/developer-guide/agent/model-configuration/">
     How to declare agent models, deployment profiles, endpoints, and credentials.
   </Card>
@@ -29,13 +26,10 @@ Start with [Architecture](/developer-guide/agent/architecture/) for how the part
     Why agents choose experiments while QDash keeps execution, authority, and accepted calibration state.
   </Card>
   <Card title="Agentic Calibration" icon="ph:robot" href="/developer-guide/agent/agentic-calibration/">
-    How the agent calibration loop reads evidence, proposes measurements, assesses results, and commits accepted values.
+    The enforced session contract, bounded calibration loop, interventions, and fixed-plan runner.
   </Card>
   <Card title="Calibration Sessions" icon="ph:folders" href="/developer-guide/agent/calibration-sessions/">
-    What a calibration session groups, what it does not grant, and how it relates to agent sessions and runs.
-  </Card>
-  <Card title="Calibration Session Audit" icon="ph:list-magnifying-glass" href="/developer-guide/agent/calibration-session-audit/">
-    How QDash assembles a reviewable history from a calibration session's intent, runs, results, and decisions.
+    How sessions group runs, close automatically, and assemble reviewable audit histories and decisions.
   </Card>
   <Card title="Agent Loop Validation" icon="ph:test-tube" href="/developer-guide/agent/agent-validation/">
     How to run the opt-in fake-loop harness that tests a real chat model against the Qubex emulator backend.

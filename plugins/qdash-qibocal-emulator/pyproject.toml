@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "Experimental QDash backend and calibration tasks that run Qibocal protocols on a Qibolab emulator"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
 # backend/runtime.py targets the qibocal 0.2.7 executor API (bound protocols called on an Executor).

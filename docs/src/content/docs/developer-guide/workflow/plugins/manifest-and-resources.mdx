@@ -56,15 +56,45 @@ skipped with one logged warning, and the other plugins stay available.
 | `KnowledgeSpec` | `knowledge` | Task knowledge shipped as data; see [Ship task knowledge](#ship-task-knowledge) |
 
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
-model, dataclass, or callable that the plugin's `plugins.yaml` `config` is validated into. Each
-task module is a dotted module path whose import registers the tasks. The worker loads the
-backend's own modules, then the `plugins.yaml` `task_modules`, then the `TaskSpec` modules, then
-the custom task directories, so a later source overrides a task of the same name.
+model, dataclass, or callable that the plugin's `plugins.yaml` `config` is validated into.
 
 A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails,
 and a plugin cannot claim a built-in scheduler. A `plugins.yaml` `adapter` and the in-process
 `register_backend()`, `register_backend_manifest()`, `register_scheduler_plugin()`, and
 `register_plugin()` replace a plugin's spec.
+
+## Task loading and precedence
+
+Importing a task module registers every `BaseTask` subclass it defines. Before reading a backend's
+task registry, the worker loads its sources once per process in this order, so a later source
+replaces a `(backend, name)` task from an earlier one:
+
+1. The `task_modules` of the `BackendSpec` that provides the backend (for example, `qdash-qubex`
+   and `qdash-qubex-emulator`; QDash core builds in no task package).
+2. The backend's `task_modules` list in `config/app/plugins.yaml`, in listed order.
+3. The `modules` of each `TaskSpec` targeting that backend (excluding modules already listed on
+   the backend itself). Task specs for other backends are not imported.
+4. Site-local directories in `CALIB_TASKS_EXTRA_PATHS`, so local overrides always win.
+
+After loading all sources, a backend whose manifest sets `inherits_tasks_from` (such as
+`qubex_emulator` borrowing from `qubex`) loads the lender through the same path and routes each
+borrowed task it does not define itself to the lender's current class—respecting the backend's
+`tasks` allowlist (or all lender tasks when unset) minus `disabled_tasks`. The loader then calls
+`on_tasks_loaded(backend)` on each of the backend's own task modules that defines it, and
+re-registers classes in declaration order (package classes after submodule classes) so import
+order between siblings cannot alter precedence.
+
+Each task module must be a dotted Python module path (`my_lab.tasks`, not `my_lab.tasks:register`).
+Malformed entries raise `ValueError` before any import; an import failure rolls back every task
+registered during the attempt, clears the imported plugin modules, and raises an `ImportError`
+naming the backend and module while leaving the backend unloaded for retry.
+
+The API task catalog reads packaged task modules by parsing their Python source without importing
+plugin code or dependencies, layering them between the built-in manifests and
+`CALIB_TASKS_EXTRA_PATHS` in the same precedence order and applying `inherits_tasks_from`.
+Unreadable or malformed plugin modules are logged and skipped without hiding other backends;
+submodules created dynamically at runtime require a
+[declared task catalog](#list-tasks-the-source-parser-cannot-see).
 
 ## Enable and configure the plugin
 
@@ -144,12 +174,10 @@ The other manifest fields apply to every backend:
 | `bundled_task_module`, `bundled_task_catalog_resolver` | For workspace plugins only: the task package `scripts/generate_task_catalog.py` parses, and the generated catalog JSON the API reads |
 | `inherits_tasks_from` | Another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator` |
 
-A malformed capability, a capability listed twice, and a capability without the `ConfigTreeSpec`
-it needs fail when the manifest is constructed. A plugin can define its own `BackendCapability`
-for a feature only some backends support; `capability_names()` lists a manifest's capabilities,
-and the diagnostics show them. See
-[Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature). Two plugins cannot publish the manifest of one
-backend, so a plugin cannot claim `qubex` beside `qdash-qubex`.
+A malformed capability, a duplicate capability type, or a capability missing a required
+`ConfigTreeSpec` fails when the manifest is constructed. Two plugins cannot publish the manifest
+of the same backend. For custom optional capabilities, see
+[Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
 
 ## List tasks the source parser cannot see
 

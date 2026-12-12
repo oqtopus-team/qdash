@@ -65,8 +65,8 @@ and `tests/infra/test_architecture_boundaries.py` in the repository checks the s
 the source.
 
 The `qubex_emulator` backend of [`qdash-qubex-emulator`](../qdash-qubex-emulator/README.md) reuses
-the Qubex tasks and the `qubex-config` tree, so it and `qdash-workflow` depend on the base package
-even without the `qubex` extra.
+the Qubex tasks and the `qubex-config` tree, so it depends on the base package even without the
+`qubex` extra.
 
 ## Task catalog
 

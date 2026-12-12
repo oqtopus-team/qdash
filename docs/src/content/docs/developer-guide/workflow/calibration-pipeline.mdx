@@ -48,48 +48,39 @@ For unknown dispatch outcomes and audit fields, see
 
 ## Stored plans
 
-Plan creation requires `chip_id`, `spec`, and an `idempotency_key`; `backend_name` is optional.
-It validates and saves at most 256 KiB of submitted spec without creating a run, session, or
-hardware reservation. It materializes and validates `BringUp`'s default task list, so it can
-reject a spec that `/validate` accepts with omitted `BringUp` tasks. On topology-backed chips, selected MUXes with
-non-excluded qubits need wiring; missing wiring returns 422. Plan creation and fresh execution
-also reject expanded MUX qubits without a record on the chip. Add the missing record or list
-that member in `targets.exclude_qids`; an excluded member does not need a database record.
-The preview includes
-resolved calls, initial MUX-expanded qubits, defaults, warnings, and a versioned SHA-256
-`review_digest`. This differs from the spec's `plan_digest` and the worker's invocation digest.
+| Property | Contract |
+| --- | --- |
+| Creation input | `chip_id`, `spec` (at most 256 KiB), `idempotency_key`, optional `backend_name`; creates no run, session, or reservation |
+| Scope and lifetime | Creator-scoped within one project; expires after 24 hours; TTL cleanup deletes plans 7 days after expiry |
+| Digests | Three distinct digests: spec `plan_digest`, versioned SHA-256 `review_digest` on the stored preview, and worker invocation digest |
+| Deployment contract | Worker deployment must advertise `x-qdash-approved-plan-contract: 1` on `approved_plan`; missing or mismatched schemas return HTTP 503 |
+| Error shapes (422) | `detail` may be a validation error list, `{message, problems}`, or a domain-error string; clients must handle all three |
 
-Plans belong to their creator in one project and expire after 24 hours. GET can display an
-expired plan; new execution and creation-key replay return 410 after expiry. A new plan needs a
-new creation key and ID. Repeating an unexpired creation request with the same key returns the
-same plan; changing its payload returns 409. TTL cleanup removes plans seven days after expiry.
-Creation-key deduplication lasts only while the plan is stored. After cleanup, reusing a key
-can create a new ID; it never revives the old approval.
-
-Reference execution requires `chip_id` and `expected_review_digest` from the reviewed plan.
-The API revalidates the stored definition and compares its resolved content before dispatch.
-It refuses changed content with 409 and invalid inputs with 422. For the new plan endpoints,
-422 responses carry `detail` as a body-validation error list, an object with `message` and
-`problems`, or a domain-error string; clients must handle all three shapes. The worker compares the
-approved content against its actual steps, expanded initial targets, and run settings before
-resource acquisition. Filters still select later targets from measured results. Calibration
-values, scientific defaults inside task code, task code, and hardware state are not frozen.
-
-Use matching API and worker releases for this contract. Restart the upgraded worker so it
-registers a deployment whose `approved_plan` parameter advertises
-`x-qdash-approved-plan-contract: 1`. Missing or incompatible schemas return 503 before a new run
-is admitted; QDash checks again immediately before dispatch. Existing spec execution remains
-available. This checks the registered contract, not the code actually running on a worker;
-do not leave old workers serving the same deployment.
-
-Execution idempotency is separate from creation idempotency. Reuse the launch key to recover the
-same recorded request: an already dispatched run can replay even after plan cleanup. An unknown
-dispatch outcome requires reconciliation, not a new launch key. Each new execution still needs
-its own authority. SDK calls do not provide the interactive approval of Agent or pi CLI.
-Run records retain `plan_id`, `review_digest`, and `approved_plan` for audit after plan deletion.
-Calibration session reads of a run (`GET /calibration-sessions/{calibration_session_id}` and its
-`runs/{run_id}`) return `plan_id` and `review_digest`, which are null for a run started from a spec.
-See [Code Mode and approval](/developer-guide/agent/calibration-design/#preserve-the-proposal-through-approval-and-execution).
+- **Creation validation**: Materializes and validates `BringUp`'s default task list (so it can reject
+  a spec `/validate` accepted with omitted `BringUp` tasks). On topology-backed chips, selected
+  MUXes with non-excluded qubits require wiring (missing wiring returns 422), and expanded MUX
+  qubits without a chip record are rejected unless listed in `targets.exclude_qids`.
+- **Expiry and creation idempotency**: `GET` can still display an expired plan, while execution
+  and creation-key replay return 410 after expiry (a new plan requires a new key and ID).
+  Repeating an unexpired creation request with the same key returns the same plan; changing its
+  payload returns 409. Deduplication lasts only while stored—after 7-day TTL deletion, reusing a
+  key creates a new ID without reviving the old approval.
+- **Reference execution**: Requires `chip_id` and `expected_review_digest`. The API revalidates
+  the stored definition and checks its resolved content (409 on drift, 422 on invalid input).
+  Before acquiring resources, the worker compares the approved content against its actual steps,
+  expanded initial targets, and run settings. Result-dependent filters, runtime calibration values,
+  task-code defaults, task code, and hardware state are not frozen.
+- **Rollout**: Upgrade API and worker releases together and restart workers so no old worker
+  serves the deployment (QDash verifies the registered schema contract before admission and again
+  before dispatch, not running worker code). Direct spec execution remains available.
+- **Launch idempotency and audit**: Execution idempotency is separate from creation idempotency:
+  reusing the launch key replays an already-dispatched run even after plan cleanup, while an
+  unknown dispatch outcome requires reconciliation rather than a new key. Each new execution needs
+  its own authority; SDK calls do not provide Agent or pi CLI interactive approval. Run records
+  retain `plan_id`, `review_digest`, and `approved_plan` after plan deletion, and calibration
+  session run reads (`GET /calibration-sessions/{calibration_session_id}` and `runs/{run_id}`)
+  return `plan_id` and `review_digest` (`null` for spec runs). See
+  [Preserve the proposal through approval and execution](/developer-guide/agent/calibration-design/#preserve-the-proposal-through-approval-and-execution).
 
 ### Older spec versions
 
@@ -236,9 +227,7 @@ task list. Existing history is not backfilled.
 
 ## Where the pieces live
 
-- `src/qdash/datamodel/calibration_pipeline/`: task lists (`defaults.py`), targets and step models (`targets.py`, `steps.py`), catalog (`catalog.py`), spec validation (`spec.py`), and rejection of older specs (`legacy.py`)
-- `src/qdash/datamodel/task_call.py`: shared calls
-- `src/qdash/workflow/service/pipeline_flow.py`: worker flow
-- `src/qdash/workflow/service/steps/`: runtime steps and filters
-
-Test API validation and workflow execution with `task test-api` and `task test-workflow`.
+Spec models, catalog, and validation live under `src/qdash/datamodel/calibration_pipeline/` (with
+shared calls in `src/qdash/datamodel/task_call.py`); worker execution and steps live in
+`src/qdash/workflow/service/pipeline_flow.py` and `src/qdash/workflow/service/steps/`. Run
+`task test-api` and `task test-workflow` after changes.

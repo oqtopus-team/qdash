@@ -98,22 +98,16 @@ checked-in file is stale.
 To change a rule, edit `triage_report.py`, regenerate the contract, and add a case to the shared
 fixtures in `packages/pi-qdash/tests/fixtures/`: `triage-report-cases.json` for acceptance and
 `credential-redaction-cases.json` for redaction. Both the pi-qdash tests and the Python tests
-run every case, so the two sides cannot drift. Run `task ci-pi-packages`,
-`task ci-agent-runtime`, and the triage tests under `tests/qdash/api/services/`.
+run every case, so the two sides cannot drift.
 
-## Implementation Files
+## Entry points and tests
 
-| File | Responsibility |
-| --- | --- |
-| `src/qdash/datamodel/triage_report.py` | Vocabularies, bounds, models, validation |
-| `src/qdash/datamodel/run_triage.py` | `RunTriageState` and its list projection |
-| `src/qdash/datamodel/execution_triage.py` | Diagnosis models and their list projection |
-| `src/qdash/api/services/triage_structured_report.py` | Acceptance and Markdown rendering |
-| `src/qdash/api/services/triage_tool_trace.py` | `ToolTrace` and credential redaction |
-| `src/qdash/api/services/run_triage_service.py` | Post-run triage lifecycle |
-| `src/qdash/api/services/execution_triage_service.py` | Execution diagnosis lifecycle |
-| `src/qdash/agent/contracts/presentation.py` | `_ToolEndData` event contract |
-| `packages/pi-qdash/extensions/tools/submit-triage-report.ts` | The submit tool |
-| `packages/pi-qdash/extensions/lib/query/credential-redaction.ts` | Credential redaction in pi-qdash |
-| `agent-runtime/src/presentation/events.ts` | Report extraction and size bound |
-| `scripts/generate_triage_report_contract.py` | Contract generation |
+Contract models and validation live in `src/qdash/datamodel/triage_report.py`; API acceptance,
+post-run triage, and execution diagnosis live in `src/qdash/api/services/run_triage_service.py`
+and `src/qdash/api/services/execution_triage_service.py`. The pi-qdash submit tool lives in
+`packages/pi-qdash/extensions/tools/submit-triage-report.ts`, and runtime forwarding lives in
+`agent-runtime/src/presentation/events.ts`.
+
+Run `task ci-pi-packages`, `task ci-agent-runtime`, and
+`uv run pytest tests/qdash/datamodel/test_triage_vocabulary_parity.py tests/qdash/api/services/`
+after contract or lifecycle changes.

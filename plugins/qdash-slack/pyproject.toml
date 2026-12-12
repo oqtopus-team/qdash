@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "QDash plugin that posts calibration and Forum lifecycle events to Slack"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 # The plugin needs only the plugin SDK: incoming webhooks are posted with the standard
 # library. The bot extra adds slack-sdk for posting with a bot token instead.
 dependencies = ["qdash-plugin-sdk"]

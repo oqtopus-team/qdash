@@ -192,44 +192,17 @@ worker's `CalibConfig`. When core changes `CalibConfig`, only `to_execution_conf
 
 ## Add or change a lifecycle event
 
-The [event reference](/developer-guide/workflow/plugins/extensions/#subscribe-to-lifecycle-events)
-lists the events. Keep these rules when you change one:
+Event payloads are frozen dataclasses, and changes must stay additive within a major contract
+version:
 
-- **Observe or intercept, never both.** A `HookSpec` or `ExporterSpec` observes an action that
-  already happened and cannot change it. Only a `BeforeHookSpec` can stop an action or override
-  its parameters, through an `InterceptDecision`.
-- **Deterministic order.** Plugin hooks run in plugin id and hook name order, exporters after
-  them, then in-process hooks in registration order.
-- **Fail open by default.** A hook that raises is logged and the rest still run. A safety gate
-  opts into `fail_closed=True`, on a `BeforeHookSpec` or on
-  `EventBus.register_before_hook(..., fail_closed=True)` for an in-process gate; an error then
-  denies the action.
-- **Flush on shutdown.** A hook with `close(timeout=None)` is closed when the API shuts down and
-  when a worker exits.
-- **Frozen payloads.** Event payloads are frozen dataclasses, so a hook cannot reassign their
-  fields. `InterceptDecision` stores `overrides` as a deep, read-only copy: mappings at every
-  level become `MappingProxyType` and lists become tuples, so neither the hook that built it nor
-  another hook can change the decision. Core turns the values back into plain dictionaries and
-  lists only where it writes them, such as into an execution note or a task's overrides.
-- **Additive fields.** A new event field has a default, so a hook built for an older contract
-  still reads the event. A new event is a new class with a new `event_type`, added in a minor
-  version; changing an existing `event_type` is a breaking change.
+- Give every new event field a default so hooks built for an older contract keep reading it.
+- Introduce a new event as a new class with a new `event_type` in a minor version; renaming or
+  changing an existing `event_type` is a breaking change.
+- Keep observation (`HookSpec`, `ExporterSpec`) separate from interception (`BeforeHookSpec`).
 
-## Develop a plugin outside QDash
-
-A plugin installs only `qdash-plugin-sdk` and its own libraries. It needs no QDash server,
-Prefect, PyMongo, Qubex, or Qibocal to import its spec or run its tests.
-
-| Kind | Contributes | Example |
-| --- | --- | --- |
-| Data | Metrics, topologies, flow templates, or task knowledge through a `BackendManifest` or `KnowledgeSpec` | Metric definitions in [Contribute metrics](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics) |
-| Observer | A `HookSpec` or `ExporterSpec` that reacts to events | `plugins/qdash-slack/` |
-| Task | A `TaskSpec` that adds tasks to another plugin's backend | A lab's extra checks for `qubex` |
-| Backend | A `BackendSpec` with an adapter, tasks, and a manifest | `examples/minimal-backend-plugin/`, `plugins/qdash-qibocal-emulator/` |
-
-Start from `examples/minimal-backend-plugin/`, which imports only the standard library and
-`qdash.plugin_sdk`, and run the [conformance kit](/developer-guide/workflow/plugins/testing/#run-the-conformance-kit)
-in the plugin's own tests.
+For the event list and runtime bus behavior (ordering, `fail_closed`, shutdown flushing, and
+read-only `InterceptDecision` overrides), see
+[Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/#subscribe-to-lifecycle-events).
 
 ## Run the compatibility checks
 
@@ -328,14 +301,11 @@ for custom units, and [Units](/developer-guide/conventions/units/) for the conve
 repositories, and `tests/compatibility/test_scientific_boundaries.py` feeds the same invalid
 inputs through every boundary that stores or publishes a measurement.
 
-## Where the code is
+## Entry points and checks
 
-| File | Holds |
-| --- | --- |
-| `sdks/plugin-python/src/qdash/plugin_sdk/compatibility.py` | `PLUGIN_SDK_API_VERSION`, `is_sdk_api_compatible`, `check_sdk_api_compatibility` |
-| `sdks/plugin-python/src/qdash/plugin_sdk/stability.py` | Stability levels and lookups |
-| `sdks/plugin-python/api_baseline.json`, `scripts/check_plugin_sdk_api.py` | The API baseline and its checker |
-| `scripts/check_frozen_plugin_fixtures.py` | The pull request guard that keeps frozen fixtures unchanged |
-| `src/qdash/workflow/backends/adapters.py` | `ExecutionConfigView`, `to_execution_config_view`, `resolve_backend_capability` |
-| `src/qdash/common/plugins/registry.py`, `diagnostics.py` | Discovery, the version check, and plugin status reporting |
-| `tests/compatibility/` | Frozen plugins, frozen payloads, and the semantics tests |
+Contract versions and stability maps live in `sdks/plugin-python/src/qdash/plugin_sdk/` (checked
+against `sdks/plugin-python/api_baseline.json`), core adapters live in
+`src/qdash/workflow/backends/adapters.py`, and discovery and diagnostics live in
+`src/qdash/common/plugins/`. Frozen compatibility fixtures and scientific-semantics tests live
+under `tests/compatibility/`. Run `task check-plugin-sdk-api` and `task test-compatibility`
+after changes.

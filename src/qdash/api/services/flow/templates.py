@@ -288,7 +288,8 @@ def _read_plugin_templates(manifest: BackendManifest) -> list[_PluginTemplate]:
             outside = not code_file.is_relative_to(root)
             is_file = not outside and code_file.is_file()
         except (OSError, RuntimeError, ValueError) as exc:
-            # A symlink loop raises RuntimeError and a NUL byte ValueError.
+            # A NUL byte raises ValueError. Before Python 3.13 a symlink loop raises
+            # RuntimeError; 3.13 resolves it to the link itself, which fails is_file().
             logger.warning(
                 "Skipping flow template %r from backend %r: file %r cannot be resolved: %s",
                 template.id,

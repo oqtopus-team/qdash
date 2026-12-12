@@ -1,3 +1,5 @@
 # QDash UI
 
-This is the UI for QDash. It is a Vite single-page app built with React and TanStack Router that uses the [QDash API](https://oqtopus-team.github.io/qdash/) to display data.
+QDash UI is a Vite single-page app built with React, TypeScript, TanStack Router, DaisyUI, and
+TanStack Query. See the [UI developer guide](https://oqtopus-team.github.io/qdash/developer-guide/ui/)
+for architecture, guidelines, and testing.

@@ -164,16 +164,11 @@ values agree; conflicts fail before hardware work. Migrate to the top-level fiel
 must be enabled before forced backend updates can occur.
 For destinations and failure ordering, see [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-lifecycle/).
 
-## Implementation files
+## Entry points and testing
 
-- `sdks/plugin-python/src/qdash/plugin_sdk/task.py`,
-  `plugins/qdash-qubex/src/qdash_qubex/tasks/base.py`, `qdash_qubex/tasks/params.py`, and `qdash_qubex/tasks/_runtime/input_units.py`
-- `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` and
-  `src/qdash/api/lib/task_catalog/parameters.py`
-- `src/qdash/workflow/engine/task_parameters.py`
-- `src/qdash/workflow/engine/task/snapshot_loader.py`, `input_resolver.py`, `executor.py`, and
-  `backend_saver.py`
-- `src/qdash/workflow/service/_internal/settings.py`
-- `src/qdash/workflow/service/single_task_flow.py`
+Parameter specs live in `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` (with static
+API parsing in `src/qdash/api/lib/task_catalog/parameters.py`). Runtime resolution, snapshot
+loading, and publication live in `src/qdash/workflow/engine/task/` and
+`src/qdash/workflow/service/single_task_flow.py`.
 
 Run `task test-workflow` when changing resolution, snapshots, or publication.

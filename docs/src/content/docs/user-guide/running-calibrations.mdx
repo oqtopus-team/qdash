@@ -30,127 +30,13 @@ Target edits apply only to this run. **Use code defaults** clears them. Coupling
 `control-target`, such as `0-1`; reversing a pair changes the operation. Manual-round workflows
 use their saved rounds and do not accept target overrides.
 
-## Triage a Run with the Agent
+## Triage and Diagnose with AI
 
-Use post-run triage to have the Agent review a workflow's failed tasks, and tasks that completed
-with a quality warning, once the run ends. It is offered only when the Agent is enabled and the
-workflow names a chip.
-
-<Steps>
-
-1. In **Execute Flow**, under **Agent Triage**, turn on **Enable post-run Agent Triage**.
-2. Choose a mode:
-   - **Triage & Reanalyze (read-only)** evaluates figures and reanalyzes data offline. It never
-     measures again.
-   - **Triage & Auto-Recover** may also retry the qubits that a retry can help, without asking
-     for each step. Set **Max retries per qubit** (1–3); the run spends at most 4 retries in
-     total. Code errors are reported, never retried.
-3. Confirm **Execute**.
-
-</Steps>
-
-QDash checks the results first and opens an Agent chat only when a task failed or reported a
-quality warning (for example a weak qubit peak, a frequency at the edge of its search window,
-or a saturated drive amplitude), so a clean run costs no model call. Cancelled or crashed runs
-are not triaged.
-For a qubit without a response, the Agent compares it with the other qubits of its MUX, checks
-for a resonator that no other qubit claimed, and reads that qubit's earlier values on the same
-chip before it reports the qubit as dead.
-The Agent classifies each flagged qubit or coupling on two axes. The **cause** says what best
-explains why it was flagged:
-
-| Cause | Meaning |
-| --- | --- |
-| `false_alarm` | A borderline warning, but the measurement and its fit are valid. |
-| `device` | The qubit or coupling itself, such as an uncoupled qubit; used only with positive evidence. |
-| `hardware` | Wiring, attenuation, a cryostat line, crosstalk, or multiplexing. |
-| `parameter` | Measurement parameters, such as the frequency range or power, that a changed setting can recover. |
-| `analysis` | A real feature in the data that the analysis or fit missed. |
-| `software` | A software exception or an analysis code defect. |
-| `inconclusive` | Evidence that cannot separate the causes, for example without a figure or task knowledge. |
-
-The **status** says what happened or comes next: `no_action_needed`, `resolved_by_reanalysis`,
-`resolved_by_retry` (Auto-Recover only), `action_proposed` (with a follow-up QDash can run:
-`run_task` or `reanalyze_result`), or `needs_human` (a check or fix only a person can do).
-Each finding also has a confidence and, when the Agent lacked task knowledge, figures, or
-provenance, the missing evidence. QDash stores this report with the triage or diagnosis next to
-its written summary; when the Agent submitted a report but wrote no summary, QDash writes the
-summary table from it. One diagnosis, its bundle, the diagnoses of one execution
-(`GET /executions/{execution_id}/triage`), and one run return the report. Only the project-wide
-paginated list of diagnoses (`GET /evaluations/executions`) and the runs listed on a calibration
-session leave it out.
-The run's calibration session page shows the triage status and summary; **Open triage chat**
-shows the conversation to the user who started it. To triage a completed or failed run again,
-or one launched without triage, select **Run Triage** (or **Triage again**) on that page; this
-triage is read-only. Auto-Recover still leaves committing new calibration values to your review.
-How this works: [Triage](/developer-guide/agent/triage/).
-
-## Diagnose an Execution with the Agent
-
-Use AI Diagnosis to have the Agent review the failed and warned task results of any execution
-that ended, whether or not a calibration session launched it. It is offered only when the Agent
-is enabled, and it is always read-only: the Agent reads results and figures and proposes
-retries, but never runs a task or takes the execution lock.
-
-- On the execution page, select **AI Diagnosis** to diagnose the whole execution.
-- In a task's detail view, select **Diagnose with AI** on a failed task or a task with warnings
-  to diagnose only that task result.
-
-Either button opens a dialog where you choose the Agent model, the thinking level, and the
-evaluation model for this diagnosis, then select **Start diagnosis**. The Agent model starts at
-your **Default chat model** and the evaluation model at your **Default evaluation model** from
-Settings; a different choice here applies to this diagnosis only. **Auto** thinking keeps the
-model's configured effort. The evaluation model judges the figures the Agent checks with
-`qcal_evaluate`. When no evaluation model has its API key set, the diagnosis still runs without
-requesting one, and `qcal_evaluate` uses its default fallback, such as a vision-capable Agent
-model. Which model judges the figures, or whether they can be judged at all, is then not
-guaranteed.
-
-**Provenance** is on by default: the Agent then reads the chip-scoped parameter history and
-lineage of each flagged qubit, and the input lineage of each flagged task: the parameter values
-the task used, traced back to the tasks that produced them, including tasks of earlier
-executions. A failed task that produced no value still has this input lineage, so the Agent can
-follow a suspect input to the task that measured it. Turn it off to have the Agent diagnose from the execution alone,
-using its task results, Execution Tree, wiring, and figures. Running the same execution with
-provenance on and off shows how much the history changes the diagnosis.
-
-Each diagnosis records the Agent model, thinking level, evaluation model, and provenance setting
-it ran with, how long the Agent's turn took, and its token usage and cost when the model provider
-reports them, so diagnoses with different settings can be compared.
-
-An execution with nothing failed or warned is recorded **Nothing to triage** without a model
-call. Otherwise the Agent writes a report: a **Triage Summary** table
-(`Qubit | Cause | Status | Evidence | Next step`) followed by **Detailed Findings** that
-explain, per flagged qubit, what failed and why, what the figures show, and the proposed next
-steps. The execution page keeps the diagnosis to one compact row: its status, the flagged qubits, the
-settings it ran with (for example `Provenance: Off · 1m 12s · 18.4k tokens`; hold the pointer
-over the token count for the breakdown: total input with its uncached, cache-read, and
-cache-write parts, then output, total, and cost), and an error line when it
-failed. A diagnosis of one task result shows its cited tasks, figures, and report in the task's
-detail view. **Open chat** shows the conversation to the user who started it. Only one diagnosis
-of the same execution, qubit, and task result runs at a time.
-
-**Open report** opens a diagnosis on its own page, with its settings, duration, tokens, cost,
-timestamps, the task results it cites with larger figures, and the full report; **Diagnose
-again** there starts a new diagnosis of the same scope. On the report page, the execution, the
-diagnosed qubit or task result, the flagged qubits, and each cited task ID link to their pages,
-and **task.md** on a cited task opens that task's knowledge. The Agent links the task results it
-cites in the report, and the `task.md` section or labeled example a finding relies on, so a link
-such as `/knowledge/CheckRabi#failure-modes` opens that section directly. When an execution has more than one diagnosis, for example by different models,
-**All diagnoses** on the execution page links each one's report. **AI Evaluations** lists every
-diagnosis of the project under **Execution Diagnoses**, each with **Open report**.
-
-The report page also keeps the evidence the Agent worked from. Open **Provenance & tool trace**
-to see each tool call in order, with its duration, an error badge when it failed, and the status,
-outcome, and model of each `qcal_evaluate` verdict; beside it is the triage context the Agent was
-given: the cooldown and wiring, and for each flagged qubit its provenance, the newest and previous
-value of each parameter with a recorded history, the parameters with no history on the chip, and
-the input lineage of each flagged task. Each input names the task that produced it, linked to its
-task result, and a producer from an earlier execution links to that execution.
-**Download JSON** saves the diagnosis with that context and trace as
-`diagnosis-<execution_id>-<evaluation_id>.json` for post-analysis; the same document is served by
-`GET /evaluations/executions/{evaluation_id}/bundle`. Diagnoses recorded before this evidence was
-kept have an empty trace and no context.
+When [AI endpoints](/user-guide/setup/ai/) are configured, you can enable post-run **Agent Triage**
+in **Execute Flow** to review failed or warned tasks automatically, or run a read-only
+**AI Diagnosis** on any finished execution or task result. See
+[AI Evaluations](/user-guide/ai-evaluations/#triage-a-run-with-the-agent) for triage modes,
+execution diagnosis, and report review.
 
 ## Schedule a Workflow
 
@@ -216,8 +102,4 @@ For agent sessions, use **Open session graph** and follow
 
 Use **Task Results** to search by chip, task, execution, target, or status. Open a result for
 its figures, raw data, and notes. See [Reviewing and Sharing Results](/user-guide/reviewing-results/).
-
-## Edit Workflow Configuration
-
-Use **Config** for Qubex files. Save local changes before pulling or creating a pull request;
-pulling can replace the working copy.
+To edit Qubex configuration files on **Config**, see [Qubex Backend Setup](/user-guide/setup/qubex-backend/).

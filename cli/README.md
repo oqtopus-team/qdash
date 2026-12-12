@@ -43,18 +43,46 @@ qdash up ~/qdash
 
 Every command takes the installation directory as `DIR` (default: the current directory). `qdash logs` takes it as `--dir`, because its positional argument is the service.
 
-| Command | What it does |
+| Command | Purpose |
 | --- | --- |
-| `qdash init [DIR]` | Writes `compose.yaml` and `.env` (mode 600) and creates the data directories. Asks for each setting on a terminal unless `--local`, `--yes`, `--non-interactive`, `--json`, or `--dry-run` is given. `--dry-run` shows the plan (files, directories, port, kept settings) without writing anything or generating passwords. Options: `--name`/`--env` for the Compose project name, `--backend qubex\|qubex_emulator`, `--port`, `--client-url`, `--qdash-version`, `--profile agent\|tunnel` (repeatable), `--force` to overwrite existing files. With `--force`, when a database directory named by the existing `.env` (`MONGO_DATA_PATH` and `POSTGRES_DATA_PATH`, default `./mongo_data/data/db` and `./postgres_data`, relative to `DIR`) already holds data, it keeps those paths, `MONGO_VERSION`, the database accounts and passwords, and the administrator password from the existing `.env`, with their original quoting, so the data stays readable. |
-| `qdash doctor [DIR]` | Checks Docker, Docker Compose, the files, and `.env`: a valid `ENV` that no other installation uses, leftover `change-me` values, `MONGO_VERSION`, `UI_PORT` and who listens on it, `TUNNEL_TOKEN` for the `tunnel` profile, an AI key or endpoint for the `agent` profile, and `CONFIG_PATH` for the `qubex` backend. `--strict` fails on warnings too. |
-| `qdash up [DIR]` | Runs `docker compose up -d` and waits until `/api/health` answers on the port Caddy publishes (`UI_PORT`). The API answers only after database migrations finish. When `up -d` fails or the wait times out, it prints the API log and hints. `--no-wait`, `--timeout SECONDS` (default 600). |
-| `qdash down [DIR]` | Runs `docker compose down`; `--volumes` also removes named volumes. The bind-mounted data directories stay. |
-| `qdash status [DIR]` | Runs `docker compose ps`; with `--json`, prints each container's service, state, health, and published ports. |
-| `qdash ls` | Lists the QDash installations on this host with their status, image tag, backend, port, and directory; `--json` prints a JSON array. Alias: `qdash list`. |
-| `qdash logs [SERVICE]` | Runs `docker compose logs`; `-f`/`--follow`, `--tail N`, `--dir DIR`. It streams for people and has no `--json`. |
-| `qdash backup [DIR]` | Copies `.env` and `compose.yaml` and writes `mongodump --archive --gzip` to `DIR/backups/YYYYMMDD-HHMMSS/mongo.archive.gz`. The mongo service must be running. By default it stops the running `api` and `user-flow-worker` for the dump and starts them again afterwards, also when the dump fails; `--no-stop-writers` keeps them running. It fails without dumping when it cannot list the running services, and fails after the dump, naming the saved backup and the `docker compose -p ENV start ...` command to run, when a writer does not start again. `--out PARENT`, `--dry-run`. |
-| `qdash upgrade [DIR] [--to VERSION]` | Without `--to`, targets the latest QDash release on GitHub and, on a terminal, asks before upgrading (`--yes` or `--non-interactive` skip the question). Backs up, sets `QDASH_VERSION`, runs `docker compose pull` and `up -d`, and waits for the API. On failure it prints rollback steps, which stop the API and worker before restoring MongoDB. It never changes `MONGO_VERSION`; upgrade MongoDB separately. It refuses to run while the shell exports a different `QDASH_VERSION`, which Compose would prefer to `.env`. `--skip-backup`, `--dry-run`, `--no-wait`, `--timeout`. |
-| `qdash self-update` | Updates qdash-cli itself with `uv tool upgrade qdash-cli`, or installs one release with `--version VERSION`. `--check` only reports whether PyPI has a newer release; `--dry-run` prints the `uv` command. Without uv on `PATH` it prints the manual steps instead. |
+| `qdash init [DIR]` | Write `compose.yaml` and `.env` (mode 600) and create data directories |
+| `qdash doctor [DIR]` | Validate Docker, Docker Compose, files, and `.env` settings (`--strict` fails on warnings) |
+| `qdash up [DIR]` | Start services with `docker compose up -d` and wait for `/api/health` |
+| `qdash down [DIR]` | Stop services with `docker compose down` (`--volumes` removes named volumes, keeping bind-mounted data) |
+| `qdash status [DIR]` | Show container status (`docker compose ps`; `--json` outputs service, state, health, and ports) |
+| `qdash ls` | List QDash installations on this host (`--json` outputs an array; alias: `qdash list`) |
+| `qdash logs [SERVICE]` | Stream `docker compose logs` (`-f`/`--follow`, `--tail N`, `--dir DIR`; no `--json`) |
+| `qdash backup [DIR]` | Copy `.env` and `compose.yaml` and write a compressed MongoDB archive |
+| `qdash upgrade [DIR] [--to VERSION]` | Back up, update `QDASH_VERSION`, pull, restart, and wait for the API |
+| `qdash self-update` | Update `qdash-cli` via `uv tool upgrade` (`--version`, `--check`, `--dry-run`) |
+
+### Command details
+
+- **`init`**: Prompts interactively unless `--local`, `--yes`, `--non-interactive`, `--json`, or
+  `--dry-run` is passed (`--dry-run` previews files, directories, port, and kept settings without
+  writing or generating passwords). Supports `--name`/`--env`, `--backend qubex|qubex_emulator`,
+  `--port`, `--client-url`, `--qdash-version`, repeatable `--profile agent|tunnel`, and `--force`.
+  With `--force`, if existing database directories (`MONGO_DATA_PATH` / `POSTGRES_DATA_PATH`,
+  default `./mongo_data/data/db` and `./postgres_data`) already hold data, `init` preserves those
+  paths, `MONGO_VERSION`, database credentials, and the administrator password (with original
+  quoting) so existing data stays readable.
+- **`doctor`**: Checks for a unique valid `ENV`, remaining `change-me` values, `MONGO_VERSION`,
+  `UI_PORT` conflicts, `TUNNEL_TOKEN` (when `tunnel` is enabled), AI credentials (when `agent` is
+  enabled), and `CONFIG_PATH` (for `qubex`).
+- **`up`**: Waits until `/api/health` responds on `UI_PORT` (after database migrations finish),
+  defaulting to `--timeout 600` (skip with `--no-wait`). Prints API logs and hints on failure or
+  timeout.
+- **`backup`**: Writes `DIR/backups/YYYYMMDD-HHMMSS/mongo.archive.gz` (`--out PARENT`,
+  `--dry-run`); requires `mongo` to be running. Stops `api` and `user-flow-worker` during the dump
+  and restarts them afterward—even if the dump fails—unless `--no-stop-writers` is set. Fails
+  before dumping if running services cannot be listed, and reports the saved backup path plus the
+  `docker compose -p ENV start ...` recovery command if a writer fails to restart.
+- **`upgrade`**: Without `--to`, targets the latest GitHub release and prompts unless `--yes` or
+  `--non-interactive` is passed. Supports `--skip-backup`, `--dry-run`, `--no-wait`, and
+  `--timeout`. Prints rollback steps on failure (stopping API and worker before restoring MongoDB),
+  never modifies `MONGO_VERSION` (upgrade MongoDB separately), and refuses to run if the shell
+  exports a conflicting `QDASH_VERSION`.
+- **`self-update`**: Prints manual instructions when `uv` is not on `PATH`.
 
 Every `docker compose` command runs with `-p` set to `ENV` from `.env`, so a `COMPOSE_PROJECT_NAME` or `ENV` exported in the shell cannot point it at another installation.
 

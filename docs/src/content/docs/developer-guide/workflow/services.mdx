@@ -151,14 +151,11 @@ See [Cancellation](/developer-guide/workflow/engine-architecture/#cancellation).
 
 ## Source and Tests
 
-- `src/qdash/api/services/flow/`: files, dispatch, source inspection
-- `src/qdash/api/services/flow_schedule_service.py`: schedules
-- `src/qdash/api/adapters/prefect/deployment.py` and `src/qdash/api/services/flow/inspection.py`: registration
-- `src/qdash/api/services/orchestration.py`: orchestrator protocols that services depend on
-- `src/qdash/api/adapters/prefect/`: the Prefect implementations of those protocols
-- `src/qdash/workflow/register_system_flows.py`: system flow registration
-- `src/qdash/workflow/service/calibration_session.py` and `context.py`: author contract
-- `src/qdash/workflow/service/_internal/`: runtime policy
+API flow persistence, dispatch, scheduling, and Prefect registration live in
+`src/qdash/api/services/flow/`, `src/qdash/api/services/flow_schedule_service.py`, and
+`src/qdash/api/adapters/prefect/`. Worker registration, `CalibrationSession`, and runtime policy
+live in `src/qdash/workflow/register_system_flows.py`,
+`src/qdash/workflow/service/calibration_session.py`, and `src/qdash/workflow/service/_internal/`.
 
-Run `task test-api` for persistence/dispatch changes and `task test-workflow` for runtime changes;
-run both when a change crosses that boundary.
+Run `task test-api` for persistence or dispatch changes and `task test-workflow` for runtime
+changes; run both when a change crosses that boundary.

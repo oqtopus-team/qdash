@@ -26,13 +26,21 @@ Use your configured host and port if different.
 docker compose logs -f api
 ```
 
-Replace `api` with `caddy`, `ui`, `user-flow-worker`, `prefect-server`, or
-`agent-runtime`. Ctrl+C stops following the log, not the service.
+Replace `api` with `caddy`, `user-flow-worker`, `prefect-server`, `agent-runtime`,
+`metric-runner`, or `agent-exec`. Ctrl+C stops following the log, not the service.
 
 ## Restart a Service
 
 Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
 `docker compose up -d api`; after source or dependency changes, add `--build`.
+
+## Auth Cache TTL
+
+API workers cache signed-in user, project, and project-role lookups for
+`QDASH_AUTH_CACHE_TTL_SECONDS` seconds (default `15`; set `0` to disable caching). Account or role
+changes take effect immediately on the worker that handled them and on the remaining API workers
+within that TTL. Set `QDASH_AUTH_CACHE_TTL_SECONDS` in `.env` and run `docker compose up -d api`
+to apply.
 
 ## Upgrade Calibration Session Support
 
@@ -122,20 +130,12 @@ measurement hardware is idle before starting a new execution; otherwise the two 
 
 ### Other Failures
 
-Open the symptom you see.
-
-<a id="a-page-shows-no-data"></a>
-
-<Collapsible title="A Page Shows No Data">
+#### A Page Shows No Data
 
 Check the active project, chip, time range, and filters. If requests fail, inspect `caddy` and
 `api` logs.
 
-</Collapsible>
-
-<a id="a-workflow-run-reports-a-missing-work-pool"></a>
-
-<Collapsible title="A Workflow Run Reports a Missing Work Pool">
+#### A Workflow Run Reports a Missing Work Pool
 
 ```bash
 docker compose restart user-flow-worker
@@ -143,33 +143,19 @@ docker compose restart user-flow-worker
 
 The worker creates the missing work pool at startup, and the API creates it on the next flow save.
 
-</Collapsible>
-
-<a id="task-figures-do-not-render"></a>
-
-<Collapsible title="Task Figures Do Not Render">
+#### Task Figures Do Not Render
 
 Check `CALIB_DATA_PATH` in `.env`, then recreate with `docker compose up -d`. Existing figures
 remain in the old directory when the path changes.
 
-</Collapsible>
-
-<a id="configuration-pages-report-a-missing-path"></a>
-
-<Collapsible title="Configuration Pages Report a Missing Path">
+#### Configuration Pages Report a Missing Path
 
 Check `CONFIG_PATH` against the [Qubex tree](/user-guide/setup/qubex-backend/#place-the-qubex-configuration),
 then recreate with `docker compose up -d`.
 
-</Collapsible>
+#### Files Are Missing from a Configuration ZIP
 
-<a id="files-are-missing-from-a-configuration-zip"></a>
-
-<Collapsible title="Files Are Missing from a Configuration ZIP">
-
-**Download as ZIP** skips symbolic links to directories, files outside the configuration
-tree, and cyclic links. Links to regular files inside the tree are included. If a required file is missing,
-place a regular copy inside the configuration tree and download again. Check the API logs
-for skipped links.
-
-</Collapsible>
+**Download as ZIP** skips symbolic links to directories, files outside the configuration tree,
+and cyclic links, while including links to regular files inside the tree. If a required file is
+missing, place a regular copy inside the configuration tree and download again. Check the API
+logs for skipped links.

@@ -75,11 +75,8 @@ body with `to_response_body()`. The handler that `register_error_handlers` in
 An expected error returns `{"detail": ...}` with optional `headers` and is not logged.
 In a service, put `except AppError: raise` before a broad `except Exception`;
 `tests/infra/test_code_quality_guardrails.py` fails when a broad handler swallows one.
-A caller that inspects a refusal's status checks `AppError` as well as `HTTPException`.
-
-The file workspace, metrics, flow, and flow schedule services use these classes. Other
-services still raise `HTTPException`; migrate one service at a time and assert the `AppError`
-subclass in its service tests.
+Raise the matching `AppError` subclass from services and assert it directly in service tests;
+callers inspecting refusals across mixed layers should check both `AppError` and `HTTPException`.
 
 When a service calls another HTTP service, map the upstream 4xx `detail` to the matching
 `AppError` and report an upstream 5xx as `OperationFailedError` without its response body, as

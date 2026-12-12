@@ -27,7 +27,9 @@ variable of the API and the workflow worker, the processes that emit events. A `
 value takes precedence over the variable. Keep the webhook URL and the bot token in their
 variables rather than in the file.
 
-```yaml title="config/app/plugins.yaml"
+Example `config/app/plugins.yaml` entry:
+
+```yaml
 plugins:
   slack:
     config:
