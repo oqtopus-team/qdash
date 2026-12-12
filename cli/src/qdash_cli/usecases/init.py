@@ -242,13 +242,14 @@ def _check_config_destinations(project: Project, relatives: Sequence[str]) -> No
     itself a link is not, since the copy would write through it.
     """
     config_root = project.root / CONFIG_DIR
-    if config_root.is_symlink() and not config_root.resolve().is_relative_to(
-        project.root.resolve()
-    ):
-        raise CliError(
-            f"{config_root} is a symbolic link to {config_root.resolve()}, outside "
-            f"{project.root}; remove it before init --from copies configuration into it"
-        )
+    if config_root.is_symlink():
+        real_config, real_project = config_root.resolve(), project.root.resolve()
+        # A link to the installation itself would let a copy replace .env or compose.yaml.
+        if real_config == real_project or not real_config.is_relative_to(real_project):
+            raise CliError(
+                f"{config_root} is a symbolic link to {real_config}, not to a directory inside "
+                f"{project.root}; remove it before init --from copies configuration into it"
+            )
     if config_root.exists() and not config_root.is_dir():
         raise CliError(f"{config_root} is not a directory; remove it before init --from")
     real_root = config_root.resolve()

@@ -324,7 +324,7 @@ export class SharedRuntime {
     const localToolGuide = buildLocalToolGuide(extensions, EXTENSION_PATHS, new Set(localTools));
 
     const classifiers = configureClassifierModels(
-      readClassifierConfig(configPaths.classifierPath, configPaths.classifierOverridePath),
+      () => readClassifierConfig(configPaths.classifierPath, configPaths.classifierOverridePath),
       modelRuntime,
       process.env,
       console,

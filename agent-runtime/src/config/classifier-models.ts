@@ -246,6 +246,14 @@ export interface ClassifierModels {
 }
 
 /**
+ * classifier.yaml's text, or a function that reads it. A function is called
+ * inside configureClassifierModels' error boundary, so a file that cannot be
+ * read, or an override that cannot be merged, disables the classifiers
+ * instead of stopping the runtime.
+ */
+export type ClassifierYamlSource = string | undefined | (() => string | undefined);
+
+/**
  * Read classifier.yaml and prepare each model on the runtime: register every
  * System One endpoint as its own provider, and check every catalog
  * classifier and its credentials. Never throws and never stops the chat: an
@@ -254,14 +262,16 @@ export interface ClassifierModels {
  * variable's value.
  */
 export function configureClassifierModels(
-  classifierYaml: string | undefined,
+  classifierYaml: ClassifierYamlSource,
   runtime: ClassifierRuntime,
   env: NodeJS.ProcessEnv,
   log: Log,
 ): ClassifierModels {
   let declared: ClassifierModelConfig[];
   try {
-    declared = classifierModelsFrom(classifierYaml);
+    declared = classifierModelsFrom(
+      typeof classifierYaml === "function" ? classifierYaml() : classifierYaml,
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     log.error(`[agent-runtime] classifier.yaml ignored: ${message}`);
@@ -349,7 +359,9 @@ export function selectClassifierModel(
 
 /**
  * The file's text, or undefined when it does not exist: classifier.yaml is optional.
- * The override layer's classifier.yaml, when given, is deep-merged over it.
+ * The override layer's classifier.yaml, when given, is deep-merged over it. Throws
+ * on invalid YAML; pass it to configureClassifierModels as a function to keep
+ * that error inside the classifier error boundary.
  */
 export function readClassifierConfig(path: string, overridePath?: string): string | undefined {
   return mergeYamlTexts(readFileIfExists(path), readFileIfExists(overridePath));

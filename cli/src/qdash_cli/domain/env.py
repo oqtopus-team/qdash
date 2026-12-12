@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from collections import ChainMap
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -23,7 +24,11 @@ _COMMENTED = re.compile(r"^\s*#\s*(?P<key>[A-Za-z_][A-Za-z0-9_]*)=")
 _INTERPOLATION = re.compile(
     r"\$\{(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?P<op>:?-)(?P<default>[^}]*))?\}"
 )
-_UNESCAPE = re.compile(r'\\(["\\])')
+# Compose reads \", \\ and \$ as escapes inside double quotes.
+_UNESCAPE = re.compile(r'\\(["\\$])')
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# The inside of ${...}: a name, optionally followed by a "-" or ":-" default.
+_BRACED = re.compile(r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)(?:(?P<op>:?-)(?P<default>.*))?", re.DOTALL)
 _NEEDS_QUOTES = re.compile(r"[\s#'\"$\\]")
 
 
@@ -35,8 +40,8 @@ def _escaped(text: str, index: int) -> bool:
     return count % 2 == 1
 
 
-def _parse_value(rest: str) -> tuple[str, str | None]:
-    """Return the value of an assignment's right-hand side and its quote character."""
+def _split_value(rest: str) -> tuple[str, str | None]:
+    """Return an assignment's right-hand side without its quotes, escapes still in place."""
     text = rest.strip()
     if text[:1] in {'"', "'"}:
         quote = text[0]
@@ -44,15 +49,20 @@ def _parse_value(rest: str) -> tuple[str, str | None]:
         while quote == '"' and end > 0 and _escaped(text, end):
             end = text.find(quote, end + 1)
         if end > 0:
-            inner = text[1:end]
-            if quote == '"':
-                inner = _UNESCAPE.sub(r"\1", inner)
-            return inner, quote
+            return text[1:end], quote
     # An unquoted value ends at a " #" inline comment.
     comment = re.search(r"\s#", text)
     if comment is not None:
         text = text[: comment.start()]
     return text.strip(), None
+
+
+def _parse_value(rest: str) -> tuple[str, str | None]:
+    """Return the value of an assignment's right-hand side and its quote character."""
+    inner, quote = _split_value(rest)
+    if quote == '"':
+        inner = _UNESCAPE.sub(r"\1", inner)
+    return inner, quote
 
 
 def parse_env(text: str) -> dict[str, str]:
@@ -73,6 +83,9 @@ def format_value(value: str, quote: str | None = None) -> str:
     if quote == "'" and "'" not in value:
         return f"'{value}'"
     escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    if quote == "'":
+        # Asked for a literal that single quotes cannot hold: escape $ so Compose keeps it.
+        escaped = escaped.replace("$", "\\$")
     return f'"{escaped}"'
 
 
@@ -147,6 +160,101 @@ def expand(value: str, env: Mapping[str, str]) -> str:
         return env.get(name, "")
 
     return _INTERPOLATION.sub(substitute, value)
+
+
+def _closing_brace(value: str, start: int) -> int:
+    """Index of the ``}`` that closes the ``{`` before ``start``, or -1.
+
+    Compose counts every brace, so ``${A:-${B}/x}`` and ``${A:-{x}}`` nest.
+    """
+    depth = 1
+    for index in range(start, len(value)):
+        if value[index] == "{":
+            depth += 1
+        elif value[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+    return -1
+
+
+def _interpolate(value: str, lookup: Mapping[str, str], *, double_quoted: bool) -> str:
+    """Substitute references in an unquoted or double-quoted value the way Compose does.
+
+    ``$$`` is a literal ``$``; ``${NAME}``, ``${NAME:-default}``, ``${NAME-default}``, and
+    the unbraced ``$NAME`` are substituted, a default being substituted in turn. Inside
+    double quotes ``\\"``, ``\\\\``, and ``\\$`` are escapes, read in the same pass. Anything
+    else, such as a ``$`` before no name, stays as it is.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        following = value[index + 1 : index + 2]
+        if double_quoted and char == "\\" and following in {'"', "\\", "$"}:
+            out.append(following)
+            index += 2
+            continue
+        if char != "$":
+            out.append(char)
+            index += 1
+            continue
+        if following == "$":
+            out.append("$")
+            index += 2
+            continue
+        if following == "{":
+            close = _closing_brace(value, index + 2)
+            braced = _BRACED.fullmatch(value, index + 2, close) if close >= 0 else None
+            if braced is not None:
+                name, operator = braced["name"], braced["op"]
+                empty = lookup.get(name, "") == ""
+                if (operator == ":-" and empty) or (operator == "-" and name not in lookup):
+                    out.append(_interpolate(braced["default"], lookup, double_quoted=False))
+                else:
+                    out.append(lookup.get(name, ""))
+                index = close + 1
+                continue
+        bare = _NAME.match(value, index + 1)
+        if bare is not None:
+            out.append(lookup.get(bare.group(), ""))
+            index = bare.end()
+            continue
+        out.append("$")
+        index += 1
+    return "".join(out)
+
+
+def resolve_env(text: str, environ: Mapping[str, str]) -> dict[str, str]:
+    """Return the assignments of a ``.env`` file with their references resolved.
+
+    This follows Compose's reading of ``.env``, checked against ``docker compose config``:
+    ``$NAME``, ``${NAME}``, and the ``-`` and ``:-`` defaults are substituted, ``$$`` is a
+    literal ``$``, and a single-quoted value is taken literally. A reference reads the
+    shell environment ``environ`` first, then the assignments above it in the file. A later
+    assignment wins, as in :func:`parse_env`.
+    """
+    resolved: dict[str, str] = {}
+    lookup = ChainMap(dict(environ), resolved)
+    for line in text.splitlines():
+        match = _ASSIGNMENT.match(line)
+        if match is None or line.lstrip().startswith("#"):
+            continue
+        value, quote = _split_value(match["rest"])
+        resolved[match["key"]] = (
+            value if quote == "'" else _interpolate(value, lookup, double_quoted=quote == '"')
+        )
+    return resolved
+
+
+def literal_quote(value: str) -> str | None:
+    """Return the quote that keeps a resolved value literal when written to ``.env``.
+
+    Compose interpolates ``$`` in unquoted and double-quoted values, so a value holding a
+    ``$`` is written single-quoted, or double-quoted with an escaped ``$`` when it also holds a
+    single quote (see :func:`format_value`). None lets :func:`format_value` choose.
+    """
+    return "'" if "$" in value else None
 
 
 def generate_secret(nbytes: int = 24) -> str:

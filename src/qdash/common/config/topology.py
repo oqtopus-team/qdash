@@ -248,31 +248,61 @@ def _core_topology_dirs() -> list[Path]:
 
 
 def _core_topology_files() -> dict[str, Path]:
-    """Every core topology file by stem; the override layer wins over the base."""
+    """Every core topology file by stem; the override layer wins over the base.
+
+    An override file whose ``id`` differs from its file name is skipped, as in a plugin
+    directory: it would be listed under an ID that :func:`load_topology` cannot find.
+    """
     files: dict[str, Path] = {}
-    for directory in _core_topology_dirs():
+    base, *overrides = _core_topology_dirs()
+    if base.is_dir():
+        files.update(_topology_files(base))
+    for directory in overrides:
         if directory.is_dir():
-            files.update(_topology_files(directory))
+            files.update(_topology_files(directory, check_id=True))
     return files
 
 
-def _topology_files(directory: Path) -> dict[str, Path]:
-    """Return each topology file in ``directory`` by its stem; ``.yaml`` wins over ``.yml``."""
+def _topology_files(directory: Path, *, check_id: bool = False) -> dict[str, Path]:
+    """Return each topology file in ``directory`` by its stem; ``.yaml`` wins over ``.yml``.
+
+    With ``check_id`` a file whose ``id`` differs from its stem is skipped, so a sibling
+    with the other suffix can still count.
+    """
     files: dict[str, Path] = {}
     for suffix in TOPOLOGY_SUFFIXES:
         for path in sorted(directory.glob(f"*{suffix}")):
-            if path.is_file():
-                files.setdefault(path.stem, path)
+            if path.stem in files or not path.is_file():
+                continue
+            if check_id and not _declares_its_stem(path):
+                continue
+            files[path.stem] = path
     return files
 
 
+def _declares_its_stem(path: Path) -> bool:
+    """Whether a topology file's ``id`` equals its stem.
+
+    A file that cannot be read or parsed passes, so loading it reports the real error.
+    """
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError):
+        return True
+    if not isinstance(data, dict) or "id" not in data or data["id"] == path.stem:
+        return True
+    logger.warning(
+        "Skipping override topology %s: its id %r must equal the file name %r",
+        path,
+        data["id"],
+        path.stem,
+    )
+    return False
+
+
 def _core_topology_path(topology_id: str) -> Path | None:
-    for directory in reversed(_core_topology_dirs()):
-        for suffix in TOPOLOGY_SUFFIXES:
-            path = directory / f"{topology_id}{suffix}"
-            if path.is_file():
-                return path
-    return None
+    return _core_topology_files().get(topology_id)
 
 
 def _read_topology(path: Path) -> TopologyDefinition:

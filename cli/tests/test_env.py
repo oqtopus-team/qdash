@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
 from qdash_cli.domain.env import (
@@ -7,11 +9,14 @@ from qdash_cli.domain.env import (
     expand,
     format_value,
     generate_secret,
+    literal_quote,
     parse_env,
     parse_port,
     placeholder_keys,
+    resolve_env,
     update_env_text,
 )
+from qdash_cli.infra.runner import SubprocessRunner
 
 SAMPLE = """# Release
 QDASH_VERSION=latest
@@ -143,3 +148,105 @@ def test_expand_dash_default_applies_only_when_unset():
 )
 def test_parse_port_rejects_non_ascii_digits(value):
     assert parse_port(value) is None
+
+
+# Each case was checked against `docker compose config --environment` (Compose v5.5).
+COMPOSE_ENV = """\
+QDASH_T_ROOT=/file
+QDASH_T_BRACED=${QDASH_T_ROOT}/data
+QDASH_T_BARE=$QDASH_T_ROOT/data
+QDASH_T_LONGER_NAME=$QDASH_T_ROOT_X/y
+QDASH_T_DOLLARS=a$$b
+QDASH_T_LONE=cost$
+QDASH_T_DOUBLE="o'neil/\\$QDASH_T_ROOT/$$x"
+QDASH_T_BACKSLASH="x\\\\$QDASH_T_ROOT"
+QDASH_T_UNQUOTED_BACKSLASH=x\\$QDASH_T_ROOT
+QDASH_T_SINGLE='$QDASH_T_ROOT $$'
+QDASH_T_DEFAULT=${QDASH_T_UNSET:-$QDASH_T_ROOT/default}
+QDASH_T_HOME=/fallback
+QDASH_T_NESTED=${QDASH_T_OUTER:-${QDASH_T_HOME}/mongo}
+QDASH_T_NESTED_TAIL=${QDASH_T_OUTER:-${QDASH_T_HOME}/mongo}/tail
+QDASH_T_NESTED_DASH=${QDASH_T_UNSET-${QDASH_T_UNSET2:-$QDASH_T_HOME/x}/y}
+QDASH_T_BRACES=${QDASH_T_UNSET:-{x}}
+"""
+EXPECTED_WITHOUT_SHELL = {
+    "QDASH_T_ROOT": "/file",
+    "QDASH_T_BRACED": "/file/data",
+    "QDASH_T_BARE": "/file/data",
+    "QDASH_T_LONGER_NAME": "/y",
+    "QDASH_T_DOLLARS": "a$b",
+    "QDASH_T_LONE": "cost$",
+    "QDASH_T_DOUBLE": "o'neil/$QDASH_T_ROOT/$x",
+    "QDASH_T_BACKSLASH": "x\\/file",
+    "QDASH_T_UNQUOTED_BACKSLASH": "x\\/file",
+    "QDASH_T_SINGLE": "$QDASH_T_ROOT $$",
+    "QDASH_T_DEFAULT": "/file/default",
+    "QDASH_T_HOME": "/fallback",
+    "QDASH_T_NESTED": "/fallback/mongo",
+    "QDASH_T_NESTED_TAIL": "/fallback/mongo/tail",
+    "QDASH_T_NESTED_DASH": "/fallback/x/y",
+    # Compose counts every brace, not only those of ${.
+    "QDASH_T_BRACES": "{x}",
+}
+SHELL = {"QDASH_T_ROOT": "/shell", "QDASH_T_OUTER": "/srv/site"}
+
+
+def test_resolve_env_follows_compose():
+    assert resolve_env(COMPOSE_ENV, {}) == EXPECTED_WITHOUT_SHELL
+
+
+def test_resolve_env_prefers_the_shell_over_earlier_assignments():
+    resolved = resolve_env(COMPOSE_ENV, SHELL)
+    assert resolved["QDASH_T_BRACED"] == "/shell/data"
+    assert resolved["QDASH_T_BARE"] == "/shell/data"
+    assert resolved["QDASH_T_DEFAULT"] == "/shell/default"
+    # A set outer name wins over the whole nested default.
+    assert resolved["QDASH_T_NESTED"] == "/srv/site"
+    assert resolved["QDASH_T_NESTED_TAIL"] == "/srv/site/tail"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["/plain", "a b", "/srv/$HOME/x", "/review/o'neil/$QDASH_T_ROOT/data", 'q"$x\\y'],
+)
+def test_literal_values_read_back_unchanged(value):
+    line = f"KEY={format_value(value, literal_quote(value))}\n"
+    assert resolve_env(line, {"QDASH_T_ROOT": "/shell", "HOME": "/home"})["KEY"] == value
+    assert parse_env(line)["KEY"] == value
+
+
+def _compose_environment(tmp_path, text, shell):
+    """The interpolation environment Docker Compose reads from ``text`` as .env."""
+    runner = SubprocessRunner()
+    if runner.which("docker") is None or not runner.run(["docker", "compose", "version"]).ok:
+        pytest.skip("docker compose is not installed")
+    if "--environment" not in runner.run(["docker", "compose", "config", "--help"]).stdout:
+        pytest.skip("this docker compose cannot print its interpolation environment")
+    (tmp_path / "compose.yaml").write_text("services:\n  t:\n    image: alpine\n")
+    (tmp_path / ".env").write_text(text)
+    exports = [f"{key}={value}" for key, value in shell.items()]
+    result = runner.run(
+        ["env", *exports, "docker", "compose", "config", "--environment"], cwd=tmp_path
+    )
+    assert result.ok, result.stderr
+    return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker is not installed")
+@pytest.mark.parametrize("shell", [{}, SHELL], ids=["no-export", "export"])
+def test_resolve_env_matches_docker_compose(tmp_path, shell):
+    literals = {
+        "QDASH_T_LITERAL_QUOTE_DOLLAR": "/review/o'neil/$QDASH_T_ROOT/data",
+        "QDASH_T_LITERAL_DOLLAR": "/srv/$QDASH_T_ROOT",
+    }
+    text = COMPOSE_ENV + "".join(
+        f"{key}={format_value(value, literal_quote(value))}\n" for key, value in literals.items()
+    )
+    compose = _compose_environment(tmp_path, text, shell)
+    resolved = resolve_env(text, shell)
+    for key in [*EXPECTED_WITHOUT_SHELL, *literals]:
+        if key in shell:
+            continue
+        assert resolved[key] == compose[key], key
+    for key, value in literals.items():
+        assert compose[key] == value

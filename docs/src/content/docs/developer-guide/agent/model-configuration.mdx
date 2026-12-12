@@ -96,9 +96,9 @@ Developer path and profile overrides:
 | Variable | Purpose |
 | --- | --- |
 | `QDASH_AGENT_PROFILE` | Select deployment profile |
-| `AGENT_CONFIG_PATH` | Shared config path; defaults to `/app/config/agent/config.yaml`; setting it turns off the override layer |
-| `CHAT_CONFIG_PATH`, `EVALUATION_CONFIG_PATH` | Override default model paths; conflict with profiles |
-| `CLASSIFIER_CONFIG_PATH` | Classifier file; defaults to `/app/config/agent/classifier.yaml` |
+| `AGENT_CONFIG_PATH` | Shared config path; defaults to `/app/config/agent/config.yaml`. Setting it turns off the override layer for `config.yaml`, `chat.yaml`, `evaluation.yaml`, and profiles; the override `classifier.yaml` still applies |
+| `CHAT_CONFIG_PATH`, `EVALUATION_CONFIG_PATH` | Override default model paths; conflict with profiles. Each turns off the override layer for its own file |
+| `CLASSIFIER_CONFIG_PATH` | Classifier file; defaults to `/app/config/agent/classifier.yaml`. Setting it turns off the override `classifier.yaml`, independently of `AGENT_CONFIG_PATH` |
 | `QDASH_CONFIG_OVERRIDE_DIR` | Override layer; files under its `agent/` merge over the defaults, and a profile file there replaces the bundled one. Compose sets `/app/config.d` |
 
 For provider API keys, OpenAI-compatible endpoint credentials, and classifier endpoint variables,

@@ -111,6 +111,17 @@ class EnvConfig(_Frozen):
         """Return the value of ``key`` with ``${...}`` references expanded."""
         return expand(self.raw.get(key, ""), self.raw)
 
+    def effective_config_override_path(self, environ: Mapping[str, str]) -> str:
+        """The override directory Compose mounts: a shell export wins over ``.env``.
+
+        compose.yaml reads ``${QDASH_CONFIG_OVERRIDE_PATH:-./config}``, so an empty export
+        means the default.
+        """
+        exported = environ.get(EnvKey.QDASH_CONFIG_OVERRIDE_PATH)
+        if exported is None:
+            return self.config_override_path
+        return exported or DEFAULT_CONFIG_OVERRIDE_PATH
+
 
 class InitOptions(_Frozen):
     """``qdash init``; None means "choose the default".

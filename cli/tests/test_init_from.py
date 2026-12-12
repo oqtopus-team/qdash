@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 
 import pytest
 from conftest import compose_ls
 
-from qdash_cli.domain.env import parse_env
+from qdash_cli.domain.env import parse_env, resolve_env
 from qdash_cli.infra.git import changed_files, parse_porcelain
 from qdash_cli.infra.runner import CommandResult, SubprocessRunner
 from qdash_cli.infra.runtime import RuntimeContext
@@ -406,3 +407,133 @@ def test_init_from_refuses_a_parent_that_is_a_file(harness, checkout, tmp_path):
     assert "is not a directory" in harness.err
     assert (target / "config" / "app").read_text() == "a file\n"
     assert not (target / ".env").exists()
+
+
+def test_init_from_keeps_the_backend_plugins_yaml_selects(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('DEFAULT_BACKEND="qubex_emulator"\n', ""))
+    _write(checkout / "config" / "app" / "plugins.yaml", "default_backend: qubex\n")
+    _write(checkout / "config.local" / "app" / "plugins.yaml", "default_backend: qubex_emulator\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    # The override layer's plugins.yaml selected the backend the checkout ran.
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex_emulator"
+
+
+def test_init_from_backend_option_wins_over_plugins_yaml(harness, checkout, tmp_path):
+    _write(checkout / ".env", SOURCE_ENV.replace('DEFAULT_BACKEND="qubex_emulator"\n', ""))
+    _write(checkout / "config" / "app" / "plugins.yaml", "default_backend: qubex_emulator\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), "--backend", "qubex", str(target)) == 0
+
+    assert _env(target)["DEFAULT_BACKEND"] == "qubex"
+
+
+def test_init_from_resolves_references_to_later_settings(harness, checkout, tmp_path):
+    source_env = SOURCE_ENV.replace("MONGO_VERSION=8.0.12\n", "")
+    source_env = "SITE_MONGO_TAG=8.0.12\nMONGO_VERSION=${SITE_MONGO_TAG}\n" + source_env
+    source_env += "LITERAL='${NOT_EXPANDED}'\n"
+    _write(checkout / ".env", source_env)
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    text = (target / ".env").read_text()
+    # MONGO_VERSION sits at the template's position, above the appended SITE_MONGO_TAG, so
+    # a reference would read as empty there; the resolved value does not depend on order.
+    assert "MONGO_VERSION=8.0.12\n" in text
+    assert _env(target)["SITE_MONGO_TAG"] == "8.0.12"
+    assert "LITERAL='${NOT_EXPANDED}'\n" in text
+
+
+def test_init_from_resolves_host_paths_with_the_shell_environment(harness, checkout, tmp_path):
+    home = tmp_path / "home" / "alice"
+    harness.runtime.environ = {"HOME": str(home), "CALIB_DATA_PATH": "/srv/exported-calib"}
+    _write(
+        checkout / ".env",
+        SOURCE_ENV + "MONGO_DATA_PATH=${HOME}/qdash/db\nCALIB_DATA_PATH=./calib_data\n",
+    )
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    env = _env(target)
+    assert env["MONGO_DATA_PATH"] == str(home / "qdash/db")
+    # Compose prefers the shell's export over .env.
+    assert env["CALIB_DATA_PATH"] == "/srv/exported-calib"
+
+
+def test_init_from_quotes_the_paths_of_the_stop_command(harness, tmp_path):
+    source = tmp_path / "my qdash"
+    _write(source / ".env", SOURCE_ENV)
+    _git_status(harness, source, "")
+    target = tmp_path / "new site"
+
+    assert harness("init", "--from", str(source), str(target)) == 0
+
+    assert f"(cd {shlex.quote(str(source))} && docker compose down)" in harness.out
+    assert f"qdash up {shlex.quote(str(target))}" in harness.out
+
+
+def test_init_from_refuses_a_config_link_to_the_installation_itself(harness, checkout, tmp_path):
+    _write(checkout / "config.local" / ".env", "QDASH_ADMIN_PASSWORD=clobbered\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    target.mkdir()
+    (target / "config").symlink_to(target)
+
+    assert harness("init", "--from", str(checkout), str(target)) == 1
+
+    assert "symbolic link" in harness.err
+    assert not (target / ".env").exists()
+
+
+def test_init_from_allows_a_config_link_inside_the_installation(harness, checkout, tmp_path):
+    _git_status(harness, checkout, " M config/app/settings.yaml\0")
+    target = tmp_path / "site"
+    (target / "site-config").mkdir(parents=True)
+    (target / "config").symlink_to(target / "site-config")
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    assert (target / "site-config" / "app" / "settings.yaml").read_text() == "ui: {}\n"
+
+
+def test_init_from_resolves_paths_like_compose(harness, checkout, tmp_path):
+    # The shell's export beats the .env assignment above the reference, and an unbraced
+    # $NAME is a reference too.
+    harness.runtime.environ = {"SITE_ROOT": "/shell"}
+    source_env = SOURCE_ENV + "SITE_ROOT=/file\nMONGO_DATA_PATH=${SITE_ROOT}/db\n"
+    source_env += "CALIB_DATA_PATH=$SITE_ROOT/calib\n"
+    _write(checkout / ".env", source_env)
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    env = _env(target)
+    assert env["MONGO_DATA_PATH"] == "/shell/db"
+    assert env["CALIB_DATA_PATH"] == "/shell/calib"
+
+
+def test_init_from_writes_a_literal_with_quotes_and_dollars_compose_reads_back(
+    harness, checkout, tmp_path
+):
+    harness.runtime.environ = {"SITE_ROOT": "/shell"}
+    source_env = SOURCE_ENV + 'SITE_NOTE="/review/o\'neil/$$SITE_ROOT/data"\n'
+    source_env += "SITE_PRICE='$5'\n"
+    _write(checkout / ".env", source_env)
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+
+    written = resolve_env((target / ".env").read_text(), harness.runtime.environ)
+    assert written["SITE_NOTE"] == "/review/o'neil/$SITE_ROOT/data"
+    assert written["SITE_PRICE"] == "$5"

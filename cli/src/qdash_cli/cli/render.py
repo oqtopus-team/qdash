@@ -3,6 +3,7 @@
 Text is never parsed as Rich markup, so values such as ``[::]:5714`` print as they are.
 """
 
+import shlex
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -142,15 +143,17 @@ class Renderer:
             self.line("Set an AI model key or endpoint in .env, such as ANTHROPIC_API_KEY.")
         if result.source is not None:
             self._migration(result.source, result.linked_paths, result.config_files)
+        # Shown as commands to paste into a shell, so the paths are quoted.
+        directory = shlex.quote(str(result.directory))
         self.line("Next steps:")
         if result.source is not None:
-            self.line(f"  (cd {result.source} && docker compose down)")
-        self.line(f"  qdash doctor {result.directory}")
-        self.line(f"  qdash up {result.directory}")
+            self.line(f"  (cd {shlex.quote(str(result.source))} && docker compose down)")
+        self.line(f"  qdash doctor {directory}")
+        self.line(f"  qdash up {directory}")
         if result.source is not None:
             self.line()
             self.line(
-                f"To switch back to the source checkout: `qdash down {result.directory}`, then "
+                f"To switch back to the source checkout: `qdash down {directory}`, then "
                 f"run `docker compose up -d --build` in {result.source}. Both stacks use the "
                 "same data; a checkout older than the image release may not read a database "
                 "the newer release has migrated."

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,6 +27,8 @@ from qdash_cli.infra.docker import (
 from qdash_cli.infra.project import Project
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash_cli.infra.runtime import RuntimeContext
 
 OK, WARN, FAIL = CheckStatus.OK, CheckStatus.WARN, CheckStatus.FAIL
@@ -37,8 +40,12 @@ MAPPING_CONFIGS = (
     "app/workflow.yaml",
     "domain/metrics.yaml",
     "agent/config.yaml",
+    "agent/chat.yaml",
+    "agent/evaluation.yaml",
+    "agent/classifier.yaml",
 )
 OVERRIDE_CHECK = "config overrides"
+YAML_SUFFIXES = frozenset({".yaml", ".yml"})
 
 
 def _docker_checks(runtime: RuntimeContext) -> list[DoctorCheck]:
@@ -185,14 +192,33 @@ def _yaml_problem(path: Path, relative: str) -> str | None:
         if isinstance(err, yaml.MarkedYAMLError) and err.problem_mark is not None:
             return f"{relative}: invalid YAML at line {err.problem_mark.line + 1}"
         return f"{relative}: invalid YAML"
+    except ValueError:
+        # PyYAML builds values such as dates itself; `date: 2026-99-99` fails there.
+        return f"{relative}: invalid YAML value"
     if relative in MAPPING_CONFIGS and data is not None and not isinstance(data, dict):
         return f"{relative}: must hold a mapping of settings, not a {type(data).__name__}"
     return None
 
 
-def _override_check(project: Project, config: EnvConfig) -> DoctorCheck:
+def _yaml_files(directory: Path) -> list[Path]:
+    """Every YAML file under ``directory``; raises the first directory that cannot be read."""
+    errors: list[OSError] = []
+    files: list[Path] = []
+    # Unlike Path.rglob, os.walk reports a directory it cannot list instead of skipping it.
+    for root, _dirs, names in os.walk(directory, onerror=errors.append):
+        files.extend(
+            path
+            for name in names
+            if (path := Path(root) / name).suffix in YAML_SUFFIXES and path.is_file()
+        )
+    if errors:
+        raise errors[0]
+    return sorted(files)
+
+
+def _override_check(project: Project, config: EnvConfig, environ: Mapping[str, str]) -> DoctorCheck:
     """Check the configuration override directory the services mount at /app/config.d."""
-    directory = project.host_path(config.config_override_path)
+    directory = project.host_path(config.effective_config_override_path(environ))
     if not directory.exists():
         return DoctorCheck(
             name=OVERRIDE_CHECK,
@@ -205,16 +231,12 @@ def _override_check(project: Project, config: EnvConfig) -> DoctorCheck:
             name=OVERRIDE_CHECK, status=FAIL, detail=f"{directory} is not a directory"
         )
     try:
-        files = sorted(
-            path
-            for path in directory.rglob("*")
-            if path.suffix in {".yaml", ".yml"} and path.is_file()
-        )
+        files = _yaml_files(directory)
     except OSError as err:
         return DoctorCheck(
             name=OVERRIDE_CHECK,
             status=FAIL,
-            detail=f"cannot read {directory}: {err.strerror or err}",
+            detail=f"cannot read {err.filename or directory}: {err.strerror or err}",
         )
     problems = [
         problem
@@ -288,7 +310,7 @@ def _env_checks(
 
     if config.backend == Backend.QUBEX:
         checks.append(_config_check(project, config))
-    checks.append(_override_check(project, config))
+    checks.append(_override_check(project, config, runtime.environ))
     if config.raw.get(EnvKey.COPILOT_CONFIG_PATH, ""):
         checks.append(
             DoctorCheck(

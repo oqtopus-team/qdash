@@ -13,7 +13,10 @@ import {
   resolveAgentConfigPaths,
   resolveAgentModelFiles,
 } from "../src/config/agent-profile.ts";
-import { readClassifierConfig } from "../src/config/classifier-models.ts";
+import {
+  configureClassifierModels,
+  readClassifierConfig,
+} from "../src/config/classifier-models.ts";
 import { loadLanguageConfig } from "../src/config/config.ts";
 import {
   CONFIG_OVERRIDE_DIR_ENV,
@@ -181,6 +184,32 @@ test("a classifier.yaml only in the override is read", () => {
     readClassifierConfig(paths.classifierPath, paths.classifierOverridePath),
     "classifier_models: []\n",
   );
+});
+
+test("an invalid override classifier.yaml disables the classifiers instead of throwing", () => {
+  const { base, override } = layers();
+  write(
+    join(base, "agent", "classifier.yaml"),
+    "classifier_models:\n  - provider: openai\n    name: base\n",
+  );
+  write(join(override, "agent", "classifier.yaml"), "classifier_models: [unclosed\n");
+  const paths = resolveAgentConfigPaths({}, base, silent, override);
+  const errors = [];
+  const runtime = {
+    getProvider: () => undefined,
+    registerNativeProvider: () => {},
+    getModelOfType: () => ({}),
+    hasConfiguredAuth: () => true,
+  };
+  const models = configureClassifierModels(
+    () => readClassifierConfig(paths.classifierPath, paths.classifierOverridePath),
+    runtime,
+    {},
+    { log: silent, warn: silent, error: (line) => errors.push(line) },
+  );
+  assert.deepEqual(models.declared, []);
+  assert.ok(models.error);
+  assert.match(errors.join("\n"), /classifier\.yaml ignored/);
 });
 
 test("a profile only in the override is read", () => {

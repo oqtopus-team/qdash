@@ -406,6 +406,20 @@ class TestTopologies:
 
         assert [item["id"] for item in list_topologies()] == ["core"]
 
+    def test_an_override_topology_whose_id_differs_from_its_file_name_is_skipped(self, layers):
+        base, override = layers
+        _write(base / "domain" / "topologies" / "core.yaml", _topology("core", "Core"))
+        # A copied template still declaring the base ID would list "core" twice, or under
+        # an ID load_topology() cannot find in the override layer.
+        _write(override / "domain" / "topologies" / "site.yaml", _topology("core", "Copied"))
+        _write(override / "domain" / "topologies" / "core.yaml", _topology("other", "Wrong"))
+        _write(override / "domain" / "topologies" / "core.yml", _topology("core", "Site core"))
+
+        assert {item["id"]: item["name"] for item in list_topologies()} == {"core": "Site core"}
+        assert load_topology("core").name == "Site core"
+        with pytest.raises(FileNotFoundError):
+            load_topology("site")
+
     def test_a_missing_topology_still_raises(self, layers):
         with pytest.raises(FileNotFoundError):
             load_topology("absent")

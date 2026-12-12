@@ -232,3 +232,45 @@ def test_upgrade_leaves_files_alone_when_the_override_dir_cannot_be_created(harn
     # It fails before the backup stops any service.
     assert harness.runner.calls == []
     assert not (installed / "backups").exists()
+
+
+def test_upgrade_creates_the_override_dir_a_shell_export_names(harness, installed, tmp_path):
+    exported = tmp_path / "exported-config"
+    harness.runtime.environ = {"QDASH_CONFIG_OVERRIDE_PATH": str(exported)}
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", "--no-wait", str(installed)) == 0
+    # Compose mounts the exported directory, not the one .env names.
+    assert exported.is_dir()
+
+
+def test_upgrade_checks_the_override_dir_a_shell_export_names(harness, installed, tmp_path):
+    exported = tmp_path / "exported-config"
+    exported.write_text("not a directory\n")
+    harness.runtime.environ = {"QDASH_CONFIG_OVERRIDE_PATH": str(exported)}
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 1
+    assert f"{exported} is not a directory" in harness.err
+    assert harness.runner.calls == []
+
+
+def test_upgrade_restores_compose_when_restoring_env_fails(harness, installed, monkeypatch):
+    (installed / "compose.yaml").write_text("services: {}\n")
+    env_path = installed / ".env"
+    real_write_text = type(env_path).write_text
+    writes = {"env": 0}
+
+    def write_text(self, *args, **kwargs):
+        if self == env_path:
+            writes["env"] += 1
+            if writes["env"] > 1:
+                raise PermissionError(13, "Permission denied")
+        return real_write_text(self, *args, **kwargs)
+
+    def interrupt(argv, *, cwd=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(type(env_path), "write_text", write_text)
+    harness.runner.run_interactive = interrupt
+    # The interruption still surfaces; the failed .env restore does not replace it.
+    assert harness("upgrade", "--to", "1.2.3", "--skip-backup", str(installed)) == 130
+    assert (installed / "compose.yaml").read_text() == "services: {}\n"
+    assert "compose.yaml restored to latest" in harness.err
+    assert f"cannot restore {env_path}: Permission denied" in harness.err

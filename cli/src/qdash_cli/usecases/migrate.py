@@ -14,8 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import yaml
+
 from qdash_cli.domain.enums import Backend, EnvKey, Profile
-from qdash_cli.domain.env import compose_profiles, env_quotes, expand, parse_env, parse_port
+from qdash_cli.domain.env import (
+    compose_profiles,
+    env_quotes,
+    literal_quote,
+    parse_port,
+    resolve_env,
+)
 from qdash_cli.domain.errors import CliError
 from qdash_cli.domain.models import AI_SETTINGS, DEFAULT_UI_PORT, validate_env_name
 from qdash_cli.infra.git import changed_files
@@ -60,6 +68,8 @@ DECIDED_KEYS = frozenset(
 SOURCE_TREE_KEYS = frozenset({"CALIB_TASKS_PATH", "CALIBTASKS_PATH", "KNOWLEDGE_REPO_URL"})
 # Directories of config/ the override layer does not read, or that hold host data.
 SKIPPED_CONFIG_DIRS = frozenset({"caddy", "qubex-config"})
+# Where the services read default_backend when DEFAULT_BACKEND is unset.
+PLUGINS_CONFIG = "app/plugins.yaml"
 
 
 @dataclass(frozen=True)
@@ -102,10 +112,15 @@ def _read_source_env(source: Path) -> str:
         raise CliError(f"cannot read {env_path}: {err}") from err
 
 
-def _env_name(options: InitOptions, raw: Mapping[str, str]) -> str:
+def _compose_value(key: str, env: Mapping[str, str], environ: Mapping[str, str]) -> str:
+    """The value the checkout's compose.yaml reads for ``key``: the shell's export wins."""
+    return environ[key] if key in environ else env.get(key, "")
+
+
+def _env_name(options: InitOptions, env: Mapping[str, str]) -> str:
     if options.name is not None:
         return options.name
-    name = expand(raw.get(EnvKey.ENV, ""), raw) or SOURCE_ENV_NAME
+    name = env.get(EnvKey.ENV, "") or SOURCE_ENV_NAME
     if not validate_env_name(name):
         raise CliError(
             f"ENV={name!r} in the --from .env is not a valid Compose project name; "
@@ -114,22 +129,22 @@ def _env_name(options: InitOptions, raw: Mapping[str, str]) -> str:
     return name
 
 
-def _ui_port(options: InitOptions, raw: Mapping[str, str]) -> int:
+def _ui_port(options: InitOptions, env: Mapping[str, str]) -> int:
     if options.port is not None:
         return options.port
-    value = expand(raw.get(EnvKey.UI_PORT, ""), raw) or str(DEFAULT_UI_PORT)
+    value = env.get(EnvKey.UI_PORT, "") or str(DEFAULT_UI_PORT)
     port = parse_port(value)
     if port is None:
         raise CliError(f"UI_PORT={value!r} in the --from .env is not a port; pass --port <PORT>")
     return port
 
 
-def _profiles(options: InitOptions, raw: Mapping[str, str]) -> tuple[tuple[Profile, ...], str]:
+def _profiles(options: InitOptions, env: Mapping[str, str]) -> tuple[tuple[Profile, ...], str]:
     """Return the known profiles and the COMPOSE_PROFILES value to write."""
     if options.profiles:
         chosen = tuple(sorted(set(options.profiles)))
         return chosen, ",".join(chosen)
-    names = compose_profiles(raw)
+    names = compose_profiles(env)
     known = tuple(sorted({Profile(name) for name in names if name in tuple(Profile)}))
     return known, ",".join(names)
 
@@ -170,11 +185,42 @@ def _override_files(directory: Path) -> list[tuple[Path, str]]:
     ]
 
 
-def _backend(options: InitOptions, raw: Mapping[str, str]) -> Backend | str:
-    """The chosen backend; the checkout may name a plugin backend outside ``Backend``."""
+def _yaml_default_backend(path: Path, warnings: list[str]) -> str | None:
+    """``default_backend`` of a plugins.yaml, or None when the file does not set it."""
+    if not path.is_file():
+        return None
+    try:
+        data: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as err:
+        warnings.append(f"cannot read default_backend from {path}: {type(err).__name__}")
+        return None
+    if not isinstance(data, dict):
+        return None
+    value: object = data.get("default_backend")
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def _backend(
+    options: InitOptions,
+    env: Mapping[str, str],
+    plugins_files: tuple[Path, ...],
+    warnings: list[str],
+) -> Backend | str:
+    """The chosen backend; the checkout may name a plugin backend outside ``Backend``.
+
+    Without ``--backend`` or DEFAULT_BACKEND, the services fell back to ``default_backend``
+    in the checkout's plugins.yaml, the override layer's file winning, so that is kept.
+    """
     if options.backend is not None:
         return options.backend
-    value = raw.get(EnvKey.DEFAULT_BACKEND, "")
+    value = env.get(EnvKey.DEFAULT_BACKEND, "")
+    if not value:
+        for path in reversed(plugins_files):
+            value = _yaml_default_backend(path, warnings) or ""
+            if value:
+                break
     if not value:
         # The repository's config/app/plugins.yaml defaults to qubex too.
         return Backend.QUBEX
@@ -187,33 +233,40 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
         raise CliError("init --from needs a checkout directory")
     source = options.source.expanduser().resolve()
     text = _read_source_env(source)
-    raw = parse_env(text)
-    quotes = env_quotes(text)
+    # References resolved now: copied keys land at the template's positions, where a
+    # setting defined later in the new .env would read as empty.
+    env = resolve_env(text, runtime.environ)
+    source_quotes = env_quotes(text)
+    quotes: dict[str, str | None] = {}
     warnings: list[str] = []
 
-    values = {
-        key: value
-        for key, value in raw.items()
-        if value and key not in DECIDED_KEYS and key not in SOURCE_TREE_KEYS
-    }
+    values: dict[str, str] = {}
+    for key, value in env.items():
+        if not value or key in DECIDED_KEYS or key in SOURCE_TREE_KEYS:
+            continue
+        values[key] = value
+        # A resolved value is literal; only one holding $ needs other quotes than before.
+        quotes[key] = literal_quote(value) or source_quotes.get(key)
     for key, default in SOURCE_DATABASE_DEFAULTS:
         values.setdefault(key, default)
-    if not raw.get(EnvKey.QDASH_ADMIN_PASSWORD, ""):
+    if not env.get(EnvKey.QDASH_ADMIN_PASSWORD, ""):
         warnings.append(
             "the --from .env sets no QDASH_ADMIN_PASSWORD; the existing administrator keeps "
             "its password, and the generated one applies only if that account is missing"
         )
 
+    def host_path(key: str, default: str) -> Path:
+        return _absolute(source, _compose_value(key, env, runtime.environ) or default)
+
     linked: dict[str, Path] = {}
     for key, default in SOURCE_DATA_PATHS:
-        path = _absolute(source, expand(raw.get(key, ""), raw) or default)
+        path = host_path(key, default)
         values[key] = str(path)
+        quotes[key] = literal_quote(str(path))
         linked[key] = path
 
     files = _config_files(runtime, source, warnings)
-    override = _absolute(
-        source, expand(raw.get(EnvKey.QDASH_CONFIG_OVERRIDE_PATH, ""), raw) or SOURCE_OVERRIDE_PATH
-    )
+    override = host_path(EnvKey.QDASH_CONFIG_OVERRIDE_PATH, SOURCE_OVERRIDE_PATH)
     if override.is_relative_to(source):
         # Copied: the new installation must not depend on files inside the checkout.
         changed = {relative for _, relative in files}
@@ -227,6 +280,7 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
         files += extra
     else:
         values[EnvKey.QDASH_CONFIG_OVERRIDE_PATH] = str(override)
+        quotes[EnvKey.QDASH_CONFIG_OVERRIDE_PATH] = literal_quote(str(override))
         linked[EnvKey.QDASH_CONFIG_OVERRIDE_PATH] = override
         if files:
             warnings.append(
@@ -234,18 +288,20 @@ def read_migration(options: InitOptions, runtime: RuntimeContext) -> Migration:
                 f"the new config/ take effect only after you merge them into {override}"
             )
 
-    profiles, raw_profiles = _profiles(options, raw)
-    if Profile.AGENT not in profiles and any(raw.get(key) for key in AI_SETTINGS):
+    plugins_files = (source / CONFIG_DIR / PLUGINS_CONFIG, override / PLUGINS_CONFIG)
+    backend = _backend(options, env, plugins_files, warnings)
+    profiles, raw_profiles = _profiles(options, env)
+    if Profile.AGENT not in profiles and any(env.get(key) for key in AI_SETTINGS):
         warnings.append(
             "the checkout's compose.yaml runs the Agent without a profile; pass "
             "--profile agent to keep it, as the prebuilt-image stack needs that profile"
         )
-    client_url = options.client_url or raw.get(EnvKey.CLIENT_URL) or None
+    client_url = options.client_url or env.get(EnvKey.CLIENT_URL) or None
     return Migration(
         source=source,
-        env_name=_env_name(options, raw),
-        backend=_backend(options, raw),
-        ui_port=_ui_port(options, raw),
+        env_name=_env_name(options, env),
+        backend=backend,
+        ui_port=_ui_port(options, env),
         client_url=client_url,
         profiles=profiles,
         raw_profiles=raw_profiles,

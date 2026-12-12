@@ -89,7 +89,9 @@ def plan_upgrade(options: UpgradeOptions, runtime: RuntimeContext) -> UpgradePla
         current_compose = project.compose_path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as err:
         raise CliError(f"cannot read {project.compose_path}: {err}") from err
-    override_dir = project.host_path(config.config_override_path)
+    # Unlike QDASH_VERSION, upgrade never writes this setting, so an export is simply the
+    # directory Compose mounts, and that is the one to check and create.
+    override_dir = project.host_path(config.effective_config_override_path(runtime.environ))
     if override_dir.exists() and not override_dir.is_dir():
         raise CliError(
             f"{override_dir} is not a directory; the services mount it as the configuration "
@@ -182,11 +184,26 @@ def run_upgrade(
     original_compose = project.compose_path.read_text(encoding="utf-8")
 
     def restore() -> str:
-        project.env_path.write_text(original, encoding="utf-8")
+        """Put both files back; never raises, so the caller's own error is what surfaces."""
+        files = [("QDASH_VERSION", project.env_path, original)]
         if plan.compose_updated:
-            project.compose_path.write_text(original_compose, encoding="utf-8")
-            return f"QDASH_VERSION and compose.yaml restored to {previous}"
-        return f"QDASH_VERSION restored to {previous}"
+            files.append(("compose.yaml", project.compose_path, original_compose))
+        restored: list[str] = []
+        failed: list[str] = []
+        # Each file separately: a failure on .env must not leave compose.yaml replaced.
+        for label, path, text in files:
+            try:
+                path.write_text(text, encoding="utf-8")
+            except OSError as err:
+                failed.append(f"cannot restore {path}: {err.strerror or err}")
+            else:
+                restored.append(label)
+        message = f"{' and '.join(restored)} restored to {previous}" if restored else ""
+        if failed:
+            where = "" if backup is None else f" (a copy is in {backup.plan.target})"
+            failure = f"{'; '.join(failed)}; restore it by hand{where}"
+            return f"{message}; {failure}" if message else failure
+        return message
 
     try:
         updated = update_env_text(original, {EnvKey.QDASH_VERSION: plan.target_version})
@@ -200,7 +217,7 @@ def run_upgrade(
             )
     except BaseException:
         # A write failed or was interrupted half-way: put both files back before reporting.
-        restore()
+        events.warning(f"the upgrade did not finish updating the files; {restore()}")
         raise
 
     try:
