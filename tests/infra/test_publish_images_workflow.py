@@ -124,6 +124,15 @@ def test_one_merge_at_a_time_per_channel_and_no_run_dropped() -> None:
     }
 
 
+def test_only_pull_request_runs_replace_each_other_before_the_merge() -> None:
+    # A pending run of a shared group is replaced by a newer one, so a push grouped by ref
+    # could vanish before it reaches the merge job's queue; the run ID keeps every push.
+    assert _load(WORKFLOW)["concurrency"] == {
+        "group": "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+
+
 def test_the_merge_job_revalidates_the_moving_tags_right_before_publishing() -> None:
     names = [step["name"] for step in _merge_steps()]
     promote = _step("Revalidate tags")

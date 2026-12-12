@@ -125,7 +125,8 @@ That guide also covers registry setup and retrying a partial publication.
 [`qdash-worker-base`](/developer-guide/workflow/plugins/deployment-and-diagnostics/) image that a
 custom backend's worker starts from, to `ghcr.io/oqtopus-team/qdash-*` for `linux/amd64` and
 `linux/arm64`. The `vX.Y.Z` tag publishes them as `X.Y.Z`, `vX.Y.Z`, and `latest`; each push to
-`develop` publishes them as `beta` and as the beta version the packages get. A run that
+`develop` publishes them as `beta` and as a beta version that the workflow computes with the
+same `.github/scripts/client-release.mjs` rule as the packages. A run that
 finishes after a newer tag or `develop` push still publishes its version tags but leaves
 `latest` and `beta` on the newer images. GHCR creates each
 image package as private on its first push, so make every `qdash-*` package public once in the

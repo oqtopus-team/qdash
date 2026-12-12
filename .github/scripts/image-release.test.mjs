@@ -25,7 +25,7 @@ const stable = (overrides = {}) => input({
   tags: ["v1.9.20", "v1.9.21"], ref: "refs/tags/v1.9.21", git: remote(), ...overrides,
 });
 
-test("a develop push publishes the QDash beta the packages of the commit get", () => {
+test("a develop push publishes the QDash beta by the package version rule", () => {
   assert.deepEqual(imageRelease(input()), {
     should_push: true,
     channel: "beta",
@@ -64,6 +64,21 @@ test("pull requests and manual runs only build", () => {
   }
   assert.equal(imageRelease(input({ event: "pull_request", ref: "refs/pull/12/merge" })).version,
     "1.9.21-beta.1271");
+});
+
+test("a manual run on an older or non-stable tag validates instead of refusing", () => {
+  const check = {
+    should_push: false, channel: "check", version: "1.10.1-beta.1271", tags: [], short_sha: "0123456",
+    owner: "oqtopus-team",
+  };
+  const tags = ["v1.9.21", "v1.10.0"];
+  for (const ref of ["refs/tags/v1.9.21", "refs/tags/v1.2.3-rc.1", "refs/tags/v01.2.3", "refs/tags/pi-qdash/v0.1.0"]) {
+    // The release-tag checks would refuse these: superseded, not stable, or not a QDash tag.
+    assert.deepEqual(imageRelease(input({ event: "workflow_dispatch", ref, tags })), check, ref);
+  }
+  assert.deepEqual(imageRelease(input({ event: "pull_request", ref: "refs/tags/v1.2.3-rc.1", tags })), check);
+  // A push of the same superseded tag still refuses.
+  assert.throws(() => imageRelease(input({ ref: "refs/tags/v1.9.21", tags, git: remote() })), /superseded/);
 });
 
 test("invalid and superseded tags are refused", () => {

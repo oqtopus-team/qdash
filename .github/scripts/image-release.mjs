@@ -29,12 +29,13 @@ export function imageTags(channel, version, shortSha) {
 }
 
 /**
- * Decide what publish-images.yml pushes to GHCR, with the version the npm and PyPI
- * packages of the same commit get (qdashRelease):
+ * Decide what publish-images.yml pushes to GHCR. The version follows the rule the npm and
+ * PyPI packages use (qdashRelease), computed in this run from the tags in its checkout:
  * - a push to develop publishes the QDash beta: `beta`, `X.Y.Z-beta.N`, and `sha-<short>`;
  * - a push of a QDash tag vX.Y.Z publishes the release: `X.Y.Z` (the tag `qdash upgrade`
  *   reads from the latest GitHub release), `vX.Y.Z`, `latest`, and `sha-<short>`;
- * - anything else, pull requests and manual runs included, only builds.
+ * - anything else only builds: pull requests and manual runs on any ref, an older or
+ *   non-stable tag included, never fail on the release-tag checks.
  *
  * A tag is trusted only as publish-qdash-client.yml trusts it: the remote tag resolves to
  * the pushed commit, the commit is on main, and no branch shadows the tag. `git` answers
@@ -47,12 +48,19 @@ export function imageRelease({ tags, ref, event, build, sha, owner, git }) {
   const registryOwner = String(owner ?? "").toLowerCase();
   if (!ownerName.test(registryOwner)) fail("missing or invalid repository owner");
   const shortSha = sha.slice(0, 7);
+  if (event !== "push") {
+    // Only a push publishes. A manual run or a pull request validates the build on any ref,
+    // an older or non-stable tag included, so it never checks the ref as a release tag: an
+    // empty ref names no tag, which gives the next QDash beta as the version label.
+    const { version } = qdashRelease({ tags, ref: "", event, build });
+    return { should_push: false, channel: "check", version, tags: [], short_sha: shortSha, owner: registryOwner };
+  }
   // On a QDash tag this throws unless the tag is stable and no later release supersedes it.
   const release = qdashRelease({ tags, ref, event, build });
   const { version } = release;
 
   let channel = "check";
-  if (release.channel === "latest" && event === "push") {
+  if (release.channel === "latest") {
     const name = ref.slice("refs/tags/".length);
     if (git.branchExists(name)) fail(`a branch shadows tag ${name}`);
     if (git.tagCommit(name) !== sha) fail(`tag ${name} does not point to the pushed commit`);
@@ -61,7 +69,7 @@ export function imageRelease({ tags, ref, event, build, sha, owner, git }) {
   } else if (release.channel === "beta") {
     channel = "beta";
   }
-  // A manual run, even on a tag, and a pull request only build.
+  // A push to another branch only builds.
 
   return {
     should_push: channel !== "check",

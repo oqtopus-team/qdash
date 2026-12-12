@@ -44,8 +44,11 @@ on:
 
 permissions: {}
 
+# A new commit of a pull request cancels the previous build of that pull request. Every other
+# run gets a group of its own, so a push waiting here is never replaced by a newer one before it
+# reaches the merge job, whose queue keeps every publication in order.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
