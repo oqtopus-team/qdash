@@ -29,7 +29,7 @@ import type { PageContext } from "../context/page-context.ts";
 import { logDurableReport } from "../durable/durable-report.ts";
 import type { QDashWriteTools } from "../durable/durable-tools.ts";
 import { createQDashConnection, type QDashAuth, type QDashConnection } from "../server/auth.ts";
-import { ExecWorkspace, removeWorkspace, type ExecConfig } from "../workspace/exec-env.ts";
+import { SandboxWorkspace, removeWorkspace, type SandboxConfig } from "../workspace/sandbox-env.ts";
 import { BranchError, branchFrom, openBranch } from "./branch.ts";
 import { compactionBudget, type CompactionBudget } from "./budget.ts";
 import { CHAT_QUEUE_SETTINGS, readSteerReceipt, type SteerOutcome } from "./chat-control.ts";
@@ -58,8 +58,8 @@ export interface SessionStoreConfig {
   stateDir: string;
   /** The working directory of a chat without an Agent workspace. */
   workDir: string;
-  /** The Agent workspace (agent-exec); unset, chats have no shell or files. */
-  execConfig: ExecConfig | undefined;
+  /** The Agent workspace (agent-sandbox); unset, chats have no shell or files. */
+  sandboxConfig: SandboxConfig | undefined;
   /** One model request's timeout. */
   modelStreamTimeoutMs: number;
 }
@@ -139,9 +139,9 @@ export class SessionStores {
     // Only a session that used its workspace has a directory to remove; for the
     // others (most evaluations, chats that never ran code) no daemon is started.
     const { outcome, hadWorkspace } = removeStore(this.storePath(ownerId, sessionId), generation);
-    if (outcome === "stale" || !this.config.execConfig || !hadWorkspace) return outcome;
+    if (outcome === "stale" || !this.config.sandboxConfig || !hadWorkspace) return outcome;
     try {
-      await removeWorkspace(this.config.execConfig, ownerId, sessionId);
+      await removeWorkspace(this.config.sandboxConfig, ownerId, sessionId);
     } catch (error) {
       // The store is gone either way; a workspace left behind is only disk.
       console.warn(`[agent-runtime] could not remove the workspace of ${sessionId}:`, error);
@@ -192,14 +192,14 @@ export class SessionStores {
   ): Promise<{
     harness: DurableHarness;
     writeTools: QDashWriteTools;
-    workspace: ExecWorkspace | undefined;
+    workspace: SandboxWorkspace | undefined;
     close(): Promise<void>;
   }> {
     const storageName = sessionStorageName(ownerId, storeSessionId);
     const path = join(this.config.stateDir, storageName);
     const connection = await createQDashConnection(auth);
-    const workspace = this.config.execConfig
-      ? new ExecWorkspace(this.config.execConfig, ownerId, storeSessionId)
+    const workspace = this.config.sandboxConfig
+      ? new SandboxWorkspace(this.config.sandboxConfig, ownerId, storeSessionId)
       : undefined;
     // Remembered next to the store once the directory exists, so deleting the
     // session later knows whether there is a workspace to remove.
@@ -314,7 +314,7 @@ export class SessionStores {
         model,
         ...(thinkingLevel ? { thinkingLevel } : {}),
         // Where the harness builds the workspace environment: a directory of
-        // the agent-exec container, not of this one.
+        // the agent-sandbox container, not of this one.
         cwd: workspace?.cwd ?? this.config.workDir,
       };
       // A branch keeps the agent it was forked with; this turn's model and

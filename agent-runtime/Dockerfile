@@ -9,8 +9,8 @@ ENV AGENT_STATE_DIR=/app/state
 # The runtime writes it on first start when it is missing (ensureRuntimeTokenFile);
 # compose.yaml shares its volume read-only with the API.
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
-# The Agent workspace (agent-exec). Set it empty in .env to offer no workspace.
-ENV AGENT_EXEC_SOCKET=/run/agent-exec/exec.sock
+# The Agent workspace (agent-sandbox). Set it empty in .env to offer no workspace.
+ENV AGENT_SANDBOX_SOCKET=/run/agent-sandbox/sandbox.sock
 
 # The runtime, pi packages, agent UI spec, TypeScript client, and TypeScript SDK share the
 # repository lockfile.
@@ -27,8 +27,8 @@ RUN bun run build:client && bun run build:sdk
 
 WORKDIR /app/agent-runtime
 COPY agent-runtime/src ./src
-# exec/protocol.ts is shared with the Agent workspace's server (exec/Dockerfile).
-COPY agent-runtime/exec ./exec
+# sandbox/protocol.ts is shared with the Agent workspace's server (sandbox/Dockerfile).
+COPY agent-runtime/sandbox ./sandbox
 # Default agent language, model, and classifier settings (CONFIG_ROOT in src/runtime.ts).
 # The runtime reads nothing else under /app/config; compose.yaml mounts ./config over it.
 COPY config/agent /app/config/agent

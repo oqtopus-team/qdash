@@ -1,8 +1,8 @@
 /**
- * The agent-exec server: starts one pi-env daemon per runtime connection.
+ * The agent-sandbox server: starts one pi-env daemon per runtime connection.
  *
- * Runs as PID 1 of the agent-exec container. Each connection from the Agent
- * Runtime's relay (src/workspace/exec-relay.ts) carries a hello line, then the daemon's
+ * Runs as PID 1 of the agent-sandbox container. Each connection from the Agent
+ * Runtime's relay (src/workspace/sandbox-relay.ts) carries a hello line, then the daemon's
  * stdin; the daemon's stdout goes back the same way. With root the daemon runs
  * as the owner's own uid (`setpriv`) in a 0700 directory, so one user's shell
  * cannot read another user's files. The container holds no QDash credentials
@@ -16,7 +16,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 
 import {
-  DEFAULT_EXEC_SOCKET,
+  DEFAULT_SANDBOX_SOCKET,
   HELLO_MAX_BYTES,
   ownerUid,
   parseHello,
@@ -25,7 +25,7 @@ import {
   workspaceName,
 } from "./protocol.ts";
 
-export interface ExecServerOptions {
+export interface SandboxServerOptions {
   socketPath: string;
   /** Group allowed to connect; the runtime's bun user is gid 1000 in Compose. */
   socketGid?: number;
@@ -38,13 +38,13 @@ export interface ExecServerOptions {
   log?: (message: string) => void;
 }
 
-export interface ExecServer {
+export interface SandboxServer {
   socketPath: string;
   close(): Promise<void>;
 }
 
-export async function startExecServer(options: ExecServerOptions): Promise<ExecServer> {
-  const log = options.log ?? ((message: string) => console.log(`[agent-exec] ${message}`));
+export async function startSandboxServer(options: SandboxServerOptions): Promise<SandboxServer> {
+  const log = options.log ?? ((message: string) => console.log(`[agent-sandbox] ${message}`));
   mkdirSync(options.workspaceRoot, { recursive: true });
   if (options.isolateUsers) chmodSync(options.workspaceRoot, 0o755);
   const socketDir = dirname(options.socketPath);
@@ -238,20 +238,20 @@ export function integer(value: string | undefined, fallback: number): number {
 
 if (import.meta.main) {
   const root = process.getuid?.() === 0;
-  const isolateUsers = flag(process.env.AGENT_EXEC_ISOLATE_USERS, root);
+  const isolateUsers = flag(process.env.AGENT_SANDBOX_ISOLATE_USERS, root);
   if (!isolateUsers) {
     console.warn(
-      "[agent-exec] running every owner's daemon as the server's own user (no per-user isolation)",
+      "[agent-sandbox] running every owner's daemon as the server's own user (no per-user isolation)",
     );
   }
-  const server = await startExecServer({
-    socketPath: process.env.AGENT_EXEC_SOCKET ?? DEFAULT_EXEC_SOCKET,
-    socketGid: integer(process.env.AGENT_EXEC_SOCKET_GID, 1000),
-    workspaceRoot: process.env.AGENT_EXEC_WORKSPACE_ROOT ?? "/workspace",
-    daemon: process.env.AGENT_EXEC_DAEMON ?? "/usr/local/bin/pi-env",
+  const server = await startSandboxServer({
+    socketPath: process.env.AGENT_SANDBOX_SOCKET ?? DEFAULT_SANDBOX_SOCKET,
+    socketGid: integer(process.env.AGENT_SANDBOX_SOCKET_GID, 1000),
+    workspaceRoot: process.env.AGENT_SANDBOX_WORKSPACE_ROOT ?? "/workspace",
+    daemon: process.env.AGENT_SANDBOX_DAEMON ?? "/usr/local/bin/pi-env",
     isolateUsers,
   });
-  console.log(`[agent-exec] listening on ${server.socketPath}`);
+  console.log(`[agent-sandbox] listening on ${server.socketPath}`);
   const stop = () => {
     void server.close().then(() => process.exit(0));
   };

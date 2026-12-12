@@ -16,6 +16,10 @@ Before updating from a release older than v1.10.0, [pin the running MongoDB rele
 If your deployment still runs an older MongoDB series, upgrade separately to MongoDB `9.0.8` or
 later with FCV `9.0` before QDash v1.12.0 pins MongoDB 9.0 in `compose.yaml`.
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
+Updating to the release that renames the Agent workspace service from `agent-exec` to
+`agent-sandbox` starts it with new, empty volumes. Run `docker compose up -d --remove-orphans`
+once to stop the old container, then remove the old `agent-exec-workspace` and
+`agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
 
 ## Select a Version
 

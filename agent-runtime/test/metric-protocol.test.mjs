@@ -239,7 +239,7 @@ test("runner options come from the METRIC_RUNNER_* environment", () => {
   assert.equal(custom.queueWaitSeconds, 0.5);
   assert.equal(custom.python, "python3");
   assert.equal(custom.maxMemoryMb, 512);
-  // The old agent-exec names are not read any more.
+  // The names from when metric scripts ran in the Agent workspace are not read any more.
   assert.equal(
     metricRunnerOptionsFromEnv({ AGENT_EXEC_METRIC_CONCURRENCY: "7" }, true).concurrency,
     2,

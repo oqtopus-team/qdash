@@ -139,7 +139,7 @@ export function buildChatRegistry(
       ),
     );
   }
-  // The workspace's read/write/edit/bash, which run in the agent-exec
+  // The workspace's read/write/edit/bash, which run in the agent-sandbox
   // container through the environment `openSession` gives the harness.
   // The model calls them; Code Mode scripts do not.
   if (parts.codingTools) {

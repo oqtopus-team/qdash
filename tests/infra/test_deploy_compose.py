@@ -125,7 +125,7 @@ def test_services_run_only_the_built_in_tasks_by_default(
 
 def test_core_stack_starts_without_the_agent_profile() -> None:
     services = render()["services"]
-    assert not {"agent-runtime", "agent-runtime-auth", "agent-exec", "tunnel"} & set(services)
+    assert not {"agent-runtime", "agent-runtime-auth", "agent-sandbox", "tunnel"} & set(services)
     for name, service in services.items():
         missing = set(service.get("depends_on", {})) - set(services)
         assert not missing, f"{name} depends on services outside the core stack: {missing}"

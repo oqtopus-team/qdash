@@ -56,5 +56,5 @@ services:
     ports:
       - "127.0.0.1:${AGENT_RUNTIME_PORT:-8002}:${AGENT_RUNTIME_PORT:-8002}"
     depends_on: !override
-      agent-exec:
+      agent-sandbox:
         condition: service_started

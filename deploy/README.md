@@ -117,3 +117,8 @@ that wrote the data; upgrade MongoDB separately.
 A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`.
 Rename `./config/app/backend.yaml` to `./config/app/plugins.yaml`; the services refuse to start
 while only the legacy name exists.
+
+A release that names the Agent workspace service `agent-sandbox` replaces `agent-exec` and its
+volumes. Run `docker compose up -d --remove-orphans` once to stop the old container, and remove
+the old `agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their
+files.

@@ -57,7 +57,7 @@ import {
 } from "./tools/classify-tool.ts";
 import { loadLanguageConfig } from "./config/config.ts";
 import { CONTAINER_CONFIG_ROOT } from "./config/config-layers.ts";
-import { execConfigFromEnv, WORKSPACE_TOOL_NAMES } from "./workspace/exec-env.ts";
+import { sandboxConfigFromEnv, WORKSPACE_TOOL_NAMES } from "./workspace/sandbox-env.ts";
 import { askUserTool } from "./tools/ask-tool.ts";
 import {
   buildLocalToolGuide,
@@ -128,9 +128,9 @@ const STATE_DIR = process.env.AGENT_STATE_DIR ?? "/app/state";
 const CONFIG_ROOT = CONTAINER_CONFIG_ROOT;
 // One model request; a whole turn is bounded by the server's own timers.
 const MODEL_STREAM_TIMEOUT_MS = Number(process.env.MODEL_STREAM_TIMEOUT_MS ?? 180_000);
-// The Agent workspace (agent-exec container); without it the chat has no
+// The Agent workspace (agent-sandbox container); without it the chat has no
 // shell or files, only QDash tools.
-const EXEC_CONFIG = execConfigFromEnv();
+const SANDBOX_CONFIG = sandboxConfigFromEnv();
 // The pi packages built into this image are the only extensions and skills
 // loaded (see bundled-extensions.ts). Those outside the allowlisted packages
 // are trusted as a whole.
@@ -179,7 +179,7 @@ export class SharedRuntime {
       {
         stateDir: STATE_DIR,
         workDir: WORK_DIR,
-        execConfig: EXEC_CONFIG,
+        sandboxConfig: SANDBOX_CONFIG,
         modelStreamTimeoutMs: MODEL_STREAM_TIMEOUT_MS,
       },
       modelCompactionOverrides,
@@ -228,10 +228,10 @@ export class SharedRuntime {
   /** Load the Pi model catalog and adapt the bundled pi extensions once. */
   static async create(): Promise<SharedRuntime> {
     mkdirSync(STATE_DIR, { recursive: true });
-    if (EXEC_CONFIG) {
-      console.log(`[agent-runtime] workspace tools: agent-exec at ${EXEC_CONFIG.socketPath}`);
+    if (SANDBOX_CONFIG) {
+      console.log(`[agent-runtime] workspace tools: agent-sandbox at ${SANDBOX_CONFIG.socketPath}`);
     } else {
-      console.warn("[agent-runtime] workspace tools disabled: AGENT_EXEC_SOCKET is not set");
+      console.warn("[agent-runtime] workspace tools disabled: AGENT_SANDBOX_SOCKET is not set");
     }
 
     const configPaths = resolveAgentConfigPaths(process.env, CONFIG_ROOT, (message) =>
@@ -341,7 +341,7 @@ export class SharedRuntime {
       skills,
       toolGuide,
       localToolGuide,
-      EXEC_CONFIG !== undefined,
+      SANDBOX_CONFIG !== undefined,
       presentation ? PRESENTATION_GUIDELINE : null,
       classify ? CLASSIFY_GUIDELINE : null,
       {
@@ -369,7 +369,7 @@ export class SharedRuntime {
       extensionPaths: EXTENSION_PATHS,
       agent: agentExtension,
       internalCalls: presentation ? PRESENTATION_INTERNAL_CALLS : {},
-      codingTools: EXEC_CONFIG !== undefined,
+      codingTools: SANDBOX_CONFIG !== undefined,
       compaction: buildCompactionExtension({ timeoutMs: MODEL_STREAM_TIMEOUT_MS }),
       imageProcessor,
     };
@@ -386,7 +386,7 @@ export class SharedRuntime {
       ...(presentation ? [PRESENT_TOOL] : []),
       ...(classify ? [CLASSIFY_CHAT_TOOL] : []),
       "ask_user",
-      ...(EXEC_CONFIG ? WORKSPACE_TOOL_NAMES : []),
+      ...(SANDBOX_CONFIG ? WORKSPACE_TOOL_NAMES : []),
       ...(skills.length ? ["read_skill"] : []),
       CODEMODE_TOOL_NAME,
       TOOL_SEARCH_TOOL_NAME,

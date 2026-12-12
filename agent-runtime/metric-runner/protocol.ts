@@ -35,7 +35,7 @@ export const REQUEST_WAIT_MS = 10_000;
 /**
  * Job uids: one per slot. The metric-runner container has no other users; the
  * base stays outside the chat workspace owner range (20000–59999 in
- * exec/protocol.ts) so the two never share a uid, even on one host.
+ * sandbox/protocol.ts) so the two never share a uid, even on one host.
  */
 export const METRIC_UID_BASE = 60000;
 /** Upper bound on slots, so job uids stay far below `nobody` (65534). */

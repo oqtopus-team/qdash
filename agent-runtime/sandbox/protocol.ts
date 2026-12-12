@@ -1,5 +1,5 @@
 /**
- * What the runtime's relay tells the agent-exec server before the pi-env
+ * What the runtime's relay tells the agent-sandbox server before the pi-env
  * daemon's own wire protocol starts, and the naming both sides share.
  *
  * The runtime opens one TCP connection per conversation. Its first line is a
@@ -7,18 +7,18 @@
  * pi-env's `Connection` chose; everything after the newline is the daemon's
  * stdin. The hello carries no secret: Unix socket permissions restrict access
  * to the runtime, excluding workspace users. This file has no dependencies because the
- * exec image ships it without the runtime's node_modules.
+ * sandbox image ships it without the runtime's node_modules.
  */
 import { createHash } from "node:crypto";
 
-export const DEFAULT_EXEC_SOCKET = "/run/agent-exec/exec.sock";
+export const DEFAULT_SANDBOX_SOCKET = "/run/agent-sandbox/sandbox.sock";
 /** Longest hello line accepted, including the newline. */
 export const HELLO_MAX_BYTES = 4096;
 /** The uid range the server runs daemons as: one per owner, by hash. */
 export const UID_BASE = 20000;
 export const UID_SPAN = 40000;
 
-export interface ExecHello {
+export interface SandboxHello {
   /** The QDash user the daemon works for; its workspace and uid derive from it. */
   owner: string;
   /** The daemon's arguments as pi-env's `Connection` appends them: `serve --token <hex>`. */
@@ -28,7 +28,7 @@ export interface ExecHello {
 const DAEMON_TOKEN = /^[0-9a-f]{32}$/;
 
 /** Parse a hello line; anything unexpected is `undefined`, never partially trusted. */
-export function parseHello(line: string): ExecHello | undefined {
+export function parseHello(line: string): SandboxHello | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);

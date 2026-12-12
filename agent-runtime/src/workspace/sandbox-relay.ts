@@ -1,10 +1,10 @@
 /**
  * The daemon command of the runtime's pi-env `Connection`: relays the
- * daemon's stdin and stdout to the agent-exec server over a Unix socket.
+ * daemon's stdin and stdout to the agent-sandbox server over a Unix socket.
  *
- * Started as `bun exec-relay.ts --socket PATH --owner ID serve --token HEX`;
+ * Started as `bun sandbox-relay.ts --socket PATH --owner ID serve --token HEX`;
  * the last three arguments are what pi-env appends. The first line sent is the
- * hello the server expects (exec/protocol.ts); everything after it is the
+ * hello the server expects (sandbox/protocol.ts); everything after it is the
  * daemon's own protocol, which this relay never interprets.
  */
 import { connect } from "node:net";
@@ -21,7 +21,7 @@ const serve = args.indexOf("serve");
 const argv = serve >= 0 ? args.slice(serve) : [];
 
 if (!path || !owner || argv.length === 0) {
-  console.error("exec-relay: expected --socket, --owner, and the daemon arguments");
+  console.error("sandbox-relay: expected --socket, --owner, and the daemon arguments");
   process.exit(2);
 }
 
@@ -30,14 +30,14 @@ const socket = connect({ path }, () => {
   socket.write(`${JSON.stringify({ owner, argv })}\n`);
   // pipe() does not forward a source error, so report it like a socket error.
   stdin.on("error", (error) => {
-    console.error(`exec-relay: stdin: ${error.message}`);
+    console.error(`sandbox-relay: stdin: ${error.message}`);
     process.exit(1);
   });
   stdin.pipe(socket);
   socket.pipe(process.stdout);
 });
 socket.on("error", (error) => {
-  console.error(`exec-relay: ${error.message}`);
+  console.error(`sandbox-relay: ${error.message}`);
   process.exit(1);
 });
 // Let what the daemon last wrote reach stdout before the process ends.

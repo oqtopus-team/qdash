@@ -24,7 +24,7 @@ x-workflow-environment: &workflow-environment
   # Files under QDASH_CONFIG_OVERRIDE_PATH (default ./config.local, git-ignored) are
   # merged over ./config, as deploy/compose.yaml merges them over the image's config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
-# agent-exec and metric-runner: no network, read-only root, root only to drop to per-user uids.
+# agent-sandbox and metric-runner: no network, read-only root, root only to drop to per-user uids.
 x-isolated-runner: &isolated-runner
   restart: always
   read_only: true
@@ -206,12 +206,12 @@ services:
       dockerfile: ./agent-runtime/Dockerfile
     volumes:
       - ./agent-runtime/src:/app/agent-runtime/src
-      - ./agent-runtime/exec:/app/agent-runtime/exec # Hello protocol shared with agent-exec
+      - ./agent-runtime/sandbox:/app/agent-runtime/sandbox # Hello protocol shared with agent-sandbox
       - ./config:/app/config # Read for agent language and model settings only
       - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential
-      - agent-exec-socket:/run/agent-exec:ro
+      - agent-sandbox-socket:/run/agent-sandbox:ro
     # Per-turn pi-qdash credential profiles are transient, including on crashes.
     tmpfs:
       - /tmp
@@ -229,6 +229,8 @@ services:
       # The runtime calls back with the user's token the API forwards; no shared API token.
       - QDASH_BASE_URL=http://api:${API_PORT:-5715}
       - QDASH_CONFIG_OVERRIDE_DIR=/app/config.d
+      # Empty offers no workspace tools; AGENT_EXEC_SOCKET is the name before agent-sandbox.
+      - AGENT_SANDBOX_SOCKET=${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
       # Browser-facing address for links in Agent answers.
       - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
@@ -246,25 +248,25 @@ services:
     depends_on:
       api:
         condition: service_started
-      agent-exec:
+      agent-sandbox:
         condition: service_started
-  agent-exec:
+  agent-sandbox:
     # Agent workspace: no network, no credentials (developer-guide/agent/workspace.mdx).
     <<: *isolated-runner
     build:
       context: .
-      dockerfile: ./agent-runtime/exec/Dockerfile
+      dockerfile: ./agent-runtime/sandbox/Dockerfile
     tmpfs:
       - /tmp
     volumes:
-      - agent-exec-workspace:/workspace
-      - agent-exec-socket:/run/agent-exec
+      - agent-sandbox-workspace:/workspace
+      - agent-sandbox-socket:/run/agent-sandbox
     deploy:
       resources:
         limits:
           pids: 512
-          memory: ${AGENT_EXEC_MEMORY_LIMIT:-2g}
-          cpus: ${AGENT_EXEC_CPU_LIMIT:-2}
+          memory: ${AGENT_SANDBOX_MEMORY_LIMIT:-${AGENT_EXEC_MEMORY_LIMIT:-2g}}
+          cpus: ${AGENT_SANDBOX_CPU_LIMIT:-${AGENT_EXEC_CPU_LIMIT:-2}}
   metric-runner:
     # API metric scripts: no network, no credentials (architecture/metric-scripts.mdx).
     <<: *isolated-runner
@@ -312,6 +314,6 @@ volumes:
   api-logs:
   agent-runtime-state:
   agent-runtime-auth:
-  agent-exec-workspace:
-  agent-exec-socket:
+  agent-sandbox-workspace:
+  agent-sandbox-socket:
   metric-runner-socket:

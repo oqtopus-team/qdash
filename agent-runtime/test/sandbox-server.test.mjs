@@ -10,9 +10,13 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { localDaemon } from "@earendil-works/pi-env";
 
-import { integer, startExecServer, workspaceUid } from "../exec/server.ts";
-import { ownerUid, workspaceName } from "../exec/protocol.ts";
-import { ExecWorkspace, removeWorkspace, WORKSPACE_TOOL_NAMES } from "../src/workspace/exec-env.ts";
+import { integer, startSandboxServer, workspaceUid } from "../sandbox/server.ts";
+import { ownerUid, workspaceName } from "../sandbox/protocol.ts";
+import {
+  SandboxWorkspace,
+  removeWorkspace,
+  WORKSPACE_TOOL_NAMES,
+} from "../src/workspace/sandbox-env.ts";
 
 const daemon = localDaemon();
 const canRun = process.platform === "linux" && existsSync(daemon);
@@ -21,11 +25,11 @@ const live = canRun ? test : test.skip;
 
 /** A server on a private Unix socket with a disposable workspace root. */
 async function startServer(t, isolateUsers = false) {
-  const root = await mkdtemp(join(tmpdir(), "agent-exec-"));
+  const root = await mkdtemp(join(tmpdir(), "agent-sandbox-"));
   if (isolateUsers) await chmod(root, 0o755);
   const logs = [];
-  const server = await startExecServer({
-    socketPath: join(root, "run", "exec.sock"),
+  const server = await startSandboxServer({
+    socketPath: join(root, "run", "sandbox.sock"),
     workspaceRoot: join(root, "workspace"),
     daemon,
     isolateUsers,
@@ -43,7 +47,7 @@ async function startServer(t, isolateUsers = false) {
 }
 
 test("entries that are not owner directories do not block uid allocation", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "agent-exec-uids-"));
+  const root = await mkdtemp(join(tmpdir(), "agent-sandbox-uids-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   // A stray file, and a directory owned outside the reserved range (this test's own uid).
   await writeFile(join(root, "README"), "");
@@ -69,7 +73,7 @@ live(
   "a conversation gets its own directory and runs commands there through the relay",
   async (t) => {
     const { root, config, logs } = await startServer(t);
-    const workspace = new ExecWorkspace(config, "alice", "session-1", (message) =>
+    const workspace = new SandboxWorkspace(config, "alice", "session-1", (message) =>
       logs.push(message),
     );
     t.after(() => workspace.close());
@@ -104,7 +108,7 @@ live(
     assert.ok(read.ok && read.value === "a,b\n1,2\n");
 
     // Another conversation of the same owner shares the owner directory but not the session's.
-    const sibling = new ExecWorkspace(config, "alice", "session-2", () => {});
+    const sibling = new SandboxWorkspace(config, "alice", "session-2", () => {});
     t.after(() => sibling.close());
     const siblingEnv = await sibling.env();
     assert.notEqual(siblingEnv.cwd, env.cwd);
@@ -146,8 +150,8 @@ rootLive(
   "isolated users cannot impersonate owners or read a colliding owner's files",
   async (t) => {
     const { config } = await startServer(t, true);
-    const first = new ExecWorkspace(config, "user79", "s1", () => {});
-    const second = new ExecWorkspace(config, "user974", "s2", () => {});
+    const first = new SandboxWorkspace(config, "user79", "s1", () => {});
+    const second = new SandboxWorkspace(config, "user974", "s2", () => {});
     t.after(() => {
       first.close();
       second.close();

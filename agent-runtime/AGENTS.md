@@ -26,8 +26,8 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
   translation), `workspace/` (Agent workspace connection), `config/` (models, profiles,
   classifiers, bundled packages), and `server/` (request auth, HTTP helpers, and the route
   handlers `server.ts` binds).
-- `exec/` is the Agent workspace server (the `agent-exec` container). `src/workspace/` is the
-  runtime's client side of it; `exec/protocol.ts` is shared by both.
+- `sandbox/` is the Agent workspace server (the `agent-sandbox` container). `src/workspace/` is the
+  runtime's client side of it; `sandbox/protocol.ts` is shared by both.
 - `metric-runner/` is a separate container that runs the API's metric scripts. It is not part
   of the runtime process and shares no code with `src/`; it lives here only because it is built
   with Bun. See [`metric-runner/README.md`](metric-runner/README.md).
