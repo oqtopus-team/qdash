@@ -41,6 +41,10 @@ CHANNEL_ID_ENV: Final = "QDASH_SLACK_CHANNEL_ID"
 AGENT_CHANNEL_ID_ENV: Final = "QDASH_SLACK_AGENT_CHANNEL_ID"
 EVENTS_ENV: Final = "QDASH_SLACK_EVENTS"
 TIMEOUT_ENV: Final = "QDASH_SLACK_TIMEOUT_SECONDS"
+INCLUDE_ERROR_DETAILS_ENV: Final = "QDASH_SLACK_INCLUDE_ERROR_DETAILS"
+
+_TRUE_VALUES: Final = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES: Final = frozenset({"0", "false", "no", "off"})
 
 ALL_EVENTS: Final = "*"
 """A ``QDASH_SLACK_EVENTS`` value that posts every event the plugin subscribes to."""
@@ -76,7 +80,15 @@ LEGACY_FORUM_CHANNEL_ENV: Final = "SLACK_FORUM_CHANNEL_ID"
 """A pre-plugin variable with no replacement: Forum events post to the main channel."""
 
 _PLUGIN_CONFIG_KEYS: Final = frozenset(
-    {"webhook_url", "bot_token", "channel_id", "agent_channel_id", "events", "timeout_seconds"}
+    {
+        "webhook_url",
+        "bot_token",
+        "channel_id",
+        "agent_channel_id",
+        "events",
+        "timeout_seconds",
+        "include_error_details",
+    }
 )
 
 
@@ -136,6 +148,22 @@ def _parse_events(raw: str | None) -> frozenset[str]:
     return frozenset(names)
 
 
+def _plugin_events(value: object, env: Mapping[str, str]) -> frozenset[str]:
+    """Return the events a ``plugins.yaml`` ``events`` setting selects.
+
+    ``plugins.yaml`` takes precedence over ``QDASH_SLACK_EVENTS``, which applies only when
+    ``events`` is unset. An explicit empty list turns every event off, which a joined list
+    could not tell apart from a blank value.
+    """
+    if value is None:
+        return _parse_events(env.get(EVENTS_ENV))
+    if isinstance(value, (list, tuple)):
+        if not value:
+            return frozenset()
+        return _parse_events(",".join(str(item) for item in value))
+    return _parse_events(str(value))
+
+
 def _warn_if_only_legacy_env(config: SlackPluginConfig, env: Mapping[str, str]) -> None:
     """Warn when Slack is off but the environment still sets the pre-plugin variables.
 
@@ -167,6 +195,22 @@ def _warn_if_only_legacy_env(config: SlackPluginConfig, env: Mapping[str, str]) 
         )
 
 
+def _parse_flag(raw: object, name: str) -> bool:
+    """Read an on/off setting: a YAML boolean, or ``1``/``true``/``yes``/``on`` and their
+    opposites in any case. Unset or blank is off."""
+    if isinstance(raw, bool):
+        return raw
+    if raw is None or not str(raw).strip():
+        return False
+    value = str(raw).strip().lower()
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    msg = f"{name} must be true or false"
+    raise ValueError(msg)
+
+
 def _parse_timeout(raw: str | None) -> float:
     if raw is None or not raw.strip():
         return DEFAULT_TIMEOUT_SECONDS
@@ -190,6 +234,9 @@ class SlackPluginConfig:
             to; empty posts them to ``channel_id``. A webhook always posts to its own channel.
         enabled_events: Event types to post.
         timeout_seconds: Timeout of one Slack request, a positive finite number.
+        include_error_details: Whether a ``task.failed`` message quotes the task's error
+            text. Off by default: an error can carry a credential, such as a URL with a
+            password, or private data, so the message only points to QDash for the details.
 
     The webhook URL and bot token are credentials, so they are left out of ``repr``.
 
@@ -204,6 +251,7 @@ class SlackPluginConfig:
     agent_channel_id: str = ""
     enabled_events: frozenset[str] = DEFAULT_EVENTS
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    include_error_details: bool = False
 
     def __post_init__(self) -> None:
         """Validate the destination, events, and timeout."""
@@ -233,6 +281,9 @@ class SlackPluginConfig:
             agent_channel_id=env.get(AGENT_CHANNEL_ID_ENV, "").strip(),
             enabled_events=_parse_events(env.get(EVENTS_ENV)),
             timeout_seconds=_parse_timeout(env.get(TIMEOUT_ENV)),
+            include_error_details=_parse_flag(
+                env.get(INCLUDE_ERROR_DETAILS_ENV), INCLUDE_ERROR_DETAILS_ENV
+            ),
         )
         _warn_if_only_legacy_env(config, env)
         return config
@@ -245,7 +296,9 @@ class SlackPluginConfig:
 
         ``config`` may set ``webhook_url``, ``bot_token``, ``channel_id``,
         ``agent_channel_id``, ``events`` (a list or a comma-separated string, as in
-        ``QDASH_SLACK_EVENTS``), and ``timeout_seconds``.
+        ``QDASH_SLACK_EVENTS``), ``timeout_seconds``, and ``include_error_details``. An
+        explicit empty ``events`` list posts nothing; an empty string, like an empty
+        ``QDASH_SLACK_EVENTS``, selects :data:`DEFAULT_EVENTS`.
 
         Raises:
             ValueError: A setting is malformed or unknown; see the class docstring.
@@ -269,8 +322,14 @@ class SlackPluginConfig:
             bot_token=(setting("bot_token", BOT_AUTH_ENV) or "").strip(),
             channel_id=(setting("channel_id", CHANNEL_ID_ENV) or "").strip(),
             agent_channel_id=(setting("agent_channel_id", AGENT_CHANNEL_ID_ENV) or "").strip(),
-            enabled_events=_parse_events(setting("events", EVENTS_ENV)),
+            enabled_events=_plugin_events(config.get("events"), env),
             timeout_seconds=_parse_timeout(setting("timeout_seconds", TIMEOUT_ENV)),
+            include_error_details=_parse_flag(
+                config["include_error_details"]
+                if config.get("include_error_details") is not None
+                else env.get(INCLUDE_ERROR_DETAILS_ENV),
+                "include_error_details",
+            ),
         )
         _warn_if_only_legacy_env(plugin_config, env)
         return plugin_config

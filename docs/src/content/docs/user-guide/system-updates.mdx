@@ -89,7 +89,9 @@ The Slack plugin reads only `QDASH_SLACK_*` variables:
 Earlier releases posted only the Forum and agent events whose `*_NOTIFICATION` switch was on. Once
 a webhook, or a bot token with a channel, is configured, the plugin posts `task.failed`,
 `parameters.updated`, the Forum events, and the agent events by default. An unset or empty
-`QDASH_SLACK_EVENTS` selects these defaults; it never turns posting off.
+`QDASH_SLACK_EVENTS` selects these defaults; it never turns posting off. A `task.failed` message
+leaves out the task's error text unless `QDASH_SLACK_INCLUDE_ERROR_DETAILS=true`, since an error
+can carry a credential.
 
 If both earlier switches were off, keep Slack silent in one of these ways:
 
@@ -104,6 +106,16 @@ If both earlier switches were off, keep Slack silent in one of these ways:
   plugins:
     slack:
       enabled: false
+  ```
+
+- Keep the plugin loaded but post no event with an explicit empty list under its `config`; an
+  empty `QDASH_SLACK_EVENTS` would select the defaults instead:
+
+  ```yaml title="config/app/plugins.yaml"
+  plugins:
+    slack:
+      config:
+        events: []
   ```
 
 If either switch was on, list the events to keep in `.env`. With both switches on:

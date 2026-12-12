@@ -165,6 +165,90 @@ def test_empty_plugin_config_reads_the_environment() -> None:
     assert SlackPluginConfig.from_plugin_config({}, environ) == SlackPluginConfig.from_env(environ)
 
 
+def test_an_explicit_empty_event_list_turns_every_event_off() -> None:
+    environ = {"QDASH_SLACK_WEBHOOK_URL": WEBHOOK, "QDASH_SLACK_EVENTS": "task.failed"}
+
+    config = SlackPluginConfig.from_plugin_config({"events": []}, environ)
+
+    assert config.enabled_events == frozenset()
+    assert config.is_enabled
+    assert not config.posts("task.failed")
+
+
+@pytest.mark.parametrize(
+    ("plugin_config", "environ", "expected"),
+    [
+        ({}, {}, DEFAULT_EVENTS),
+        ({"events": None}, {}, DEFAULT_EVENTS),
+        ({}, {"QDASH_SLACK_EVENTS": ""}, DEFAULT_EVENTS),
+        ({}, {"QDASH_SLACK_EVENTS": "   "}, DEFAULT_EVENTS),
+        ({"events": ""}, {}, DEFAULT_EVENTS),
+        # Unset in plugins.yaml, a non-empty variable applies; set there, plugins.yaml wins.
+        ({}, {"QDASH_SLACK_EVENTS": "task.failed"}, {"task.failed"}),
+        ({"events": ["agent.session"]}, {"QDASH_SLACK_EVENTS": "task.failed"}, {"agent.session"}),
+        ({"events": "agent.session"}, {"QDASH_SLACK_EVENTS": "*"}, {"agent.session"}),
+    ],
+)
+def test_unset_or_blank_events_keep_the_defaults(
+    plugin_config: dict[str, object], environ: dict[str, str], expected: set[str]
+) -> None:
+    config = SlackPluginConfig.from_plugin_config(plugin_config, environ)
+
+    assert config.enabled_events == expected
+
+
+def test_error_details_are_off_by_default() -> None:
+    assert SlackPluginConfig().include_error_details is False
+    assert SlackPluginConfig.from_env({}).include_error_details is False
+    assert SlackPluginConfig.from_plugin_config({}, {}).include_error_details is False
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("true", True),
+        ("1", True),
+        ("YES", True),
+        ("on", True),
+        ("false", False),
+        ("0", False),
+        ("", False),
+    ],
+)
+def test_error_details_from_the_environment(raw: str, *, expected: bool) -> None:
+    environ = {"QDASH_SLACK_INCLUDE_ERROR_DETAILS": raw}
+
+    assert SlackPluginConfig.from_env(environ).include_error_details is expected
+    assert SlackPluginConfig.from_plugin_config({}, environ).include_error_details is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "environ", "expected"),
+    [
+        (True, {}, True),
+        (False, {"QDASH_SLACK_INCLUDE_ERROR_DETAILS": "true"}, False),
+        ("true", {}, True),
+        (None, {"QDASH_SLACK_INCLUDE_ERROR_DETAILS": "true"}, True),
+    ],
+)
+def test_error_details_from_plugins_yaml_take_precedence(
+    value: object, environ: dict[str, str], *, expected: bool
+) -> None:
+    config = SlackPluginConfig.from_plugin_config({"include_error_details": value}, environ)
+
+    assert config.include_error_details is expected
+
+
+def test_a_malformed_error_details_setting_is_rejected_without_its_value() -> None:
+    with pytest.raises(
+        ValueError, match="QDASH_SLACK_INCLUDE_ERROR_DETAILS must be true or false"
+    ) as info:
+        SlackPluginConfig.from_env({"QDASH_SLACK_INCLUDE_ERROR_DETAILS": "maybe-secret"})
+    assert "maybe-secret" not in str(info.value)
+    with pytest.raises(ValueError, match="include_error_details must be true or false"):
+        SlackPluginConfig.from_plugin_config({"include_error_details": "sometimes"}, {})
+
+
 def test_plugin_config_rejects_unknown_settings() -> None:
     with pytest.raises(ValueError, match=r"Unknown Slack plugin settings \['channel'\]"):
         SlackPluginConfig.from_plugin_config({"channel": "C42"}, {})
