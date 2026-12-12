@@ -187,6 +187,41 @@ def test_events_filter_selects_what_is_sent() -> None:
     ]
 
 
+def test_the_hook_posts_task_errors_only_when_configured() -> None:
+    secret = TaskFailedEvent(
+        task_name="CheckT1", qid="3", error="https://lab:hunter2-pw@instrument.example token=xoxb-9"
+    )
+    default: list[dict[str, Any]] = []
+    opted_in: list[dict[str, Any]] = []
+    SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK), sender=default.append, background=False
+    ).on_event(secret)
+    SlackEventHook(
+        SlackPluginConfig(webhook_url=WEBHOOK, include_error_details=True),
+        sender=opted_in.append,
+        background=False,
+    ).on_event(secret)
+
+    assert "hunter2-pw" not in json.dumps(default)
+    assert "xoxb-9" not in json.dumps(default)
+    assert "hunter2-pw" in json.dumps(opted_in)
+
+
+def test_an_explicit_empty_event_list_posts_nothing() -> None:
+    sent: list[dict[str, Any]] = []
+    config = SlackPluginConfig.from_plugin_config(
+        {"events": []}, {"QDASH_SLACK_WEBHOOK_URL": WEBHOOK, "QDASH_SLACK_EVENTS": "*"}
+    )
+    hook = SlackEventHook(config, sender=sent.append, background=False)
+
+    hook.on_event(FAILED)
+    hook.on_event(ParametersUpdatedEvent(qid="1", parameter_names=("t1",)))
+    hook.on_event(AgentInterventionEvent(session_id="s1", action="opened"))
+
+    assert config.enabled_events == frozenset()
+    assert sent == []
+
+
 def test_webhook_posts_json_over_https(connection: type[FakeConnection]) -> None:
     config = SlackPluginConfig(webhook_url=WEBHOOK, timeout_seconds=2.0)
     SlackEventHook(config, background=False).on_event(FAILED)
