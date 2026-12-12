@@ -156,8 +156,8 @@ def test_init_from_keeps_profiles_of_the_checkout(harness, checkout, tmp_path):
 
 
 def test_init_from_copies_the_override_directory_of_the_checkout(harness, checkout, tmp_path):
-    _write(checkout / "config-override" / "agent" / "chat.yaml", "chat_models: []\n")
-    _write(checkout / "config-override" / "app" / "workflow.yaml", "github: {}\n")
+    _write(checkout / "config.local" / "agent" / "chat.yaml", "chat_models: []\n")
+    _write(checkout / "config.local" / "app" / "workflow.yaml", "github: {}\n")
     _git_status(harness, checkout, " M config/app/workflow.yaml\0")
     target = tmp_path / "site"
 

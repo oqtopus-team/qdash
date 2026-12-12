@@ -84,7 +84,7 @@ class TestOverrideDirResolution:
 
     def test_the_container_dir_is_used_only_when_it_exists(self, monkeypatch, tmp_path):
         monkeypatch.delenv(CONFIG_OVERRIDE_DIR_ENV, raising=False)
-        container = tmp_path / "config-override"
+        container = tmp_path / "config.d"
         monkeypatch.setattr(paths_module, "CONFIG_OVERRIDE_DIR", container)
 
         assert resolve_config_override_dir() is None
@@ -94,7 +94,7 @@ class TestOverrideDirResolution:
 
     def test_the_container_dir_is_ignored_beside_another_base_dir(self, monkeypatch, tmp_path):
         monkeypatch.delenv(CONFIG_OVERRIDE_DIR_ENV, raising=False)
-        container = tmp_path / "config-override"
+        container = tmp_path / "config.d"
         container.mkdir()
         monkeypatch.setattr(paths_module, "CONFIG_OVERRIDE_DIR", container)
 
@@ -107,7 +107,7 @@ class TestOverrideDirResolution:
 
     def test_a_replaced_config_dir_never_reads_the_container_override(self, monkeypatch, tmp_path):
         monkeypatch.delenv(CONFIG_OVERRIDE_DIR_ENV, raising=False)
-        container = tmp_path / "config-override"
+        container = tmp_path / "config.d"
         _write(container / "app" / "settings.yaml", "ui:\n  theme: host\n")
         monkeypatch.setattr(paths_module, "CONFIG_OVERRIDE_DIR", container)
         monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "base")

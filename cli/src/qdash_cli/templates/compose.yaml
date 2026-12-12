@@ -32,7 +32,7 @@ x-workflow-environment: &workflow-environment
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
   # Files under QDASH_CONFIG_OVERRIDE_PATH are merged over the image's /app/config.
-  QDASH_CONFIG_OVERRIDE_DIR: /app/config-override
+  QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
 
 # The sandbox shared by agent-exec and metric-runner: no network, a read-only
 # root, and root only to prepare per-user directories and drop to that uid.
@@ -100,7 +100,7 @@ services:
       # QDash config overrides (also in user-flow-worker and agent-runtime): a file under
       # ./config, such as ./config/app/settings.yaml, is merged over the image's file at the
       # same path; defaults it does not name stay in effect.
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config-override:ro
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
     depends_on:
       mongo:
         condition: service_healthy
@@ -127,7 +127,7 @@ services:
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config-override:ro
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
       - worker-logs:/app/logs
       # Custom calibration tasks added to the built-in ones (also in api):
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
@@ -226,7 +226,7 @@ services:
       - agent-exec-socket:/run/agent-exec:ro
       # Agent settings under ./config/agent (config.yaml, chat.yaml, evaluation.yaml,
       # classifier.yaml, profiles/) are merged over the image's files.
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config-override:ro
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
     # Per-turn credential profiles are transient, including on crashes.
     tmpfs:
       - /tmp
@@ -241,7 +241,7 @@ services:
       CHAT_PING_MS: ${AGENT_RUNTIME_PING_MS:-15000}
       MODEL_STREAM_TIMEOUT_MS: ${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
       QDASH_BASE_URL: http://api:${API_PORT:-5715}
-      QDASH_CONFIG_OVERRIDE_DIR: /app/config-override
+      QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
       # Links in Agent answers point at the browser-facing address.
       QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.

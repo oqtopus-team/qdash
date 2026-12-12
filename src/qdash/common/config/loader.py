@@ -98,7 +98,7 @@ class ConfigLoader:
         """Get the configuration override directory, or None when there is none.
 
         A ``_CONFIG_OVERRIDE_DIR`` set by a test or an embedding process wins, then
-        ``QDASH_CONFIG_OVERRIDE_DIR``. The container's ``/app/config-override`` is used
+        ``QDASH_CONFIG_OVERRIDE_DIR``. The container's ``/app/config.d`` is used
         only when it exists and the base directory is the container's ``/app/config``, so
         a replaced ``_CONFIG_DIR`` never picks up the host's override directory.
         """

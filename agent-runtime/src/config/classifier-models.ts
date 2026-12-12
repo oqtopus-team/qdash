@@ -2,7 +2,7 @@ import { createProvider, type ClassifierModel, type Provider } from "@earendil-w
 import { typesafeSystemOneApi } from "@earendil-works/pi-ai/api/typesafe-system-one.lazy";
 import { parse } from "yaml";
 
-import { mergeYamlTexts, readFileIfExists } from "./config-override.ts";
+import { mergeYamlTexts, readFileIfExists } from "./config-layers.ts";
 import {
   CF_ACCESS_ENV,
   PROVIDER_ALIASES,

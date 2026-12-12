@@ -35,7 +35,7 @@ SOURCE_DATA_PATHS = (
     (EnvKey.CALIB_DATA_PATH, "./calib_data"),
     (EnvKey.CONFIG_PATH, "./config/qubex-config"),
 )
-SOURCE_OVERRIDE_PATH = "./config-override"
+SOURCE_OVERRIDE_PATH = "./config.local"
 # The databases were initialized with these accounts when the checkout's .env had none.
 SOURCE_DATABASE_DEFAULTS = (
     (EnvKey.MONGO_INITDB_ROOT_USERNAME, "root"),

@@ -10,7 +10,7 @@ import {
   mergeYamlTexts,
   readFileIfExists,
   resolveConfigOverrideDir,
-} from "./config-override.ts";
+} from "./config-layers.ts";
 
 /**
  * Deployment-specific Agent model profiles.
@@ -28,7 +28,7 @@ import {
  * keep the two in step.
  *
  * A configuration override directory (QDASH_CONFIG_OVERRIDE_DIR, see
- * config-override.ts) may hold its own agent/ tree. Unless AGENT_CONFIG_PATH
+ * config-layers.ts) may hold its own agent/ tree. Unless AGENT_CONFIG_PATH
  * names config.yaml, each of its files is deep-merged over the bundled file of
  * the same name; a profile file there replaces the bundled one, since a profile
  * file holds a single list. classifier.yaml is layered the same way unless

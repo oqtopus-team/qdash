@@ -56,7 +56,7 @@ import {
   configureClassify,
 } from "./tools/classify-tool.ts";
 import { loadLanguageConfig } from "./config/config.ts";
-import { CONTAINER_CONFIG_ROOT } from "./config/config-override.ts";
+import { CONTAINER_CONFIG_ROOT } from "./config/config-layers.ts";
 import { execConfigFromEnv, WORKSPACE_TOOL_NAMES } from "./workspace/exec-env.ts";
 import { askUserTool } from "./tools/ask-tool.ts";
 import {
@@ -123,8 +123,8 @@ const STATE_DIR = process.env.AGENT_STATE_DIR ?? "/app/state";
 // All are resolved once per process in SharedRuntime.create (see
 // agent-profile.ts). The classifier models back present_results and classify
 // when one of them is usable. Files under QDASH_CONFIG_OVERRIDE_DIR, by default
-// /app/config-override when it exists, are deep-merged over the bundled ones
-// (see config-override.ts).
+// /app/config.d when it exists, are deep-merged over the bundled ones
+// (see config-layers.ts).
 const CONFIG_ROOT = CONTAINER_CONFIG_ROOT;
 // One model request; a whole turn is bounded by the server's own timers.
 const MODEL_STREAM_TIMEOUT_MS = Number(process.env.MODEL_STREAM_TIMEOUT_MS ?? 180_000);

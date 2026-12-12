@@ -21,7 +21,7 @@ import {
   deepMerge,
   mergeYamlTexts,
   resolveConfigOverrideDir,
-} from "../src/config/config-override.ts";
+} from "../src/config/config-layers.ts";
 
 const chat = (name) => `chat_models:\n  - provider: openai\n    name: ${name}\n`;
 const evaluation = (name) => `evaluation_models:\n  - provider: openai\n    name: ${name}\n`;
@@ -34,7 +34,7 @@ function write(path, content) {
 
 /** A bundled config root with default agent files, and an empty override root. */
 function layers() {
-  const root = mkdtempSync(join(tmpdir(), "config-override-"));
+  const root = mkdtempSync(join(tmpdir(), "config-layers-"));
   const base = join(root, "base");
   const override = join(root, "override");
   write(join(base, "agent", "config.yaml"), "response_language: ja\nthinking_language: en\n");

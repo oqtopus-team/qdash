@@ -152,11 +152,9 @@ def test_config_overrides_mount_read_only_from_deploy_config() -> None:
     """./config next to compose.yaml is merged over each image's bundled /app/config."""
     services = render("agent")["services"]
     for name in ("api", "user-flow-worker", "agent-runtime"):
-        assert services[name]["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == (
-            "/app/config-override"
-        ), name
+        assert services[name]["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", name
         mounts = {volume["target"]: volume for volume in services[name]["volumes"]}
-        override = mounts["/app/config-override"]
+        override = mounts["/app/config.d"]
         assert override["source"] == str(DEPLOY_DIR / "config"), name
         assert override["read_only"] is True, name
         # The image's bundled configuration stays in place underneath.

@@ -132,7 +132,7 @@ qdash up ~/qdash
 
 It copies the files the checkout added or changed under `config/` (found with `git status`;
 `config/caddy/` and `config/qubex-config/` are skipped) and the files of the checkout's
-`config-override/` into `DIR/config/`. Without git, it warns and leaves that copy to you.
+`config.local/` into `DIR/config/`. Without git, it warns and leaves that copy to you.
 `--from` never prompts, and `--dry-run` shows the plan.
 
 To switch back, run `qdash down DIR` and then `docker compose up -d --build` in the checkout. Both

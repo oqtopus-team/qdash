@@ -17,14 +17,14 @@ export const CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR";
 /** The container's bundled configuration directory. */
 export const CONTAINER_CONFIG_ROOT = "/app/config";
 /** The container's mount point of the override layer. */
-export const CONTAINER_CONFIG_OVERRIDE_DIR = "/app/config-override";
+export const CONTAINER_CONFIG_OVERRIDE_DIR = "/app/config.d";
 
 /**
  * The override directory, or undefined when there is none.
  *
  * QDASH_CONFIG_OVERRIDE_DIR wins when set and not blank, even when the directory
  * does not exist (its files are then simply absent). Otherwise the container's
- * /app/config-override is used when it exists and `configRoot` is the
+ * /app/config.d is used when it exists and `configRoot` is the
  * container's /app/config, so a runtime reading another configuration tree
  * never picks up a stray container override. Mirrors
  * `resolve_config_override_dir`.

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { parse } from "yaml";
 
-import { deepMerge, isRecord } from "./config-override.ts";
+import { deepMerge, isRecord } from "./config-layers.ts";
 
 /** Language settings read from QDash's shared agent config. */
 export interface LanguageConfig {

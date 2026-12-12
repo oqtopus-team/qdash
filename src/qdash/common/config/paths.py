@@ -26,7 +26,7 @@ LOCAL_CONFIG_DIR: Path = Path(__file__).resolve().parents[4] / "config"
 CONFIG_DIR_ENV = "QDASH_CONFIG_DIR"
 """Environment variable naming the configuration directory outside the container."""
 
-CONFIG_OVERRIDE_DIR: Path = Path("/app/config-override")
+CONFIG_OVERRIDE_DIR: Path = Path("/app/config.d")
 """Container mount point of the host-managed configuration override layer."""
 
 CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR"
@@ -81,7 +81,7 @@ def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
     """The configuration override directory of this process, or None when there is none.
 
     ``QDASH_CONFIG_OVERRIDE_DIR`` wins when set, even when the directory does not exist
-    (its files are then simply absent). Otherwise the container's ``/app/config-override``
+    (its files are then simply absent). Otherwise the container's ``/app/config.d``
     is used when it exists and ``config_dir``, the base configuration directory the caller
     reads, is omitted or is the container's ``/app/config``: a process reading another
     configuration tree, such as a test or a host worker with ``QDASH_CONFIG_DIR``, never

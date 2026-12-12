@@ -66,7 +66,7 @@ The images include the default QDash configuration. Operators supply the rest:
 - **Configuration overrides.** Put only the files you change under `./config`, at the path
   they have in the image, such as `./config/app/settings.yaml` or `./config/agent/chat.yaml`.
   `api`, `user-flow-worker`, and `agent-runtime` mount the directory read-only at
-  `/app/config-override` and merge each settings file over the image's file: keys you do not set
+  `/app/config.d` and merge each settings file over the image's file: keys you do not set
   keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
   `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in `.env`
   to use another directory, and restart the services after a change.

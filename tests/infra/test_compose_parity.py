@@ -31,7 +31,7 @@ SHARED_MOUNTS = {
     "/var/lib/postgresql/data": {"postgres"},
     "/app/calib_data": {"api", "user-flow-worker"},
     "/app/config/qubex-config": {"api", "user-flow-worker"},
-    "/app/config-override": {"api", "user-flow-worker", "agent-runtime"},
+    "/app/config.d": {"api", "user-flow-worker", "agent-runtime"},
 }
 OVERRIDE_SERVICES = ("api", "user-flow-worker", "agent-runtime")
 ISOLATED_RUNNERS = ("agent-exec", "metric-runner")
@@ -111,10 +111,10 @@ def test_config_overrides_are_read_only_and_announced(
 ) -> None:
     for stack, compose in stacks.items():
         service = compose["services"][name]
-        assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config-override", stack
-        assert mounts(service)["/app/config-override"]["read_only"] is True, stack
-    assert mounts(stacks["root"]["services"][name])["/app/config-override"]["source"] == str(
-        REPO_ROOT / "config-override"
+        assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", stack
+        assert mounts(service)["/app/config.d"]["read_only"] is True, stack
+    assert mounts(stacks["root"]["services"][name])["/app/config.d"]["source"] == str(
+        REPO_ROOT / "config.local"
     )
 
 

@@ -244,7 +244,7 @@ docs/internal/*
 docs/papers/*
 config/qubex-config
 # Default QDASH_CONFIG_OVERRIDE_PATH of compose.yaml; Docker creates it empty on `up`.
-/config-override/
+/config.local/
 # Leftover checkouts of the retired agent-runtime/extensions/ mount; the Agent
 # Runtime loads only the packages bundled into its image.
 agent-runtime/extensions/

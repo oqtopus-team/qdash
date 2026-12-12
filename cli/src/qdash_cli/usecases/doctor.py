@@ -191,7 +191,7 @@ def _yaml_problem(path: Path, relative: str) -> str | None:
 
 
 def _override_check(project: Project, config: EnvConfig) -> DoctorCheck:
-    """Check the configuration override directory the services mount at /app/config-override."""
+    """Check the configuration override directory the services mount at /app/config.d."""
     directory = project.host_path(config.config_override_path)
     if not directory.exists():
         return DoctorCheck(

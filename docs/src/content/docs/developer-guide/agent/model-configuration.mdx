@@ -99,7 +99,7 @@ Developer path and profile overrides:
 | `AGENT_CONFIG_PATH` | Shared config path; defaults to `/app/config/agent/config.yaml`; setting it turns off the override layer |
 | `CHAT_CONFIG_PATH`, `EVALUATION_CONFIG_PATH` | Override default model paths; conflict with profiles |
 | `CLASSIFIER_CONFIG_PATH` | Classifier file; defaults to `/app/config/agent/classifier.yaml` |
-| `QDASH_CONFIG_OVERRIDE_DIR` | Override layer; files under its `agent/` merge over the defaults, and a profile file there replaces the bundled one. Compose sets `/app/config-override` |
+| `QDASH_CONFIG_OVERRIDE_DIR` | Override layer; files under its `agent/` merge over the defaults, and a profile file there replaces the bundled one. Compose sets `/app/config.d` |
 
 For provider API keys, OpenAI-compatible endpoint credentials, and classifier endpoint variables,
 see [AI Setup](/user-guide/setup/ai/).
@@ -108,7 +108,7 @@ see [AI Setup](/user-guide/setup/ai/).
 
 Model translation lives in `agent-runtime/src/config/models-config.ts`. Profile rules live in
 `agent-runtime/src/config/agent-profile.ts` and `src/qdash/common/config/agent_profile.py`; the
-override layer lives in `agent-runtime/src/config/config-override.ts` and
+override layer lives in `agent-runtime/src/config/config-layers.ts` and
 `src/qdash/common/config/loader.py`.
 Classifier loading lives in `agent-runtime/src/config/classifier-models.ts`.
 
