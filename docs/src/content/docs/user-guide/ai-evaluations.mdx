@@ -1,13 +1,14 @@
 ---
 title: "AI Evaluations"
-description: "How to review AI evaluations of task figures and compare models or prompts."
+description: "How to evaluate task figures, compare models or prompts, triage workflow runs, and diagnose finished executions."
 ---
 
-Use recorded evaluations to review task figures and compare models or prompts. Verify AI findings
-against the underlying evidence before changing calibration state.
+Use AI evaluations to review task figures, compare models or prompts, triage failed workflow runs,
+and diagnose finished executions. Verify AI findings against the underlying evidence before
+changing calibration state.
 
-Starting an evaluation requires Editor or Owner access and configured [AI endpoints](/user-guide/setup/ai/).
-If you only have Viewer access, ask an editor to run the evaluation.
+Starting an evaluation, triage, or diagnosis requires Editor or Owner access and configured
+[AI endpoints](/user-guide/setup/ai/). If you only have Viewer access, ask an editor to start it.
 
 ## Prepare the Task Reference
 
@@ -42,28 +43,94 @@ The zip must contain one task, with only Markdown and PNG/JPEG/WebP images: at m
 20 MB zipped, and 50 MB unpacked. Only project editors upload drafts. The draft affects this run
 only; its page retains the original zip for download.
 
-## Find a Run
+## Find and Read a Run
 
-Open **AI Evaluations** and filter by **Chip** or **Task**. Use **Next** and **Previous** for older runs.
-
-## Read a Run
-
-Open a run to inspect judgments and extracted values. Incomplete answers do not count as
-**Complete**. Expand **Prompt sent to the model** for the actual text and figures used.
+Open **AI Evaluations** and filter by **Chip** or **Task** (use **Next** and **Previous** for
+older runs). Open a run to inspect judgments and extracted values; incomplete answers do not count
+as **Complete**. Expand **Prompt sent to the model** to inspect the exact text and figures sent.
 
 Check warnings about missing examples, changed figures, or context limits. If a prompt is too
 large, use fewer examples, **Zero-shot**, or a model with a larger context window.
 
-## Record Agreement
+## Record Agreement and Compare Runs
 
-After checking the result, select **Agree** or **Disagree**. For a disagreement, choose the issue
-and add useful context. Review history is retained.
+After checking a result, select **Agree** or **Disagree** (add the issue category and context when
+disagreeing). Review history is retained.
 
-## Compare Two Runs
+To compare two runs for the same task, select both and choose **Compare**, or use **Compare
+with…** inside a run. Review setting differences, enable **Only differences** if useful, and
+expand a target with **Prompt A vs B** to compare inputs. When the runs judged different task
+results, differences may come from the measurement rather than the model.
 
-1. Select two runs for the same task and choose **Compare**, or use **Compare with…** in a run.
-2. Review setting differences and enable **Only differences** if useful.
-3. Expand a target to compare judgments; use **Prompt A vs B** to inspect inputs.
+How this works: [Calibration Evaluation](/developer-guide/agent/evaluation/).
 
-When the runs judged different task results, the difference may come from the measurement rather
-than the model. How this works: [Calibration Evaluation](/developer-guide/agent/evaluation/).
+## Triage a Run with the Agent
+
+Enable post-run triage on a workflow run to have the Agent review failed tasks and tasks with
+quality warnings as soon as the run ends. Post-run triage is available when the Agent is enabled
+and the workflow targets a chip.
+
+<Steps>
+
+1. In **Execute Flow**, under **Agent Triage**, enable **Enable post-run Agent Triage**.
+2. Choose a mode:
+   - **Triage & Reanalyze (read-only)** inspects figures and reanalyzes data offline without
+     running hardware.
+   - **Triage & Auto-Recover** may also retry recoverable qubits without asking for each step. Set
+     **Max retries per qubit** (1–3; up to 4 retries total across the run). Code errors are
+     reported, never retried, and committing new calibration values still requires your review.
+3. Confirm **Execute**.
+
+</Steps>
+
+QDash invokes the Agent only when a task failed or reported a quality warning (such as a weak
+qubit peak, edge frequency, or saturated drive amplitude), so clean runs cost no model call.
+Cancelled or crashed runs are not triaged. Before reporting an unresponsive qubit as dead, the
+Agent compares it with MUX siblings, checks unclaimed resonators, and reviews earlier values on
+the same chip.
+
+Each finding classifies a flagged qubit or coupling by **cause** (false alarm, device issue,
+hardware or wiring, measurement parameters, missed analysis or fit feature, software error, or
+inconclusive) and **status** (no action needed, resolved by reanalysis, resolved by retry in
+Auto-Recover, follow-up task or reanalysis proposed, or needs human attention), along with
+confidence and any missing evidence.
+
+View the triage status and summary on the run's calibration session page, or open the conversation
+with **Open triage chat** (visible to the user who started it). Select **Run Triage** or
+**Triage again** on that page to run a read-only triage on any completed or failed run.
+
+How this works: [Triage](/developer-guide/agent/triage/).
+
+## Diagnose an Execution with the Agent
+
+Run **AI Diagnosis** on any finished execution—whether launched from a calibration session or
+not—to get a read-only review of its failed and warned task results. Diagnosis never runs hardware
+or acquires the execution lock.
+
+- On an execution page, select **AI Diagnosis** to diagnose the whole execution.
+- In a failed or warned task's detail view, select **Diagnose with AI** to diagnose only that task
+  result.
+
+In the dialog, choose the Agent model (defaults to your **Default chat model**), thinking level
+(**Auto** keeps the model's configured effort), and evaluation model (defaults to your **Default
+evaluation model** for judging figures; if no evaluation model is configured, diagnosis still runs
+using its fallback without guaranteeing figure judgment), then select **Start diagnosis**. These
+choices apply to that diagnosis only.
+
+**Provenance** is enabled by default so the Agent can inspect chip-scoped parameter history and
+trace each flagged task's inputs back to earlier producing tasks (including for failed tasks).
+Turn it off to diagnose from the execution's own results, tree, wiring, and figures alone.
+
+Only one diagnosis runs at a time for the same execution, qubit, and task result. An execution
+with no failed or warned tasks records **Nothing to triage** without a model call. Each completed
+diagnosis records its settings, duration, and reported token/cost totals so runs with different
+models or provenance settings can be compared.
+
+- On the execution page, review the compact diagnosis row, open **Open chat** (visible to the user
+  who started it), or use **All diagnoses** when multiple diagnoses exist.
+- Select **Open report** for the full **Triage Summary**, **Detailed Findings**, linked task
+  results and larger figures, **task.md** knowledge links, and **Diagnose again**.
+- Expand **Provenance & tool trace** on the report page to inspect tool calls, figure verdicts,
+  wiring, parameter history, and input lineage, or select **Download JSON** to export the report
+  and evidence for offline analysis.
+- Browse every diagnosis in the project under **AI Evaluations → Execution Diagnoses**.

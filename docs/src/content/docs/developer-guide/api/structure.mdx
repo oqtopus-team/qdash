@@ -47,8 +47,9 @@ must call `clear_dependency_caches()`; HTTP tests must restore `app.dependency_o
 
 ## Register a Router Once
 
-Add each router to `app/router_registry.py` with its tag, prefix, and authentication policy.
-If a domain has public and protected routes, register separate router objects.
+Register every router centrally in `app/router_registry.py`—use separate router objects when a
+domain mixes public and protected routes. See
+[Register Tags and Authentication Centrally](/developer-guide/api/design/#register-tags-and-authentication-centrally).
 
 ## Trace an Existing Endpoint
 

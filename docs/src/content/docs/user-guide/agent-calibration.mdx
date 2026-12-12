@@ -28,8 +28,8 @@ never write calibration values. Ungranted outputs are reference-only, not failed
 
 Each measurement uses saved calibration values. If the next task needs a candidate, the agent
 must commit it first; declining that commit stops the sequence. Failed or uncertain results
-pause for an expert. The assistant cannot set numeric bounds for you; use the CLI below when
-you need them. New targets, tasks, or exhausted budgets require a new session.
+pause for an expert. The assistant cannot set numeric bounds for you; use the `qdash-agent` CLI
+below when you need them. New targets, tasks, or exhausted budgets require a new session.
 
 ## When the agent stops for an expert
 
@@ -87,108 +87,64 @@ complete history and approved limits.
 
 ## Run a fixed plan from the command line
 
-Use `qdash-agent` when you want an explicit plan rather than chat-selected steps.
+Use `qdash-agent` from `qdash-client` when you need explicit numeric override bounds, quality
+gates, or a fixed calibration plan instead of chat-selected steps. Install `qdash-client` and
+configure an INI profile (or use `--from-env`) as described in
+[Python Client](/reference/clients/python-client/#configure-the-client).
 
-### Install and configure
+<Collapsible title="qdash-agent commands and options">
 
-Install `qdash-client` and configure its [INI profile](/reference/clients/python-client/#configure-the-client).
-Commands below use `local`; replace it with your profile. For environment-managed credentials,
-use `--from-env` instead.
+Replace `local` with your profile name and adjust bounds and quality gates for your hardware:
 
-### Create a bounded session
+1. **Create a bounded session** (immutable once created; quality gates check task fit `r2`,
+   output bounds use `--allowed-overrides`, `--evaluation required` adds evaluator checks, and
+   `--allow-reconfigure` is needed for hardware reconfiguration):
 
-Choose bounds and quality gates appropriate to your task; the numbers below are examples,
-not recommended hardware limits.
+   ```bash
+   qdash-agent --profile local start-session \
+     --chip-id chip-001 --qid Q00 --task CheckT1 \
+     --allowed-overrides '{"t1":{"minimum":1,"maximum":500}}' \
+     --task-quality-gates '{"CheckT1":{"r2":{"minimum":0.9}}}' \
+     --max-actions 20
+   ```
 
-```bash
-qdash-agent --profile local start-session \
-  --chip-id chip-001 --qid Q00 --task CheckT1 \
-  --allowed-overrides '{"t1":{"minimum":1,"maximum":500}}' \
-  --task-quality-gates '{"CheckT1":{"r2":{"minimum":0.9}}}' \
-  --max-actions 20
-```
+2. **Run a single step** (`--commit` saves an accepted candidate; `--apply-backend` and
+   `--github-push` update and version mapped backend files without proving hardware reload):
 
-Keep the returned `session_id`. The scope cannot change. Quality gates currently use task fit
-`r2`; output-value bounds belong in `--allowed-overrides`. `--evaluation required` adds a
-supporting evaluator requirement for commits; the default is `off`. Add `--allow-reconfigure`
-only when hardware reconfiguration is authorized.
+   ```bash
+   qdash-agent --profile local run-step \
+     --session-id SESSION_ID --task CheckT1 --qid Q00 \
+     --candidate-parameter t1
+   ```
 
-### Run one step
+3. **Run a fixed or evaluator-guided plan** (use `--commit-on-success` to commit only after the
+   whole plan passes; add `--autonomy auto` on the session and `--planner evaluation` to choose
+   among approved nodes; nodes support `id`, `on_pass`, `on_rollback`, `$complete`, and
+   `--max-node-executions`):
 
-```bash
-qdash-agent --profile local run-step \
-  --session-id SESSION_ID --task CheckT1 --qid Q00 \
-  --candidate-parameter t1
-```
+   ```bash
+   qdash-agent --profile local run-plan \
+     --session-id SESSION_ID --qid Q00 \
+     --commit-on-success --idempotency-prefix approved-t1-plan-001 \
+     --plan '[{"task_name":"CheckT1","candidate_parameter":"t1"}]'
+   ```
 
-This measures and checks a candidate without saving it. Additional options:
+   Non-pass outcomes (`retry`, `rollback`, `human_escalation`) pause the session with an
+   intervention unless `--no-record-intervention` is passed. Never blindly relaunch after a
+   `retry` or timeout.
 
-| Option | Effect |
-| --- | --- |
-| `--source-execution-id` | Record decision provenance; does not restore old inputs |
-| `--reconfigure-before-task` | Apply configuration before measuring, if the session permits |
-| `--commit` | Save an accepted candidate |
-| `--apply-backend` | Apply a committed value and verify mapped backend files |
-| `--github-push` | Version the changed backend files |
+4. **Resume a stopped plan** after an expert selects **Authorize resume** on the intervention
+   page, using the displayed command on the original runner machine:
 
-Backend writes need the deployment's parameter-file mappings and configuration credentials.
-File verification does not prove the hardware has loaded the value.
+   ```bash
+   qdash-agent --profile local resume-plan \
+     --session-id SESSION_ID --intervention-id INTERVENTION_ID
+   ```
 
-### Run a plan
+   Reuse the printed `--claim-key` if interrupted, or run the printed `--record-outcome` command
+   on exit status `3` instead of restarting the measurement.
 
-The plan must fit the session's targets, tasks, bounds, and remaining budget:
-
-```bash
-qdash-agent --profile local run-plan \
-  --session-id SESSION_ID --qid Q00 \
-  --commit-on-success --idempotency-prefix approved-t1-plan-001 \
-  --plan '[{"task_name":"CheckT1","candidate_parameter":"t1"}]'
-```
-
-| Transition | Next action |
-| --- | --- |
-| `pass` | Requested stages succeeded |
-| `retry` | Check the existing measurement; do not blindly launch another |
-| `rollback` | Candidate failed bounds or gates |
-| `human_escalation` | Inspect policy, persistence, or backend failure before continuing |
-
-Non-pass plan endings normally record an intervention and pause the session.
-`--no-record-intervention` leaves it active instead. Accepted values carry to later nodes;
-explicit overrides take priority and must fit session bounds.
-
-#### Recovery branches
-
-Nodes can use `id`, `on_pass`, and `on_rollback`; `$complete` ends successfully. Without
-`on_pass`, the next node runs; without `on_rollback`, rejection stops the plan. Use
-`--max-node-executions` to bound all visits, including loops, within the session budget.
-
-#### Committing
-
-`--commit-on-success` saves the final accepted parameter set only after the whole plan passes.
-It cannot combine with per-node commit, apply, or push options. Backend application of the
-whole set is separate. A timeout after a measurement starts returns `retry`, not a new run.
-
-#### Autonomous plan
-
-Create a session with `--autonomy auto` and run the plan with `--planner evaluation` to select
-among its approved nodes using task knowledge. Unknown statuses, unreliable evaluations,
-out-of-bounds suggestions, or exhausted budgets stop for review. Use `--commit-on-success`;
-per-node writes are refused. See [Agentic Calibration](/developer-guide/agent/agentic-calibration/).
-
-### Resume a stopped plan
-
-An expert selects **Authorize resume** and a permitted node on the intervention page. Then run
-its displayed command on the original runner's machine:
-
-```bash
-qdash-agent --profile local resume-plan \
-  --session-id SESSION_ID --intervention-id INTERVENTION_ID
-```
-
-The original scope, expiry, budget, and visit counts still apply. Guidance is printed for the
-operator, not interpreted by the runner. If interrupted, reuse the printed `--claim-key`.
-If the command exits with status 3, run its printed `--record-outcome` command instead of
-restarting the measurement. A rejected checkpoint requires a newly authorized session.
+</Collapsible>
 
 ## Before the first run on hardware
 

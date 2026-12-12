@@ -51,12 +51,9 @@ logic in pi-qcaleval, and persistence in the API. Run `task ci-pi-packages`,
 `task ci-agent-runtime`, and affected evaluation API tests. Verify preview/runtime parity,
 missing evidence, project access, and record reproducibility.
 
-## Implementation Files
+## Entry points
 
-| File | Responsibility |
-| --- | --- |
-| `agent-runtime/src/context/evaluate.ts` | Evaluation and prompt preview |
-| `agent-runtime/src/context/knowledge-context.ts` | Authorized knowledge fetching |
-| `agent-runtime/src/durable/durable-tools.ts` | Host metadata on tool results |
-| `src/qdash/datamodel/evaluation.py` | Stored record shape |
-| `src/qdash/datamodel/task_knowledge.py` | Reference derivation |
+Runtime evaluation and prompt preview live in `agent-runtime/src/context/evaluate.ts` and
+`agent-runtime/src/context/knowledge-context.ts`. Stored record models and task-reference
+derivation live in `src/qdash/datamodel/evaluation.py` and
+`src/qdash/datamodel/task_knowledge.py`.

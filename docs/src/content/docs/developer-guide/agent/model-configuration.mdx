@@ -81,7 +81,7 @@ usable declared model, neither tool is offered. Classification errors or ambiguo
 the assistant to use text or another renderer; they do not authorize writes.
 
 `present_results` chooses a layout from record shapes. `classify` answers a bounded choice question
-from supplied facts. Neither verifies a model-authored fact against its original tool response.
+from supplied facts. Neither verifies a model-written fact against its original tool response.
 
 ## Cloudflare Access Authentication
 
@@ -91,15 +91,17 @@ Generated configuration stores environment references, never secret values.
 
 ## Environment Variables
 
+Developer path and profile overrides:
+
 | Variable | Purpose |
 | --- | --- |
 | `QDASH_AGENT_PROFILE` | Select deployment profile |
 | `AGENT_CONFIG_PATH` | Shared config path; defaults to `/app/config/agent/config.yaml` |
 | `CHAT_CONFIG_PATH`, `EVALUATION_CONFIG_PATH` | Override default model paths; conflict with profiles |
 | `CLASSIFIER_CONFIG_PATH` | Classifier file; defaults to `/app/config/agent/classifier.yaml` |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Catalog provider credentials (OpenAI, Anthropic, Google) |
-| `OPENAI_COMPATIBLE_BASE_URL_<SUFFIX>`, `OPENAI_COMPATIBLE_API_KEY_<SUFFIX>` | Custom endpoint and key |
-| `CLASSIFIER_BASE_URL`, `CLASSIFIER_API_KEY` | Supplied classifier endpoint and key; suffixed variants supported |
+
+For provider API keys, OpenAI-compatible endpoint credentials, and classifier endpoint variables,
+see [AI Setup](/user-guide/setup/ai/).
 
 ## Implementation Files
 

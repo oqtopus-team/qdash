@@ -69,18 +69,14 @@ at these local paths using its configuration; the SDK does not configure or rest
 
 ## Repeat or Recover an Export
 
-A missing destination directory is created if its parent exists. Existing files are kept
-unless `overwrite=True`; unrelated files are never removed. Prefer a new directory when
-comparing exports. Updating an existing directory is not atomic across all files, so an
-operating-system failure may leave a partial update; retry into a new directory to recover.
-With `overwrite=False`, a file created by another export during the download is also kept,
-and the download raises `FileExistsError`. Writing into an existing directory with this
-setting requires filesystem support for hard links; otherwise, export into a new directory.
+A missing destination directory is created if its parent exists. Existing files are kept unless
+`overwrite=True`, and unrelated files are never removed. Prefer a new directory when comparing
+exports.
 
-A missing calibration note fails the download before writing files. Check the selected
-project and calibration history, or omit the note explicitly. A topology request without
-the required note or chip data currently returns `QDashApiError`; verify those prerequisites.
-Malformed archives, path traversal, symlink members, and paths that differ only in case
-are rejected before extraction, including on case-sensitive filesystems.
+Updating an existing directory is not atomic across files, so an interrupted or failed download
+can leave a partial update; retry into a new directory to recover cleanly. A missing calibration
+note fails the download before writing files—check the selected project and calibration history,
+or pass `include_calibration_note=False`. A topology request without the required note or chip
+data raises `QDashApiError`; verify those prerequisites before retrying.
 
 How this works: [Python SDK](/developer-guide/architecture/python-sdk/).

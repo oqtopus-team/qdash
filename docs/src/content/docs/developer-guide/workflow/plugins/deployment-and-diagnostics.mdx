@@ -65,21 +65,18 @@ backends:
 A pool name is 1 to 63 lowercase letters, digits, hyphens, or underscores, starting with a letter
 or digit. Single-task and calibration pipeline runs of the backend go to that pool.
 
-A saved flow stores an optional target backend in `FlowDocument.backend`, which a client sends as
-`backend` in `SaveFlowRequest`. On every save, `FlowLibrary.save_flow()` in
-`src/qdash/api/services/flow/library.py` registers the flow's deployment on
-`get_backend_work_pool(backend)` from `src/qdash/common/config/plugins.py`: the pool of the stored
-backend, or of the default backend when the flow has none. A save that omits `backend` or sends
-`null` keeps the stored backend, and `""` or a whitespace-only string resets it to the default; a
-name that is not a lowercase identifier returns 400. A changed `work_pool` applies to a saved flow
-only after it is saved again. The worker that polls a pool runs the flow source, so every package
-the flow imports must be installed in that worker's environment.
+A saved flow stores an optional target backend (`backend` in `SaveFlowRequest`). On every save,
+the API registers the flow's deployment on the stored backend's configured work pool (or the
+default backend's pool when unset). Omitting `backend` or sending `null` keeps the stored backend,
+while `""` or whitespace resets it to the default; an invalid backend name (not a lowercase
+identifier) returns HTTP 400. A changed `work_pool` applies to a saved flow only after it is
+saved again. The worker polling a pool executes the flow source, so every package the flow imports
+must be installed in that worker's environment.
 
-`src/qdash/workflow/register_system_flows.py` registers copies of `system-single-task` and
-`system-calibration-pipeline` on each other pool as `system-single-task--<pool>` and
-`system-calibration-pipeline--<pool>` (`system_deployment_name()` in
-`src/qdash/common/work_pools.py`). The API resolves the copy on the run's backend pool; until
-that pool's worker has started, it answers 503 and names the pool.
+System flows (`system-single-task` and `system-calibration-pipeline`) register copies on each
+non-default pool as `system-single-task--<pool>` and `system-calibration-pipeline--<pool>`. The
+API dispatches to the copy on the run's backend pool; until that pool's worker has started, it
+answers HTTP 503 and names the pool.
 
 Start the backend's worker with `src/qdash/workflow/start_worker.py` in the `backend` role. It
 creates the pool, registers the two system deployments on it, and becomes
@@ -168,43 +165,41 @@ The service also needs the MongoDB credentials that `user-flow-worker` receives 
 ## List a project's backends
 
 `GET /api/backends` (`listBackends`) returns every backend a project can target, one entry per
-name. `BackendService` in `src/qdash/api/services/backend_service.py` merges three sources and
-records the origin of each entry in `source`:
+name, merging three sources and recording each entry's origin in `source`:
 
 | `source` | Backend |
 | --- | --- |
 | `plugin` | Provided by an enabled `qdash.plugins` plugin, whether or not `plugins.yaml` also configures it |
 | `configured` | Configured under `backends` in `plugins.yaml`, with no plugin providing it |
-| `database` | Stored only as a `BackendDocument` record of the current project |
+| `database` | Stored only as a project backend record in MongoDB |
 
-The deployment backends come first, in the order of `get_available_backends()`, then the
-database-only records sorted by name. Each entry carries `display_name` from the backend manifest,
-`description` from `plugins.yaml`, `work_pool`, and `is_default`; the response carries
-`default_backend`. When a manifest cannot be loaded, `display_name` falls back to the backend
-name. When `plugins.yaml` is invalid, the API logs a warning and returns an empty
-`default_backend`. It still lists the enabled plugin backends, on `user-flows-pool`, when plugin
-discovery succeeds, followed by the project's records; when discovery also fails, it lists only the
-project's records. The workflow editor's **Backend** field offers these entries.
+Deployment backends appear first, followed by database-only records sorted by name. Each entry
+carries `display_name` from the backend manifest (falling back to the backend name if the manifest
+fails to load), `description` from `plugins.yaml`, `work_pool`, and `is_default`; the response
+includes `default_backend`. When `plugins.yaml` is invalid, the API logs a warning, returns an
+empty `default_backend`, and still lists enabled plugin backends (on `user-flows-pool`) followed
+by project records; if plugin discovery also fails, it lists only project records. The workflow
+editor's **Backend** field offers these entries.
 
 ## Use a backend's configuration tree
 
-The config file workspace and chip setup read the configuration tree that a backend's
-`ConfigTreeSpec` resolves, as described in
-[Describe the backend to the API](/developer-guide/workflow/plugins/manifest-and-resources/#describe-the-backend-to-the-api).
+The config file workspace and chip setup read the configuration tree resolved by a backend's
+`ConfigTreeSpec` (see
+[Describe the backend to the API](/developer-guide/workflow/plugins/manifest-and-resources/#describe-the-backend-to-the-api)).
 Without a backend name they use the default backend's tree; when the default backend has none, the
-file workspace serves the `CONFIG_PATH` directory or another installed backend's tree instead
-(`_default_config_tree()`). A request selects another backend's tree as follows:
+file workspace falls back to `CONFIG_PATH` or another installed backend's tree. Requests select
+another backend's tree as follows:
 
-| Request | Selects the backend with | Resolved by |
-| --- | --- | --- |
-| `/api/config/files/*` | `backend` query parameter | `FileService(backend=...)` in `src/qdash/api/services/file_service.py` |
-| `GET /api/chips/config-sources` | `backend` query parameter | `ChipConfigSetup.for_backend()` in `src/qdash/api/services/chip/config_setup.py` |
-| `POST /api/chips` | `config.deployment_backend` in the body | `ChipConfigSetup.for_backend()` |
+| Request | Backend selector |
+| --- | --- |
+| `/api/config/files/*` | `backend` query parameter |
+| `GET /api/chips/config-sources` | `backend` query parameter |
+| `POST /api/chips` | `config.deployment_backend` body field |
 
 An empty or whitespace-only name keeps the default, and a name that is not a lowercase identifier
-returns 400. A named backend with no configuration tree never gets another backend's files: the
-file workspace serves a directory that does not exist, which the **Config** page reports as
-missing, and chip setup answers `available: false` and creates the chip without files.
+returns HTTP 400. A named backend with no configuration tree never falls back to another backend's
+files: the file workspace serves a missing path (reported as missing on **Config**), and chip
+setup responds with `available: false` and creates the chip without files.
 
 ## Check the installed plugins
 
@@ -272,9 +267,7 @@ with each plugin's `status`, `compatibility_status`, nullable `version`,
 and `topologies`, and its `capabilities`, `missing_dependencies`, and `warnings`, and `config` with `default_backend`, `configured_backends`,
 `backend_work_pools`, `default_work_pool`, and a `load_error` when `plugins.yaml` cannot be read.
 
-The **Plugins** tab of the **Admin** page shows the same report: the diagnostics, the default
-backend and the work pool that runs each configured backend, each installed plugin with a status
-badge, its contributions, capabilities, missing dependencies, and warnings, and the plugin agent
-tools. `PluginsDiagnosticsCard` in `ui/src/features/admin/PluginsDiagnosticsCard.tsx` renders it,
-and `PluginList.tsx` renders the plugins. The API never runs `--check-modules`, so it reports a
-missing module only when the entry point itself fails to import.
+The **Plugins** tab of the **Admin** page displays the same report: diagnostics, default backend,
+per-backend work pools, each installed plugin with its status badge, contributions, capabilities,
+missing dependencies, warnings, and plugin agent tools. The API never runs `--check-modules`, so
+it reports a missing module only when the entry point itself fails to import.

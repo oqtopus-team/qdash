@@ -1,64 +1,96 @@
 ---
 title: "Agentic Calibration"
-description: "How the agent calibration loop reads evidence, proposes measurements, assesses results, and commits accepted values."
+description: "How QDash enforces the agent session contract and runs the bounded calibration loop from measurement proposal to candidate commit."
 ---
 
-Agentic calibration runs a bounded loop: read evidence, propose a measurement, assess its result,
-and commit accepted values. QDash enforces the [session contract](/developer-guide/agent/agent-platform/).
+QDash owns calibration execution, authorization, validation, and audit. The agent proposes the next
+action and interprets evidence; it cannot bypass QDash checks. See
+[Agent Calibration](/user-guide/agent-calibration/) for the operator workflow and
+[Calibration Design](/developer-guide/agent/calibration-design/) for the design rationale.
+
+## Responsibility boundary
+
+<Diagram name="agent-platform" caption="An agent proposes a measurement; QDash checks its grant, stages the result, and commits only an accepted candidate." />
+
+The agent owns diagnosis, model choice, and planning. QDash owns project access, hardware
+scheduling, parameter persistence, and authoritative results. Skills ship with `pi-qdash`;
+sessions record the skill identity and hash.
+
+## Session contract
+
+A session fixes its chip, targets, tasks, action and round budgets, expiry, autonomy
+(`confirm_each` or `auto`), override bounds, quality gates, and reconfiguration permission.
+Actions carry an expected state version and an idempotency key; reusing a key with different
+arguments is rejected.
+
+An expert request remains available after the action budget is spent. Commits and expert requests
+advance the state version without spending another action.
+
+`confirm_each` requires confirmation per measurement. `auto` grants bounded session work and
+expert requests once without a new dialog; it does not grant unrelated writes or parameter updates
+unless `parameter_updates` explicitly permits them. A human intervention pauses work without
+widening the policy.
+
+Authorized measurements dispatch through a registered system Prefect deployment and run with
+`update_params=false`. Each action records the Prefect operation ID separately from the QDash
+execution ID. A disconnect neither grants further actions nor cancels dispatched work.
 
 ## The model-driven loop
 
-pi CLI and the web Agent share pi-qdash's loop tools. The model chooses tasks and assessments;
+pi CLI and the web Agent share `pi-qdash`'s loop tools. The model chooses tasks and assessments;
 the tools reconstruct state from QDash records so a new chat can continue existing work.
 
 ### Approval
 
-Creating a session is a reviewed write. Approval fixes targets, tasks, action and round budgets,
-expiry, and autonomy. The general API can also grant override bounds and quality gates; the
-pi-qdash creation tool refuses those fields and relies on task completion checks. `autonomy: auto` permits the session's steps and expert
-requests without a new dialog. It does not permit unrelated writes.
+Creating a session is a reviewed write that fixes the immutable session contract. While the
+general API accepts override bounds and quality gates, the `pi-qdash` creation tool refuses those
+fields and relies on task completion checks.
 
 ### Server checks
 
 QDash checks the authenticated creator, active status, grant, state version, pending measurements,
-round limits, and repeat evidence. Identical completed measurements need an explicit repeat
+round limits, and repeat evidence. Identical completed measurements require an explicit repeat
 reference and reason. Client checks improve errors; they never replace server enforcement.
 
-### Dependent steps
+### Dependent steps and candidate commit
 
 Measurements read committed calibration state, not staged candidates. Commit an accepted frequency
-before running a task that depends on it. `parameter_updates` must name the permitted outputs
-and supplying tasks for a commit to use session authority.
+before running a task that depends on it. Candidates come from authoritative task results.
 
-### Quality gates
+Commits enforce applicable parameter bounds, task checks, and quality gates. Quality gates
+constrain recorded quality metrics: the engine records fit R² as `r2`, whereas fidelity and
+frequency are output parameters, not quality metrics. Missing required quality evidence fails the
+gate and rejects the candidate. Do not invent bounds that the operator did not authorize.
 
-Gates constrain recorded quality metrics. The engine records fit R² as `r2`; fidelity and
-frequency are output parameters, not quality metrics. A missing required metric fails the gate.
-Do not invent bounds that the operator did not authorize.
+A session-granted commit requires `auto` autonomy, a `parameter_updates` grant naming the
+permitted outputs and supplying tasks, and a recorded pass assessment. Without that grant, commits
+require per-call approval.
 
-### Update authority
-
-`parameter_updates` requires `auto` autonomy and a recorded pass assessment. It can separately
-permit backend application with `apply_backend`. Without this grant, commits need per-call
-approval. A backend apply never implies hardware `Configure`.
+Applying backend configuration (`apply_backend`) is a separate worker operation against the
+audited commit. It updates mapped configuration files and records Git versions. Committing a
+value or applying backend files never implies hardware `Configure`; reconfiguration requires its
+own session grant and task request.
 
 ### Evaluation mode
 
 The immutable `evaluation` policy determines whether the separate QCalEval evaluator participates.
 Task completion, deterministic gates, and model evaluation remain distinct evidence. Failed,
-incomplete, inconclusive, or disputed evidence blocks autonomous work until expert review.
+incomplete, inconclusive, or disputed evidence blocks autonomous work until an expert answers an
+intervention.
 
 ### Continuing
 
 Read `qdash_get_agent_session_context` before continuing. Explicit user continuation works in a
-new process; `qdash_wait_agent_intervention` can continue an already open turn after an answer.
-An expert answer does not launch a process or enlarge the approved scope.
+new process; `qdash_wait_agent_intervention` continues an already open turn after an answer. An
+expert answer neither launches a process nor enlarges the approved scope.
 
 ## The fixed-plan runner
 
-The Python client's `AgentPlanRunner` executes an approved graph. It validates graph references,
-targets, tasks, candidate parameters, and visit budgets before measuring. A dynamic planner may
-choose an approved node or complete after a passing gate, but cannot add work to the graph.
+The Python client's `AgentPlanRunner` executes an approved graph with bounded node visits. It
+validates graph references, targets, tasks, candidate parameters, and visit budgets before
+measuring. A dynamic planner can only choose approved nodes or complete after a passing gate; it
+cannot add work to the graph. Transport retries before dispatch reuse the idempotency key; once an
+operation exists, uncertain outcomes return to the operator rather than silently repeating work.
 
 <Diagram name="agentic-calibration-loop" caption="The plan, step runner, and evaluation planner run outside QDash. QDash authorizes each action, measures without writing, gates the candidate, evaluates the figure against task knowledge, and commits only the accepted set." />
 
@@ -71,32 +103,35 @@ writing the accepted set.
 
 <Diagram name="agentic-calibration-plan-states" caption="One node visit: budget, run, outcome, planner decision, and node rule. Red boxes escalate the plan to a person." />
 
-## Human interventions
+## Safety invariants and interventions
 
-An intervention is the durable pause record. Expert guidance is evidence, not permission.
-A pause, action count, or lifecycle transition uses a conditional update on the session document;
-pending payloads recover corresponding records after a crash.
+- Measurements stay inside the immutable grant and action budget.
+- Operations pass the session gate before dispatch. A pause blocks new measurements, commits, and
+  applies; work admitted before the pause may finish.
+- Resume waits for in-flight work and preserves policy, expiry, budget, and visit counts. Ended
+  sessions cannot resume.
+- Stopping marks the session `cancelled` and blocks later work; it does not prove that a hardware
+  operation stopped.
+- Failed, incomplete, inconclusive, or disputed evidence blocks autonomous work until an expert
+  answers an intervention.
+- Single-document conditional updates enforce the gate, pauses, action counts, and lifecycle
+  transitions (there is no multi-document transaction). Pending payloads recover corresponding
+  records after a crash.
 
-Operations pass the session gate before dispatch. Work admitted before a pause may finish;
-new work is refused. Resume waits for in-flight work. Stopping marks the session cancelled and
-blocks later work; it must not be mistaken for proof that a hardware operation has stopped.
-
-New interventions from either the intervention endpoint or a `request_human` action carry a
+An intervention is the durable pause record; expert guidance is evidence, not permission. New
+interventions from either the intervention endpoint or a `request_human` action carry a
 `forum_thread` delivery state. `AgentInterventionForumService` creates a discussion under the
 system author `qdash`; replies do not change intervention or session state. The API response
-exposes delivery status and the created post's ID and number. Older interventions have no
-delivery state and are not backfilled.
+exposes delivery status and the created post's ID and number. Older interventions have no delivery
+state and are not backfilled.
 
 The API's intervention sweeper materializes pending pauses, retries Forum creation with capped
-backoff, and expires overdue sessions. QDash announces sessions and interventions to plugin
-hooks as `agent.session` and `agent.intervention` events (`agent_plugin_events.py`); the write
-that inserts a pause's intervention record emits `opened`, so a pause a crash left pending is
-announced once when the sweeper writes it. Slack delivery belongs to the `qdash-slack` plugin. A unique partial index on
-`forum_post.agent_intervention_id` prevents duplicate threads after a crash or concurrent
-attempts. `agent_session_id` links the post to its session independently of editable labels.
-An archived thread still satisfies delivery; Forum failures never undo a pause. Service and
-router regressions cover these paths in `test_agent_intervention_forum.py` and
-`test_agent_intervention.py`.
+backoff, and expires overdue sessions. QDash announces sessions and interventions to plugin hooks
+as `agent.session` and `agent.intervention` events; the write that inserts a pause's intervention
+record emits `opened`, so a crash-pending pause is announced once when materialized. Slack
+delivery belongs to `qdash-slack`. A unique partial index on `forum_post.agent_intervention_id`
+prevents duplicate threads, and `agent_session_id` links the post independently of editable
+labels. An archived thread still satisfies delivery, and Forum failures never undo a pause.
 
 ## Experiment audit
 
@@ -105,8 +140,8 @@ creator records decisions, and doing so grants no operation. Evidence references
 the session. Snapshot-bound cursors prevent silently skipping records added during pagination.
 
 Execution grouping and session graphs are read-only views, not hardware control. For objectives
-that contain multiple runs, see [Calibration Sessions](/developer-guide/agent/calibration-sessions/) and their
-[audit](/developer-guide/agent/calibration-session-audit/).
+that contain multiple runs, see [Calibration Sessions](/developer-guide/agent/calibration-sessions/)
+and [Audit and Decisions](/developer-guide/agent/calibration-sessions/#audit-and-decisions).
 
 ## Statuses
 
@@ -118,20 +153,19 @@ that contain multiple runs, see [Calibration Sessions](/developer-guide/agent/ca
 | `cancelled` | Stopped |
 | `expired` | Grant expired |
 
-Execution, action, evaluation, and session statuses are separate; a completed measurement does
-not mean the whole session succeeded.
+Execution, action, evaluation, and session statuses are separate; a completed measurement does not
+mean the whole session succeeded.
 
 ## Implementation and tests
 
-| Source | Responsibility |
-| --- | --- |
-| `packages/pi-qdash/extensions/lib/session/agent-loop.ts` | Model-loop context and step checks |
-| `packages/pi-qdash/extensions/tools/agent-loop.ts` | Shared loop tools (step tools in `agent-loop-step.ts`, decision tools in `agent-loop-decisions.ts`) |
-| `packages/pi-qdash/extensions/lib/session/agent-loop-calls.ts` | Session reads and decision records of the loop tools |
-| `src/qdash/api/services/agent_session_gate.py` | Atomic execution barrier |
-| `src/qdash/api/services/agent_intervention/` | Expert responses and resume |
-| `src/qdash/api/services/agent_session/audit.py` | Audit projection (records in `audit_records.py`, events in `audit_events.py` and `audit_commit_events.py`) |
-| `clients/python/src/qdash/client/services/agent_runner.py` | Fixed-plan runner |
+The API session facade, atomic gate, and intervention services live in
+`src/qdash/api/services/agent_session/service.py`, `src/qdash/api/services/agent_session_gate.py`,
+and `src/qdash/api/services/agent_intervention/`; backend candidate applies live in
+`src/qdash/workflow/service/agent_candidate_apply_flow.py`. Shared model-loop tools live in
+`packages/pi-qdash/extensions/tools/agent-loop.ts`, and the Python fixed-plan runner lives in
+`clients/python/src/qdash/client/services/agent_runner.py`.
 
-Run `task ci-pi-packages`, `task ci-agent-runtime`, and the affected agent-session API tests.
-[Agent Loop Validation](/developer-guide/agent/agent-validation/) exercises a real model against the Qubex emulator backend.
+Run `uv run pytest tests/qdash/api/services/test_agent_session_service.py tests/qdash/api/services/test_agent_intervention_service.py tests/qdash/api/services/test_agent_intervention_forum.py tests/qdash/api/routers/test_agent_intervention.py`,
+`task ci-pi-packages`, and `task ci-agent-runtime` after changes.
+[Agent Loop Validation](/developer-guide/agent/agent-validation/) exercises a real model against
+the Qubex emulator backend.

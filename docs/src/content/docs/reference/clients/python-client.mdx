@@ -25,6 +25,11 @@ api_token = <your-api-token>
 project_id = your-project-id
 ```
 
+To configure from environment variables instead of `config.ini`, call `QDashClient.from_env()`. It
+reads the [shared SDK environment variables](/reference/clients/python/#environment-variables) plus
+`QDASH_MAX_WORKERS` (default `4`), `QDASH_RETRY_BACKOFF_SECONDS` (default `0.2`), and
+`QDASH_RETRY_MAX_BACKOFF_SECONDS` (default `5.0`).
+
 ## Call the High-Level API
 
 ```python
@@ -58,6 +63,12 @@ retry after a rejected login; other HTTP statuses are not retried.
 `wait_for_execution()` returns failed or cancelled runs as results. A timeout raises
 `TimeoutError` and does not cancel the run. For pipeline steps it waits for the whole pipeline;
 use `whole_pipeline=False` for only that step.
+
+## Agent Calibration
+
+`AgentCalibrationRunner` runs a bounded step; `AgentPlanRunner` runs an approved graph. Neither
+creates approval implicitly. Follow [Agent Calibration](/user-guide/agent-calibration/) for session
+scope, candidate review, and expert intervention.
 
 ## Use the Low-Level Client
 

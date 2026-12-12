@@ -33,7 +33,8 @@ rename. Copy it out of the repository, then follow its files.
 1. **Implement the backend.** `MinimalLabBackend` in `backend.py` subclasses `BaseBackend` and
    reads its settings from the session config, a `BackendSessionConfig` in which only
    `chip_id` is required. The backend inherits the plugin's
-   [contract version](#pin-the-sdk-contract-version) from the spec in step 3:
+   [contract version](/developer-guide/workflow/plugins/compatibility/#declare-the-required-contract-version)
+   from the spec in step 3:
 
    ```python title="src/qdash_minimal_backend/backend.py"
    class MinimalLabBackend(BaseBackend):
@@ -167,7 +168,7 @@ flowchart LR
 - A backend exists when `plugins.yaml` configures it or an enabled plugin provides it.
 
 The loader order and override rules are in
-[Load tasks from an installed package](/developer-guide/workflow/engine-architecture/#load-tasks-from-an-installed-package).
+[Task loading and precedence](/developer-guide/workflow/plugins/manifest-and-resources/#task-loading-and-precedence).
 
 ## Trust and security model
 
@@ -205,34 +206,14 @@ other server module: they are not part of the contract and pull in the server's 
 From a QDash checkout, install a plugin under development with
 `uv pip install -e sdks/plugin-python -e path/to/my-lab-plugin`.
 
-### Pin the SDK contract version
+### Contract version and stability
 
-`PLUGIN_SDK_API_VERSION` is the version of the plugin contract the installed SDK defines,
-currently `1.0.0`. It changes only when the contract does, independently of the package version,
-which follows the QDash release tags. Declare the version your plugin requires once, as the
-literal `REQUIRED_SDK_API_VERSION` in the module that holds the `PluginSpec`, and pass it as the
-spec's required `sdk_api_version`, as the quickstart does; its backends and manifests inherit it.
-Do not assign the imported constant: it would take the value of whichever SDK is installed, and the
-check would never fail. A guardrail test fails when a workspace plugin does.
-
-QDash loads the plugin when the major versions match and its own contract version is at least
-the required one: a plugin requiring `1.0.0` loads on contract `1.2.0` but not on `2.0.0`. The
-diagnostics report a refused plugin as `incompatible_plugin`, the backend registry raises
-`BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`, each
-naming the plugin and both versions. A backend or manifest sets its own `sdk_api_version` only
-when it is registered outside a `PluginSpec`.
-
-### Contract stability and deprecation
-
-`PLUGIN_SDK_API_VERSION` follows [Semantic Versioning](https://semver.org/). The public contract
-is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior; each has a
-stability level (`stable`, `experimental`, or `deprecated`), and a name outside `__all__`, or a
-submodule imported directly, is internal and can change in any release. A `1.x` release only
-adds to the contract, and removals happen only in contract `2.0.0`, after at least one minor
-release of `DeprecationWarning`. `task check-plugin-sdk-api` compares the stable names against
-`sdks/plugin-python/api_baseline.json`. [Compatibility and Stability](/developer-guide/workflow/plugins/compatibility/)
-explains the levels, when to raise the version, how to add a feature as an optional capability,
-and how to make an intended breaking change.
+Declare your required `sdk_api_version` once as a literal on `PluginSpec` (never assign the
+imported `PLUGIN_SDK_API_VERSION`); QDash loads plugins matching the same major version whose
+required minor version is supported. The public contract is `qdash.plugin_sdk.__all__` and follows
+Semantic Versioning, with additive `1.x` releases and removals only in `2.0.0` after deprecation.
+See [Compatibility and Stability](/developer-guide/workflow/plugins/compatibility/) for stability
+levels, pinning rules, optional capabilities, and breaking-change checks.
 
 ## Topics
 

@@ -106,16 +106,10 @@ Stored results can be queried by `execution_id`, `step_id`, and `call_id`.
 Snapshot lookup matches task, target, step, and call. Legacy results without invocation metadata
 are usable only when unambiguous; otherwise lookup fails. Re-execution is not an idempotent retry.
 
-## Testing
+## Entry points and testing
 
-Run `task test-workflow`. Propagation tests are in
-`tests/qdash/workflow/service/test_task_call_propagation.py`; flow-parameter tests are in
-`tests/qdash/workflow/test_task_call_flow_parameters.py`.
-
-## Implementation Files
-
-- `src/qdash/datamodel/task_call.py`: identity and normalization
-- `src/qdash/datamodel/task_settings.py`: settings
-- `src/qdash/workflow/service/_internal/call_runner.py`: execution
-- `src/qdash/workflow/service/steps/filters.py`: result selection
-- `src/qdash/workflow/engine/task/snapshot_loader.py`: snapshot matching
+`TaskCall` identity and settings live in `src/qdash/datamodel/task_call.py` and
+`src/qdash/datamodel/task_settings.py`; runtime execution, filtering, and snapshot matching live
+in `src/qdash/workflow/service/_internal/call_runner.py`,
+`src/qdash/workflow/service/steps/filters.py`, and
+`src/qdash/workflow/engine/task/snapshot_loader.py`. Run `task test-workflow` after changes.

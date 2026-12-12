@@ -3,7 +3,7 @@
 The metric runner is the `metric-runner` container that validates and evaluates the API's
 metric scripts. It is a separate service from the Agent Runtime: it holds no QDash credentials,
 has no network, and reads data only through the API's broker over a Unix socket. The design is
-in [metric scripts](../../docs/developer-guide/architecture/metric-scripts.md).
+in [metric scripts](../../docs/src/content/docs/developer-guide/architecture/metric-scripts.mdx).
 
 | File | Role |
 | --- | --- |

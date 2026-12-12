@@ -22,35 +22,30 @@ project data and permissions.
 
 ## Dependency Direction
 
-Features build on primitives and charts, never the reverse. `components/` holds only UI shared
-across the app. Code in `components/ui/` and `components/charts/`, including its tests, does not
-import from `features/`; a `no-restricted-imports` override in the `lint` block of `ui/vite.config.ts`
-enforces this, and `tests/infra/test_architecture_boundaries.py` fails when a primitive or chart
-adds a feature import. When a feature
-component becomes useful to a primitive, move it down, as `CodeBlock` and
-`ExpandablePlotlyChart` were.
+Features build on shared primitives and charts, never the reverse. `components/` holds only UI
+shared across the app. Code in `components/ui/` and `components/charts/` (including tests) cannot
+import from `features/`; `no-restricted-imports` in `ui/vite.config.ts` and
+`tests/infra/test_architecture_boundaries.py` enforce this boundary. Move reusable components down
+into `components/` when a primitive or chart needs them.
 
-Primitives and charts take their data through props rather than generated query hooks.
-`TaskFigure` renders figure paths; the feature-level `TaskResultFigure` loads a task result by
-ID and passes its paths down. Two kinds of lower-level import remain allowed:
+Primitives and charts receive data through props rather than calling generated query hooks. Two
+narrow lower-level imports remain allowed:
 
-- The theme from `@/contexts/ThemeContext`, read by `Plot`, `PierreDiffViewer`,
-  `PierreFileTree`, and `ToastContainer`. The theme is app-wide, and passing it through every
-  caller would add no flexibility.
-- Generated types from `@/schemas`, such as `TaskWarning`. They are type-only API contracts
-  without runtime behavior.
+- App-wide theme state from `@/contexts/ThemeContext`.
+- Type-only API contracts from `@/schemas` (no runtime behavior).
 
 ## Route and Layout Model
 
-`routes/__root.tsx` renders the providers and the error and not-found pages.
-`routes/_public/` holds login; `routes/_auth/` holds authenticated pages. Their `beforeLoad`
-guards redirect by the presence of the access token, but backend authorization remains
-authoritative. The `_auth` layout wraps its pages in `AuthenticatedShell`
-(`ui/src/components/layout/AuthenticatedShell.tsx`): the sidebar, navbar, agent dock, chat
-providers, the no-project-access state, and the forced password change. The `_public` layout
-renders its pages without that shell. Every page runs in the browser: Caddy serves `index.html` for any page path and
-sends `/api` directly to FastAPI, including chat streams. Deployment settings come from
-`/runtime-config.js` through `ui/src/lib/runtimeConfig.ts`, not from build-time variables.
+`routes/__root.tsx` renders the providers and error/not-found pages. `routes/_public/` holds login;
+`routes/_auth/` holds authenticated pages. Route `beforeLoad` guards redirect based on token
+presence, while backend authorization remains authoritative. The `_auth` layout wraps pages in
+`AuthenticatedShell` (`ui/src/components/layout/AuthenticatedShell.tsx`) for navigation, agent
+dock, chat providers, no-project-access state, and forced password change; `_public` renders
+without that shell.
+
+Caddy serves `index.html` for all page paths and proxies `/api` directly to FastAPI, including chat
+streams. Deployment settings come from `/runtime-config.js` via `ui/src/lib/runtimeConfig.ts`
+rather than build-time variables.
 
 ## Provider Order
 
@@ -61,8 +56,9 @@ providers instead of adding duplicates.
 ## API Data Flow
 
 Generated hooks call `ui/src/lib/api/custom-instance.ts`, which adds authentication and project
-headers. Mutations invalidate affected queries; project changes invalidate cached data.
-See [API Integration](/developer-guide/ui/api-integration/) for project-specific keys and request headers.
+headers. Mutations invalidate affected queries; project changes invalidate cached data. See
+[API Integration](/developer-guide/ui/api-integration/) for project-specific keys and request
+headers.
 
 <Diagram name="ui-data-flow" caption="Request paths from a feature component to FastAPI, and the build-time loop that generates the hooks." />
 
@@ -78,14 +74,6 @@ See [API Integration](/developer-guide/ui/api-integration/) for project-specific
 
 Use `useProject()` rather than reading browser storage. Keep server records out of duplicate
 context state.
-
-## User Avatars
-
-`UserAvatar` renders validated glyph specs locally; the API stores specs, never SVG.
-Automatic avatars are the fallback. Custom-spec caches belong to one authenticated session;
-a token change clears them and stale responses cannot populate the next session.
-When upgrading the generator, update `ui/package.json` and `GLYPH_AVATAR_VERSION` in both
-`ui/src/lib/avatar/glyphAvatar.ts` and `src/qdash/api/services/user_avatar_service.py` together.
 
 ## Trace an Existing Page
 

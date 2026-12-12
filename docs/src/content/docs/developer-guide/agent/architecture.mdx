@@ -72,15 +72,10 @@ docker compose up -d --build agent-runtime
 The runtime loads the bundled extensions with their tool allowlist and approval boundary.
 See [Pi Extension Design](/developer-guide/agent/extensions/) before adding tools.
 
-## Key Files
+## Key entry points
 
-| File | Responsibility |
-| --- | --- |
-| `src/qdash/api/routers/agent/` | Authenticated chat, session, share, source, and preference routes |
-| `src/qdash/api/services/pi_chat/` | API-to-runtime bridge |
-| `src/qdash/api/services/runtime_presentation.py` | Validated presentation relay and evaluation recording |
-| `agent-runtime/src/presentation/presentation.ts` | Chat presentation events and answer blocks |
-| `agent-runtime/src/runtime.ts` | Runtime startup and lifecycle |
-| `agent-runtime/src/chat/session-store.ts` | Durable session stores: open, fork, and remove |
-| `agent-runtime/src/chat/chat-registry.ts` | Per-chat tools, context, and policy |
-| `agent-runtime/src/context/page-context.ts` | Page context and edit proposals |
+API routes and the runtime bridge live in `src/qdash/api/routers/agent/`,
+`src/qdash/api/services/pi_chat/`, and `src/qdash/api/services/runtime_presentation.py`.
+The Pi runtime entry point, session store, chat registry, and presentation mapping live in
+`agent-runtime/src/runtime.ts`, `agent-runtime/src/chat/`, and
+`agent-runtime/src/presentation/presentation.ts`.

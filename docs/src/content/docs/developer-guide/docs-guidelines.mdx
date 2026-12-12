@@ -16,22 +16,26 @@ The site is built with [Nimbus](https://nimbus-docs.com) on Astro. Pages live un
 | `developer-guide/` | Understand, change, and test the code |
 | `reference/` | Look up settings, APIs, and data models |
 
-Give each page one audience and one purpose. Link to another page instead of repeating it.
-Keep setup and operations in the User Guide, implementation details in the Developer Guide.
+Give each page one audience and one purpose. Keep one Single Source of Truth per concept and link
+to it instead of repeating it across pages. Keep setup and operations in the User Guide, and
+implementation details in the Developer Guide.
 
 ## Writing for Users
 
 Start with when to use the feature, then numbered steps. Use the exact **page** and **button**
 names. Keep only decisions and caveats that change what the reader should do.
 
-Leave out internal files, storage keys, and UI edge cases. Commands belong in setup and operations;
-workflow code and client examples are appropriate when the reader must write them.
+Leave out internal files, storage keys, raw internal endpoints, and UI edge cases. Commands belong
+in setup and operations; workflow code and client examples are appropriate when the reader must
+write them.
 
 ## Writing for Developers
 
-State what the component owns, its essential rules and why they matter, where to change it,
-and how to test it. Link to source for exhaustive implementation detail.
-Do not narrate every branch, field, or test. Keep component tests with their component.
+Document responsibilities, contracts, data flow, invariants, and trade-offs—and how to verify
+changes. Do not write exhaustive file, class, or function inventories (such as multi-row
+`## Implementation Files` or `## Key Files` tables) or restate directory trees as prose; those rot
+as code moves. Name only top-level entry points, public extension points, and test commands, and
+let readers inspect source for exhaustive detail. Do not narrate every branch, field, or test.
 
 ## Reference Pages
 
@@ -43,10 +47,14 @@ Link to generated APIs or source schemas instead of maintaining a second copy.
 - Start with a short title and a direct context sentence.
 - Give every page a one-sentence `description` in its frontmatter. It shows under the title and
   in `llms.txt`, so summarize what the page covers instead of repeating the opening sentence.
-- Use short sentences, active voice, and one term for each concept.
+- Use short sentences, active voice, present tense, and one term for each concept.
+- Avoid vague marketing adjectives ("seamless", "robust", "powerful", "comprehensive", "leverage",
+  "streamline") and filler transitions or recap sections.
 - Do not use the word "authoring" in titles, headings, file names, or prose. Use a plain verb
   (writing, creating) or a short noun (Plugins, Workflow Quickstart). Keep it only in an
   external tool's own output or an existing code identifier, such as `_authoring.py`.
+- Keep one Single Source of Truth per concept and link to it rather than repeating explanations
+  across guides and READMEs.
 - Show one useful example. Keep prerequisites and failure recovery next to the relevant step.
 - Use headings for questions readers need answered, without numbered prefixes.
 - Remove manual contents, summaries, roadmaps, empty checklists, and generic advice.
@@ -67,11 +75,11 @@ and write a bare URL as `[http://localhost:5714](http://localhost:5714)`, not `<
 
 Use a component where it makes a page easier to scan, not for decoration: `<Steps>` around a
 numbered procedure, `<Tabs>` for alternatives such as backends or environments,
-`<Aside type="caution">` for a warning the reader must not miss, and `<CardGrid>` with `<Card>`
+`<Aside type="caution">` for a warning the reader must not miss, `<CardGrid>` with `<Card>`
 for entry points on a landing page, `<FileTree>` for a folder layout, `<Collapsible title="...">`
 for detail most readers skip, such as a recovery note, and `<Badge>` for a status such as
-Experimental. Name a configuration block's file by adding `title=".env"`
-after the fence's language. The components are registered in `docs/src/components.ts`.
+Experimental. Name a configuration block's file by adding `title=".env"` after the fence's
+language. The components are registered in `docs/src/components.ts`.
 
 ### Diagrams and Media
 
@@ -100,7 +108,8 @@ task check-docs-links
 
 `task check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
 MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.mdx` page), and
-`docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page in the built site.
+`docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page
+in the built site.
 
 After Mermaid changes, also run `task check-docs-mermaid`; the build alone does not parse diagrams.
 Use `#59;` for semicolons in sequence messages. `task dev-local-setup` installs the link checker.
@@ -114,35 +123,22 @@ in `sidebar.items` in `docs/astro.config.ts`. When moving a page, add its old pa
 
 ## Versions
 
-The site serves `latest`, built from `develop`, at the root, and each recent release as a frozen
-snapshot under `/<version>/`, such as `/v1.12/`. The header picker switches versions and keeps
-the reader on the same page when it exists in both; with no snapshot, the picker is hidden. Edit
-only `latest`; a snapshot is the pages of its release tag.
+The site serves `latest` (built from `develop`) at the root and recent minor releases as frozen
+snapshots under `/<version>/` (such as `/v1.12/`). Edit only `latest`; release snapshots are
+generated automatically from Git tags during deployment.
 
-`bun run docs:prepare-versions` in `docs/` generates the snapshots from Git tags
-(`docs/scripts/prepare-versions.ts`). For each of the three newest minor releases, it takes the
-highest stable `vX.Y.Z` tag, extracts `docs/src/content/docs/` at that tag to
-`docs/src/content/docs-vX.Y/`, prefixes its internal links with the version, and writes the
-route `docs/src/pages/vX.Y/[...slug].astro` and the manifest `docs/.generated-versions.json`.
-Tags without these docs, such as releases before the Nimbus site, are skipped. Every run
-replaces the previous output, all of which is gitignored; `-- --clean` only removes it. Without
-the manifest, the site builds `latest` only.
-
-The deploy workflow runs it before each build, on pushes to `develop` and to release tags, so
-tagging a release publishes its version. Set these variables to change the selection:
+To preview versioned snapshots locally, run `bun run docs:prepare-versions` in `docs/` (pass
+`-- --clean` to remove generated snapshots) with optional overrides:
 
 | Variable | Effect |
 | --- | --- |
-| `DOCS_MAX_VERSIONS` | Number of versions to keep. Default `3`; `0` keeps none. |
-| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list instead of the tags, for example `v1.12=HEAD` to preview the next version locally, or `v1.12=v1.12.0,v1.11=v1.11.0`. |
+| `DOCS_MAX_VERSIONS` | Number of recent minor releases to include (default `3`; `0` disables snapshots) |
+| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list, such as `v1.12=HEAD` to preview the current tree |
 
-To check a snapshot locally, run
-`DOCS_VERSION_TAGS="v1.12=HEAD" bun run docs:prepare-versions`, then the [checks](#checks); the
-link and Mermaid checks cover every version. A snapshot uses the components, sidebar, and
-redirects of `latest`, so keep components that released pages use, or the build of that
-version fails. The sidebar of a version reuses `sidebar.items` and omits pages the version
-lacks (`docs/src/lib/version-sidebar.ts`). Diagrams in `docs/diagrams/` and the API reference
-are not versioned.
+For example, run `DOCS_VERSION_TAGS="v1.12=HEAD" bun run docs:prepare-versions` in `docs/`, then
+run the [checks](#checks) (which cover every prepared version). Snapshots reuse the sidebar,
+components, and redirects from `latest`, so keep components used by released pages compatible.
+`docs/diagrams/` and the API reference are not versioned.
 
 ## Agent Skills
 
