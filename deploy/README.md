@@ -15,9 +15,9 @@ curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/d
 mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
-Edit `.env`: set `QDASH_VERSION` to the release, set `DEFAULT_BACKEND` (`qubex_emulator` runs
-without hardware), replace every `change-me` value, and set `CLIENT_URL` to the address browsers
-use. Then start the stack:
+Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
+`CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
+without hardware; set `qubex` for real hardware. Then start the stack:
 
 ```bash
 docker compose up -d
@@ -100,7 +100,15 @@ source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to k
 prebuilt images. Switching to a checkout older than the image release can fail when the newer
 release has already migrated the database.
 
-To leave the checkout for a standalone installation, create one as in
+Earlier releases kept saved flows as files in the checkout, which only the source stack mounts.
+Before you first switch to the prebuilt images, or leave the checkout, deploy the new release
+from source once (`task deploy-local`), so the API copies those flows into MongoDB. Switch only
+after the `import-user-flows-to-mongodb-v1` entry of the `migration_ledger` collection is
+`completed` with `stats.files_missing` of 0; the
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#verify-the-deployment)
+guide shows how to read it.
+
+To leave the checkout for a standalone installation, after that step, create one as in
 [Start QDash](#start-qdash) and point `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and
 `CALIB_DATA_PATH` in its `.env` at the checkout's data directories, keeping the checkout's
 `MONGO_VERSION` and database credentials. Stop the checkout's stack first, so the two never use
@@ -108,9 +116,23 @@ the same data at once.
 
 ## Upgrade
 
-Replace `compose.yaml` with the one of the new release, keeping local changes in
-`compose.override.yaml`, and compare the release's `.env.example` with `.env` for new settings.
-Set `QDASH_VERSION` in `.env` to the new release, then pull and restart:
+First stop the stack, back up the database directory, and keep a copy of the current
+`compose.yaml`:
+
+```bash
+docker compose down
+cp -a mongo_data "mongo_data.backup-$(date +%Y%m%d)"
+cp compose.yaml compose.yaml.previous
+```
+
+When `MONGO_DATA_PATH` names another directory, back up that one instead. The database files
+belong to the container's user, so the copy may need `sudo`.
+
+Then replace `compose.yaml` with the one of the new release, keeping local changes in
+`compose.override.yaml`, and check the release's `.env.example` for new settings as the
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#update-a-prebuilt-installation)
+guide shows, without printing `.env` values. Set `QDASH_VERSION` in `.env` to the new release,
+then pull and restart:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
@@ -120,7 +142,8 @@ docker compose up -d --remove-orphans
 
 The `api` service applies pending database migrations when it starts, before it accepts
 requests, and `user-flow-worker` waits until `api` is healthy. A failed migration stops `api`;
-`docker compose logs api` shows the cause. Back up `mongo_data/` before upgrading.
+`docker compose logs api` shows the cause. To go back, restore `compose.yaml.previous`, the
+previous `QDASH_VERSION`, and the database backup.
 
 Saved flows, including their source, are stored in MongoDB, so backing up `mongo_data/` backs
 them up too. No volume holds flow files; the worker reads each flow's source from MongoDB before

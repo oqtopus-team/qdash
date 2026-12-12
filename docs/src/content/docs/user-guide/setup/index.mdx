@@ -60,8 +60,9 @@ Edit `.env`:
    develop build.
 2. Replace every `change-me` value with a unique password, for example from
    `openssl rand -hex 24`.
-3. Set `DEFAULT_BACKEND` to `qubex_emulator` to try QDash without hardware. For `qubex`,
-   complete the [Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation)
+3. Keep `DEFAULT_BACKEND="qubex_emulator"`, the example's value, to try QDash without hardware.
+   For real hardware, set it to `qubex` and complete the
+   [Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation)
    before starting.
 
 To enable optional services, set `COMPOSE_PROFILES` in `.env`: `agent` for the

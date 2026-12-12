@@ -43,8 +43,8 @@ curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/d
 mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
 ```
 
-In `.env`, set `QDASH_VERSION=X.Y.Z` and `DEFAULT_BACKEND=qubex_emulator`, and replace every
-`change-me` value with a unique password. Then start QDash from prebuilt images:
+In `.env`, set `QDASH_VERSION=X.Y.Z` and replace every `change-me` value with a unique password;
+the example already selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`). Then start QDash from prebuilt images:
 
 ```sh
 docker compose up -d

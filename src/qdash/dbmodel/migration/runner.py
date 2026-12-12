@@ -50,7 +50,15 @@ def _run_versioned_migration(
     """Run one idempotent migration with completion tracking and a lease lock."""
     _ensure_migration_ledger_index(database)
     ledger = database["migration_ledger"]
-    if ledger.find_one({"migration_id": migration_id, "status": "completed"}):
+    # Before missing files kept a run retryable, such a run was recorded as completed; treat
+    # that record as unfinished so the files are read once they are available.
+    if ledger.find_one(
+        {
+            "migration_id": migration_id,
+            "status": "completed",
+            "stats.files_missing": {"$not": {"$gt": 0}},
+        }
+    ):
         return {"migration_id": migration_id, "already_completed": True}
 
     if dry_run:

@@ -346,6 +346,136 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
         assert all("compose.dev-local.yaml" not in command for command in commands(name))
 
 
+def _task_script(name: str) -> str:
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    [script] = [c for c in tasks[name]["cmds"] if isinstance(c, str)]
+    return script
+
+
+def _run_task_script(name: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run a Taskfile command with sh, as go-task runs it, outside any QDash environment."""
+    clean = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"DEFAULT_BACKEND", "SELECTED_BACKEND", "FALLBACK_BACKEND"}
+    }
+    script = _task_script(name).replace("{{.ROOT_DIR}}", str(REPO_ROOT))
+    return subprocess.run(  # noqa: S603 - a fixed interpreter and a Taskfile command
+        ["sh", "-c", script],  # noqa: S607
+        cwd=cwd,
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_deploy_tasks_check_the_config_first() -> None:
+    """Every deploy refuses retired settings before it builds or starts anything."""
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    for name in ("deploy", "deploy-local", "deploy-image"):
+        assert tasks[name]["cmds"][0] == {"task": "check-deploy-config"}, name
+    # The emulator task sets DEFAULT_BACKEND itself, so only the plugins file is checked.
+    assert tasks["deploy-local-emulator"]["cmds"][0] == {"task": "check-plugins-config"}
+    assert tasks["check-deploy-config"]["cmds"] == [
+        {"task": "check-plugins-config"},
+        {"task": "check-default-backend"},
+    ]
+
+
+def test_deploy_does_not_restart_the_api() -> None:
+    """A restart would run the migrations again; the worker already waits for a healthy API."""
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+    commands = [c for c in tasks["deploy"]["cmds"] if isinstance(c, str)]
+    assert not any("restart api" in command or "sleep" in command for command in commands)
+
+
+# Each case resolves as `docker compose config` resolves DEFAULT_BACKEND (Compose v5.5.0).
+@pytest.mark.parametrize(
+    ("env_text", "shell", "ok"),
+    [
+        ('DEFAULT_BACKEND="fake"\n', {}, False),
+        ("DEFAULT_BACKEND='fake'  # retired\n", {}, False),
+        ("export DEFAULT_BACKEND=fake\n", {}, False),
+        ('DEFAULT_BACKEND="fake"# no space before the comment\n', {}, False),
+        ("SELECTED_BACKEND=fake\nDEFAULT_BACKEND=${SELECTED_BACKEND}\n", {}, False),
+        ("DEFAULT_BACKEND=$SELECTED_BACKEND\n", {"SELECTED_BACKEND": "fake"}, False),
+        # A reference resolves from the shell before the file's own assignment.
+        (
+            "SELECTED_BACKEND=qubex\nDEFAULT_BACKEND=${SELECTED_BACKEND}\n",
+            {"SELECTED_BACKEND": "fake"},
+            False,
+        ),
+        ("DEFAULT_BACKEND=${UNSET_BACKEND:-fake}\n", {}, False),
+        # Nested references balance their braces and expand recursively.
+        ("DEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n", {}, False),
+        ('DEFAULT_BACKEND="${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}"\n', {}, False),
+        (
+            "SELECTED_BACKEND=1\nDEFAULT_BACKEND=${SELECTED_BACKEND:+${FALLBACK_BACKEND:-fake}}\n",
+            {},
+            False,
+        ),
+        (
+            "FALLBACK_BACKEND=qubex\nDEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n",
+            {},
+            True,
+        ),
+        (
+            "DEFAULT_BACKEND=${SELECTED_BACKEND:-${FALLBACK_BACKEND:-fake}}\n",
+            {"SELECTED_BACKEND": "qubex"},
+            True,
+        ),
+        ("DEFAULT_BACKEND=qubex_emulator\n", {}, True),
+        ('DEFAULT_BACKEND="qubex"\n', {}, True),
+        # Unquoted, a # without whitespace before it is part of the value.
+        ("DEFAULT_BACKEND=fake#x\n", {}, True),
+        # Single quotes keep the reference literal.
+        ("SELECTED_BACKEND=fake\nDEFAULT_BACKEND='${SELECTED_BACKEND}'\n", {}, True),
+        ("DEFAULT_BACKEND=qubex_emulator\n", {"DEFAULT_BACKEND": "fake"}, False),
+        ("DEFAULT_BACKEND=fake\n", {"DEFAULT_BACKEND": "qubex_emulator"}, True),
+        # An empty export still wins over .env, as it does for Compose.
+        ("DEFAULT_BACKEND=fake\n", {"DEFAULT_BACKEND": ""}, True),
+        ("", {}, True),
+    ],
+)
+def test_check_default_backend_refuses_fake(
+    tmp_path: Path, env_text: str, shell: dict[str, str], *, ok: bool
+) -> None:
+    (tmp_path / ".env").write_text(env_text)
+    env = shell
+
+    result = _run_task_script("check-default-backend", tmp_path, env)
+
+    assert (result.returncode == 0) is ok
+    if not ok:
+        assert "DEFAULT_BACKEND=fake is no longer supported" in result.stderr
+        assert "keep ENV unchanged" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("files", "ok"),
+    [
+        ((), True),
+        (("backend.yaml",), False),
+        (("plugins.yaml",), True),
+        (("backend.yaml", "plugins.yaml"), True),
+    ],
+)
+def test_check_plugins_config_refuses_a_lone_backend_yaml(
+    tmp_path: Path, files: tuple[str, ...], *, ok: bool
+) -> None:
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    for name in files:
+        (app / name).write_text("{}\n")
+
+    result = _run_task_script("check-plugins-config", tmp_path, {})
+
+    assert (result.returncode == 0) is ok
+    if not ok:
+        assert "rename it to config/app/plugins.yaml" in result.stderr
+
+
 def test_source_deploys_remove_orphaned_containers() -> None:
     """Source deploys stop containers of renamed services, such as agent-exec.
 
@@ -773,6 +903,13 @@ def test_compose_refuses_an_env_without_mongo_version(
 
     assert result.returncode != 0
     assert "Set MONGO_VERSION in .env" in result.stderr
+
+
+@pytest.mark.parametrize("example", [".env.example", "deploy/.env.example"])
+def test_env_examples_start_the_emulator_without_hardware(example: str) -> None:
+    """A .env copied unchanged runs the Qubex emulator, which needs no qubex configuration."""
+    lines = (REPO_ROOT / example).read_text().splitlines()
+    assert 'DEFAULT_BACKEND="qubex_emulator"' in lines
 
 
 @pytest.mark.parametrize(
