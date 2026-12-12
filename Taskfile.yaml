@@ -76,7 +76,7 @@ tasks:
       - docs/oas/openapi.json
       - sdks/python/fern/**/*
       - scripts/generate_python_sdk.py
-      - scripts/generate_python_client_models.py
+      - scripts/codegen/**/*
       - uv.lock
       - sdks/python/src/qdash/sdk/_generated/**/*
       - exclude: sdks/python/src/qdash/sdk/_generated/**/__pycache__/**
@@ -698,6 +698,7 @@ tasks:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
+      - task: check-sdk-codegen-quality
       - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
@@ -749,10 +750,16 @@ tasks:
     cmds:
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
+      - task: check-sdk-codegen-quality
       - task: check-python-sdk-generated
       - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
+
+  check-sdk-codegen-quality:
+    desc: Fail on numbered collision names, RootModel authoring types, private exports, or legacy client imports in the generated SDKs (no Docker)
+    cmds:
+      - uv run python scripts/codegen/validate_sdk.py --check
 
   check-plugin-sdk-api:
     desc: Fail if the stable qdash.plugin_sdk API breaks its committed baseline
