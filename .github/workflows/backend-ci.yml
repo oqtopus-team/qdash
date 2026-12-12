@@ -8,10 +8,13 @@ on:
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
+      - "scripts/codegen/**"
       - "scripts/check_resources.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
       - "scripts/verify_core_without_qubex.py"
+      - "scripts/check_plugin_sdk_api.py"
+      - "scripts/check_frozen_plugin_fixtures.py"
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
@@ -21,6 +24,7 @@ on:
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-slack/**"
+      - "examples/minimal-backend-plugin/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -37,10 +41,13 @@ on:
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
+      - "scripts/codegen/**"
       - "scripts/check_resources.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
       - "scripts/verify_core_without_qubex.py"
+      - "scripts/check_plugin_sdk_api.py"
+      - "scripts/check_frozen_plugin_fixtures.py"
       - "docs/oas/openapi.json"
       - "clients/python/**"
       - "sdks/python/**"
@@ -50,6 +57,7 @@ on:
       - "plugins/qdash-qubex-emulator/**"
       - "plugins/qdash-qibocal-emulator/**"
       - "plugins/qdash-slack/**"
+      - "examples/minimal-backend-plugin/**"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -109,6 +117,17 @@ jobs:
 
       - name: Run lint check
         run: task ci-lint
+
+      # A pull request is also checked against its base commit, so regenerating the API
+      # baseline or editing a frozen fixture in the same change cannot hide a plugin break.
+      - name: Check plugin compatibility against the base commit
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          uv run python scripts/check_plugin_sdk_api.py --check --base-ref "$BASE_SHA"
+          uv run python scripts/check_frozen_plugin_fixtures.py --base-ref "$BASE_SHA"
 
   typecheck:
     name: Type Check

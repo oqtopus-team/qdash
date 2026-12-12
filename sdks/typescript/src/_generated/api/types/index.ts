@@ -438,6 +438,8 @@ export * from "./PipelineStepTypeInfoKind.js";
 export * from "./PipelineTargets.js";
 export * from "./PluginAgentToolInfo.js";
 export * from "./PluginInfo.js";
+export * from "./PluginInfoCompatibilityStatus.js";
+export * from "./PluginInfoStatus.js";
 export * from "./PluginIssue.js";
 export * from "./PluginIssueSeverity.js";
 export * from "./PluginsConfigInfo.js";

@@ -52,7 +52,6 @@ class MinimalLabBackend(BaseBackend):
     """
 
     name = "minimal_lab"
-    sdk_api_version = "1.0.0"
 
     def __init__(self, config: BackendSessionConfig) -> None:
         self.chip_id = config["chip_id"]

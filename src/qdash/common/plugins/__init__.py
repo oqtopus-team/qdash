@@ -39,6 +39,7 @@ from qdash.common.plugins.events import (
     require_allowed,
     run_before_hooks,
     shutdown_event_bus,
+    thaw_override,
 )
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
@@ -120,5 +121,6 @@ __all__ = [
     "require_allowed",
     "run_before_hooks",
     "shutdown_event_bus",
+    "thaw_override",
     "unregister_plugin",
 ]

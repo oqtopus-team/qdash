@@ -97,18 +97,64 @@ def convert_metric_value(value: float, from_unit: str | None, target_unit: Unit 
         return value
 
 
-def metric_value_in_unit(value: Any, unit: Any, target_unit: Unit | None) -> float | None:
+# A ``%`` metric stores raw 0..1 fractions recorded as ``a.u.`` and scales them for display.
+_PERCENT_RECORDED_AS: Final = frozenset({"a.u."})
+
+
+def is_compatible_metric_unit(recorded_unit: str | None, expected_unit: str | None) -> bool:
+    """Whether a record in ``recorded_unit`` may be read as a metric declared in ``expected_unit``.
+
+    A record or metric without a unit (legacy records, unconstrained metrics) is compatible,
+    as are two spellings of one unit (``"us"`` and ``"μs"``, ``"KHz"`` and ``"kHz"``) and an
+    ``a.u.`` fraction under a ``%`` metric. Any other pair, such as two custom units
+    ``"dBm"`` and ``"mV"``, is not; frequency and time records of another scale are
+    converted by :func:`metric_value_in_unit` when the metric has a raw unit.
+    """
+    if recorded_unit is None or expected_unit is None:
+        return True
+    recorded = recorded_unit.strip()
+    expected = expected_unit.strip()
+    if not recorded or not expected or recorded == expected:
+        return True
+    if expected == "%" and recorded in _PERCENT_RECORDED_AS:
+        return True
+    recorded_parsed = _parse(recorded)
+    return recorded_parsed is not None and recorded_parsed == _parse(expected)
+
+
+def metric_value_in_unit(
+    value: Any, unit: Any, target_unit: Unit | None, *, expected_unit: str | None = None
+) -> float | None:
     """Return a stored metric value in ``target_unit``, or ``None`` when it cannot be read.
 
-    Non-numeric values, including bools, and values recorded in a unit that does not convert
-    to ``target_unit`` give ``None``, so they never enter an average or a chart. A record
-    without a unit is taken to be in ``target_unit`` already, as in
-    :func:`convert_metric_value`. With no target, a number is returned unchanged.
+    Non-numeric values, including bools, NaN, and infinities, and values recorded in a unit
+    that does not convert to ``target_unit`` give ``None``, so they never enter an average or
+    a chart. A record without a unit is taken to be in ``target_unit`` already, as in
+    :func:`convert_metric_value`. With no target, a number is returned unchanged unless its
+    recorded unit is incompatible with the metric's ``expected_unit``
+    (see :func:`is_compatible_metric_unit`).
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
-    if target_unit is None or not isinstance(unit, str) or not unit.strip():
+    if not math.isfinite(number):
+        return None
+    if target_unit is None:
+        if (
+            isinstance(unit, str)
+            and unit.strip()
+            and expected_unit is not None
+            and not is_compatible_metric_unit(unit, expected_unit)
+        ):
+            logger.warning(
+                "Skipping metric value %r recorded in %r for a metric in %r",
+                number,
+                unit,
+                expected_unit,
+            )
+            return None
+        return number
+    if not isinstance(unit, str) or not unit.strip():
         return number
     if not can_convert_metric_unit(unit, target_unit):
         return None

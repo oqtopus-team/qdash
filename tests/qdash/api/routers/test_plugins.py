@@ -264,14 +264,22 @@ def test_list_plugins_reports_the_installed_plugins(
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["sdk_api_version"] == PLUGIN_SDK_API_VERSION
+    assert body["installed_sdk_api_version"] == PLUGIN_SDK_API_VERSION
     assert body["ok"] is True
     plugins = {plugin["id"]: plugin for plugin in body["plugins"]}
-    assert plugins["my-lab"]["enabled"] is True
+    assert "enabled" not in plugins["my-lab"]
+    assert plugins["my-lab"]["version"] == "1.0.0"
+    assert plugins["my-lab"]["required_sdk_api_version"] == PLUGIN_SDK_API_VERSION
     assert plugins["my-lab"]["routes"] == ["api"]
     assert plugins["my-lab"]["knowledge"] == []
     assert plugins["my-lab"]["topologies"] == []
-    assert plugins["off-lab"]["enabled"] is False
+    assert plugins["my-lab"]["status"] == "enabled"
+    assert plugins["my-lab"]["compatibility_status"] == "compatible"
+    assert plugins["my-lab"]["distribution_version"] is None
+    assert plugins["my-lab"]["capabilities"] == {}
+    assert plugins["my-lab"]["missing_dependencies"] == []
+    assert plugins["my-lab"]["warnings"] == []
+    assert plugins["off-lab"]["status"] == "disabled"
     # The default backend can come from the environment, so it is not pinned here.
     assert body["config"] | {"default_backend": ""} == {
         "default_backend": "",
@@ -307,6 +315,9 @@ def test_list_plugins_withholds_the_message_of_a_load_failure(
     assert "factory from the" in issue["message"]
     assert f"raised {error} at " in issue["message"]
     assert "(message withheld)" in issue["message"]
+    [leaky] = response.json()["plugins"]
+    assert (leaky["id"], leaky["status"], leaky["version"]) == ("leaky", "failed", None)
+    assert leaky["compatibility_status"] == "unknown"
 
 
 def test_list_plugins_requires_a_user(plugin_package: Any, init_db: Any) -> None:

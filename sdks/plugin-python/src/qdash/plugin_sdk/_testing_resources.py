@@ -299,3 +299,23 @@ def topology_ids(owner: str, directory: object) -> tuple[str, ...]:
         "that the package ships its topology files",
     )
     return tuple(sorted(found))
+
+
+def check_metrics_file(owner: str, path: object) -> None:
+    """Assert that ``path`` is a readable, non-empty ``metrics.yaml`` file.
+
+    The content is not parsed, so the conformance kit needs no YAML library; QDash validates
+    the metric definitions when it merges them into its configuration.
+    """
+    check(
+        isinstance(path, Path),
+        f"{owner} metrics_path_resolver returned {path!r}, not a Path or None",
+    )
+    if not isinstance(path, Path):
+        return
+    check(path.is_file(), f"{owner} metrics_path_resolver returned {path}, not an existing file")
+    try:
+        content = path.read_bytes()
+    except OSError as err:
+        fail(f"{owner} metrics file {path} cannot be read: {err!r}")
+    check(content.strip(), f"{owner} metrics file {path} is empty")

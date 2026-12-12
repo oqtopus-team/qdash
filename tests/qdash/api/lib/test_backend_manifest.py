@@ -25,7 +25,9 @@ from qdash.plugin_sdk import (
     SessionReadoutSpec,
     parse_semver,
 )
+from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.manifest import MANIFEST as QUBEX
+from qdash_qubex_emulator import plugin as emulator_plugin
 from qdash_qubex_emulator.manifest import MANIFEST as QUBEX_EMULATOR
 
 # MUX 0 lists its qubits out of Qubex's slot order.
@@ -280,9 +282,12 @@ _INCOMPATIBLE_SDK_API_VERSIONS = [
 ]
 
 
-def test_workspace_manifests_declare_the_current_sdk_api_version() -> None:
-    assert QUBEX.sdk_api_version == PLUGIN_SDK_API_VERSION
-    assert QUBEX_EMULATOR.sdk_api_version == PLUGIN_SDK_API_VERSION
+def test_workspace_manifests_inherit_their_plugins_sdk_api_version() -> None:
+    # The PluginSpec declares the contract once; a manifest it publishes leaves it unset.
+    assert QUBEX.sdk_api_version is None
+    assert QUBEX_EMULATOR.sdk_api_version is None
+    assert qubex_plugin.PLUGIN.sdk_api_version == PLUGIN_SDK_API_VERSION
+    assert emulator_plugin.PLUGIN.sdk_api_version == PLUGIN_SDK_API_VERSION
 
 
 @pytest.mark.parametrize("version", _INCOMPATIBLE_SDK_API_VERSIONS)

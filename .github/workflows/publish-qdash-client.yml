@@ -18,6 +18,8 @@ on:
       - "clients/python/**"
       - "sdks/python/**"
       - "sdks/plugin-python/**"
+      - "scripts/check_plugin_sdk_api.py"
+      - "scripts/codegen/**"
       - "cli/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -154,7 +156,7 @@ jobs:
 
           forbidden = {
               "qdash-client", "qdash-sdk", "prefect", "pymongo", "plotly",
-              "qubex", "pint", "pendulum", "numpy",
+              "qubex", "pint", "pendulum", "numpy", "netcdf4", "qibocal", "fastapi",
           }
           found = []
           with open(sys.argv[1], encoding="utf-8") as metadata:
@@ -185,6 +187,9 @@ jobs:
 
       - name: Run lint and type checks
         working-directory: source
+        env:
+          # Empty outside pull requests; passed through env so the shell never expands it.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           uv run --package qdash-client ruff check clients/python sdks/python
           uv run --package qdash-client ruff format --check clients/python sdks/python
@@ -196,6 +201,19 @@ jobs:
           sh -n cli/install.sh
           uv run --package qdash-plugin-sdk ruff check sdks/plugin-python
           uv run --package qdash-plugin-sdk ruff format --check sdks/plugin-python
+          # The stable plugin SDK API must stay compatible with its committed baseline and, in a
+          # pull request, with the baseline of the base commit, which the PR cannot regenerate.
+          if [ -n "$BASE_SHA" ]; then
+            uv run --package qdash-plugin-sdk python scripts/check_plugin_sdk_api.py --check \
+              --base-ref "$BASE_SHA"
+          else
+            uv run --package qdash-plugin-sdk python scripts/check_plugin_sdk_api.py --check
+          fi
+          # The tests and the API check above run with only the SDK's runtime dependencies. Type
+          # checking also needs Prefect, NumPy, and netCDF4, which the SDK imports lazily, so it
+          # runs in the typecheck group's environment.
+          uv run --package qdash-plugin-sdk --group typecheck ty check \
+            sdks/plugin-python/src/qdash/plugin_sdk sdks/plugin-python/tests
 
       # One artifact per package, so each publish job uploads only its own files.
       - name: Upload qdash-client artifact

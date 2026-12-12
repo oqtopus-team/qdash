@@ -19,7 +19,12 @@ from typing import Any, Final
 import bson
 from bson.errors import BSONError
 
-from qdash.common.plugins import PluginInterceptionError, emit_event, require_allowed
+from qdash.common.plugins import (
+    PluginInterceptionError,
+    emit_event,
+    require_allowed,
+    thaw_override,
+)
 from qdash.datamodel.execution import (
     ExecutionModel,
     ExecutionStatusModel,
@@ -294,7 +299,9 @@ class ExecutionRecord:
                 type(value).__name__,
             )
             return
-        for key, entry in value.items():
+        for key, frozen in value.items():
+            # The decision holds read-only mappings and tuples; the note stores plain JSON.
+            entry = thaw_override(frozen)
             if key in PROTECTED_NOTE_KEYS:
                 logger.warning(
                     "Ignoring plugin before-hook note %r for execution %s: QDash owns it",

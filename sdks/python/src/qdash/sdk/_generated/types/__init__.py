@@ -465,6 +465,8 @@ from .pipeline_step_type_info_kind import PipelineStepTypeInfoKind
 from .pipeline_targets import PipelineTargets
 from .plugin_agent_tool_info import PluginAgentToolInfo
 from .plugin_info import PluginInfo
+from .plugin_info_compatibility_status import PluginInfoCompatibilityStatus
+from .plugin_info_status import PluginInfoStatus
 from .plugin_issue import PluginIssue
 from .plugin_issue_severity import PluginIssueSeverity
 from .plugins_config_info import PluginsConfigInfo
@@ -1090,6 +1092,8 @@ __all__ = [
     "PipelineTargets",
     "PluginAgentToolInfo",
     "PluginInfo",
+    "PluginInfoCompatibilityStatus",
+    "PluginInfoStatus",
     "PluginIssue",
     "PluginIssueSeverity",
     "PluginsConfigInfo",

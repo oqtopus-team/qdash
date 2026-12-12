@@ -1,7 +1,9 @@
 import math
-from typing import Any
+from collections.abc import Mapping
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
+
+from qdash.datamodel.field_types import CalibrationData
 
 
 class QubitModel(BaseModel):
@@ -21,29 +23,18 @@ class QubitModel(BaseModel):
     qid: str = Field(..., description="The qubit ID")
     status: str = Field(default="pending", description="The status of the qubit")
     chip_id: str | None = Field(None, description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the qubit")
-
-    @field_validator("data", mode="before")
-    @classmethod
-    def sanitize_data(cls, v: object) -> dict[str, Any]:
-        def replace_nan(obj: object) -> object:
-            if isinstance(obj, float) and math.isnan(obj):
-                return 0
-            if isinstance(obj, dict):
-                return {k: replace_nan(val) for k, val in obj.items()}
-            if isinstance(obj, list):
-                return [replace_nan(val) for val in obj]
-            return obj
-
-        cleaned = replace_nan(v)
-        if not isinstance(cleaned, dict):
-            msg = "data must be a dictionary"
-            raise TypeError(msg)
-        return cleaned
+    data: CalibrationData = Field(..., description="The data of the qubit")
 
     def get_qubit_frequency(self) -> float | None:
-        """Get the bare frequency of the qubit."""
-        v = self.data.get("qubit_frequency")
-        if v is None:
+        """The qubit frequency, or ``None`` when it is missing or not a finite number.
+
+        A measured ``0`` is returned as ``0.0``, never confused with a missing value.
+        """
+        record = self.data.get("qubit_frequency")
+        if not isinstance(record, Mapping):
             return None
-        return float(v.get("value", 0.0))
+        raw = record.get("value")
+        if raw is None or isinstance(raw, bool) or not isinstance(raw, int | float):
+            return None
+        value = float(raw)
+        return value if math.isfinite(value) else None

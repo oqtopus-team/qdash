@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.plugins import (
+    EventBus,
     emit_event,
     register_plugin,
     run_before_hooks,
@@ -16,6 +17,7 @@ from qdash.common.plugins import (
 )
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    BeforeEvent,
     BeforeHookSpec,
     BeforeTaskEvent,
     HookSpec,
@@ -182,3 +184,49 @@ def test_a_close_that_does_not_finish_is_warned_about(
     assert "my-lab hook slow" in warnings[0]
     assert "SlowClose" in warnings[0]
     assert "did not finish closing within 0.25 seconds" in warnings[0]
+
+
+def _explode_in_process(event: BeforeEvent) -> InterceptDecision:
+    msg = "token=secret-in-process"
+    raise RuntimeError(msg)
+
+
+def _malformed_in_process(event: BeforeEvent) -> Any:
+    return "allow"
+
+
+@pytest.mark.parametrize("handler", [_explode_in_process, _malformed_in_process])
+def test_in_process_fail_closed_before_hook_denies(handler: Any) -> None:
+    bus = EventBus()
+    bus.register_before_hook("gate", handler, fail_closed=True)
+
+    decision = bus.run_before_hooks(BeforeTaskEvent(task_name="CheckT1", qid="0"))
+
+    assert not decision.allow
+    assert "in-process before-hook 'gate'" in decision.reason
+    assert "fail-closed" in decision.reason
+    assert "secret-in-process" not in decision.reason
+
+
+@pytest.mark.parametrize("handler", [_explode_in_process, _malformed_in_process])
+def test_in_process_before_hook_fails_open_by_default(handler: Any) -> None:
+    bus = EventBus()
+    bus.register_before_hook("gate", handler)
+    bus.register_before_hook("later", lambda _: InterceptDecision(overrides={"run": {"shots": 2}}))
+
+    decision = bus.run_before_hooks(BeforeTaskEvent(task_name="CheckT1", qid="0"))
+
+    assert decision.allow
+    assert decision.overrides == {"run": {"shots": 2}}
+
+
+def test_in_process_fail_closed_keeps_earlier_overrides_and_must_be_a_bool() -> None:
+    bus = EventBus()
+    bus.register_before_hook("first", lambda _: InterceptDecision(overrides={"repeat": 2}))
+    bus.register_before_hook("gate", _explode_in_process, fail_closed=True)
+
+    decision = bus.run_before_hooks(BeforeTaskEvent(task_name="CheckT1", qid="0"))
+
+    assert (decision.allow, decision.overrides) == (False, {"repeat": 2})
+    with pytest.raises(TypeError, match="fail_closed must be a bool"):
+        bus.register_before_hook("bad", _explode_in_process, fail_closed="yes")  # ty: ignore[invalid-argument-type]

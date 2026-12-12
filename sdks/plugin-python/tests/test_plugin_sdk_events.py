@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     ForumPostCreatedEvent,
     ForumReplyCreatedEvent,
     ForumStatusChangedEvent,
+    InterceptDecision,
     ParametersUpdatedEvent,
     PluginEvent,
     TaskCompletedEvent,
@@ -101,3 +102,36 @@ def test_an_object_with_on_event_is_a_listener() -> None:
 def test_intervention_event_awaits_an_expert_only_while_open() -> None:
     assert AgentInterventionEvent(action="opened", status="open").awaits_expert
     assert not AgentInterventionEvent(action="stop", status="stopped").awaits_expert
+
+
+def test_intercept_decision_isolates_nested_overrides() -> None:
+    run = {"shots": 64, "delays": [0, 10]}
+    source = {"run": run}
+    decision = InterceptDecision(overrides=source)
+
+    run["shots"] = 1
+    run["delays"].append(20)
+    source["input"] = {"qubit_frequency": 5.0}
+
+    assert decision.overrides == {"run": {"shots": 64, "delays": (0, 10)}}
+
+
+def test_intercept_decision_overrides_are_deeply_read_only() -> None:
+    decision = InterceptDecision(overrides={"run": {"shots": 64, "delays": [0, 10]}})
+    run = decision.overrides["run"]
+
+    with pytest.raises(TypeError):
+        decision.overrides["input"] = {}  # ty: ignore[invalid-assignment]
+    with pytest.raises(TypeError):
+        run["shots"] = 1
+    with pytest.raises(AttributeError):
+        run["delays"].append(20)
+    assert decision.overrides == {"run": {"shots": 64, "delays": (0, 10)}}
+
+
+def test_intercept_decision_accepts_another_decisions_overrides() -> None:
+    first = InterceptDecision(overrides={"run": {"shots": 64}})
+
+    merged = InterceptDecision(overrides={**first.overrides, "tags": ["a"]})
+
+    assert merged.overrides == {"run": {"shots": 64}, "tags": ("a",)}

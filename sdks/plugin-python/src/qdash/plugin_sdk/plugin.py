@@ -21,9 +21,9 @@ import keyword
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import Any, Final
 
+from qdash.plugin_sdk._freeze import freeze
 from qdash.plugin_sdk.compatibility import parse_semver
 from qdash.plugin_sdk.manifest import BackendManifest
 
@@ -81,18 +81,6 @@ def _check_events(owner: str, events: object) -> None:
         if not isinstance(event, str) or not event.strip():
             msg = f"{owner} event {event!r} must be a non-empty string"
             raise ValueError(msg)
-
-
-def _freeze(value: object) -> object:
-    """Return a deep, read-only copy of JSON-like ``value``.
-
-    Mappings become ``MappingProxyType`` and lists and tuples become tuples, recursively.
-    """
-    if isinstance(value, Mapping):
-        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
-        return tuple(_freeze(item) for item in value)
-    return value
 
 
 def _check_unique(plugin_id: str, kind: str, names: list[str]) -> None:
@@ -399,7 +387,7 @@ class AgentToolSpec:
             ):
                 msg = f"Agent tool {self.name!r} input_schema must be a mapping with str keys"
                 raise TypeError(msg)
-            object.__setattr__(self, "input_schema", _freeze(self.input_schema))
+            object.__setattr__(self, "input_schema", freeze(self.input_schema))
 
 
 @dataclass(frozen=True)

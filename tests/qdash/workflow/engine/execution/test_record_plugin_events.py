@@ -226,6 +226,26 @@ def test_before_hook_note_and_tags_overrides_are_merged(
     assert "'stage_results'" in caplog.text
 
 
+def test_nested_note_overrides_are_stored_as_plain_json(events: list[PluginEvent]) -> None:
+    get_event_bus().register_before_hook(
+        "gate",
+        lambda _: InterceptDecision(
+            overrides={"note": {"fridge": {"stage": "mxc", "temps_mk": [12, 15]}}}
+        ),
+    )
+    repository = MockExecutionRepository()
+    record = _record(repository)
+
+    record.start()
+
+    assert repository.stored_model is not None
+    fridge = repository.stored_model.note["fridge"]
+    # The decision holds read-only copies; the stored note gets plain dicts and lists.
+    assert fridge == {"stage": "mxc", "temps_mk": [12, 15]}
+    assert type(fridge) is dict
+    assert type(fridge["temps_mk"]) is list
+
+
 def test_malformed_execution_overrides_are_ignored(
     events: list[PluginEvent], caplog: pytest.LogCaptureFixture
 ) -> None:

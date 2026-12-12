@@ -25,7 +25,11 @@ from qdash.api.schemas.chip import (
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
-from qdash.common.config.metrics import load_metrics_config, metric_storage_units
+from qdash.common.config.metrics import (
+    load_metrics_config,
+    metric_expected_units,
+    metric_storage_units,
+)
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
@@ -660,6 +664,7 @@ class ChipService:
             chip_id,
             metric_keys,
             target_units=metric_storage_units(metrics_config.qubit_metrics),
+            expected_units=metric_expected_units(metrics_config.qubit_metrics),
         )
         if summary is None:
             return None
@@ -703,6 +708,7 @@ class ChipService:
             target_unit=(
                 resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
             ),
+            expected_unit=(str(metadata.unit) or None) if metadata else None,
         )
         if result is None:
             return None

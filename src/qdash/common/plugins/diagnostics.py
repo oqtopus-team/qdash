@@ -28,15 +28,9 @@ registry, and the deployment configuration.
 from __future__ import annotations
 
 import dataclasses
-import importlib.machinery
-import importlib.util
-import keyword
 import re
-import zipfile
-import zipimport
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from qdash.common.config.plugins import (
@@ -47,7 +41,9 @@ from qdash.common.config.plugins import (
     load_plugins_config,
 )
 from qdash.common.config.topology import TOPOLOGY_SUFFIXES
-from qdash.common.plugins.errors import describe_error
+from qdash.common.plugins._module_resolver import _check_modules, _ModuleRef
+from qdash.common.plugins._report_format import format_plugin_doctor, format_plugin_list
+from qdash.common.plugins.errors import PluginImportError, describe_error
 from qdash.common.plugins.registry import (
     PLUGIN_ENTRY_POINT_GROUP,
     RESERVED_PLUGIN_IDS,
@@ -55,6 +51,7 @@ from qdash.common.plugins.registry import (
     PluginLoadError,
     discover_disabled_plugins,
     discover_plugins_with_errors,
+    plugin_distribution_version,
     plugin_source,
 )
 from qdash.common.work_pools import DEFAULT_WORK_POOL
@@ -65,14 +62,18 @@ from qdash.plugin_sdk import (
     ResourceConflictOneQubitScheduler,
     ResourceConflictTwoQubitScheduler,
     check_sdk_api_compatibility,
+    parse_semver,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
 __all__ = [
+    "CompatibilityStatus",
     "DiagnosticIssue",
     "PluginDiagnosticsReport",
+    "PluginStatus",
     "PluginSummary",
     "PluginsConfigSummary",
     "collect_plugin_diagnostics",
@@ -84,23 +85,17 @@ _BUILTIN_SCHEDULERS: Final = frozenset(
     {ResourceConflictOneQubitScheduler.name, ResourceConflictTwoQubitScheduler.name}
 )
 
-_MODULE_SUFFIXES: Final = tuple(importlib.machinery.all_suffixes())
-"""Source, bytecode, and extension suffixes of a module or a package's ``__init__``."""
-
-_ZIP_SUFFIXES: Final = (".py", ".pyc")
-"""Suffixes ``zipimport`` loads; it cannot load extension modules."""
-
-_FILE_LOADERS: Final = (
-    importlib.machinery.SourceFileLoader,
-    importlib.machinery.SourcelessFileLoader,
-    importlib.machinery.ExtensionFileLoader,
-    importlib.machinery.NamespaceLoader,
-)
-
 _BACKEND_NAME_PATTERN: Final = re.compile(r"[a-z][a-z0-9_]*")
 """The backend names the worker's registry (``qdash.workflow.backends.registry``) accepts."""
 
 Severity = Literal["error", "warning"]
+
+PluginStatus = Literal["enabled", "disabled", "incompatible", "unavailable", "failed"]
+"""Whether QDash uses a plugin, and if not, why: disabled in ``plugins.yaml``, built for a
+contract this QDash cannot honor, missing a module it needs, or failing to load otherwise."""
+
+CompatibilityStatus = Literal["compatible", "incompatible", "unknown"]
+"""Whether the plugin's contract version is honored; ``unknown`` when its spec never loaded."""
 
 
 def _as_dict(value: object) -> dict[str, Any]:
@@ -126,17 +121,25 @@ class DiagnosticIssue:
 
 @dataclass(frozen=True)
 class PluginSummary:
-    """A ``qdash.plugins`` plugin that loaded, with the names it contributes.
+    """A ``qdash.plugins`` plugin, with the names it contributes when its spec loaded.
 
-    ``enabled`` is false when ``plugins.yaml`` disables the plugin, so QDash ignores it.
+    ``status`` is the plugin's single state; QDash uses it only when it is ``enabled``.
+    ``version`` and ``required_sdk_api_version`` come from the spec, so both are ``None`` when
+    the spec did not load; a malformed contract version is never reported.
+    ``distribution_version`` is the installed package's version, or ``None`` when unknown.
+    ``capabilities`` maps each backend manifest of a loaded plugin to its capability names,
+    ``missing_dependencies`` lists the modules it names that cannot be found, and ``warnings``
+    repeats the warning issues whose source is the plugin.
     """
 
     id: str
     name: str
-    version: str
-    sdk_api_version: str
     origin: str
-    enabled: bool = True
+    version: str | None = None
+    required_sdk_api_version: str | None = None
+    distribution_version: str | None = None
+    status: PluginStatus = "enabled"
+    compatibility_status: CompatibilityStatus = "compatible"
     backends: tuple[str, ...] = ()
     tasks: tuple[str, ...] = ()
     schedulers: tuple[str, ...] = ()
@@ -147,7 +150,15 @@ class PluginSummary:
     exporters: tuple[str, ...] = ()
     knowledge: tuple[str, ...] = ()
     topologies: tuple[str, ...] = ()
-    """Topology IDs the backend manifests of an enabled plugin ship; empty when disabled."""
+    """Topology IDs the backend manifests of a loaded plugin ship; empty when disabled."""
+    capabilities: dict[str, tuple[str, ...]] = dataclasses.field(default_factory=dict)
+    missing_dependencies: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def enabled(self) -> bool:
+        """Whether QDash uses the plugin."""
+        return self.status == "enabled"
 
     def to_dict(self) -> dict[str, Any]:
         """Return the summary as JSON-serializable data."""
@@ -175,9 +186,12 @@ class PluginsConfigSummary:
 
 @dataclass(frozen=True)
 class PluginDiagnosticsReport:
-    """Everything :func:`collect_plugin_diagnostics` found."""
+    """Everything :func:`collect_plugin_diagnostics` found.
 
-    sdk_api_version: str
+    ``installed_sdk_api_version`` is the plugin SDK contract version this QDash provides.
+    """
+
+    installed_sdk_api_version: str
     config: PluginsConfigSummary
     plugins: tuple[PluginSummary, ...] = ()
     issues: tuple[DiagnosticIssue, ...] = ()
@@ -190,15 +204,6 @@ class PluginDiagnosticsReport:
     def to_dict(self) -> dict[str, Any]:
         """Return the report, with ``ok``, as JSON-serializable data."""
         return {"ok": self.ok, **_as_dict(self)}
-
-
-@dataclass(frozen=True)
-class _ModuleRef:
-    """A module path a plugin names: a ``"<module>:<attribute>"`` reference or a module."""
-
-    value: str
-    source: str
-    kind: Literal["reference", "module"]
 
 
 def _summarize_config(
@@ -228,10 +233,11 @@ def _summarize_plugin(
     return PluginSummary(
         id=spec.id,
         name=spec.name,
-        version=spec.version,
-        sdk_api_version=spec.sdk_api_version,
         origin=plugin_source(spec.id),
-        enabled=enabled,
+        version=spec.version,
+        required_sdk_api_version=_validated_sdk_api_version(spec.sdk_api_version),
+        distribution_version=plugin_distribution_version(spec.id),
+        status="enabled" if enabled else "disabled",
         backends=tuple(backend.name for backend in spec.backends),
         tasks=tuple(tasks.backend for tasks in spec.tasks),
         schedulers=tuple(scheduler.name for scheduler in spec.schedulers),
@@ -243,6 +249,14 @@ def _summarize_plugin(
         knowledge=tuple(knowledge.name for knowledge in spec.knowledge),
         topologies=topologies,
     )
+
+
+def _capabilities(spec: PluginSpec) -> dict[str, tuple[str, ...]]:
+    return {
+        backend.name: backend.manifest.capability_names()
+        for backend in spec.backends
+        if backend.manifest is not None
+    }
 
 
 def _topology_ids(directory: Path) -> tuple[set[str], int]:
@@ -304,14 +318,75 @@ def _plugin_topologies(spec: PluginSpec, issues: list[DiagnosticIssue]) -> tuple
 
 
 def _summarize_disabled_claim(claim: DisabledPluginClaim) -> PluginSummary:
-    """Describe a disabled entry point from its metadata; its SDK version is unknown."""
+    """Describe a disabled entry point from its metadata; its spec and SDK version are unknown."""
     return PluginSummary(
         id=claim.plugin_id,
         name=claim.name,
-        version=claim.version,
-        sdk_api_version="",
         origin=claim.origin,
-        enabled=False,
+        distribution_version=claim.distribution_version,
+        status="disabled",
+        compatibility_status="unknown",
+    )
+
+
+def _validated_sdk_api_version(version: str | None) -> str | None:
+    """``version`` when it is ``MAJOR.MINOR.PATCH``, else ``None``.
+
+    A malformed version is an arbitrary string the plugin controls, so it is never reported.
+    """
+    if version is None:
+        return None
+    try:
+        parse_semver(version)
+    except PluginCompatibilityError:
+        return None
+    return version
+
+
+def _incompatible_message(failure: PluginLoadError) -> str:
+    required = _validated_sdk_api_version(failure.required_sdk_api_version)
+    if required is None:
+        return (
+            f"Plugin {failure.plugin_id!r} declares a malformed qdash-plugin-sdk API version. "
+            "Ask its maintainer to declare REQUIRED_SDK_API_VERSION as 'MAJOR.MINOR.PATCH' "
+            f"compatible with API {PLUGIN_SDK_API_VERSION}"
+        )
+    current_major = parse_semver(PLUGIN_SDK_API_VERSION)[0]
+    return (
+        f"Plugin {failure.plugin_id!r} requires qdash-plugin-sdk API {required}, but this QDash "
+        f"provides API {PLUGIN_SDK_API_VERSION}. Install a release of the plugin built for API "
+        f"{current_major}.x, or a QDash release that provides API {required}"
+    )
+
+
+def _summarize_load_failure(
+    failure: PluginLoadError, issues: list[DiagnosticIssue]
+) -> PluginSummary | None:
+    """Report ``failure`` and describe its plugin; ``None`` when listing plugins failed."""
+    error = failure.error
+    missing = error.missing_module if isinstance(error, PluginImportError) else None
+    if isinstance(error, PluginCompatibilityError):
+        message = _incompatible_message(failure)
+        issues.append(DiagnosticIssue("error", "incompatible_plugin", message, failure.origin))
+    else:
+        message = f"Plugin {failure.plugin_id!r} cannot be loaded: {describe_error(error)}"
+        issues.append(DiagnosticIssue("error", "plugin_load_error", message, failure.origin))
+    if failure.plugin_id == "*":
+        return None
+    status: PluginStatus = "failed"
+    if isinstance(error, PluginCompatibilityError):
+        status = "incompatible"
+    elif missing is not None:
+        status = "unavailable"
+    return PluginSummary(
+        id=failure.plugin_id,
+        name=failure.plugin_id,
+        origin=failure.origin,
+        required_sdk_api_version=_validated_sdk_api_version(failure.required_sdk_api_version),
+        distribution_version=failure.distribution_version,
+        status=status,
+        compatibility_status="incompatible" if status == "incompatible" else "unknown",
+        missing_dependencies=(missing,) if missing is not None else (),
     )
 
 
@@ -460,25 +535,32 @@ def _check_consistency(
                 )
 
 
-def _check_manifest_versions(issues: list[DiagnosticIssue], specs: tuple[PluginSpec, ...]) -> None:
-    """Report each manifest whose own ``sdk_api_version`` this QDash cannot honor.
+def _check_manifest_versions(
+    issues: list[DiagnosticIssue], specs: tuple[PluginSpec, ...]
+) -> set[str]:
+    """Report each manifest whose own ``sdk_api_version`` override cannot be honored.
 
-    A plugin spec can be compatible while a manifest it publishes pins a newer contract;
-    the API then refuses that manifest, so ``doctor`` reports it and checks the rest.
+    A manifest without a version is covered by its plugin's ``PluginSpec.sdk_api_version``,
+    which the registry checked before loading the plugin. A manifest can still pin a newer
+    contract; the API then refuses that manifest, so ``doctor`` reports it and checks the
+    rest. Returns the ids of plugins with an incompatible manifest.
     """
+    incompatible: set[str] = set()
     for spec in specs:
         origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
         for backend in spec.backends:
             manifest = backend.manifest
-            if manifest is None:
+            if manifest is None or manifest.sdk_api_version is None:
                 continue
+            source = f"{origin} backend {backend.name!r} manifest"
             try:
                 check_sdk_api_compatibility(
                     manifest.sdk_api_version, plugin_name=f"{backend.name} ({origin})"
                 )
             except PluginCompatibilityError as error:
-                source = f"{origin} backend {backend.name!r} manifest"
                 issues.append(DiagnosticIssue("error", "incompatible_manifest", str(error), source))
+                incompatible.add(spec.id)
+    return incompatible
 
 
 def _module_refs(
@@ -486,6 +568,7 @@ def _module_refs(
 ) -> list[_ModuleRef]:
     refs: list[_ModuleRef] = []
     for spec in specs:
+        start = len(refs)
         origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
         for backend in spec.backends:
             source = f"{origin} backend {backend.name!r}"
@@ -526,6 +609,7 @@ def _module_refs(
                 _ModuleRef(item.target, f"{origin} {kind} {item.name!r}", "reference")
                 for item in items
             )
+        refs[start:] = [dataclasses.replace(ref, plugin_id=spec.id) for ref in refs[start:]]
     for name, definition in definitions.items():
         source = f"plugins.yaml backend {name!r}"
         if definition.adapter is not None:
@@ -537,180 +621,39 @@ def _module_refs(
     return refs
 
 
-def _is_dotted_identifier(path: str) -> bool:
-    return bool(path) and all(
-        part.isidentifier() and not keyword.iskeyword(part) for part in path.split(".")
+def _plugin_warnings(plugin_id: str, issues: list[DiagnosticIssue]) -> tuple[str, ...]:
+    """The messages of the warning issues whose source is plugin ``plugin_id`` or a part of it."""
+    origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {plugin_id!r}"
+    return tuple(
+        issue.message
+        for issue in issues
+        if issue.severity == "warning"
+        and (issue.source == origin or issue.source.startswith(f"{origin} "))
     )
 
 
-def _referenced_module(ref: _ModuleRef) -> str | None:
-    """Return the module ``ref`` names, or ``None`` when ``ref`` is malformed for its kind."""
-    if ref.kind == "module":
-        return ref.value if _is_dotted_identifier(ref.value) else None
-    module, sep, attribute = ref.value.partition(":")
-    if not sep or not _is_dotted_identifier(module) or not _is_dotted_identifier(attribute):
-        return None
-    return module
-
-
-class _Unknown(Exception):
-    """A search location is served by a custom importer, so nothing is decided."""
-
-
-_Kind = Literal["package", "module", "namespace", "missing"]
-
-
-@dataclass(frozen=True)
-class _ZipIndex:
-    """The entries of one zip archive, read once per diagnostics run."""
-
-    files: frozenset[str]
-    directories: frozenset[str]
-
-
-class _ModuleResolver:
-    """Find module paths without importing them, caching each zip archive's listing."""
-
-    def __init__(self) -> None:
-        self._zip_indexes: dict[Path, _ZipIndex | None] = {}
-
-    def is_resolvable(self, module: str) -> bool:
-        """Whether ``module`` can be found, importing at most its top-level package's finder.
-
-        Submodules are looked up in the package's directories and zip archives. A package a
-        custom, non-file-system importer serves is assumed to hold its submodules.
-
-        Raises:
-            Exception: ``importlib.util.find_spec`` failed in an unexpected way.
-        """
-        top_level, *rest = module.split(".")
-        try:
-            spec = importlib.util.find_spec(top_level)
-        except (ImportError, ValueError):
-            return False
-        if spec is None:
-            return False
-        if not rest:
-            return True
-        if spec.submodule_search_locations is None:
-            return False
-        on_file_system = isinstance(spec.loader, (*_FILE_LOADERS, zipimport.zipimporter))
-        locations = [str(location) for location in spec.submodule_search_locations]
-        try:
-            for depth, part in enumerate(rest):
-                child = self._child(locations, part, on_file_system=on_file_system)
-                if child is False:
-                    return False
-                if child is True:
-                    return depth == len(rest) - 1
-                locations = child
-        except (_Unknown, OSError, zipfile.BadZipFile):
-            return True
-        return True
-
-    def _child(self, locations: list[str], part: str, *, on_file_system: bool) -> list[str] | bool:
-        """Resolve submodule ``part`` across a package's locations, as the path finder does.
-
-        Returns the search locations of a package, ``True`` for a plain module, and ``False``
-        when no location holds ``part``.
-
-        Raises:
-            _Unknown: A location is neither a directory nor inside a zip archive, and the
-                package is not served from the file system.
-        """
-        portions: list[str] = []
-        for location in locations:
-            base = Path(location)
-            if base.is_dir():
-                kind = _kind_in_directory(base, part)
-            else:
-                kind = self._kind_in_zip(location, part, on_file_system=on_file_system)
-            child = f"{location}/{part}"
-            if kind == "package":
-                return [child]
-            if kind == "module":
-                return True
-            if kind == "namespace":
-                portions.append(child)
-        return portions or False
-
-    def _kind_in_zip(self, location: str, part: str, *, on_file_system: bool) -> _Kind:
-        found = self._zip_index(location)
-        if found is None:
-            # A file-system location that does not exist holds nothing.
-            if on_file_system:
-                return "missing"
-            raise _Unknown(location)
-        index, inner = found
-        prefix = f"{inner}/{part}" if inner else part
-        if any(f"{prefix}/__init__{suffix}" in index.files for suffix in _ZIP_SUFFIXES):
-            return "package"
-        if any(f"{prefix}{suffix}" in index.files for suffix in _ZIP_SUFFIXES):
-            return "module"
-        if prefix in index.directories:
-            return "namespace"
-        return "missing"
-
-    def _zip_index(self, location: str) -> tuple[_ZipIndex, str] | None:
-        """Return the listing of the zip archive holding ``location`` and the path inside it."""
-        path = Path(location)
-        for archive in (path, *path.parents):
-            if not archive.is_file():
-                continue
-            if archive not in self._zip_indexes:
-                self._zip_indexes[archive] = _read_zip_index(archive)
-            index = self._zip_indexes[archive]
-            if index is None:
-                return None
-            inner = path.relative_to(archive).as_posix()
-            return index, "" if inner == "." else inner
-        return None
-
-
-def _read_zip_index(archive: Path) -> _ZipIndex | None:
-    if not zipfile.is_zipfile(archive):
-        return None
-    with zipfile.ZipFile(archive) as opened:
-        names = opened.namelist()
-    # Only an explicit directory entry makes a namespace portion, as zipimport requires.
-    directories = frozenset(name.rstrip("/") for name in names if name.endswith("/"))
-    return _ZipIndex(files=frozenset(names), directories=directories)
-
-
-def _kind_in_directory(base: Path, part: str) -> _Kind:
-    directory = base / part
-    if any((directory / f"__init__{suffix}").is_file() for suffix in _MODULE_SUFFIXES):
-        return "package"
-    if any((base / f"{part}{suffix}").is_file() for suffix in _MODULE_SUFFIXES):
-        return "module"
-    if directory.is_dir():
-        return "namespace"
-    return "missing"
-
-
-def _check_modules(issues: list[DiagnosticIssue], refs: list[_ModuleRef]) -> None:
-    resolver = _ModuleResolver()
-    for ref in refs:
-        module = _referenced_module(ref)
-        if module is None:
-            expected = (
-                "'<module.path>:<attribute>'" if ref.kind == "reference" else "a dotted module path"
-            )
-            message = f"{ref.source} names {ref.value!r}, which is not {expected}"
-            issues.append(DiagnosticIssue("error", "invalid_reference", message, ref.source))
-            continue
-        try:
-            resolvable = resolver.is_resolvable(module)
-        except Exception as error:
-            message = (
-                f"Module {module!r} named by {ref.source} cannot be checked: "
-                f"{describe_error(error)}"
-            )
-            issues.append(DiagnosticIssue("error", "module_check_error", message, ref.source))
-            continue
-        if not resolvable:
-            message = f"Module {module!r} named by {ref.source} cannot be found"
-            issues.append(DiagnosticIssue("error", "module_not_found", message, ref.source))
+def _summarize_enabled(
+    spec: PluginSpec,
+    *,
+    topologies: tuple[str, ...],
+    incompatible: set[str],
+    missing: tuple[str, ...],
+    warnings: tuple[str, ...],
+) -> PluginSummary:
+    status: PluginStatus = "enabled"
+    compatibility: CompatibilityStatus = "compatible"
+    if spec.id in incompatible:
+        status, compatibility = "incompatible", "incompatible"
+    elif missing:
+        status = "unavailable"
+    return dataclasses.replace(
+        _summarize_plugin(spec, enabled=True, topologies=topologies),
+        status=status,
+        compatibility_status=compatibility,
+        capabilities=_capabilities(spec),
+        missing_dependencies=missing,
+        warnings=warnings,
+    )
 
 
 def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnosticsReport:
@@ -721,9 +664,7 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         plugins_config.backends if plugins_config is not None else {}
     )
     specs, disabled_specs, disabled_claims, load_errors = _discover(plugins_config, issues)
-    for failure in load_errors:
-        message = f"Plugin {failure.plugin_id!r} cannot be loaded: {describe_error(failure.error)}"
-        issues.append(DiagnosticIssue("error", "plugin_load_error", message, failure.origin))
+    failed = [_summarize_load_failure(failure, issues) for failure in load_errors]
     if plugins_config is not None:
         known_ids = (
             {spec.id for spec in (*specs, *disabled_specs)}
@@ -732,82 +673,39 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         )
         _check_plugin_entries(issues, plugins_config, known_ids)
     _check_consistency(issues, config, definitions, specs)
-    _check_manifest_versions(issues, specs)
+    incompatible = _check_manifest_versions(issues, specs)
     topologies = {spec.id: _plugin_topologies(spec, issues) for spec in specs}
+    missing: defaultdict[str, list[str]] = defaultdict(list)
     if check_modules:
-        _check_modules(issues, _module_refs(specs, definitions))
+        for problem in _check_modules(_module_refs(specs, definitions)):
+            issues.append(
+                DiagnosticIssue("error", problem.code, problem.message, problem.ref.source)
+            )
+            if problem.module and problem.ref.plugin_id is not None:
+                missing[problem.ref.plugin_id].append(problem.module)
+    enabled = (
+        _summarize_enabled(
+            spec,
+            topologies=topologies[spec.id],
+            incompatible=incompatible,
+            missing=tuple(dict.fromkeys(missing.get(spec.id, ()))),
+            warnings=_plugin_warnings(spec.id, issues),
+        )
+        for spec in specs
+    )
     return PluginDiagnosticsReport(
-        sdk_api_version=PLUGIN_SDK_API_VERSION,
+        installed_sdk_api_version=PLUGIN_SDK_API_VERSION,
         config=config,
         plugins=tuple(
             sorted(
                 (
-                    *(
-                        _summarize_plugin(spec, enabled=True, topologies=topologies[spec.id])
-                        for spec in specs
-                    ),
+                    *enabled,
                     *(_summarize_plugin(spec, enabled=False) for spec in disabled_specs),
                     *(_summarize_disabled_claim(claim) for claim in disabled_claims),
+                    *(summary for summary in failed if summary is not None),
                 ),
                 key=lambda plugin: plugin.id,
             )
         ),
         issues=tuple(issues),
     )
-
-
-def _names(values: tuple[str, ...]) -> str:
-    return ", ".join(values) if values else "-"
-
-
-def format_plugin_list(report: PluginDiagnosticsReport) -> str:
-    """Render the plugin setup of ``report`` for a terminal."""
-    config = report.config
-    lines = [f"Plugin SDK API: {report.sdk_api_version}", "", "plugins.yaml:"]
-    if config.load_error is not None:
-        lines.append(f"  cannot be loaded: {config.load_error}")
-    else:
-        lines.append(f"  default backend: {config.default_backend or '-'}")
-        lines.append(f"  backends: {_names(config.configured_backends)}")
-        pools = tuple(f"{name}={pool}" for name, pool in config.backend_work_pools.items())
-        lines.append(f"  work pools: {_names(pools)}")
-    lines += ["", f"{PLUGIN_ENTRY_POINT_GROUP} plugins:"]
-    failures = [issue for issue in report.issues if issue.code == "plugin_load_error"]
-    if not report.plugins and not failures:
-        lines.append("  (none)")
-    for plugin in report.plugins:
-        state = "" if plugin.enabled else " [disabled]"
-        lines.append(
-            f"  {plugin.id} {plugin.version} ({plugin.name}), SDK API "
-            f"{plugin.sdk_api_version}{state}"
-        )
-        lines.append(f"    origin: {plugin.origin}")
-        lines.append(f"    backends: {_names(plugin.backends)}")
-        lines.append(f"    tasks for: {_names(plugin.tasks)}")
-        lines.append(f"    schedulers: {_names(plugin.schedulers)}")
-        lines.append(f"    hooks: {_names(plugin.hooks)}")
-        lines.append(f"    before-hooks: {_names(plugin.before_hooks)}")
-        lines.append(f"    routes: {_names(plugin.routes)}")
-        lines.append(f"    agent tools: {_names(plugin.agent_tools)}")
-        lines.append(f"    exporters: {_names(plugin.exporters)}")
-        lines.append(f"    knowledge: {_names(plugin.knowledge)}")
-        lines.append(f"    topologies: {_names(plugin.topologies)}")
-    for failure in failures:
-        lines.append(f"  cannot be loaded: {failure.message}")
-        lines.append(f"    origin: {failure.source}")
-    return "\n".join(lines) + "\n"
-
-
-def format_plugin_doctor(report: PluginDiagnosticsReport) -> str:
-    """Render the issues of ``report``, then a one-line verdict, for a terminal."""
-    errors = [issue for issue in report.issues if issue.severity == "error"]
-    warnings = [issue for issue in report.issues if issue.severity == "warning"]
-    lines = [
-        f"Plugin SDK API {report.sdk_api_version}: {len(report.plugins)} qdash.plugins plugin(s)"
-    ]
-    lines.extend(
-        f"{issue.severity.upper()} [{issue.code}] {issue.message}" for issue in [*errors, *warnings]
-    )
-    verdict = "OK" if report.ok else "FAILED"
-    lines.append(f"{verdict}: {len(errors)} error(s), {len(warnings)} warning(s)")
-    return "\n".join(lines) + "\n"

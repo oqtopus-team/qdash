@@ -165,7 +165,6 @@ class QibocalEmulatorBackend(BaseBackend):
     # Each qubit is calibrated on its own; there is no MUX layout to enforce.
     requires_mux_mapping: ClassVar[bool] = False
     # A standalone plugin pins the contract it was built against as a literal.
-    sdk_api_version: ClassVar[str | None] = "1.0.0"
 
     def __init__(
         self,

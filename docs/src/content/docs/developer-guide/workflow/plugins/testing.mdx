@@ -105,10 +105,10 @@ so the test fails if the spec module ever imports them.
 
 | Helper | Checks |
 | --- | --- |
-| `assert_valid_plugin_spec` | The constructor checks of the spec and every spec it nests, and an `sdk_api_version` on the spec and its manifests that the installed SDK honors. `check_references=True` also imports every target and task module and checks the knowledge and catalogs |
+| `assert_valid_plugin_spec` | The constructor checks of the spec and every spec it nests, and a spec `sdk_api_version`, and any manifest override, that the installed SDK honors. `check_references=True` also imports every target and task module and checks the knowledge and catalogs |
 | `assert_plugin_entry_point_isolation` | Importing the entry point module in a fresh interpreter loads none of `DEFAULT_FORBIDDEN_IMPORTS` (QDash server packages, `prefect`, `fastapi`, `pymongo`, `plotly`, `matplotlib`) or `extra_forbidden_prefixes`; a failure names the line that imported each one |
-| `assert_manifest_conforms` | The manifest's name, an `sdk_api_version` the SDK honors, and four resolvers: `bundled_task_catalog_resolver` returns an existing file, `flow_templates_dir_resolver` a directory with `templates.json`, the `ConfigTreeSpec` `root_resolver` a path or `None`, and `topologies_dir_resolver` a directory with at least one readable `*.yaml` or `*.yml` file inside it. It does not call `metrics_path_resolver` or other capability callbacks |
-| `assert_backend_conforms` | `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
+| `assert_manifest_conforms` | The manifest's name, an `sdk_api_version` override the SDK honors when one is set, and four resolvers: `bundled_task_catalog_resolver` returns an existing file, `flow_templates_dir_resolver` a directory with `templates.json`, the `ConfigTreeSpec` `root_resolver` a path or `None`, and `topologies_dir_resolver` a directory with at least one readable `*.yaml` or `*.yml` file inside it. `metrics_path_resolver`, when set, returns `None` or a readable, non-empty file; its YAML is not parsed. It does not call capability callbacks |
+| `assert_backend_conforms` | `get_capabilities()` returns a tuple of `BackendCapability` that `has_capability()` confirms with a `bool`, then `connect()`, the `is_connected` property, `version()`, `get_instance()`, `update_note()`, `save_note()`, and `disconnect()` |
 | `assert_task_conforms` | The task's `name`, `backend`, `task_type`, and registration, including function-built tasks; with a connected backend, one run through the executor's steps without a `validation_error` and with only figures QDash can save |
 | `assert_knowledge_conforms` | A `KnowledgeSpec` root resolves as QDash resolves it, to a `task-knowledge.json` or a directory of `task.md` task directories; returns the path |
 | `assert_task_catalog_conforms` | A `BackendSpec.task_catalog` or `TaskSpec.catalog` reference resolves to valid catalog entries for the backend; returns the task names |
@@ -117,10 +117,13 @@ Importing task modules registers their tasks in `BaseTask.registry`, as QDash do
 `isolated_task_registry(...)` restores the registry on exit and forgets the named packages'
 modules imported inside it, so the next test registers them again.
 
-The kit does not read a plugin's `metrics.yaml` or call capability callbacks such as a
-`ChipSetupSpec` writer or a `ReanalysisSpec` analyzer. Test those in the plugin's own suite, for
-example by validating each metric with `MetricMetadata` from `qdash.common.config.metrics` in a
-test environment that has the QDash server package.
+The kit checks that a plugin's `metrics.yaml` exists and is not empty but does not validate its
+metric definitions, and it does not call capability callbacks such as a `ChipSetupSpec` writer or
+a `ReanalysisSpec` analyzer. Test those in the plugin's own suite, for example by validating each
+metric with `MetricMetadata` from `qdash.common.config.metrics` in a test environment that has
+the QDash server package. The frozen plugins that guard QDash itself against breaking the
+contract are described in
+[Run the compatibility checks](/developer-guide/workflow/plugins/compatibility/#run-the-compatibility-checks).
 
 `examples/minimal-backend-plugin/tests/test_conformance.py` is the starter's suite, and
 `tests/infra/test_minimal_backend_plugin_example.py` runs the kit on the starter from the QDash

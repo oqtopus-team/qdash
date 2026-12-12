@@ -301,11 +301,12 @@ class BackendManifest:
         capabilities: The opt-in behaviors of the backend, at most one of each
             :class:`BackendCapability` type. Read them with :meth:`get_capability` or the
             helpers below.
-        sdk_api_version: The ``qdash-plugin-sdk`` contract version the manifest was
-            built against, such as ``"1.0.0"``. QDash refuses to load a manifest whose
-            version it cannot honor; ``None`` skips the check. A plugin distributed on its
-            own must write it as a literal rather than assign the imported
-            ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
+        sdk_api_version: An optional override of the ``qdash-plugin-sdk`` contract version,
+            such as ``"1.0.0"``, for a manifest registered without a ``PluginSpec``. A
+            manifest a ``PluginSpec`` publishes inherits the spec's version and leaves this
+            ``None``. QDash refuses a manifest whose override it cannot honor. Write it as a
+            literal, never the imported ``PLUGIN_SDK_API_VERSION``, which follows the
+            installed SDK.
         topologies_dir_resolver: Returns the directory of chip topology templates this
             backend contributes, or ``None`` when it has none. Each ``*.yaml`` or ``*.yml``
             file in it is one topology in the same format as the core
@@ -411,6 +412,10 @@ class BackendManifest:
     def has_capability(self, cap_type: type[BackendCapability]) -> bool:
         """Whether the backend lists a capability of type ``cap_type``."""
         return self.get_capability(cap_type) is not None
+
+    def capability_names(self) -> tuple[str, ...]:
+        """The class names of the listed capabilities, in order, such as ``"ConfigTreeSpec"``."""
+        return tuple(type(capability).__name__ for capability in self.capabilities)
 
     @property
     def config_tree(self) -> ConfigTreeSpec | None:

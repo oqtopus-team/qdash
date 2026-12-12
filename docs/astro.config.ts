@@ -296,6 +296,10 @@ const nimbusConfig = defineNimbusConfig({
                     link: "/developer-guide/workflow/plugins/deployment-and-diagnostics/",
                   },
                   { label: "Testing and Conformance", link: "/developer-guide/workflow/plugins/testing/" },
+                  {
+                    label: "Compatibility and Stability",
+                    link: "/developer-guide/workflow/plugins/compatibility/",
+                  },
                 ],
               },
               { label: "Services", link: "/developer-guide/workflow/services/" },

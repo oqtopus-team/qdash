@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import logging
+import logging
 
 
 def run_logger(
@@ -23,6 +20,11 @@ def run_logger(
     except ImportError:
         return fallback
     try:
-        return get_run_logger()
+        # Typed as ``object`` and narrowed below, so the return stays sound whichever Prefect
+        # release, or none, the type checker sees.
+        logger: object = get_run_logger()
     except MissingContextError:
         return fallback
+    if isinstance(logger, logging.Logger | logging.LoggerAdapter):
+        return logger
+    return fallback

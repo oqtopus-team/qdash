@@ -10,6 +10,7 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     TaskTypes,
 )
+from qdash.workflow.backends.adapters import to_execution_config_view
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
 
@@ -44,7 +45,8 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         backend.bind_calibration_data_provider(
             MongoCalibrationDataProvider(project_id=config.project_id, chip_id=config.chip_id)
         )
-    backend.prepare_for_execution(config, task_manager_id)
+    # The backend sees the five ExecutionConfigProtocol fields, never the mutable CalibConfig.
+    backend.prepare_for_execution(to_execution_config_view(config), task_manager_id)
     return backend
 
 

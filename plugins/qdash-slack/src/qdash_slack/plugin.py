@@ -8,7 +8,13 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, HookSpec, PluginSpec
+from qdash.plugin_sdk import HookSpec, PluginSpec
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
 
 SUBSCRIBED_EVENTS: Final = (
     "execution.started",
@@ -28,8 +34,7 @@ PLUGIN: Final = PluginSpec(
     id="slack",
     name="QDash Slack Event Notifications",
     version="0.1.0",
-    # Released with QDash from this workspace, so it always matches the installed SDK.
-    sdk_api_version=PLUGIN_SDK_API_VERSION,
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
     description=(
         "Posts calibration, parameter, Forum, and agent session and intervention events to Slack."
     ),

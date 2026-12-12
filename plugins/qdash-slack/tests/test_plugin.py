@@ -6,8 +6,13 @@ import sys
 import tomllib
 from pathlib import Path
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, PluginSpec, check_sdk_api_compatibility
-from qdash_slack.plugin import PLUGIN, SUBSCRIBED_EVENTS
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    PluginSpec,
+    check_sdk_api_compatibility,
+    is_sdk_api_compatible,
+)
+from qdash_slack.plugin import PLUGIN, REQUIRED_SDK_API_VERSION, SUBSCRIBED_EVENTS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,7 +41,7 @@ def test_plugin_spec_contributes_one_hook() -> None:
     assert (PLUGIN.id, PLUGIN.version, PLUGIN.sdk_api_version) == (
         "slack",
         "0.1.0",
-        PLUGIN_SDK_API_VERSION,
+        REQUIRED_SDK_API_VERSION,
     )
     assert PLUGIN.backends == ()
     assert PLUGIN.schedulers == ()
@@ -56,6 +61,12 @@ def test_plugin_spec_contributes_one_hook() -> None:
         "agent.intervention",
         "agent.session",
     }
+
+
+def test_plugin_pins_a_literal_sdk_api_version() -> None:
+    assert REQUIRED_SDK_API_VERSION == "1.0.0"
+    assert PLUGIN.sdk_api_version is not None
+    assert is_sdk_api_compatible(PLUGIN.sdk_api_version, current=PLUGIN_SDK_API_VERSION)
 
 
 def test_plugin_is_compatible_with_the_installed_sdk() -> None:

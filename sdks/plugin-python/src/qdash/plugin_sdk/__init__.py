@@ -185,6 +185,12 @@ from qdash.plugin_sdk.scheduler import (
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
+from qdash.plugin_sdk.stability import (
+    PUBLIC_API_STABILITY,
+    StabilityLevel,
+    get_api_stability,
+    symbols_by_stability,
+)
 from qdash.plugin_sdk.task import BaseTask, batch_run_stub
 from qdash.plugin_sdk.units import (
     FREQUENCY_UNITS,
@@ -229,6 +235,7 @@ __all__ = [
     "MAX_UNIT_LABEL_LENGTH",
     "PLUGIN_SDK_API_VERSION",
     "PNG_SIGNATURE",
+    "PUBLIC_API_STABILITY",
     "SWEEP_OVERRIDE_VALUE_TYPES",
     "SWEEP_VALUE_TYPES",
     "TASK_CATALOG_VERSION",
@@ -332,6 +339,7 @@ __all__ = [
     "SeedParameterFile",
     "ServicesUnavailableError",
     "SessionReadoutSpec",
+    "StabilityLevel",
     "TaskCatalogEntry",
     "TaskCompletedEvent",
     "TaskDescriptorProtocol",
@@ -363,6 +371,7 @@ __all__ = [
     "convert_unit",
     "figure_role_suffix",
     "frequency_edge_warning",
+    "get_api_stability",
     "get_services",
     "inputs",
     "install_services",
@@ -387,6 +396,7 @@ __all__ = [
     "run_logger",
     "scaled_unit",
     "set_figure_role",
+    "symbols_by_stability",
     "task_catalog_entry_from_task",
     "unit_family",
     "wiring_rows",

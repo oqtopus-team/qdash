@@ -14,7 +14,7 @@ class ListPluginsResponse(UniversalBaseModel):
     The installed plugins and the problems QDash would hit loading them.
     """
 
-    sdk_api_version: str = pydantic.Field()
+    installed_sdk_api_version: str = pydantic.Field()
     """
     Plugin SDK contract version this QDash provides
     """

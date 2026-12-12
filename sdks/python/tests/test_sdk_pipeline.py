@@ -236,10 +236,31 @@ def test_sweeps_reject_invalid_arguments() -> None:
 def test_string_literals_match_the_generated_enums() -> None:
     from typing import get_args
 
+    from qdash.calibration.steps import (
+        OneQubitExecutionMode,
+        OneQubitStepExecutionMode,
+        TwoQubitExecutionMode,
+    )
     from qdash.sdk._generated import _authoring as models
-    from qdash.sdk.pipeline import OneQubitExecutionMode, OnFailure
+    from qdash.sdk.pipeline import OnFailure
 
-    modes = models.OneQubitStep.model_fields["execution_mode"].annotation
-    assert isinstance(modes, type)
-    assert set(get_args(OneQubitExecutionMode)) == {mode.value for mode in modes}
-    assert set(get_args(OnFailure)) == {value.value for value in models.OnFailure}
+    # Each step's execution mode enum is named after its step, as Fern names it.
+    assert models.BringUpStep.model_fields["execution_mode"].annotation is (
+        models.BringUpStepExecutionMode
+    )
+    assert models.OneQubitStep.model_fields["execution_mode"].annotation is (
+        models.OneQubitStepExecutionMode
+    )
+    assert models.TwoQubitStep.model_fields["execution_mode"].annotation is (
+        models.TwoQubitStepExecutionMode
+    )
+    assert set(get_args(OneQubitExecutionMode)) == {
+        mode.value for mode in models.BringUpStepExecutionMode
+    }
+    assert set(get_args(OneQubitStepExecutionMode)) == {
+        mode.value for mode in models.OneQubitStepExecutionMode
+    }
+    assert set(get_args(TwoQubitExecutionMode)) == {
+        mode.value for mode in models.TwoQubitStepExecutionMode
+    }
+    assert set(get_args(OnFailure)) == {value.value for value in models.TaskCallOnFailure}

@@ -300,6 +300,15 @@ def metric_storage_units(metrics: dict[str, MetricMetadata]) -> dict[str, Unit |
     }
 
 
+def metric_expected_units(metrics: dict[str, MetricMetadata]) -> dict[str, str]:
+    """Map each metric to the unit label records of it must be compatible with.
+
+    Metrics declared without a unit are left out, so their records are never filtered by
+    unit; see :func:`~qdash.common.units.metrics.is_compatible_metric_unit`.
+    """
+    return {key: str(metadata.unit) for key, metadata in metrics.items() if str(metadata.unit)}
+
+
 def get_metric_storage_unit(metric_key: str) -> Unit | None:
     """Return the raw API unit of a qubit or coupling metric, or ``None`` if it has none."""
     metadata = get_qubit_metric_metadata(metric_key) or get_coupling_metric_metadata(metric_key)

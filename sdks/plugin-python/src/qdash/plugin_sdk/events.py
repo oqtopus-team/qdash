@@ -24,6 +24,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol, TypeAlias, runtime_checkable
 
+from qdash.plugin_sdk._freeze import freeze
+
 __all__ = [
     "AgentInterventionEvent",
     "AgentSessionEvent",
@@ -289,7 +291,9 @@ class InterceptDecision:
         overrides: Values the hook asks the action to use, keyed by name. QDash merges the
             overrides of every hook that allowed the action, later hooks winning on a shared
             key, and the emitter decides which keys it honors. Any mapping is accepted and
-            copied into a ``dict``, so later changes to the caller's mapping do not reach it.
+            stored as a deep, read-only copy: mappings at every level become
+            ``MappingProxyType`` and lists become tuples, so neither a later change to the
+            caller's mapping nor another hook can change the decision.
 
     Raises:
         TypeError: ``allow`` is not a ``bool``, ``reason`` is not a ``str``, or ``overrides``
@@ -316,8 +320,9 @@ class InterceptDecision:
         if not all(isinstance(key, str) for key in self.overrides):
             msg = "InterceptDecision overrides must have str keys"
             raise TypeError(msg)
-        # Frozen, so a copy keeps a caller's later changes to its mapping out of the decision.
-        object.__setattr__(self, "overrides", dict(self.overrides))
+        # Rebuilt rather than deep-copied, so another decision's read-only overrides are
+        # accepted too; leaves are deep-copied so a caller's later change cannot reach them.
+        object.__setattr__(self, "overrides", freeze(self.overrides, copy_leaves=True))
 
 
 @runtime_checkable

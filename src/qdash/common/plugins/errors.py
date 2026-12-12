@@ -13,6 +13,7 @@ SDK and the deployment configuration.
 
 from __future__ import annotations
 
+import keyword
 import traceback
 from pathlib import Path
 
@@ -25,6 +26,7 @@ __all__ = [
     "PluginImportError",
     "PluginTargetError",
     "describe_error",
+    "missing_module_name",
 ]
 
 
@@ -37,7 +39,15 @@ class PluginConfigError(PluginError, ValueError):
 
 
 class PluginImportError(PluginError, ImportError):
-    """A plugin's spec or target cannot be imported or built."""
+    """A plugin's spec or target cannot be imported or built.
+
+    ``missing_module`` is the dotted name of the module whose absence caused the failure,
+    when that is known; it is an identifier, never a message the cause carried.
+    """
+
+    def __init__(self, *args: object, missing_module: str | None = None) -> None:
+        super().__init__(*args)
+        self.missing_module = missing_module
 
 
 class PluginTargetError(PluginError, TypeError):
@@ -60,15 +70,31 @@ def _raise_site(error: BaseException) -> str:
     return f" at {Path(frame.filename).name}:{frame.lineno} in {frame.name}"
 
 
+def missing_module_name(error: BaseException) -> str | None:
+    """Return the module a ``ModuleNotFoundError`` names, when it is a dotted identifier.
+
+    Anything else a library put in ``name``, such as a URL, could carry a value, so it is
+    never returned.
+    """
+    if not isinstance(error, ModuleNotFoundError) or not isinstance(error.name, str):
+        return None
+    parts = error.name.split(".")
+    if not all(part.isidentifier() and not keyword.iskeyword(part) for part in parts):
+        return None
+    return error.name
+
+
 def describe_error(error: BaseException) -> str:
     """Describe ``error`` for logs and reports without quoting values it may carry.
 
-    QDash's plugin errors keep their message. A missing module is named. Any other exception
+    QDash's plugin errors keep their message. A missing module is named when its name is a
+    dotted identifier (see :func:`missing_module_name`). Any other exception
     is described by its type and the innermost frame that raised it; its message, which may
     quote a secret from the plugin's config, is withheld.
     """
     if isinstance(error, _SAFE_ERRORS):
         return f"{type(error).__name__}: {error}"
-    if isinstance(error, ModuleNotFoundError) and error.name is not None:
-        return f"ModuleNotFoundError: no module named {error.name!r}"
+    missing = missing_module_name(error)
+    if missing is not None:
+        return f"ModuleNotFoundError: no module named {missing!r}"
     return f"{type(error).__name__}{_raise_site(error)} (message withheld)"

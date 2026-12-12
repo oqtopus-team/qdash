@@ -14,7 +14,7 @@ import type { PluginsConfigInfo } from './pluginsConfigInfo';
  */
 export interface ListPluginsResponse {
   /** Plugin SDK contract version this QDash provides */
-  sdk_api_version: string;
+  installed_sdk_api_version: string;
   /** Whether no issue is an error */
   ok: boolean;
   config: PluginsConfigInfo;

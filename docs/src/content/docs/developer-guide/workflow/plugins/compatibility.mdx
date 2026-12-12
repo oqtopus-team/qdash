@@ -1,0 +1,341 @@
+---
+title: "Compatibility and Stability"
+description: "How QDash keeps plugins working across releases: the SDK contract version, stability levels, optional backend capabilities, event rules, scientific data semantics, and the checks that guard them."
+---
+
+A plugin built against `qdash-plugin-sdk` keeps loading on later QDash releases as long as the
+plugin contract keeps its major version. This page explains why the contract is shaped that way,
+how to extend it without breaking existing plugins, and which checks fail when a change would.
+
+## Decision record
+
+**Context.** QDash core changes every release: its database models, workflow engine, and API
+evolve freely. Labs ship backends, tasks, and integrations as separately versioned packages, and
+a lab cannot rebuild its plugin for every QDash release.
+
+**Decision.** QDash keeps one small, explicitly versioned contract between core and plugins:
+
+- Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
+- The contract has its own version, `PLUGIN_SDK_API_VERSION`, independent of QDash releases.
+- Every public name has a stability level, and a checker compares the stable names against a
+  committed baseline.
+- A feature only some backends support is an optional `BackendCapability`, never a new required
+  method.
+- Core hands plugins narrow views of its own objects through adapters in
+  `qdash.workflow.backends.adapters`, so core internals can change behind them.
+- Frozen copies of plugins built for each contract release run against every new QDash.
+
+**Consequences.** Adding to the contract is cheap and safe; removing from it needs a major
+version and a migration path. Core pays for adapters and a baseline review, and plugin authors
+get a version they can pin and a conformance kit that tells them when they break the contract.
+
+The same principles appear in other extensible systems:
+
+| Source | Principle QDash applies |
+| --- | --- |
+| Apache Airflow 3 | Separate the interface user code imports (a task SDK) from the scheduler's internals, so core can change without breaking user code |
+| Prefect | Keep integrations in separately released packages and evolve core APIs additively |
+| Pi Coding Agent | Keep the extension API minimal, drive extensions by events, have the host provide capabilities, and let new extensions add behavior without modifying existing ones |
+| DeepSeek Harness | Build on plugins composed by capability, declare the services each plugin depends on, and manage each plugin's lifecycle explicitly |
+
+## Keep dependencies pointing at the SDK
+
+Every package depends on the SDK; nothing depends on a plugin.
+
+```mermaid
+flowchart LR
+    Core["QDash Core<br/>(API, workflow, repositories)"] --> SDK["qdash-plugin-sdk<br/>(qdash.plugin_sdk)"]
+    Official["Official plugins<br/>(qdash-qubex, qdash-slack, ...)"] --> SDK
+    External["External plugins<br/>(a lab's own package)"] --> SDK
+```
+
+| Owner | Responsibility |
+| --- | --- |
+| QDash core | Discovers plugins through `qdash.plugins` entry points, checks their contract version, adapts its own objects to SDK protocols, stores results, and reports problems through diagnostics |
+| Plugin SDK | Defines the contract: `PluginSpec`, `BaseBackend`, `BaseTask`, parameter models, events, capabilities, and the conformance kit. Depends only on Pydantic and `typing-extensions` |
+| Plugin | Implements a backend, tasks, hooks, or resources against the SDK, declares the contract version it needs, and imports no server module |
+
+`tests/infra/test_plugin_boundary_guardrails.py` fails when a workspace plugin imports a server
+module or when core imports a plugin package.
+
+The SDK keeps two dependency sets in `sdks/plugin-python/pyproject.toml`.
+`[project].dependencies` is the whole runtime a plugin installs: Pydantic and
+`typing-extensions`. The SDK tests and the API check run in an environment with only those
+installed. `[dependency-groups].typecheck` adds `prefect`, `numpy`, and `netcdf4`, which the SDK
+imports only inside functions or for annotations, so only type checking needs them:
+
+```bash
+uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests
+uv run --package qdash-plugin-sdk --group typecheck ty check sdks/plugin-python/src/qdash/plugin_sdk sdks/plugin-python/tests
+```
+
+Add a library the SDK imports lazily to the `typecheck` group, never to
+`[project].dependencies`; the release workflow fails when a server package appears in the
+wheel's `Requires-Dist`. `uv run --package` narrows the shared `.venv` to one package, so
+restore the workspace afterward with `uv sync --locked --all-groups --all-packages --all-extras`.
+
+## Versioning layers
+
+Five versions describe a running setup. Only the third decides whether a plugin loads.
+
+| Version | Example | Changes when |
+| --- | --- | --- |
+| QDash application | `v1.12.0` | Every QDash release |
+| `qdash-plugin-sdk` distribution | `0.1.0` | Every release of the SDK package, which follows the QDash release tags |
+| `PLUGIN_SDK_API_VERSION` | `1.0.0` | The plugin contract changes; see the next table |
+| Plugin distribution | `qdash-slack 0.1.0` | The plugin's own releases |
+| Capability contract | A `BackendCapability` dataclass | Its fields change; new fields get defaults so older plugins still construct it |
+
+QDash loads a plugin when the major versions match and its own contract version is at least the
+one the plugin requires: a plugin requiring `1.0.0` loads on `1.2.0` but not on `2.0.0` or
+`0.9.0`.
+
+| Increment | When | Effect on installed plugins |
+| --- | --- | --- |
+| Patch (`1.0.0` to `1.0.1`) | A documented behavior is fixed without changing any signature | All keep loading |
+| Minor (`1.0.0` to `1.1.0`) | A name, an optional parameter, an optional field, a concrete method, an enum member, or a capability is added; a name is deprecated | All keep loading; a plugin that uses the addition requires the new minor version |
+| Major (`1.x` to `2.0.0`) | A stable name, method, field, or enum member is removed or changed incompatibly, or a required parameter or abstract method is added | Plugins built for `1.x` are refused until they are rebuilt |
+
+Raise `PLUGIN_SDK_API_VERSION` in `sdks/plugin-python/src/qdash/plugin_sdk/compatibility.py`
+in the change that alters the contract, not at release time. `scripts/check_plugin_sdk_api.py`
+accepts a forward minor or patch bump and reports a downgrade, a major bump, or a malformed
+version as `incompatible-sdk-api-version`.
+
+## Stability levels
+
+`qdash.plugin_sdk.stability` classifies every name a plugin can import.
+
+| Level | Meaning | Where |
+| --- | --- | --- |
+| `stable` | Keeps its contract for the whole major version | Most of `qdash.plugin_sdk.__all__`, in `PUBLIC_API_STABILITY` |
+| `experimental` | May change in a minor release; a plugin that uses one requires the minor version it was built against | Names such as `BeforeHookSpec` and `calibration_task`, and every name in `TESTING_API_STABILITY` (the conformance kit) |
+| `deprecated` | Still works and emits a `DeprecationWarning`; removed only in the next major version | Listed in `PUBLIC_API_STABILITY` |
+| `internal` | Not part of the contract; may change in any release | Every `_`-prefixed name and every submodule imported directly |
+
+`get_api_stability(name)` returns the level of one name and raises `KeyError` for a name outside
+the contract; `symbols_by_stability(level)` lists the names at one level. The baseline protects
+stable and deprecated names.
+
+## Declare the required contract version
+
+Each plugin declares its required version once, as a literal, in the module that holds its
+`PluginSpec`:
+
+```python title="src/my_lab/plugin.py"
+from typing import Final
+
+from qdash.plugin_sdk import PluginSpec
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+
+PLUGIN: Final = PluginSpec(
+    id="my-lab",
+    name="My Lab",
+    version="0.3.0",
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
+)
+```
+
+`PluginSpec.sdk_api_version` is required, and the backends and manifests the spec publishes
+inherit it, so they do not repeat it. QDash imports the lightweight entry point module and calls its factory to build the
+`PluginSpec`, then checks `sdk_api_version` before it imports the deferred backend, task, or hook
+modules. The heavy backend dependencies and the task and hook code of an incompatible plugin
+therefore never load. The diagnostics report the plugin as `incompatible_plugin`, naming the
+required and the provided version; a malformed version is reported without quoting it.
+
+Never assign the imported `PLUGIN_SDK_API_VERSION` to `REQUIRED_SDK_API_VERSION`: it would take
+the version of whichever SDK is installed, and the check could never fail. The
+`_live_sdk_version_pins` check in `tests/infra/test_plugin_boundary_guardrails.py` parses every
+workspace plugin and fails on such an assignment.
+
+`BackendManifest.sdk_api_version` and `BaseBackend.sdk_api_version` default to `None` and exist
+only as optional overrides: a manifest registered with `register_backend_manifest`, or an adapter
+named directly in `plugins.yaml` or registered with `register_backend`, has no `PluginSpec` to
+inherit from and can pin its own contract. A manifest inside a plugin that sets an override QDash
+cannot honor is reported as `incompatible_manifest`.
+
+## Add an optional backend feature
+
+A feature only some backends support is a frozen dataclass that subclasses `BackendCapability`.
+Declare it where QDash can read it:
+
+- On the `BackendManifest` (`capabilities=(...)`), which the API reads without connecting to the
+  backend. The diagnostics list each manifest's capability names.
+- On the backend class (`capabilities` class attribute) or by overriding `get_capabilities()`,
+  when only a connected backend knows whether it supports the feature.
+
+```python title="src/my_lab/capabilities.py"
+from dataclasses import dataclass
+
+from qdash.plugin_sdk import BackendCapability
+
+
+@dataclass(frozen=True)
+class FluxTuning(BackendCapability):
+    max_flux_quanta: float = 0.5
+```
+
+Code that uses the feature asks for the capability and handles its absence instead of branching
+on the backend name. Plugin code calls `backend.get_capability(FluxTuning)` or
+`backend.has_capability(FluxTuning)`. Core code calls
+`resolve_backend_capability(backend, FluxTuning)` from `qdash.workflow.backends.adapters`, which
+prefers the backend's runtime capability and falls back to its published manifest. A backend
+without the capability returns `None`, and the feature stays off.
+
+To add a capability to the SDK itself, add the dataclass with defaults for every field, export
+it, classify it, and bump the minor contract version. Existing backends need no change.
+
+The same module holds the adapters core uses to hand plugins its objects. `prepare_for_execution`
+receives an `ExecutionConfigView`, a frozen view with only the `ExecutionConfigProtocol`
+fields (`username`, `chip_id`, `calib_data_path`, `execution_id`, `project_id`), never the
+worker's `CalibConfig`. When core changes `CalibConfig`, only `to_execution_config_view` changes.
+
+## Add or change a lifecycle event
+
+The [event reference](/developer-guide/workflow/plugins/extensions/#subscribe-to-lifecycle-events)
+lists the events. Keep these rules when you change one:
+
+- **Observe or intercept, never both.** A `HookSpec` or `ExporterSpec` observes an action that
+  already happened and cannot change it. Only a `BeforeHookSpec` can stop an action or override
+  its parameters, through an `InterceptDecision`.
+- **Deterministic order.** Plugin hooks run in plugin id and hook name order, exporters after
+  them, then in-process hooks in registration order.
+- **Fail open by default.** A hook that raises is logged and the rest still run. A safety gate
+  opts into `fail_closed=True`, on a `BeforeHookSpec` or on
+  `EventBus.register_before_hook(..., fail_closed=True)` for an in-process gate; an error then
+  denies the action.
+- **Flush on shutdown.** A hook with `close(timeout=None)` is closed when the API shuts down and
+  when a worker exits.
+- **Frozen payloads.** Event payloads are frozen dataclasses, so a hook cannot reassign their
+  fields. `InterceptDecision` stores `overrides` as a deep, read-only copy: mappings at every
+  level become `MappingProxyType` and lists become tuples, so neither the hook that built it nor
+  another hook can change the decision. Core turns the values back into plain dictionaries and
+  lists only where it writes them, such as into an execution note or a task's overrides.
+- **Additive fields.** A new event field has a default, so a hook built for an older contract
+  still reads the event. A new event is a new class with a new `event_type`, added in a minor
+  version; changing an existing `event_type` is a breaking change.
+
+## Develop a plugin outside QDash
+
+A plugin installs only `qdash-plugin-sdk` and its own libraries. It needs no QDash server,
+Prefect, PyMongo, Qubex, or Qibocal to import its spec or run its tests.
+
+| Kind | Contributes | Example |
+| --- | --- | --- |
+| Data | Metrics, topologies, flow templates, or task knowledge through a `BackendManifest` or `KnowledgeSpec` | Metric definitions in [Contribute metrics](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics) |
+| Observer | A `HookSpec` or `ExporterSpec` that reacts to events | `plugins/qdash-slack/` |
+| Task | A `TaskSpec` that adds tasks to another plugin's backend | A lab's extra checks for `qubex` |
+| Backend | A `BackendSpec` with an adapter, tasks, and a manifest | `examples/minimal-backend-plugin/`, `plugins/qdash-qibocal-emulator/` |
+
+Start from `examples/minimal-backend-plugin/`, which imports only the standard library and
+`qdash.plugin_sdk`, and run the [conformance kit](/developer-guide/workflow/plugins/testing/#run-the-conformance-kit)
+in the plugin's own tests.
+
+## Run the compatibility checks
+
+Run these whenever you change a file that crosses the core and plugin boundary: the SDK, the
+plugin registry, the event bus, the backend adapters, or a model a plugin returns.
+
+| Command | Checks |
+| --- | --- |
+| `task check-plugin-sdk-api` | The stable names of `qdash.plugin_sdk` against `sdks/plugin-python/api_baseline.json`; fails on a removed name, a new required parameter or abstract method, a changed constant, or an incompatible contract version |
+| `task test-compatibility` | `tests/compatibility/`: the frozen plugins in `tests/compatibility/plugins/sdk_v1_0/` load, run, and report as they did on contract `1.0.0`, and the payloads in `tests/compatibility/contracts/` still validate |
+| `task test-plugin-sdk` | The SDK's own tests, including the conformance kit |
+
+`task check` runs the API check and both test suites, and so does the backend CI workflow.
+
+A pull request also runs two checks against its base commit, so a change cannot hide a break by
+rewriting the files the checks compare against:
+
+| Command | Fails when |
+| --- | --- |
+| `scripts/check_plugin_sdk_api.py --check --base-ref <base>` | The SDK breaks the baseline committed at `<base>`, even if the pull request regenerated `api_baseline.json`; or the candidate baseline does not record the current stable API exactly, including a new optional parameter or capability |
+| `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` | A path under `tests/compatibility/plugins/` is modified, deleted, or changes type since `<base>`; adding files, such as a new `sdk_v1_1/` set, passes |
+
+To run them locally before you push, fetch the target branch and pass it as the base, for example
+`uv run python scripts/check_plugin_sdk_api.py --check --base-ref origin/develop`. When the base
+commit has no baseline yet, the API check validates the candidate baseline and reports that it
+bootstrapped from it.
+
+## Make an intentional breaking change
+
+Prefer a core-side adapter: when core changes an object a plugin sees, add or extend an adapter
+in `qdash.workflow.backends.adapters` that still presents the old shape. Break the contract only
+when no adapter can keep it:
+
+<Steps>
+
+1. Deprecate the old name in a minor release: keep it working, emit a `DeprecationWarning` that
+   names the replacement, and mark it `deprecated` in `PUBLIC_API_STABILITY`.
+2. In the major release, remove it, raise `PLUGIN_SDK_API_VERSION` to the next major version,
+   and run `task check-plugin-sdk-api` to confirm the checker lists exactly the intended breaks.
+3. Run `task update-plugin-sdk-api-baseline` and review the baseline diff in the pull request.
+   The pull request check against the base commit still lists the breaks, so merging one is an
+   explicit maintainer decision.
+4. Add a frozen fixture set for the new contract, such as `tests/compatibility/plugins/sdk_v2_0/`,
+   next to the old ones. Never edit an existing frozen fixture to make a test pass.
+5. Describe the migration in `CHANGELOG.md`, including any change to the data semantics below.
+
+</Steps>
+
+Never run `task update-plugin-sdk-api-baseline` to silence a check you did not mean to fail.
+
+## Scientific data semantics
+
+A measured zero, a missing value, and an invalid number stay distinct from the plugin to the
+stored record and every metric view:
+
+| Value | Meaning | What QDash does |
+| --- | --- | --- |
+| `0` or `0.0` | A real measurement | Stores and shows it |
+| `None` | Not measured | Stores no value; views show the value as missing |
+| `NaN`, `inf`, `-inf` (including a `Decimal`), or a string that parses to one, such as `"NaN"` or `"1e9999"` | Invalid | `ParameterModel` rejects it; a task that returns one fails instead of storing it |
+| `True`, `False` (including a NumPy bool) as a measurement | Invalid | The task fails |
+
+`ParameterModel` validates `value` and `error` when it is built, not on assignment, so a plugin
+can still set `parameter.value` afterward. A value set that way, or through `model_copy`, is
+checked again at three boundaries:
+
+| Boundary | Numeric string such as `"5.25"` | Bool, or non-finite string such as `"NaN"` |
+| --- | --- | --- |
+| `PostProcessResult`, which validates each output through `ParameterModel` again | Parsed | Rejected |
+| `TaskResultProcessor`, before outputs are stored | Rejected | Rejected |
+| `BackendSaver`, before it writes the calibration database or backend parameter files | Rejected | Rejected |
+
+The last two accept only real numbers, so they also refuse a `Decimal` or any other non-numeric
+value.
+
+A `PostProcessResult` that carries a `validation_error` may still hold invalid outputs (a bool,
+or a non-finite number or string); they become `None`, because the task already failed. Stored qubit and coupling data written before
+this rule reads `NaN` and infinities as `None`, and metric aggregations (latest, best, average, heatmap, and chip summary) skip
+non-finite values instead of letting them win a sort or poison an average.
+
+Fit and fidelity checks follow the same rule. An R² that is not a finite number fails the task,
+as `BaseTask.r2_is_lower_than_threshold` and the worker both treat it as below any threshold.
+`RunResult` rejects a boolean R² when it is built, because Pydantic would otherwise store `True`
+as `1.0`, a perfect fit.
+A value or uncertainty of any output must be finite, and any output whose name contains
+`fidelity` must lie in `0.0` to `1.0`, inclusive.
+
+Units stay attached to values. A metric whose definition has a convertible unit, such as `GHz`
+or `μs`, converts each record from its recorded unit and skips one it cannot convert. A metric
+with a custom unit, such as `dB` or `MHz/a.u.`, accepts records in the same unit, records without
+a unit, and `a.u.` records under a `%` metric; it skips a record in any other unit, so `dBm`
+never averages with `dB`. See [Contribute metrics](/developer-guide/workflow/plugins/manifest-and-resources/#contribute-metrics)
+for custom units, and [Units](/developer-guide/conventions/units/) for the conversions.
+
+`tests/compatibility/test_scientific_semantics.py` pins these rules from the SDK models to the
+repositories, and `tests/compatibility/test_scientific_boundaries.py` feeds the same invalid
+inputs through every boundary that stores or publishes a measurement.
+
+## Where the code is
+
+| File | Holds |
+| --- | --- |
+| `sdks/plugin-python/src/qdash/plugin_sdk/compatibility.py` | `PLUGIN_SDK_API_VERSION`, `is_sdk_api_compatible`, `check_sdk_api_compatibility` |
+| `sdks/plugin-python/src/qdash/plugin_sdk/stability.py` | Stability levels and lookups |
+| `sdks/plugin-python/api_baseline.json`, `scripts/check_plugin_sdk_api.py` | The API baseline and its checker |
+| `scripts/check_frozen_plugin_fixtures.py` | The pull request guard that keeps frozen fixtures unchanged |
+| `src/qdash/workflow/backends/adapters.py` | `ExecutionConfigView`, `to_execution_config_view`, `resolve_backend_capability` |
+| `src/qdash/common/plugins/registry.py`, `diagnostics.py` | Discovery, the version check, and plugin status reporting |
+| `tests/compatibility/` | Frozen plugins, frozen payloads, and the semantics tests |

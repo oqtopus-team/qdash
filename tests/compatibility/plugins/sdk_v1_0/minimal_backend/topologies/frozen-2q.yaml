@@ -1,0 +1,14 @@
+# FROZEN FIXTURE for qdash-plugin-sdk API 1.0.0: a two-qubit chip on one MUX.
+id: frozen-2q
+name: Frozen 2Q
+description: Two coupled qubits frozen at plugin SDK API 1.0.0
+grid_size: 2
+num_qubits: 2
+layout_type: grid
+qubits:
+  0: {row: 0, col: 0}
+  1: {row: 0, col: 1}
+couplings:
+  - [0, 1]
+muxes:
+  0: [0, 1]

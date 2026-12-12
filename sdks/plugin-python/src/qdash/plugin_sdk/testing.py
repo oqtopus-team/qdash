@@ -40,6 +40,7 @@ from qdash.plugin_sdk._testing_isolation import forbidden_imports
 from qdash.plugin_sdk._testing_resources import check as _check
 from qdash.plugin_sdk._testing_resources import (
     check_knowledge_path,
+    check_metrics_file,
     knowledge_root,
     resolve_reference,
     task_catalog_names,
@@ -50,7 +51,7 @@ from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact
 from qdash.plugin_sdk.functional import MODULE_TASKS_ATTRIBUTE, module_task_classes
-from qdash.plugin_sdk.manifest import BackendManifest
+from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
@@ -133,8 +134,9 @@ def _import_task_module(owner: str, module_name: str) -> None:
 def assert_valid_plugin_spec(plugin: PluginSpec, *, check_references: bool = False) -> None:
     """Assert that ``plugin`` is a ``PluginSpec`` QDash would load.
 
-    The spec's constructor checks run again, on the spec and every spec it nests, and the
-    spec and each backend manifest must pin an ``sdk_api_version`` the installed SDK honors.
+    The spec's constructor checks run again, on the spec and every spec it nests. The spec's
+    ``sdk_api_version``, and the override of any backend manifest that sets one, must be a
+    contract the installed SDK honors.
 
     Args:
         plugin: The plugin's spec.
@@ -326,7 +328,8 @@ def assert_manifest_conforms(
     tree root must be a path or ``None``. A topologies directory, unless its resolver returns
     ``None``, must exist and hold at least one ``*.yaml`` or ``*.yml`` file, each a readable,
     non-empty file that resolves inside the directory, as QDash skips one that resolves
-    outside it, such as through a symlink, or not at all.
+    outside it, such as through a symlink, or not at all. A metrics file, unless its resolver
+    returns ``None``, must be a readable, non-empty file; its YAML is not parsed here.
 
     Raises:
         AssertionError: The manifest is malformed, incompatible, names another backend, or a
@@ -370,6 +373,13 @@ def assert_manifest_conforms(
             _fail(f"{owner} topologies_dir_resolver raised {err!r}")
         if topologies is not None:
             topology_ids(owner, topologies)
+    if manifest.metrics_path_resolver is not None:
+        try:
+            metrics = manifest.resolve_metrics_path()
+        except Exception as err:
+            _fail(f"{owner} metrics_path_resolver raised {err!r}")
+        if metrics is not None:
+            check_metrics_file(owner, metrics)
 
 
 def assert_backend_conforms(
@@ -379,7 +389,9 @@ def assert_backend_conforms(
 
     The backend is connected, queried, and disconnected: ``is_connected`` must be a ``bool``
     property that follows ``connect()`` and ``disconnect()``, and ``version()`` and
-    ``get_instance()`` must answer while connected. The backend is left disconnected.
+    ``get_instance()`` must answer while connected. ``get_capabilities()`` must return a tuple
+    of ``BackendCapability`` that ``has_capability()`` reports as a ``bool``. The backend is
+    left disconnected.
 
     Args:
         backend: A backend built the way the plugin's adapter builds it.
@@ -407,6 +419,7 @@ def assert_backend_conforms(
             "results by name, so the two must agree",
         )
     _check_sdk_api_version(owner, backend.sdk_api_version)
+    _check_backend_capabilities(backend, owner)
     try:
         _check_connected_backend(backend, owner, check_notes=check_notes)
     except BaseException:
@@ -416,6 +429,29 @@ def assert_backend_conforms(
         raise
     backend.disconnect()
     _check(not backend.is_connected, f"{owner} reports is_connected True after disconnect()")
+
+
+def _check_backend_capabilities(backend: BaseBackend, owner: str) -> None:
+    capabilities = backend.get_capabilities()
+    _check(
+        isinstance(capabilities, tuple)
+        and all(isinstance(capability, BackendCapability) for capability in capabilities),
+        f"{owner} get_capabilities() must return a tuple of BackendCapability, got "
+        f"{capabilities!r}",
+    )
+    for capability_type in (BackendCapability, *(type(c) for c in capabilities)):
+        found = backend.has_capability(capability_type)
+        _check(
+            isinstance(found, bool),
+            f"{owner} has_capability({capability_type.__name__}) must return a bool, got "
+            f"{type(found).__name__}",
+        )
+    for capability in capabilities:
+        _check(
+            backend.has_capability(type(capability)),
+            f"{owner} get_capabilities() lists {type(capability).__name__}, but "
+            "has_capability() denies it",
+        )
 
 
 def _check_connected_backend(backend: BaseBackend, owner: str, *, check_notes: bool) -> None:

@@ -136,7 +136,7 @@ The other manifest fields apply to every backend:
 | Field | Meaning |
 | --- | --- |
 | `label` | Display name of the backend |
-| `sdk_api_version` | The contract version the manifest was built against, as a literal |
+| `sdk_api_version` | Optional override of the contract version; a manifest in a `PluginSpec` inherits the spec's, so set it only for a manifest registered on its own |
 | `source_dependencies` | Installed packages the Agent may read source from |
 | `flow_templates_dir_resolver` | A directory with a `templates.json` index of flow templates the backend contributes |
 | `topologies_dir_resolver` | A directory of chip topology templates; see [Contribute topologies](#contribute-topologies) |
@@ -145,7 +145,10 @@ The other manifest fields apply to every backend:
 | `inherits_tasks_from` | Another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator` |
 
 A malformed capability, a capability listed twice, and a capability without the `ConfigTreeSpec`
-it needs fail when the manifest is constructed. Two plugins cannot publish the manifest of one
+it needs fail when the manifest is constructed. A plugin can define its own `BackendCapability`
+for a feature only some backends support; `capability_names()` lists a manifest's capabilities,
+and the diagnostics show them. See
+[Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature). Two plugins cannot publish the manifest of one
 backend, so a plugin cannot claim `qubex` beside `qdash-qubex`.
 
 ## List tasks the source parser cannot see
@@ -218,7 +221,6 @@ qubit_metrics:
 ```python title="my_lab/manifest.py"
 MANIFEST = BackendManifest(
     name="my_backend",
-    sdk_api_version="1.0.0",
     metrics_path_resolver=lambda: Path(__file__).parent / "metrics.yaml",
 )
 ```

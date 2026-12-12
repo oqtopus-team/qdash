@@ -36,6 +36,7 @@ add rules to this file; they do not replace it.
 | New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.mdx` |
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
 | Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
+| `sdks/plugin-python/`, `src/qdash/common/plugins/`, or a core-to-plugin boundary | `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx` |
 | Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
@@ -60,6 +61,13 @@ Do not manually edit generated files:
 
 When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
 SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescript-sdk`; both require Node.js (`npx`) and Docker.
+
+- SDK generation (`scripts/generate_python_sdk.py`, `scripts/codegen/`) is independent of the legacy
+  `qdash-client` generator (`scripts/generate_python_client_models.py`). Do not couple SDK codegen
+  or the SDK runtime to `qdash-client`, and do not refactor that deprecated client.
+- Generated SDK types must not carry numeric collision suffixes (`ExecutionMode1`, `StepId2`), and
+  `_authoring.py` defines no `RootModel` wrappers. Run `task check-sdk-codegen-quality` after a
+  schema or codegen change.
 
 ## Common Commands
 
@@ -102,6 +110,36 @@ the hook or edit leak allowlists to silence findings from another release.
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
+
+## Plugin Compatibility Guardrails
+
+Plugins built against `qdash-plugin-sdk` must keep loading across QDash releases. The reasons and
+procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx`.
+
+- Core internals may change freely; the contract is only what `qdash.plugin_sdk` exports.
+  Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
+- Never add a required method, parameter, or field to a stable SDK interface. Add a backend
+  feature as an optional `BackendCapability`, and give new event and model fields defaults.
+- When core changes an object a plugin sees, adapt it on the core side
+  (`src/qdash/workflow/backends/adapters.py`) instead of changing the contract.
+- Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
+  and NaN or infinity is never coerced to `0`. `ParameterModel` rejects bools, NaN, infinity, and
+  strings that parse to them (`"NaN"`, `"inf"`, `"1e9999"`); `PostProcessResult`,
+  `TaskResultProcessor`, and `BackendSaver` validate outputs again, so a value changed after
+  construction is still refused. Only a rejected `PostProcessResult` (non-empty
+  `validation_error`) and legacy historical reads normalize such a value to `None`. Never mix
+  values recorded in incompatible units.
+- `PLUGIN_SDK_API_VERSION` changes only with the contract, independently of QDash releases. Keep
+  `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`; a
+  library it imports lazily and needs only for type checking belongs in
+  `[dependency-groups].typecheck`, never in `[project].dependencies`.
+- Never rewrite the frozen fixtures under `tests/compatibility/plugins/` or
+  `tests/compatibility/contracts/`, and never run `task update-plugin-sdk-api-baseline` to hide
+  a regression; regenerate the baseline only for a reviewed, intended contract change.
+- Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
+  registry, the event bus, the backend adapters, or a model plugins return. Pull requests also run
+  `scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
+  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` against the base commit.
 
 ## Python Conventions
 

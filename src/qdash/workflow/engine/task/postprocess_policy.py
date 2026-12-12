@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING
 
 from qdash.workflow.engine.task.backend_saver import resolve_publish_targets
 from qdash.workflow.engine.task.result_processor import (
-    FidelityValidationError,
     R2ValidationError,
+    TaskResultProcessingError,
+    is_invalid_measurement,
 )
 
 if TYPE_CHECKING:
@@ -56,7 +57,8 @@ def evaluate_r2(
     """Judge a qid's R² against the task threshold.
 
     A run without R² passes. A missing value for ``qid`` fails without an
-    error; a value below the threshold fails with a deferred error.
+    error; a value below the threshold, or one that is not a finite number,
+    fails with a deferred error.
     """
     if not run_result.has_r2() or run_result.r2 is None:
         return R2_PASSED
@@ -80,6 +82,17 @@ def evaluate_r2(
     try:
         result_processor.validate_r2(run_result.r2, qid, task.r2_threshold)
     except R2ValidationError:
+        if is_invalid_measurement(r2_value):
+            logger.warning(
+                "R² validation failed for task=%s qid=%s: value %r is not finite",
+                task_name,
+                qid,
+                r2_value,
+            )
+            return R2Evaluation(
+                passed=False,
+                error_message=f"{task_name} R² value is not finite: {r2_value!r}",
+            )
         logger.warning(
             "R² validation failed for task=%s qid=%s value=%.4f threshold=%s",
             task_name,
@@ -105,18 +118,20 @@ def store_output_parameters(
     output_parameters: dict[str, OutputParameterModel],
     qid: str,
 ) -> None:
-    """Validate fidelity, then store processed outputs under their publish targets.
+    """Validate the outputs, then store them under their publish targets.
 
     Raises
     ------
     ValueError
-        If a fidelity output is out of range; nothing is stored.
+        If an output value or uncertainty is not finite, or a fidelity output is out
+        of range; nothing is stored.
     """
     task_name = task.get_name()
     task_type = task.get_task_type()
     try:
+        result_processor.validate_output_values(output_parameters, task_name)
         result_processor.validate_fidelity(output_parameters, task_name)
-    except FidelityValidationError as e:
+    except TaskResultProcessingError as e:
         raise ValueError(str(e)) from e
 
     task_model = state_manager.get_task(task_name, task_type, qid)

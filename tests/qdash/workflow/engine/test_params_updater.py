@@ -9,12 +9,20 @@ import pytest
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 
+from qdash.repository.plugin_services import ensure_server_services
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex.config.params_updater import (
     _load_extra_file_map,
     _load_param_file_map,
     resolve_param_yaml_file_names,
 )
+
+
+@pytest.fixture(autouse=True)
+def _server_services() -> None:
+    # The updater reads workflow settings through the services QDash installs before it
+    # loads plugins; install them here so this module does not depend on test order.
+    ensure_server_services()
 
 
 class TestParamsUpdaterNoneHandling:

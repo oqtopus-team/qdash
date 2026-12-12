@@ -19,13 +19,10 @@ from qdash.api.schemas.metrics import (
 )
 from qdash.common.config.metrics import (
     load_metrics_config,
+    metric_expected_units,
     metric_storage_units,
 )
-from qdash.common.units.metrics import (
-    can_convert_metric_unit,
-    convert_metric_value,
-    resolve_metric_storage_unit,
-)
+from qdash.common.units.metrics import metric_value_in_unit, resolve_metric_storage_unit
 from qdash.common.utils.datetime import local_now, now, to_datetime
 from qdash.repository.types import SortDirection
 
@@ -213,6 +210,7 @@ class MetricsService:
             end_time=end_at,
             metrics_config=entity_metrics if selection_mode == "best" else None,
             target_units=metric_storage_units(entity_metrics),
+            expected_units=metric_expected_units(entity_metrics),
         )
 
     def get_chip_metrics(
@@ -335,23 +333,18 @@ class MetricsService:
         target_unit = (
             resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
         )
+        expected_unit = (str(metadata.unit) or None) if metadata else None
 
         for task_doc in task_results:
             metric_data = task_doc.output_parameters.get(metric)
             value, calibrated_at, metric_task_id, unit = _extract_metric_output_info(metric_data)
 
+            # MetricHistoryItem has no unit field, so a value the client would scale as
+            # target_unit must not carry another dimension (e.g. volts on a frequency), nor
+            # be NaN, infinite, or recorded in a unit incompatible with the metric's own.
+            value = metric_value_in_unit(value, unit, target_unit, expected_unit=expected_unit)
             if value is None:
                 continue
-            # MetricHistoryItem has no unit field, so a value the client would scale as
-            # target_unit must not carry another dimension (e.g. volts on a frequency).
-            labeled = unit is not None and unit.strip() != ""
-            if (
-                labeled
-                and target_unit is not None
-                and not can_convert_metric_unit(unit, target_unit)
-            ):
-                continue
-            value = convert_metric_value(value, unit if labeled else None, target_unit)
 
             history_items.append(
                 MetricHistoryItem(
@@ -477,6 +470,7 @@ class MetricsService:
         end_time: Any | None = None,
         metrics_config: dict[str, Any] | None = None,
         target_units: dict[str, Unit | None] | None = None,
+        expected_units: dict[str, str] | None = None,
     ) -> dict[str, dict[str, MetricValue]]:
         """Extract metrics using the appropriate aggregation strategy."""
         if not valid_metric_keys:
@@ -500,6 +494,7 @@ class MetricsService:
                     cutoff_time=cutoff_time,
                     end_time=end_time,
                     target_units=target_units,
+                    expected_units=expected_units,
                 )
             elif selection_mode == "average":
                 agg_results = self._task_result_repo.aggregate_average_metrics(
@@ -510,6 +505,7 @@ class MetricsService:
                     cutoff_time=cutoff_time,
                     end_time=end_time,
                     target_units=target_units,
+                    expected_units=expected_units,
                 )
             else:  # latest
                 agg_results = self._task_result_repo.aggregate_latest_metrics(
@@ -520,6 +516,7 @@ class MetricsService:
                     cutoff_time=cutoff_time,
                     end_time=end_time,
                     target_units=target_units,
+                    expected_units=expected_units,
                 )
         except Exception as e:
             raise OperationFailedError(

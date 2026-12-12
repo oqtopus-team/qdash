@@ -45,7 +45,7 @@ def list_plugins() -> ListPluginsResponse:
     """
     report = collect_plugin_diagnostics()
     return ListPluginsResponse(
-        sdk_api_version=report.sdk_api_version,
+        installed_sdk_api_version=report.installed_sdk_api_version,
         ok=report.ok,
         config=PluginsConfigInfo.model_validate(report.config.to_dict()),
         plugins=[PluginInfo.model_validate(plugin.to_dict()) for plugin in report.plugins],

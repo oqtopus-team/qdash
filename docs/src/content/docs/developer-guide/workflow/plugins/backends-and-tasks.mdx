@@ -29,7 +29,6 @@ from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
 
 class MyBackend(BaseBackend):
     name = "my_backend"
-    sdk_api_version = "1.0.0"
 
     def __init__(self, config: BackendSessionConfig) -> None:
         self.options = dict(config.get("backend_options") or {})
@@ -90,6 +89,17 @@ overrides with the same protocols, not with a server class such as `CalibConfig`
 | `prepare_for_execution(config, task_manager_id)` | `ExecutionConfigProtocol` |
 | `accepts_task(task)` | `TaskDescriptorProtocol` |
 | `create_params_updater(chip_id)` | `ParamsUpdater \| None` |
+
+The worker passes `prepare_for_execution` an `ExecutionConfigView`, a frozen object with only
+the protocol's fields, never its own `CalibConfig`.
+
+A feature only some backends support, such as flux tuning, is a `BackendCapability` rather than a
+new method. List it in the backend's `capabilities` class attribute, or override
+`get_capabilities()` when it depends on the connected hardware; callers ask
+`get_capability(FluxTuning)` or `has_capability(FluxTuning)` and handle its absence. Declare it on
+the [manifest](/developer-guide/workflow/plugins/manifest-and-resources/#describe-the-backend-to-the-api)
+instead when the API must know about it without connecting. See
+[Add an optional backend feature](/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
 
 ### Use QDash's server services
 

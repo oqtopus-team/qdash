@@ -15,6 +15,7 @@ from qdash.common.plugins import (
     describe_error,
     discover_plugins_with_errors,
     emit_event,
+    format_plugin_list,
     iter_hook_specs,
     load_plugin_config,
     register_plugin,
@@ -25,6 +26,7 @@ from qdash.plugin_sdk import (
     PluginCompatibilityError,
     PluginSpec,
     TaskCompletedEvent,
+    parse_semver,
 )
 
 if TYPE_CHECKING:
@@ -82,6 +84,15 @@ def leaky_factory():
 
 def importing_factory():
     raise ImportError("token=lab-config-value-7f3a")
+
+
+def malformed_version_factory():
+    return PluginSpec(
+        id="leaky",
+        name="leaky",
+        version="1.0.0",
+        sdk_api_version="https://lab-config-value-7f3a@lab.example/",
+    )
 """
 
 
@@ -190,6 +201,43 @@ def test_a_plugin_load_failure_quotes_no_value_anywhere(
         assert CONFIG_VALUE not in text
 
 
+def test_a_malformed_contract_version_quotes_no_value_anywhere(
+    plugin_env: PluginEnv, caplog: pytest.LogCaptureFixture
+) -> None:
+    module = _module(plugin_env)
+    plugin_env.entry_points(leaky=f"{module}:malformed_version_factory")
+
+    with caplog.at_level(logging.WARNING):
+        _, [failure] = discover_plugins_with_errors()
+        list(iter_hook_specs())
+        report = collect_plugin_diagnostics()
+
+    assert isinstance(failure.error, PluginCompatibilityError)
+    assert failure.error.__cause__ is None
+    [summary] = report.plugins
+    assert (summary.status, summary.compatibility_status, summary.required_sdk_api_version) == (
+        "incompatible",
+        "incompatible",
+        None,
+    )
+    [issue] = [issue for issue in report.issues if issue.code == "incompatible_plugin"]
+    for text in (
+        repr(summary),
+        issue.message,
+        format_plugin_list(report),
+        describe_error(failure.error),
+        caplog.text,
+    ):
+        assert CONFIG_VALUE not in text
+
+
+def test_parse_semver_does_not_quote_the_version() -> None:
+    with pytest.raises(PluginCompatibilityError) as caught:
+        parse_semver(f"1.0.0-{CONFIG_VALUE}")
+
+    assert CONFIG_VALUE not in describe_error(caught.value)
+
+
 def test_a_plugin_module_that_fails_on_import_is_reported_without_its_message(
     plugin_env: PluginEnv,
 ) -> None:
@@ -222,6 +270,10 @@ def _raised(error: Exception) -> Exception:
         (PluginRegistrationError("Plugin 'x' is taken"), "PluginRegistrationError: Plugin 'x'"),
         (PluginCompatibilityError("needs 2.0.0"), "PluginCompatibilityError: needs 2.0.0"),
         (ModuleNotFoundError(CONFIG_VALUE, name="lab.tasks"), "no module named 'lab.tasks'"),
+        (
+            ModuleNotFoundError(CONFIG_VALUE, name=f"https://{CONFIG_VALUE}"),
+            "ModuleNotFoundError (message withheld)",
+        ),
         (ValueError(CONFIG_VALUE), "ValueError (message withheld)"),
         (_raised(RuntimeError(CONFIG_VALUE)), "RuntimeError at test_secret_safety.py:"),
     ],
