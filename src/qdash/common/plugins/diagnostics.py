@@ -9,7 +9,8 @@ hook code:
 - every ``qdash.plugins`` plugin, disabled ones included and marked, loading each spec on its
   own so one broken plugin does not hide the others, and the topology templates each enabled
   plugin's backend manifests ship. Only a manifest's topologies directory resolver runs, and
-  the files in that directory are listed, not parsed.
+  the files in that directory are listed, not parsed. When ``plugins.yaml`` cannot be read, no
+  plugin is loaded, since the report could not tell which ones it disables.
 
 It then reports the problems the subsystem registries would raise at run time for the enabled
 plugins, such as two plugins claiming one backend, and, with ``check_modules=True``, every
@@ -400,13 +401,13 @@ def _discover(
 ]:
     """Return the enabled specs, disabled specs, disabled entry points, and load errors.
 
-    A disabled entry point is never loaded. Without a readable ``plugins.yaml`` every plugin
-    counts as enabled, as the registry would treat it.
+    A disabled entry point is never loaded. Without a readable ``plugins.yaml`` nothing is
+    loaded: which plugins it disables is unknown, so loading any could run a plugin the
+    operator turned off. The configuration error is the report.
     """
+    if plugins_config is None:
+        return (), (), (), ()
     try:
-        if plugins_config is None:
-            specs, errors = discover_plugins_with_errors(include_disabled=True)
-            return specs, (), (), errors
         specs, errors = discover_plugins_with_errors()
     except Exception as error:
         message = f"qdash.plugins plugins cannot be listed: {describe_error(error)}"
@@ -533,6 +534,99 @@ def _check_consistency(
                 issues.append(
                     DiagnosticIssue("warning", "knowledge_backend_missing", message, origin)
                 )
+
+
+def _disabled_plugin_ids(
+    config: PluginsConfig,
+    disabled_specs: tuple[PluginSpec, ...],
+    disabled_claims: tuple[DisabledPluginClaim, ...],
+) -> set[str]:
+    """The ids of installed plugins, and of ``plugins.yaml`` entries, that are disabled."""
+    return (
+        {spec.id for spec in disabled_specs}
+        | {claim.plugin_id for claim in disabled_claims}
+        | {plugin_id for plugin_id, entry in config.plugins.items() if not entry.enabled}
+    )
+
+
+def _disabled_provider(
+    backend: str,
+    disabled_specs: tuple[PluginSpec, ...],
+    disabled_ids: set[str],
+) -> str | None:
+    """The id of a disabled plugin that would provide ``backend``, or ``None``.
+
+    A disabled entry point is never loaded, so its backends are unknown; a plugin whose id is
+    the backend name, as ``qubex`` provides ``qubex``, counts as its provider.
+    """
+    for spec in disabled_specs:
+        if any(item.name == backend for item in spec.backends):
+            return spec.id
+    return backend if backend in disabled_ids else None
+
+
+def _check_disabled_providers(
+    issues: list[DiagnosticIssue],
+    config: PluginsConfig,
+    default_backend: str,
+    specs: tuple[PluginSpec, ...],
+    disabled_specs: tuple[PluginSpec, ...],
+    disabled_claims: tuple[DisabledPluginClaim, ...],
+) -> None:
+    """Report backends that need a plugin ``plugins.yaml`` disables.
+
+    - The default backend, when no enabled plugin provides it and ``plugins.yaml`` gives it no
+      adapter, but a disabled plugin would. An image that leaves the backend's plugin out,
+      such as a lightweight API, is not reported: only a plugin turned off is.
+    - The lender a backend manifest's ``inherits_tasks_from`` names, when no enabled plugin
+      provides it and ``plugins.yaml`` gives it no adapter: the borrowing backend then has
+      none of the tasks it inherits.
+    """
+    provided = {backend.name for spec in specs for backend in spec.backends}
+    with_adapter = {name for name, item in config.backends.items() if item.adapter is not None}
+    disabled_ids = _disabled_plugin_ids(config, disabled_specs, disabled_claims)
+
+    if default_backend and default_backend not in provided | with_adapter:
+        provider = _disabled_provider(default_backend, disabled_specs, disabled_ids)
+        if provider is not None:
+            message = (
+                f"Default backend {default_backend!r} comes from plugin {provider!r}, which "
+                f"config/app/plugins.yaml disables, so no calibration can run. Enable plugin "
+                f"{provider!r}, or set DEFAULT_BACKEND (or default_backend) to an enabled "
+                "backend"
+            )
+            issues.append(
+                DiagnosticIssue(
+                    "error", "default_backend_provider_disabled", message, "plugins.yaml"
+                )
+            )
+
+    for spec in specs:
+        for backend in spec.backends:
+            manifest = backend.manifest
+            if manifest is None or manifest.inherits_tasks_from is None:
+                continue
+            lender = manifest.inherits_tasks_from
+            if lender in provided | with_adapter:
+                continue
+            origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
+            provider = _disabled_provider(lender, disabled_specs, disabled_ids)
+            cause = (
+                f"plugin {provider!r}, which provides it, is disabled in config/app/plugins.yaml"
+                if provider is not None
+                else "no enabled qdash.plugins plugin provides it"
+            )
+            fix = (
+                f"enable plugin {provider!r}"
+                if provider is not None
+                else f"install the plugin that provides {lender!r}"
+            )
+            message = (
+                f"Backend {backend.name!r} inherits its tasks from backend {lender!r}, but "
+                f"{cause}, so {backend.name!r} has none of those tasks. Using {backend.name!r} "
+                f"needs {lender!r} as well: {fix}"
+            )
+            issues.append(DiagnosticIssue("error", "task_lender_missing", message, origin))
 
 
 def _check_manifest_versions(
@@ -673,6 +767,10 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
         )
         _check_plugin_entries(issues, plugins_config, known_ids)
     _check_consistency(issues, config, definitions, specs)
+    if plugins_config is not None:
+        _check_disabled_providers(
+            issues, plugins_config, config.default_backend, specs, disabled_specs, disabled_claims
+        )
     incompatible = _check_manifest_versions(issues, specs)
     topologies = {spec.id: _plugin_topologies(spec, issues) for spec in specs}
     missing: defaultdict[str, list[str]] = defaultdict(list)

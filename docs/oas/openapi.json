@@ -319,7 +319,7 @@
           "admin"
         ],
         "summary": "Reload configuration caches",
-        "description": "Reload cached YAML configuration (admin only).",
+        "description": "Reload cached YAML configuration (admin only).\n\n`app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled\nplugins, their event hooks, and the backend configuration once per process. Restart both\nafter changing it.",
         "operationId": "reloadConfigCaches",
         "responses": {
           "200": {
@@ -31575,7 +31575,22 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Cleared"
+            "title": "Cleared",
+            "description": "Configuration files whose cached contents the API reads again"
+          },
+          "restart_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Restart Required",
+            "description": "Configuration files a reload does not apply; restart the API and the workflow workers after changing them"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "What the reload applied and what it did not",
+            "default": ""
           }
         },
         "type": "object",

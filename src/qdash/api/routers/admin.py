@@ -48,7 +48,12 @@ router = APIRouter(
 def reload_config_caches(
     admin: AdminUserDep,
 ) -> ConfigReloadResponse:
-    """Reload cached YAML configuration (admin only)."""
+    """Reload cached YAML configuration (admin only).
+
+    `app/plugins.yaml` is not reloaded: the API and the workflow workers load the enabled
+    plugins, their event hooks, and the backend configuration once per process. Restart both
+    after changing it.
+    """
     logger.debug("Admin %s reloading config caches", admin.username)
     ConfigLoader.clear_cache()
     clear_metrics_config_cache()
@@ -61,10 +66,14 @@ def reload_config_caches(
             "agent/config.yaml",
             "agent/chat.yaml",
             "agent/evaluation.yaml",
-            "app/plugins.yaml",
             "app/workflow.yaml",
             "domain/topologies",
-        ]
+        ],
+        restart_required=["app/plugins.yaml"],
+        message=(
+            "Configuration caches reloaded. Changes to app/plugins.yaml take effect only after "
+            "the API and the workflow workers restart."
+        ),
     )
 
 
