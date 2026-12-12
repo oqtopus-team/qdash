@@ -34,9 +34,9 @@ SHARED_MOUNTS = {
     "/app/config.d": {"api", "user-flow-worker", "agent-runtime"},
 }
 OVERRIDE_SERVICES = ("api", "user-flow-worker", "agent-runtime")
-ISOLATED_RUNNERS = ("agent-exec", "metric-runner")
+ISOLATED_RUNNERS = ("agent-sandbox", "metric-runner")
 # The development stack runs the Agent without --profile agent.
-ROOT_ONLY_CORE_SERVICES = {"agent-runtime", "agent-exec"}
+ROOT_ONLY_CORE_SERVICES = {"agent-runtime", "agent-sandbox"}
 
 
 def render(compose_file: Path, *profiles: str) -> dict[str, Any]:

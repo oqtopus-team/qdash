@@ -2,7 +2,7 @@ Agent package: what the API needs to open a chat about a task result.
 
 The planner itself runs in the Pi Agent Runtime (`agent-runtime/`) with the
 pi-qdash tools; the calibration evaluation model is pi-qcaleval's; the chat's
-shell and files are the Agent workspace (`agent-runtime/exec/`). This
+shell and files are the Agent workspace (`agent-runtime/sandbox/`). This
 package runs neither a model nor model-written code: it loads data, renders
 prompts, and holds the shared contracts.
 

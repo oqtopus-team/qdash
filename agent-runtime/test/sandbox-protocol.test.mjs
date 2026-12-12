@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ownerUid, parseHello, UID_BASE, UID_SPAN, workspaceName } from "../exec/protocol.ts";
-import { execConfigFromEnv, workspacePath } from "../src/workspace/exec-env.ts";
+import { ownerUid, parseHello, UID_BASE, UID_SPAN, workspaceName } from "../sandbox/protocol.ts";
+import {
+  LEGACY_DEFAULT_SOCKET,
+  sandboxConfigFromEnv,
+  workspacePath,
+} from "../src/workspace/sandbox-env.ts";
 
 test("a hello is accepted only in the exact shape the relay sends", () => {
   const token = "0123456789abcdef0123456789abcdef";
@@ -50,10 +54,49 @@ test("hash collisions get a different available uid and exhaustion fails closed"
 });
 
 test("the workspace is configured only when a Unix socket is set", () => {
-  assert.equal(execConfigFromEnv({}), undefined);
-  assert.deepEqual(execConfigFromEnv({ AGENT_EXEC_SOCKET: "/run/agent-exec/exec.sock" }), {
-    socketPath: "/run/agent-exec/exec.sock",
-    workspaceRoot: "/workspace",
+  assert.equal(sandboxConfigFromEnv({}), undefined);
+  assert.deepEqual(
+    sandboxConfigFromEnv({ AGENT_SANDBOX_SOCKET: "/run/agent-sandbox/sandbox.sock" }),
+    {
+      socketPath: "/run/agent-sandbox/sandbox.sock",
+      workspaceRoot: "/workspace",
+    },
+  );
+  assert.equal(sandboxConfigFromEnv({ AGENT_EXEC_HOST: "old-tcp-host" }), undefined);
+});
+
+test("the socket path from before the agent-sandbox rename still reaches the workspace", () => {
+  const socketOf = (env) => {
+    const warnings = [];
+    const config = sandboxConfigFromEnv(env, (message) => warnings.push(message));
+    return { socket: config?.socketPath, warnings: warnings.length };
+  };
+  const current = "/run/agent-sandbox/sandbox.sock";
+  // The old default is no longer mounted, so it means the new one, under either name.
+  assert.deepEqual(socketOf({ AGENT_SANDBOX_SOCKET: LEGACY_DEFAULT_SOCKET }), {
+    socket: current,
+    warnings: 1,
   });
-  assert.equal(execConfigFromEnv({ AGENT_EXEC_HOST: "old-tcp-host" }), undefined);
+  assert.deepEqual(socketOf({ AGENT_EXEC_SOCKET: LEGACY_DEFAULT_SOCKET }), {
+    socket: current,
+    warnings: 1,
+  });
+  // Empty turns the workspace off, also when the legacy name holds a path.
+  assert.deepEqual(socketOf({ AGENT_SANDBOX_SOCKET: "" }), { socket: undefined, warnings: 0 });
+  assert.deepEqual(socketOf({ AGENT_SANDBOX_SOCKET: "", AGENT_EXEC_SOCKET: current }), {
+    socket: undefined,
+    warnings: 0,
+  });
+  assert.deepEqual(socketOf({ AGENT_EXEC_SOCKET: "" }), { socket: undefined, warnings: 0 });
+  // A custom path is used as given, and the current name wins over the legacy one.
+  assert.deepEqual(socketOf({ AGENT_SANDBOX_SOCKET: "/tmp/custom.sock" }), {
+    socket: "/tmp/custom.sock",
+    warnings: 0,
+  });
+  assert.deepEqual(socketOf({ AGENT_EXEC_SOCKET: "/tmp/legacy.sock" }).socket, "/tmp/legacy.sock");
+  assert.equal(
+    socketOf({ AGENT_SANDBOX_SOCKET: "/tmp/custom.sock", AGENT_EXEC_SOCKET: "/tmp/legacy.sock" })
+      .socket,
+    "/tmp/custom.sock",
+  );
 });

@@ -8,7 +8,7 @@ import {
  *
  * Pi's default system prompt assumes a coding agent working in a project
  * checkout. This runtime replaces it entirely: QDash tools first, and the
- * workspace (bash/read/write/edit in the agent-exec container) only when it
+ * workspace (bash/read/write/edit in the agent-sandbox container) only when it
  * is configured. Workflow guidance comes from the pi-qdash skills, read
  * through `read_skill`.
  *
@@ -25,7 +25,7 @@ export function buildSystemPrompt(
   toolGuide: string | null = null,
   /** Guidelines of tools from trusted bundled extensions; see bundled-extensions.ts. */
   localToolGuide: string | null = null,
-  /** Whether the workspace tools (`bash`, `read`, `write`, `edit`) are offered; see exec-env.ts. */
+  /** Whether the workspace tools (`bash`, `read`, `write`, `edit`) are offered; see sandbox-env.ts. */
   workspaceTools = false,
   /** Guideline of `present_results`, when a classifier is usable; see presentation-tool.ts. */
   presentationGuideline: string | null = null,

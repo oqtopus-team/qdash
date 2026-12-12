@@ -34,7 +34,7 @@ x-workflow-environment: &workflow-environment
   # Files under QDASH_CONFIG_OVERRIDE_PATH are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
 
-# The sandbox shared by agent-exec and metric-runner: no network, a read-only
+# The isolation agent-sandbox and metric-runner share: no network, a read-only
 # root, and root only to prepare per-user directories and drop to that uid.
 x-isolated-runner: &isolated-runner
   restart: always
@@ -223,7 +223,7 @@ services:
       - agent-runtime-state:/app/state
       # Writable: the runtime creates the API-to-runtime credential here on first start.
       - agent-runtime-auth:/run/agent-runtime-auth
-      - agent-exec-socket:/run/agent-exec:ro
+      - agent-sandbox-socket:/run/agent-sandbox:ro
       # Agent settings under ./config/agent (config.yaml, chat.yaml, evaluation.yaml,
       # classifier.yaml, profiles/) are merged over the image's files.
       - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
@@ -242,6 +242,8 @@ services:
       MODEL_STREAM_TIMEOUT_MS: ${AGENT_RUNTIME_MODEL_STREAM_TIMEOUT_MS:-180000}
       QDASH_BASE_URL: http://api:${API_PORT:-5715}
       QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+      # Empty offers no workspace tools; AGENT_EXEC_SOCKET is the name before agent-sandbox.
+      AGENT_SANDBOX_SOCKET: ${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
       # Links in Agent answers point at the browser-facing address.
       QDASH_WEB_URL: ${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
@@ -257,25 +259,25 @@ services:
     depends_on:
       api:
         condition: service_started
-      agent-exec:
+      agent-sandbox:
         condition: service_started
 
-  agent-exec:
+  agent-sandbox:
     # The Agent workspace: a shell and files per chat, no network, no credentials.
     <<: *isolated-runner
-    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-exec:${QDASH_VERSION:-latest}
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-sandbox:${QDASH_VERSION:-latest}
     profiles: [agent]
     tmpfs:
       - /tmp
     volumes:
-      - agent-exec-workspace:/workspace
-      - agent-exec-socket:/run/agent-exec
+      - agent-sandbox-workspace:/workspace
+      - agent-sandbox-socket:/run/agent-sandbox
     deploy:
       resources:
         limits:
           pids: 512
-          memory: ${AGENT_EXEC_MEMORY_LIMIT:-2g}
-          cpus: ${AGENT_EXEC_CPU_LIMIT:-2}
+          memory: ${AGENT_SANDBOX_MEMORY_LIMIT:-${AGENT_EXEC_MEMORY_LIMIT:-2g}}
+          cpus: ${AGENT_SANDBOX_CPU_LIMIT:-${AGENT_EXEC_CPU_LIMIT:-2}}
 
   # --profile tunnel: Cloudflare Tunnel with TUNNEL_TOKEN from .env.
   tunnel:
@@ -300,6 +302,6 @@ volumes:
   api-logs:
   agent-runtime-state:
   agent-runtime-auth:
-  agent-exec-workspace:
-  agent-exec-socket:
+  agent-sandbox-workspace:
+  agent-sandbox-socket:
   metric-runner-socket:

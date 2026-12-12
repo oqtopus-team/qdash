@@ -221,7 +221,7 @@ def test_dev_overlay_points_caddy_at_the_development_servers(
     assert set(caddy["depends_on"]) == {"prefect-server"}
     assert "build" not in caddy
     assert caddy["pull_policy"] == "missing"
-    assert set(services["agent-runtime"]["depends_on"]) == {"agent-exec"}
+    assert set(services["agent-runtime"]["depends_on"]) == {"agent-sandbox"}
     # The runtime calls the development API back; the browser never reaches it.
     runtime = environment(services["agent-runtime"])
     assert runtime["QDASH_BASE_URL"] == f"http://{dev_host}:5730"
@@ -278,6 +278,36 @@ def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
         "api": True,
         "agent-runtime": False,
     }
+
+
+def _sandbox_settings(tmp_path: Path, compose_file: Path, extra_env: str) -> tuple[Any, ...]:
+    services = render(tmp_path, LEGACY_ENV + extra_env, "agent", files=(compose_file,))["services"]
+    limits = services["agent-sandbox"]["deploy"]["resources"]["limits"]
+    return (
+        environment(services["agent-runtime"])["AGENT_SANDBOX_SOCKET"],
+        limits["memory"],
+        limits["cpus"],
+    )
+
+
+@pytest.mark.parametrize("compose_file", ["compose.yaml", "deploy/compose.yaml"])
+def test_agent_sandbox_settings_still_read_their_agent_exec_names(
+    tmp_path: Path, compose_file: str
+) -> None:
+    """An .env that still uses the AGENT_EXEC_* names keeps its workspace socket and limits."""
+    path = REPO_ROOT / compose_file
+    socket, memory, cpus = _sandbox_settings(tmp_path, path, "")
+    assert socket == "/run/agent-sandbox/sandbox.sock"
+
+    legacy = "AGENT_EXEC_SOCKET=\nAGENT_EXEC_MEMORY_LIMIT=3g\nAGENT_EXEC_CPU_LIMIT=3\n"
+    current = "AGENT_SANDBOX_SOCKET=\nAGENT_SANDBOX_MEMORY_LIMIT=3g\nAGENT_SANDBOX_CPU_LIMIT=3\n"
+    renamed = _sandbox_settings(tmp_path, path, current)
+    # An empty socket turns the workspace tools off; it must not fall back to the default.
+    assert renamed[0] == ""
+    assert (renamed[1], renamed[2]) != (memory, cpus)
+    assert _sandbox_settings(tmp_path, path, legacy) == renamed
+    # The current name wins over the legacy one.
+    assert _sandbox_settings(tmp_path, path, legacy.replace("=3", "=4") + current) == renamed
 
 
 def test_devcontainer_marks_itself_as_the_development_host(tmp_path: Path) -> None:

@@ -21,7 +21,7 @@ on:
       - "src/qdash/api/Dockerfile"
       - "src/qdash/workflow/Dockerfile"
       - "agent-runtime/Dockerfile"
-      - "agent-runtime/exec/Dockerfile"
+      - "agent-runtime/sandbox/Dockerfile"
       - "agent-runtime/metric-runner/Dockerfile"
       - "compose.yaml"
       - "deploy/compose.yaml"
@@ -109,8 +109,8 @@ jobs:
             build-args: WORKFLOW_UV_EXTRAS=
           - name: qdash-agent-runtime
             dockerfile: agent-runtime/Dockerfile
-          - name: qdash-agent-exec
-            dockerfile: agent-runtime/exec/Dockerfile
+          - name: qdash-agent-sandbox
+            dockerfile: agent-runtime/sandbox/Dockerfile
           - name: qdash-metric-runner
             dockerfile: agent-runtime/metric-runner/Dockerfile
         platform:
@@ -258,7 +258,7 @@ jobs:
             qdash-workflow
             qdash-worker-base
             qdash-agent-runtime
-            qdash-agent-exec
+            qdash-agent-sandbox
             qdash-metric-runner
           )
           mapfile -t tags < <(jq -r '.[]' <<< "$TAGS")
