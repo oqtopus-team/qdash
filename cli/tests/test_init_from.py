@@ -677,10 +677,14 @@ def _override(directory):
 
 
 def _bind(source, target, *, exists=True):
-    mount = {"type": "bind", "source": str(source), "target": target, "read_only": True}
-    if exists:
-        mount["bind"] = {"create_host_path": False}
-    return mount
+    return {
+        "type": "bind",
+        "source": str(source),
+        "target": target,
+        "read_only": True,
+        # An existing path must not be created; a missing one must be, explicitly.
+        "bind": {"create_host_path": not exists},
+    }
 
 
 QUEL_TARGET = "/root/.config/quelware-client"
@@ -873,3 +877,67 @@ def test_init_from_skips_a_backend_yaml_next_to_an_unchanged_plugins_yaml(
     assert _env(target)["DEFAULT_BACKEND"] == "qubex"
     assert "skipped" in harness.err
     assert "copied as config/app/plugins.yaml" not in harness.err
+
+
+def _generated_override_then(harness, checkout, tmp_path):
+    """Run init --from a checkout that needs host mounts, then make it need none."""
+    _write(checkout / ".env", SOURCE_ENV + "QUELWARE_CLIENT_PATH=/srv/quel\n")
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    assert harness("init", "--from", str(checkout), str(target)) == 0
+    assert (target / "compose.override.yaml").exists()
+    _write(checkout / ".env", SOURCE_ENV)
+    return target
+
+
+def test_init_from_force_removes_an_override_generated_for_another_checkout(
+    harness, checkout, tmp_path
+):
+    target = _generated_override_then(harness, checkout, tmp_path)
+
+    argv = ["init", "--from", str(checkout), "--force", "--dry-run", str(target)]
+    assert harness(*argv) == 0
+    assert f"[dry-run] remove {target / 'compose.override.yaml'}" in harness.out
+    assert (target / "compose.override.yaml").exists()
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 0
+
+    assert not (target / "compose.override.yaml").exists()
+
+
+def test_init_from_refuses_a_generated_override_without_force(harness, checkout, tmp_path):
+    target = _generated_override_then(harness, checkout, tmp_path)
+    before = (target / "compose.override.yaml").read_text()
+    # Leave only the override, so the refusal comes from it and not from compose.yaml.
+    (target / "compose.yaml").unlink()
+    (target / ".env").unlink()
+
+    assert harness("init", "--from", str(checkout), str(target)) == 1
+
+    assert "earlier init --from" in harness.err
+    assert (target / "compose.override.yaml").read_text() == before
+    assert not (target / ".env").exists()
+
+
+def test_init_from_keeps_a_handwritten_override_it_does_not_need(harness, checkout, tmp_path):
+    _git_status(harness, checkout, "")
+    target = tmp_path / "site"
+    _write(target / "compose.override.yaml", "services:\n  api:\n    environment: {}\n")
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 0
+
+    assert (target / "compose.override.yaml").read_text() == (
+        "services:\n  api:\n    environment: {}\n"
+    )
+
+
+def test_init_from_never_removes_a_linked_override_it_does_not_need(harness, checkout, tmp_path):
+    target = _generated_override_then(harness, checkout, tmp_path)
+    outside = tmp_path / "outside.yaml"
+    (target / "compose.override.yaml").rename(outside)
+    (target / "compose.override.yaml").symlink_to(outside)
+
+    assert harness("init", "--from", str(checkout), "--force", str(target)) == 0
+
+    assert (target / "compose.override.yaml").is_symlink()
+    assert outside.read_text().startswith("# Written by")

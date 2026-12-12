@@ -249,6 +249,8 @@ class InitPlan(_Frozen):
     preserved_keys: tuple[str, ...]
     warnings: tuple[str, ...]
     source: Path | None = None
+    # A compose.override.yaml an earlier init --from generated for another checkout.
+    files_to_remove: tuple[Path, ...] = ()
     # Host directories the installation uses in place, by .env key (init --from).
     linked_paths: dict[str, Path] = Field(default_factory=dict)
     # Files copied into config/, relative to it (init --from).

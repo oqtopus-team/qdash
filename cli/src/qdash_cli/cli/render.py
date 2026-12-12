@@ -182,6 +182,8 @@ class Renderer:
         for path in plan.files_to_write:
             mode = " (mode 600)" if path.name == ".env" else ""
             self.line(f"[dry-run] write {path}{mode}")
+        for path in plan.files_to_remove:
+            self.line(f"[dry-run] remove {path}")
         for directory in plan.directories_to_create:
             self.line(f"[dry-run] mkdir -p {directory}")
         self.line(f"Compose project (ENV): {plan.env_name}")

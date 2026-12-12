@@ -34,7 +34,12 @@ from qdash_cli.domain.models import (
 from qdash_cli.infra.docker import list_compose_projects, name_conflict
 from qdash_cli.infra.project import Project
 from qdash_cli.infra.templates import compose_template, env_template
-from qdash_cli.usecases.migrate import CONFIG_DIR, Migration, read_migration
+from qdash_cli.usecases.migrate import (
+    COMPOSE_OVERRIDE_HEADER,
+    CONFIG_DIR,
+    Migration,
+    read_migration,
+)
 
 COMPOSE_OVERRIDE = "compose.override.yaml"
 
@@ -286,6 +291,21 @@ def _check_config_destinations(project: Project, relatives: Sequence[str]) -> No
             )
 
 
+def _is_generated_override(path: Path) -> bool:
+    """Whether ``path`` is a regular compose.override.yaml an earlier ``init --from`` wrote.
+
+    A link is never read, so its target cannot be mistaken for the generated file.
+    """
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open(encoding="utf-8") as file:
+            head = file.read(len(COMPOSE_OVERRIDE_HEADER))
+    except (OSError, UnicodeDecodeError):
+        return False
+    return head == COMPOSE_OVERRIDE_HEADER
+
+
 def _prepare_migration(
     options: InitOptions, runtime: RuntimeContext, project: Project
 ) -> _Prepared:
@@ -306,8 +326,17 @@ def _prepare_migration(
     _check_name_is_free(runtime, project, migration.env_name, warnings, migration.source)
     _check_config_destinations(project, [relative for _, relative in migration.config_files])
     files_to_write = [project.compose_path, project.env_path]
+    files_to_remove: list[Path] = []
+    override_path = project.root / COMPOSE_OVERRIDE
+    if migration.compose_override is None and _is_generated_override(override_path):
+        # Its mounts belong to the checkout an earlier init --from read, not to this one.
+        if not options.force:
+            raise CliError(
+                f"{override_path} holds the host mounts an earlier init --from wrote for "
+                "another checkout; pass --force to remove it"
+            )
+        files_to_remove.append(override_path)
     if migration.compose_override is not None:
-        override_path = project.root / COMPOSE_OVERRIDE
         # Writing follows a link, even a dangling one exists() misses, out of the directory.
         if override_path.is_symlink() or override_path.is_dir():
             kind = "a symbolic link" if override_path.is_symlink() else "a directory"
@@ -332,6 +361,7 @@ def _prepare_migration(
         profiles=migration.profiles,
         admin_username=migration.values.get(EnvKey.QDASH_ADMIN_USERNAME, options.admin_username),
         files_to_write=tuple(files_to_write),
+        files_to_remove=tuple(files_to_remove),
         directories_to_create=(project.root / CONFIG_DIR,),
         preserved_keys=tuple(sorted(migration.values)),
         warnings=tuple(warnings),
@@ -432,6 +462,8 @@ def run_init(options: InitOptions, runtime: RuntimeContext) -> InitResult:
             (project.root / COMPOSE_OVERRIDE).write_text(
                 migration.compose_override, encoding="utf-8"
             )
+        for path in plan.files_to_remove:
+            path.unlink(missing_ok=True)
 
     return InitResult(
         directory=project.root,

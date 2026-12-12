@@ -357,7 +357,8 @@ def _read_only_bind(source: Path, target: str) -> dict[str, object]:
     Compose interpolates ``$`` in the file, so a literal one is written as ``$$``. Compose
     hands a plain bind to Docker as ``source:target:ro``, which a ``:`` in the path breaks;
     ``create_host_path: false`` makes it use the mount API instead. That option fails
-    when the path is missing, so a missing path keeps the default and is created.
+    when the path is missing, so a missing path is marked to be created: Compose
+    releases that take the mount API for every long-form bind create it only then.
     """
     mount: dict[str, object] = {
         "type": "bind",
@@ -365,8 +366,7 @@ def _read_only_bind(source: Path, target: str) -> dict[str, object]:
         "target": target,
         "read_only": True,
     }
-    if source.is_dir():
-        mount["bind"] = {"create_host_path": False}
+    mount["bind"] = {"create_host_path": not source.is_dir()}
     return mount
 
 

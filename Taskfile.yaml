@@ -905,7 +905,7 @@ tasks:
     cmds:
       # The repository root is the project directory, so this stack reads the same .env and
       # host data directories as deploy-local; with ENV set in .env both share one project.
-      - docker compose --project-directory . -f deploy/compose.yaml up -d --remove-orphans
+      - docker compose --project-directory . -f deploy/compose.yaml up -d
     desc: Deploy the prebuilt images of deploy/compose.yaml with this checkout's .env and data
 
   deploy-local-emulator:

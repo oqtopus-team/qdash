@@ -184,7 +184,7 @@ def test_a_run_with_missing_files_stays_retryable_until_they_are_readable(
 ) -> None:
     root = tmp_path / "user_flows"
     monkeypatch.setattr("qdash.dbmodel.migration.user_flows.LEGACY_USER_FLOW_ROOTS", (root,))
-    _insert(init_db)
+    _insert(init_db, file_path=str(root / "project-1" / "my_flow.py"))
 
     first = run_pending_database_migrations(init_db, dry_run=False)
 
