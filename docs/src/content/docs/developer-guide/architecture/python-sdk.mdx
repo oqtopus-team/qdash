@@ -4,8 +4,10 @@ description: "How the Python SDK combines a generated API client with handwritte
 ---
 
 `qdash.sdk` contains a Fern-generated API client and handwritten calibration, workflow, and
-dashboard helpers. It has no dependency on `qdash-client`; that package remains available to
-existing applications. The server owns permissions and hardware validation.
+dashboard helpers. It has no dependency on `qdash-client`, a legacy package planned for
+deprecation that remains available to existing applications. Keep `qdash-client` out of SDK
+generation and the SDK runtime, and leave its generated models as they are rather than
+refactoring them. The server owns permissions and hardware validation.
 
 ## Define, check, run
 
@@ -191,6 +193,27 @@ output files. Keep generated imports under `qdash.sdk._generated`.
 metadata. `task check-python-sdk-generated` regenerates and compares the output; it also runs
 in `ci-lint`. New endpoints become available through `qdash.api` without handwritten wrappers.
 Add helpers only for QDash-specific composition or behavior.
+
+The same script generates `_authoring.py` with datamodel-code-generator, using
+`PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS` from `scripts/codegen/python_options.py`; the
+`qdash-client` models use `LEGACY_CLIENT_CODEGEN_OPTIONS`. Both extend
+`SHARED_DATAMODEL_CODEGEN_OPTIONS`, which holds the common Pydantic v2 and OpenAPI settings, so
+a change there affects both outputs, while a generator-specific option changes only its own
+output. The SDK options name each inline type after its parent,
+as Fern does (`TaskCallOnFailure`, `OneQubitStepExecutionMode`), keep constrained values as
+plain annotated types instead of `RootModel` wrappers, and target Python 3.11.
+
+Those names follow from the OpenAPI schema. A `Literal` field or a constrained field is inlined
+and named after the model that holds it, so `BringUpStep`, `OneQubitStep`, and `TwoQubitStep`
+each get their own `...ExecutionMode` enum even where the values overlap. To share one enum
+across several models on purpose, declare it as a Python `Enum` subclass in the server schema:
+it becomes a named component schema, and every generator uses that name.
+
+`task check-sdk-codegen-quality` runs `scripts/codegen/validate_sdk.py --check` without Docker,
+and generation runs the same checks. It fails when a generated Python or TypeScript type has a
+numbered collision name such as `ExecutionMode1` (domain names such as `CheckT1` or `ZX90`
+pass), when `_authoring.py` defines a `RootModel`, when a public `__all__` lists a private or
+numbered name, or when either SDK imports the `qdash-client` packages or their generator.
 
 ## Packaging and release
 

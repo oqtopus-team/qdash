@@ -58,6 +58,22 @@ flowchart LR
 `tests/infra/test_plugin_boundary_guardrails.py` fails when a workspace plugin imports a server
 module or when core imports a plugin package.
 
+The SDK keeps two dependency sets in `sdks/plugin-python/pyproject.toml`.
+`[project].dependencies` is the whole runtime a plugin installs: Pydantic and
+`typing-extensions`. The SDK tests and the API check run in an environment with only those
+installed. `[dependency-groups].typecheck` adds `prefect`, `numpy`, and `netcdf4`, which the SDK
+imports only inside functions or for annotations, so only type checking needs them:
+
+```bash
+uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests
+uv run --package qdash-plugin-sdk --group typecheck ty check sdks/plugin-python/src/qdash/plugin_sdk sdks/plugin-python/tests
+```
+
+Add a library the SDK imports lazily to the `typecheck` group, never to
+`[project].dependencies`; the release workflow fails when a server package appears in the
+wheel's `Requires-Dist`. `uv run --package` narrows the shared `.venv` to one package, so
+restore the workspace afterward with `uv sync --locked --all-groups --all-packages --all-extras`.
+
 ## Versioning layers
 
 Five versions describe a running setup. Only the third decides whether a plugin loads.
@@ -228,6 +244,19 @@ plugin registry, the event bus, the backend adapters, or a model a plugin return
 
 `task check` runs the API check and both test suites, and so does the backend CI workflow.
 
+A pull request also runs two checks against its base commit, so a change cannot hide a break by
+rewriting the files the checks compare against:
+
+| Command | Fails when |
+| --- | --- |
+| `scripts/check_plugin_sdk_api.py --check --base-ref <base>` | The SDK breaks the baseline committed at `<base>`, even if the pull request regenerated `api_baseline.json`; or the candidate baseline does not record the current stable API exactly, including a new optional parameter or capability |
+| `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` | A path under `tests/compatibility/plugins/` is modified, deleted, or changes type since `<base>`; adding files, such as a new `sdk_v1_1/` set, passes |
+
+To run them locally before you push, fetch the target branch and pass it as the base, for example
+`uv run python scripts/check_plugin_sdk_api.py --check --base-ref origin/develop`. When the base
+commit has no baseline yet, the API check validates the candidate baseline and reports that it
+bootstrapped from it.
+
 ## Make an intentional breaking change
 
 Prefer a core-side adapter: when core changes an object a plugin sees, add or extend an adapter
@@ -241,6 +270,8 @@ when no adapter can keep it:
 2. In the major release, remove it, raise `PLUGIN_SDK_API_VERSION` to the next major version,
    and run `task check-plugin-sdk-api` to confirm the checker lists exactly the intended breaks.
 3. Run `task update-plugin-sdk-api-baseline` and review the baseline diff in the pull request.
+   The pull request check against the base commit still lists the breaks, so merging one is an
+   explicit maintainer decision.
 4. Add a frozen fixture set for the new contract, such as `tests/compatibility/plugins/sdk_v2_0/`,
    next to the old ones. Never edit an existing frozen fixture to make a test pass.
 5. Describe the migration in `CHANGELOG.md`, including any change to the data semantics below.
@@ -258,12 +289,25 @@ stored record and every metric view:
 | --- | --- | --- |
 | `0` or `0.0` | A real measurement | Stores and shows it |
 | `None` | Not measured | Stores no value; views show the value as missing |
-| `NaN`, `inf`, `-inf` | Invalid | `ParameterModel` rejects it; a task that returns one fails instead of storing it |
-| `True`, `False` as a measurement | Invalid | The task fails |
+| `NaN`, `inf`, `-inf` (including a `Decimal`), or a string that parses to one, such as `"NaN"` or `"1e9999"` | Invalid | `ParameterModel` rejects it; a task that returns one fails instead of storing it |
+| `True`, `False` (including a NumPy bool) as a measurement | Invalid | The task fails |
 
-A `PostProcessResult` that carries a `validation_error` may still hold non-finite outputs; they
-become `None`, because the task already failed. Stored qubit data written before this rule reads
-`NaN` as `None`, and metric aggregations (latest, best, average, heatmap, and chip summary) skip
+`ParameterModel` validates `value` and `error` when it is built, not on assignment, so a plugin
+can still set `parameter.value` afterward. A value set that way, or through `model_copy`, is
+checked again at three boundaries:
+
+| Boundary | Numeric string such as `"5.25"` | Bool, or non-finite string such as `"NaN"` |
+| --- | --- | --- |
+| `PostProcessResult`, which validates each output through `ParameterModel` again | Parsed | Rejected |
+| `TaskResultProcessor`, before outputs are stored | Rejected | Rejected |
+| `BackendSaver`, before it writes the calibration database or backend parameter files | Rejected | Rejected |
+
+The last two accept only real numbers, so they also refuse a `Decimal` or any other non-numeric
+value.
+
+A `PostProcessResult` that carries a `validation_error` may still hold invalid outputs (a bool,
+or a non-finite number or string); they become `None`, because the task already failed. Stored qubit and coupling data written before
+this rule reads `NaN` and infinities as `None`, and metric aggregations (latest, best, average, heatmap, and chip summary) skip
 non-finite values instead of letting them win a sort or poison an average.
 
 Fit and fidelity checks follow the same rule. An R² that is not a finite number fails the task,
@@ -281,7 +325,8 @@ never averages with `dB`. See [Contribute metrics](/developer-guide/workflow/plu
 for custom units, and [Units](/developer-guide/conventions/units/) for the conversions.
 
 `tests/compatibility/test_scientific_semantics.py` pins these rules from the SDK models to the
-repositories.
+repositories, and `tests/compatibility/test_scientific_boundaries.py` feeds the same invalid
+inputs through every boundary that stores or publishes a measurement.
 
 ## Where the code is
 
@@ -290,6 +335,7 @@ repositories.
 | `sdks/plugin-python/src/qdash/plugin_sdk/compatibility.py` | `PLUGIN_SDK_API_VERSION`, `is_sdk_api_compatible`, `check_sdk_api_compatibility` |
 | `sdks/plugin-python/src/qdash/plugin_sdk/stability.py` | Stability levels and lookups |
 | `sdks/plugin-python/api_baseline.json`, `scripts/check_plugin_sdk_api.py` | The API baseline and its checker |
+| `scripts/check_frozen_plugin_fixtures.py` | The pull request guard that keeps frozen fixtures unchanged |
 | `src/qdash/workflow/backends/adapters.py` | `ExecutionConfigView`, `to_execution_config_view`, `resolve_backend_capability` |
 | `src/qdash/common/plugins/registry.py`, `diagnostics.py` | Discovery, the version check, and plugin status reporting |
 | `tests/compatibility/` | Frozen plugins, frozen payloads, and the semantics tests |

@@ -62,6 +62,13 @@ Do not manually edit generated files:
 When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
 SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescript-sdk`; both require Node.js (`npx`) and Docker.
 
+- SDK generation (`scripts/generate_python_sdk.py`, `scripts/codegen/`) is independent of the legacy
+  `qdash-client` generator (`scripts/generate_python_client_models.py`). Do not couple SDK codegen
+  or the SDK runtime to `qdash-client`, and do not refactor that deprecated client.
+- Generated SDK types must not carry numeric collision suffixes (`ExecutionMode1`, `StepId2`), and
+  `_authoring.py` defines no `RootModel` wrappers. Run `task check-sdk-codegen-quality` after a
+  schema or codegen change.
+
 ## Common Commands
 
 Run commands from the repository root unless a directory is specified.
@@ -116,16 +123,23 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - When core changes an object a plugin sees, adapt it on the core side
   (`src/qdash/workflow/backends/adapters.py`) instead of changing the contract.
 - Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
-  and NaN or infinity is never coerced to `0`. `ParameterModel` and validated outputs reject it;
-  only a rejected `PostProcessResult` (non-empty `validation_error`) and legacy historical reads
-  normalize it to `None`. Never mix values recorded in incompatible units.
+  and NaN or infinity is never coerced to `0`. `ParameterModel` rejects bools, NaN, infinity, and
+  strings that parse to them (`"NaN"`, `"inf"`, `"1e9999"`); `PostProcessResult`,
+  `TaskResultProcessor`, and `BackendSaver` validate outputs again, so a value changed after
+  construction is still refused. Only a rejected `PostProcessResult` (non-empty
+  `validation_error`) and legacy historical reads normalize such a value to `None`. Never mix
+  values recorded in incompatible units.
 - `PLUGIN_SDK_API_VERSION` changes only with the contract, independently of QDash releases. Keep
-  `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`.
+  `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`; a
+  library it imports lazily and needs only for type checking belongs in
+  `[dependency-groups].typecheck`, never in `[project].dependencies`.
 - Never rewrite the frozen fixtures under `tests/compatibility/plugins/` or
   `tests/compatibility/contracts/`, and never run `task update-plugin-sdk-api-baseline` to hide
   a regression; regenerate the baseline only for a reviewed, intended contract change.
 - Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
-  registry, the event bus, the backend adapters, or a model plugins return.
+  registry, the event bus, the backend adapters, or a model plugins return. Pull requests also run
+  `scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
+  `scripts/check_frozen_plugin_fixtures.py --base-ref <base>` against the base commit.
 
 ## Python Conventions
 
