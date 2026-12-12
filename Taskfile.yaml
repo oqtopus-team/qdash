@@ -886,8 +886,35 @@ tasks:
       - task: check-locks
       - docker compose build --no-cache user-flow-worker
 
+  check-deploy-config:
+    internal: true
+    cmds:
+      - task: check-plugins-config
+      - task: check-default-backend
+
+  # Releases stopped reading these settings; starting with them would fail later inside the
+  # containers, so the deploy tasks refuse them first.
+  check-plugins-config:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        if [ -f config/app/backend.yaml ] && [ ! -f config/app/plugins.yaml ]; then
+          echo "config/app/backend.yaml is no longer loaded; rename it to config/app/plugins.yaml" >&2
+          exit 1
+        fi
+
+  check-default-backend:
+    internal: true
+    silent: true
+    cmds:
+      # Resolves DEFAULT_BACKEND as Compose does: the shell first, then .env with its quoting
+      # and ${VAR} interpolation.
+      - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py"
+
   deploy-local:
     cmds:
+      - task: check-deploy-config
       - task: knowledge-pull
       # --remove-orphans stops the containers of services a release renamed or removed.
       - docker compose up -d --build --remove-orphans
@@ -895,6 +922,7 @@ tasks:
 
   deploy-image:
     cmds:
+      - task: check-deploy-config
       # The repository root is the project directory, so this stack reads the same .env and
       # host data directories as deploy-local; with ENV set in .env both share one project.
       - docker compose --project-directory . -f deploy/compose.yaml up -d
@@ -906,6 +934,8 @@ tasks:
       # The Compose project name stays dev-fake so existing local volumes and networks are kept.
       ENV: dev-fake
     cmds:
+      # DEFAULT_BACKEND is set above, so only the plugins file needs checking.
+      - task: check-plugins-config
       - task: knowledge-pull
       - docker compose up -d --build --remove-orphans
     desc: Deploy the application locally with the Qubex emulator backend
@@ -926,10 +956,11 @@ tasks:
   deploy:
     dotenv: [.env]
     cmds:
+      - task: check-deploy-config
       - task: knowledge-pull
+      # The API applies migrations before it reports healthy and the worker waits for it,
+      # so no restart follows; one would run the migrations again.
       - |
         COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}tunnel" \
           docker compose up -d --build --remove-orphans
-      - sleep 3
-      - docker compose restart api
     desc: Deploy the application with Docker Compose

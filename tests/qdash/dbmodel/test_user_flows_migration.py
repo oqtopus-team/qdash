@@ -219,3 +219,42 @@ def test_a_run_without_missing_files_is_completed_and_then_skipped(
 
     second = run_pending_database_migrations(init_db, dry_run=False)
     assert second[IMPORT_USER_FLOWS_MIGRATION_ID]["already_completed"] is True
+
+
+def test_a_completed_record_with_missing_files_runs_again(
+    init_db: Database[Any], monkeypatch: pytest.MonkeyPatch, legacy_root: Path
+) -> None:
+    monkeypatch.setattr("qdash.dbmodel.migration.user_flows.LEGACY_USER_FLOW_ROOTS", (legacy_root,))
+    _insert(init_db)
+    # An earlier release recorded a run that missed a file as completed.
+    init_db["migration_ledger"].insert_one(
+        {
+            "migration_id": IMPORT_USER_FLOWS_MIGRATION_ID,
+            "status": "completed",
+            "stats": {"migrated": 0, "files_missing": 1},
+        }
+    )
+
+    result = run_pending_database_migrations(init_db, dry_run=False)
+
+    assert result[IMPORT_USER_FLOWS_MIGRATION_ID]["already_completed"] is False
+    assert result[IMPORT_USER_FLOWS_MIGRATION_ID]["stats"]["files_missing"] == 0
+    entry = _ledger(init_db)
+    assert entry["status"] == "completed"
+    assert entry["stats"]["files_missing"] == 0
+    assert _flow(init_db)["code"] == SOURCE
+    again = run_pending_database_migrations(init_db, dry_run=False)
+    assert again[IMPORT_USER_FLOWS_MIGRATION_ID]["already_completed"] is True
+
+
+def test_a_completed_record_without_stats_is_still_skipped(init_db: Database[Any]) -> None:
+    init_db["migration_ledger"].insert_one(
+        {"migration_id": IMPORT_USER_FLOWS_MIGRATION_ID, "status": "completed"}
+    )
+
+    result = run_pending_database_migrations(init_db, dry_run=False)
+
+    assert result[IMPORT_USER_FLOWS_MIGRATION_ID] == {
+        "migration_id": IMPORT_USER_FLOWS_MIGRATION_ID,
+        "already_completed": True,
+    }
