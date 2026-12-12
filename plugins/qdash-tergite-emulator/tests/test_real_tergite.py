@@ -27,7 +27,9 @@ from qdash_tergite_emulator.tasks import (
 )
 
 pytest.importorskip("tergite_tuner")
-runtime = pytest.importorskip("qdash_tergite_emulator.backend.runtime")
+
+# Imported normally, so a broken runtime fails the suite instead of skipping it.
+from qdash_tergite_emulator.backend import runtime
 
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckRamsey, CheckT1)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -261,3 +263,57 @@ def test_user_config_files_drive_the_run(store, tmp_path):
     assert rabi.output_parameters["pi_duration"].value == pytest.approx(40.0)
     # Without saved plots each figure carries only its Plotly JSON.
     assert resonator.figures[0].png_bytes is None
+
+
+DEVICE_WITHOUT_RXY_DURATION = """
+[device]
+name = "lab-device"
+
+[device.resonator.q03]
+VNA_frequency = 6.5e9
+
+[device.qubit.all]
+measure.acq_delay = 220e-9
+measure.pulse_duration = 2.5e-6
+measure.integration_time = 2.5e-6
+measure.pulse_amp = 0.03
+reset.duration = 450e-6
+
+[device.qubit.q03]
+VNA_f01_frequency = 4.9e9
+VNA_f12_frequency = 4.65e9
+"""
+
+
+@pytest.mark.parametrize(
+    ("node_config", "expected_ns"),
+    [
+        # Nothing sets rxy.duration: the Rabi ran with Tergite's transmon default.
+        ("", 20.0),
+        # A node config override is what Tergite drives the pulses with.
+        ("[rabi_oscillations.all]\nrxy.duration = 36e-9\n", 36.0),
+    ],
+)
+def test_rabi_records_the_pulse_duration_it_ran_with(store, tmp_path, node_config, expected_ns):
+    device = tmp_path / "device_config.toml"
+    device.write_text(DEVICE_WITHOUT_RXY_DURATION, encoding="utf-8")
+    node = tmp_path / "node_config.toml"
+    node.write_text(node_config, encoding="utf-8")
+    backend = make_backend(
+        store,
+        device_config=str(device),
+        node_config=str(node),
+        qubit_map={"A": "q03"},
+        save_plot=False,
+        data_dir=str(tmp_path / "out"),
+    )
+    try:
+        execute(CheckResonatorSpectroscopy, backend, store, "A")
+        execute(CheckQubitSpectroscopy, backend, store, "A")
+        _, rabi = execute(CheckRabi, backend, store, "A")
+        # The recorded duration drives the next node, which compiles with it.
+        execute(CheckT1, backend, store, "A")
+    finally:
+        backend.disconnect()
+    assert rabi.output_parameters["pi_duration"].value == pytest.approx(expected_ns)
+    assert store.data["A"]["pi_duration"]["value"] == pytest.approx(expected_ns)

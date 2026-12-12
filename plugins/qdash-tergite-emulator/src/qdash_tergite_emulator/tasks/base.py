@@ -83,18 +83,23 @@ def resolve_inputs(
     declarations: Mapping[str, InputParameterSpec],
     stored: Mapping[str, Any],
     current: Mapping[str, InputParameterModel],
-) -> dict[str, InputParameterModel]:
+) -> tuple[dict[str, InputParameterModel], list[str]]:
     """Resolve ``declarations`` against one qubit's stored calibration data.
 
     A declaration reads its ``parameter_name`` (or its key), then its aliases, then its
-    fallback names. A missing ``database_required`` input raises; any other missing input
-    keeps its current model.
+    fallback names. A missing input keeps its current model. Every stored input is resolved
+    even when another is missing, so a caller can keep them while an override supplies the
+    rest.
+
+    Returns:
+        The resolved inputs, and the names of the ``database_required`` inputs not stored.
 
     Raises:
-        ValueError: If a required input is not stored or a stored unit does not convert.
+        ValueError: If a stored unit does not convert.
 
     """
     resolved = dict(current)
+    missing: list[str] = []
     for key, declaration in declarations.items():
         if declaration.resolution == "default_only":
             continue
@@ -106,9 +111,7 @@ def resolve_inputs(
         )
         if found is None or found[1].get("value") is None:
             if declaration.resolution == "database_required":
-                raise ValueError(
-                    f"Required input parameter {lookup!r} was not found in the calibration database"
-                )
+                missing.append(lookup)
             continue
         name, record = found
         value, error = _stored_in_declared_unit(name, declaration, record)
@@ -127,7 +130,7 @@ def resolve_inputs(
             execution_id=record.get("execution_id", ""),
             task_id=record.get("task_id", ""),
         )
-    return resolved
+    return resolved, missing
 
 
 def _json_number(value: Any) -> float | None:
@@ -238,7 +241,15 @@ class TergiteEmulatorTask(BaseTask):
         declarations = self.__class__.input_spec
         if declarations and qid and not self.input_parameters_from_snapshot:
             stored = self.tergite_backend(backend).calibration_data(qid)
-            self.input_parameters = resolve_inputs(declarations, stored, self.input_parameters)
+            resolved, missing = resolve_inputs(declarations, stored, self.input_parameters)
+            # Keep what was stored before failing: QDash applies input overrides after a failed
+            # preprocess, and they may supply only the missing inputs.
+            self.input_parameters = resolved
+            if missing:
+                names = ", ".join(repr(name) for name in missing)
+                raise ValueError(
+                    f"Required input parameter {names} was not found in the calibration database"
+                )
         return PreProcessResult(
             input_parameters=self.input_parameters, run_parameters=self.run_parameters
         )
@@ -253,16 +264,29 @@ class TergiteEmulatorTask(BaseTask):
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
-        """Supply the final effective inputs as the qubit's device state before the node runs.
+        """Check that the final effective inputs can be supplied to Tergite for ``qid``.
 
-        The inputs replace whatever an earlier task supplied, even when there are none.
+        Nothing is applied here: :meth:`run` supplies the inputs and runs the node under one
+        lock, so another task on the same qubit cannot replace them in between.
+
+        Raises:
+            ValueError: If an input is not finite or ``qid`` has no Tergite qubit name.
+            TypeError: If an input is a bool or not a number.
+
         """
-        self.tergite_backend(backend).apply_parameters(qid, self.tergite_inputs())
+        self.tergite_backend(backend).check_parameters(qid, self.tergite_inputs())
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's Tergite node on ``qid``."""
-        return RunResult(raw_result=self.tergite_backend(backend).run_node(self.node, qid))
+        """Run this task's Tergite node on ``qid`` with the task's own inputs.
+
+        The inputs replace whatever an earlier task supplied for the qubit, even when there
+        are none.
+        """
+        output = self.tergite_backend(backend).run_node(
+            self.node, qid, parameters=self.tergite_inputs()
+        )
+        return RunResult(raw_result=output)
 
     @staticmethod
     def node_output(run_result: RunResult) -> NodeExecutionOutput:

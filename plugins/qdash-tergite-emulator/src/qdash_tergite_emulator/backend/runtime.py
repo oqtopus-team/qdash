@@ -18,6 +18,7 @@ config, so the generated device config gives every qubit its own deterministic p
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import shutil
 import tempfile
@@ -28,12 +29,14 @@ from typing import TYPE_CHECKING, Any, Final
 import matplotlib
 import numpy as np
 from tergite_tuner import NodeEnum, run_node
+from tergite_tuner.backend import ExtendedTransmon
 from tergite_tuner.config.types import ClusterConfig, DeviceConfig, NodeConfig, load_config
 from tergite_tuner.config.types.device import DeviceConfigFile
 from tergite_tuner.storage.fs.dataset import load_dataset
 from tergite_tuner.utils.types.enums import MeasurementMode
 
 from qdash_tergite_emulator.backend.adapter import NodeExecutionOutput, TergiteEmulatorOptions
+from qdash_tergite_emulator.backend.records import flatten_record, with_effective_rxy_duration
 from qdash_tergite_emulator.plugin import PLUGIN
 
 if TYPE_CHECKING:
@@ -147,16 +150,19 @@ def _device_priors(device: DeviceConfig, qubit: str) -> tuple[float, float]:
     return resonator_hz, f01_hz
 
 
-def _flatten(record: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
-    """Return a nested Tergite record keyed by colon-separated paths."""
-    flat: dict[str, Any] = {}
-    for key, value in record.items():
-        path = f"{prefix}{key}"
-        if isinstance(value, dict):
-            flat.update(_flatten(value, f"{path}:"))
-        else:
-            flat[path] = value
-    return flat
+@functools.cache
+def tergite_default_rxy_duration() -> float:
+    """Return the drive pulse duration, in s, a Tergite transmon uses when nothing sets it.
+
+    Read from a throwaway ``ExtendedTransmon`` rather than copied, so it follows the installed
+    tergite-tuner (20 ns in 2026.10). The caller holds the backend's process-wide lock, as the
+    transmon is a QCoDeS instrument with a process-global name.
+    """
+    transmon = ExtendedTransmon("qdashRxyDefaultProbe")
+    try:
+        return float(transmon.rxy.duration())
+    finally:
+        transmon.close()
 
 
 def read_s21(
@@ -273,7 +279,10 @@ class TergiteRuntimeSession:
             return NodeExecutionOutput(
                 node_name=node_name,
                 target=target,
-                transmon_result=_flatten(session.state.get_record("transmons", target)),
+                transmon_result=with_effective_rxy_duration(
+                    flatten_record(session.state.get_record("transmons", target)),
+                    tergite_default_rxy_duration(),
+                ),
                 calibration_status=None if status is None else str(status),
                 coords=coords,
                 dims=dims,

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import threading
+from typing import Any
 
 import fake_session
 import numpy as np
@@ -230,18 +232,105 @@ def test_raw_data_saves_as_netcdf(make_backend, store, tmp_path):
 @pytest.mark.parametrize(
     ("task_class", "missing"),
     [
-        (CheckQubitSpectroscopy, "readout_frequency"),
-        (CheckRabi, "readout_frequency"),
-        (CheckT1, "readout_frequency"),
+        (CheckQubitSpectroscopy, "'readout_frequency'"),
+        (CheckRabi, "'readout_frequency', 'qubit_frequency'"),
+        (CheckT1, "'readout_frequency', 'qubit_frequency', 'pi_amplitude', 'pi_duration'"),
     ],
 )
 def test_a_task_without_its_upstream_calibration_fails_before_running(
     make_backend, sessions, store, task_class, missing
 ):
     task = task_class()
-    with pytest.raises(ValueError, match=f"Required input parameter '{missing}' was not found"):
+    with pytest.raises(ValueError, match=f"Required input parameter {missing} was not found"):
         task.preprocess(make_backend(), QID)
     assert sessions == []
+
+
+def test_stored_inputs_survive_a_missing_required_input(make_backend, sessions, store):
+    # QDash applies input overrides after a failed preprocess; an override may supply only
+    # qubit_frequency, so the stored readout_frequency must already be resolved.
+    store.data[QID] = {"readout_frequency": {"value": 6150.0, "unit": "MHz", "task_id": "t-1"}}
+    task = CheckRabi()
+    with pytest.raises(ValueError, match="Required input parameter 'qubit_frequency' was not"):
+        task.preprocess(make_backend(), QID)
+    readout = task.input_parameters["readout_frequency"]
+    assert readout.value == pytest.approx(6.15)
+    assert readout.unit == "GHz"
+    assert readout.task_id == "t-1"
+    assert task.input_parameters["qubit_frequency"].value is None
+
+    # With the override in place, the task runs on both values.
+    task.input_parameters["qubit_frequency"].value = 4.44
+    backend = make_backend()
+    task.prepare_run(backend, QID)
+    task.run(backend, QID)
+    assert sessions[-1].runs[-1][2] == {
+        "rxy:duration": pytest.approx(28e-9),
+        "clock_freqs:readout": pytest.approx(6.15e9),
+        "clock_freqs:f01": pytest.approx(4.44e9),
+    }
+
+
+def test_prepare_run_validates_without_applying(make_backend, sessions):
+    backend = make_backend()
+    backend.connect()
+    task = CheckQubitSpectroscopy()
+    task.input_parameters["readout_frequency"].value = 6.15
+    task.prepare_run(backend, QID)
+    assert sessions[0].applied == []
+
+    task.input_parameters["readout_frequency"].value = math.nan
+    with pytest.raises(ValueError, match="must be finite"):
+        task.prepare_run(backend, QID)
+
+
+def test_concurrent_tasks_on_one_qubit_run_with_their_own_inputs(make_backend, sessions):
+    backend = make_backend()
+    backend.connect()
+    sessions[0].delay = 0.01
+    readouts = {"a": 6.15, "b": 6.25}
+    tasks = {}
+    for label, readout in readouts.items():
+        tasks[label] = CheckQubitSpectroscopy()
+        tasks[label].input_parameters["readout_frequency"].value = readout
+    # Both tasks prepare before either runs: the interleaving where applying in prepare_run
+    # would let the second task's inputs replace the first's.
+    prepared = threading.Barrier(len(tasks))
+    outputs: dict[str, Any] = {}
+    errors: list[Exception] = []
+
+    def run(label: str) -> None:
+        try:
+            tasks[label].prepare_run(backend, QID)
+            prepared.wait()
+            outputs[label] = tasks[label].run(backend, QID).raw_result
+        except Exception as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=run, args=(label,)) for label in tasks]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    for label, readout in readouts.items():
+        assert outputs[label].transmon_result["clock_freqs:readout"] == pytest.approx(readout * 1e9)
+    assert sorted(run[2]["clock_freqs:readout"] for run in sessions[0].runs) == pytest.approx(
+        [6.15e9, 6.25e9]
+    )
+    assert sessions[0].tracker.max_active == 1
+
+
+def test_rabi_rejects_a_result_without_the_pulse_duration(make_backend, sessions, store):
+    # The runtime adds Tergite's default duration when nothing set it; without one, the
+    # Rabi result cannot record pi_duration and is rejected.
+    backend = make_backend()
+    for task_class in CHAIN[:2]:
+        execute(task_class, backend, store)
+    sessions[0].device_rxy_duration = None
+    _, _, rabi = execute(CheckRabi, backend, store)
+    assert "stored no rxy:duration" in rabi.validation_error
 
 
 def test_a_node_that_cannot_compile_raises(make_backend):

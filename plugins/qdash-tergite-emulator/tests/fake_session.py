@@ -80,6 +80,9 @@ class FakeTergiteSession:
     # Values a node stores over its own fit, by Tergite path.
     overrides: dict[str, Any] = field(default_factory=dict)
     save_png: bool = True
+    # The device's drive pulse duration in s; None leaves it out of the record, as a device
+    # config without rxy.duration does in Tergite.
+    device_rxy_duration: float | None = RXY_DURATION_S
     # Seconds each run takes, and the runs in progress at once.
     delay: float = 0.0
     tracker: ConcurrencyTracker = field(default_factory=ConcurrencyTracker)
@@ -98,7 +101,10 @@ class FakeTergiteSession:
             self.tracker.leave()
 
     def _run(self, node_name: str, target: str) -> NodeExecutionOutput:
-        applied = {"rxy:duration": RXY_DURATION_S, **self.state.get(target, {})}
+        device = (
+            {} if self.device_rxy_duration is None else {"rxy:duration": self.device_rxy_duration}
+        )
+        applied = {**device, **self.state.get(target, {})}
         self.runs.append((node_name, target, dict(applied)))
         missing = [path for path in REQUIRED[node_name] if path not in applied]
         if missing:

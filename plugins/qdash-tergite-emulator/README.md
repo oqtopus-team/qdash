@@ -158,9 +158,12 @@ NetCDF artifact before postprocessing.
 
 ## Provenance and units
 
-QDash owns the calibration state. Before each node runs, the task resolves its inputs from the
-QDash database and supplies them, converted to Tergite units, as the qubit's Tergite device
-state (`clock_freqs:readout`, `clock_freqs:f01`, `rxy:amp180`, `rxy:duration`). Every run
+QDash owns the calibration state. The task resolves its inputs from the QDash database in
+preprocess (keeping every stored input even when another required one is missing, so QDash
+input overrides can supply the rest), checks them in `prepare_run`, and in `run` supplies them,
+converted to Tergite units, as the qubit's Tergite device state and runs the node under one
+process-wide lock, so a concurrent task on the same qubit cannot swap in its own values. The
+state covers `clock_freqs:readout`, `clock_freqs:f01`, `rxy:amp180`, and `rxy:duration`. Every run
 starts a fresh Tergite session from those values, so a node never sees state an earlier run
 left behind, and the session never calls `tune_device`.
 
@@ -168,8 +171,10 @@ Conversions happen only in `qdash_tergite_emulator/units.py`: GHz and Hz for fre
 and s for pulse durations. Tergite's T1 analysis already stores `t1_time` in μs, so T1 passes
 through unchanged. Bools, NaN, and infinity are rejected in both directions.
 
-`pi_duration` is not fitted: it is the `rxy.duration` the Rabi sweep used, from the device
-config or a stored `pi_duration`. `CheckRamsey` writes Tergite's corrected `clock_freqs:f01`,
+`pi_duration` is not fitted: it is the `rxy.duration` the Rabi sweep used. Tergite takes it
+from a `rabi_oscillations` override in the node config, else a stored `pi_duration`, else the
+device config; when none sets it, the transmon's built-in default (20 ns in tergite-tuner
+2026.10) is recorded. `CheckRamsey` writes Tergite's corrected `clock_freqs:f01`,
 the stored qubit frequency plus the detuning it measured.
 
 A task rejects its result with `validation_error`, and stores no output, when the node records

@@ -314,11 +314,40 @@ class TergiteEmulatorBackend(BaseBackend):
         with PROCESS_LOCK:
             self.get_instance().apply_parameters(target, state)
 
-    def run_node(self, node_name: str, qid: str) -> NodeExecutionOutput:
-        """Run Tergite node ``node_name`` on QDash qubit ``qid``."""
+    def check_parameters(self, qid: str, parameters: Mapping[str, float]) -> None:
+        """Check that QDash ``parameters`` can be supplied for ``qid``, without applying them.
+
+        Raises:
+            ValueError: If a parameter has no Tergite counterpart or is not finite, or ``qid``
+                has no Tergite qubit name.
+            TypeError: If a value is a bool or not a number.
+
+        """
+        to_tergite_state(parameters)
+        self.resolve_qubit(qid)
+
+    def run_node(
+        self, node_name: str, qid: str, parameters: Mapping[str, float] | None = None
+    ) -> NodeExecutionOutput:
+        """Run Tergite node ``node_name`` on QDash qubit ``qid``.
+
+        With ``parameters`` (QDash names and units), they replace the qubit's device state and
+        the node runs under the same lock acquisition, so a concurrent task on the same qubit
+        cannot swap in its own values in between. Without them, the node runs on the state
+        :meth:`apply_parameters` last supplied.
+
+        Raises:
+            ValueError: If a parameter has no Tergite counterpart or is not finite.
+            TypeError: If a value is a bool or not a number.
+
+        """
+        state = None if parameters is None else to_tergite_state(parameters)
         target = self.resolve_qubit(qid)
         with PROCESS_LOCK:
-            return self.get_instance().run_node(node_name, target)
+            session = self.get_instance()
+            if state is not None:
+                session.apply_parameters(target, state)
+            return session.run_node(node_name, target)
 
     def calibration_data(self, qid: str) -> Mapping[str, Any]:
         """Return the stored calibration parameters of ``qid``, keyed by parameter name.

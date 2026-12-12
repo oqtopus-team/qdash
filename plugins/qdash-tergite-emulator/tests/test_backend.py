@@ -18,6 +18,7 @@ from qdash_tergite_emulator.backend import (
     MISSING_TERGITE_MESSAGE,
     TergiteEmulatorBackend,
     TergiteEmulatorOptions,
+    records,
 )
 from qdash_tergite_emulator.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
@@ -235,6 +236,59 @@ def test_apply_rejects_unsupported_or_invalid_values(
         make_backend().apply_parameters("0", parameters)
     # Invalid values are refused before a session opens.
     assert sessions == []
+
+
+def test_run_node_applies_its_parameters_then_runs(make_backend, sessions):
+    backend = make_backend()
+    backend.apply_parameters("0", {"readout_frequency": 6.0})
+    output = backend.run_node("qubit_01_spectroscopy", "0", parameters={"readout_frequency": 6.15})
+    assert sessions[0].applied[-1] == ("q00", {"clock_freqs:readout": pytest.approx(6.15e9)})
+    assert output.transmon_result["clock_freqs:readout"] == pytest.approx(6.15e9)
+    # Empty parameters still replace the qubit's state, so nothing carries over.
+    with pytest.raises(ValueError, match="undefined"):
+        backend.run_node("qubit_01_spectroscopy", "0", parameters={})
+    assert sessions[0].state["q00"] == {}
+
+
+def test_run_node_refuses_invalid_parameters_before_running(make_backend, sessions):
+    backend = make_backend()
+    backend.connect()
+    with pytest.raises(ValueError, match="must be finite"):
+        backend.run_node("resonator_spectroscopy", "0", parameters={"readout_frequency": math.nan})
+    assert sessions[0].applied == []
+    assert sessions[0].runs == []
+
+
+def test_check_parameters_validates_without_a_session(make_backend, sessions):
+    backend = make_backend()
+    backend.check_parameters("0", {"readout_frequency": 6.15})
+    with pytest.raises(TypeError, match="must be a number"):
+        backend.check_parameters("0", {"pi_amplitude": True})
+    with pytest.raises(ValueError, match="no Tergite qubit name"):
+        backend.check_parameters("QA", {})
+    assert sessions == []
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        ({"rxy:amp180": 0.5}, 20e-9),
+        ({"rxy:amp180": 0.5, "rxy:duration": None}, 20e-9),
+        ({"rxy:amp180": 0.5, "rxy:duration": 36e-9}, 36e-9),
+    ],
+)
+def test_the_effective_pulse_duration_falls_back_to_the_transmon_default(record, expected):
+    original = dict(record)
+    effective = records.with_effective_rxy_duration(record, 20e-9)
+    assert effective["rxy:duration"] == pytest.approx(expected)
+    assert effective["rxy:amp180"] == 0.5
+    assert record == original
+
+
+def test_records_flatten_to_colon_paths():
+    assert records.flatten_record(
+        {"clock_freqs": {"readout": 6.15e9, "f01": 4.44e9}, "t1_time": 60.0, "rxy": {}}
+    ) == {"clock_freqs:readout": 6.15e9, "clock_freqs:f01": 4.44e9, "t1_time": 60.0}
 
 
 def test_run_node_resolves_the_tergite_qubit(make_backend, sessions):
