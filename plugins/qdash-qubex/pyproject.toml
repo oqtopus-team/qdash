@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "QDash backend, backend manifest, and calibration tasks for the Qubex control library"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 # The base install holds only what the API imports: the backend manifest, the configuration
 # tree layer (qdash_qubex.config, with the chip templates in qdash_qubex/chip_templates/ and the
 # generated task catalog qdash_qubex/task_catalog.json), the unit rules (qdash_qubex.units), and

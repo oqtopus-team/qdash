@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "QDash backend that runs the Qubex calibration tasks on a Qubex-compatible simulator"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11,<3.14"
 # The base install holds only what the API imports: the backend manifest and the virtual device
 # (qdash_qubex_emulator.device), both pure Python. The plugin runs inside a QDash process, which
 # provides the qdash package these modules import. The simulator behind the backend adapter

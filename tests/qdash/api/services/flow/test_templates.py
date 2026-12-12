@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -433,7 +434,11 @@ class TestPluginTemplates:
     @pytest.mark.parametrize(
         ("filename", "reason"),
         [
-            ("loop.py", "cannot be resolved"),
+            # Python 3.13 resolves a symlink loop to the link instead of raising.
+            (
+                "loop.py",
+                "cannot be resolved" if sys.version_info < (3, 13) else "is not a regular file",
+            ),
             ("bad\x00.py", "cannot be resolved"),
             ("subdir", "is not a regular file"),
             (".", "is not a regular file"),
