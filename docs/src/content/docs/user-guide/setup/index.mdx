@@ -1,10 +1,10 @@
 ---
 title: "Setup"
-description: "How to install QDash with the qdash CLI from prebuilt images, configure it, and verify the installation."
+description: "How to install QDash from prebuilt images with Docker Compose, configure it, and verify the installation."
 ---
 
-Install the `qdash` CLI, create an installation directory, and start QDash from prebuilt container
-images with Docker Compose.
+Download a release's `deploy/compose.yaml` and `.env.example`, configure `.env`, and start QDash
+from prebuilt container images with Docker Compose.
 
 ## Choose a Backend
 
@@ -15,91 +15,69 @@ source, use a [source checkout](#run-from-a-source-checkout); for host-side code
 
 ## Prepare the Host
 
-Install Docker with Compose v2.24.4 or later. Start the Docker daemon (on macOS, open Docker
-Desktop or your Docker provider).
-
-## Install the CLI
-
-<Tabs syncKey="cli-install">
-<TabItem label="Installer">
-
-```bash
-curl -LsSf https://raw.githubusercontent.com/oqtopus-team/qdash/main/cli/install.sh | sh
-```
-
-The script installs [uv](https://docs.astral.sh/uv/) when it is missing, then installs
-`qdash-cli` from PyPI as a uv tool.
-
-</TabItem>
-<TabItem label="uv">
-
-```bash
-uv tool install qdash-cli
-```
-
-To run a command without installing, use `uvx qdash-cli <command>`, or
-`uvx --from qdash-cli qdash <command>`; the package provides both commands.
-
-</TabItem>
-</Tabs>
-
-<Collapsible title="Try the develop build">
-
-Pre-releases of `qdash-cli` and the `beta` images follow the `develop` branch. Install the newest
-pre-release and select the `beta` images when creating the installation:
-
-```bash
-uv tool install --upgrade --prerelease=allow qdash-cli
-qdash init --local --qdash-version beta ~/qdash
-```
-
-</Collapsible>
-
-The [CLI README](https://github.com/oqtopus-team/qdash/blob/develop/cli/README.md) lists every
-command and option.
+Install Docker with Compose v2.24.4 or later, and `curl`. Start the Docker daemon (on macOS, open
+Docker Desktop or your Docker provider).
 
 ## Create an Installation
 
-`qdash init` writes `compose.yaml` and `.env` with generated passwords into the directory and
-creates its data directories. It names the installation after the directory and picks the first
-free port from `5714`.
+Download the two deployment files into a new directory, choosing a release or the `develop`
+build:
 
-<Tabs syncKey="backend">
-<TabItem label="Qubex emulator">
+<Tabs syncKey="qdash-build">
+<TabItem label="Release">
+
+Pick a release from [GitHub Releases](https://github.com/oqtopus-team/qdash/releases) and replace
+`X.Y.Z` with it:
 
 ```bash
-qdash init --local ~/qdash
+QDASH_REF=vX.Y.Z
 ```
-
-`--local` selects the emulator and asks nothing.
 
 </TabItem>
-<TabItem label="Qubex">
+<TabItem label="Develop build">
+
+The `beta` images follow the `develop` branch, so take the files from it:
 
 ```bash
-qdash init --backend qubex ~/qdash
+QDASH_REF=develop
 ```
-
-`init` asks for the other settings, such as the name, port, and browser-facing URL. Before starting,
-complete the [Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation).
 
 </TabItem>
 </Tabs>
 
-`init` prints the administrator password once and stores it in `.env`. To enable optional
-services, pass `--profile agent` for the [AI Agent](/user-guide/setup/ai/) or `--profile tunnel`
-for [remote access](#enable-remote-access), or set `COMPOSE_PROFILES` in `.env` later.
+```bash
+mkdir -p ~/qdash && cd ~/qdash
+curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.yaml"
+curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/.env.example"
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
+```
+
+Creating the data directories first keeps Docker from creating them owned by root.
+
+Edit `.env`:
+
+1. Set `QDASH_VERSION` to the release without its `v`, such as `1.12.0`, or to `beta` for the
+   develop build.
+2. Replace every `change-me` value with a unique password, for example from
+   `openssl rand -hex 24`.
+3. Set `DEFAULT_BACKEND` to `qubex_emulator` to try QDash without hardware. For `qubex`,
+   complete the [Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation)
+   before starting.
+
+To enable optional services, set `COMPOSE_PROFILES` in `.env`: `agent` for the
+[AI Agent](/user-guide/setup/ai/), and `tunnel` for [remote access](#enable-remote-access).
 
 ## Configure Shared Deployment Settings
 
-`init` fills `.env`; change these settings there when needed:
+Change these settings in `.env` when needed:
 
 | Variable | Purpose |
 | --- | --- |
 | `QDASH_ADMIN_USERNAME`, `QDASH_ADMIN_PASSWORD` | Initial administrator credentials |
 | `ENV` | Deployment and Compose project name |
 | `UI_PORT` | Published port; default `5714` |
-| `QDASH_VERSION` | Image tag of the `qdash-*` images; default `latest`, pin a release in production |
+| `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
+| `DEFAULT_BACKEND` | Calibration backend: `qubex` or `qubex_emulator` |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
 | `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
@@ -112,23 +90,24 @@ for [remote access](#enable-remote-access), or set `COMPOSE_PROFILES` in `.env` 
 </Aside>
 
 Leave optional integration credentials empty until needed. Put local Compose changes in
-`compose.override.yaml` next to `compose.yaml`: `qdash upgrade` replaces `compose.yaml` with the
-template bundled in the installed CLI.
+`compose.override.yaml` next to `compose.yaml`: an [update](/user-guide/system-updates/) replaces
+`compose.yaml` with the new release's file, and Docker Compose reads the override next to it.
 
 ## Start QDash
 
+In the installation directory, check the configuration and start the services:
+
 ```bash
-qdash doctor ~/qdash
-qdash up ~/qdash
+docker compose config --quiet
+docker compose up -d
 ```
 
-`doctor` checks Docker, Compose, `.env`, the port, and the configuration files. `up` starts the
-services and waits until the API answers, which happens only after the API applies pending
-database migrations.
+The API applies pending database migrations when it starts and becomes healthy only after they
+succeed.
 
 ## Verify the Installation
 
-Run `qdash status ~/qdash`. Long-running services should be running, and MongoDB and the API
+Run `docker compose ps --all`. Long-running services should be running, and MongoDB and the API
 should be healthy. If startup fails, read [service logs](/user-guide/operations/#inspect-logs)
 before continuing.
 
@@ -169,27 +148,13 @@ docker compose up -d --build
 
 [System Updates](/user-guide/system-updates/) covers updating a checkout deployment.
 
-### Move a Checkout to Prebuilt Images
+### Run Prebuilt Images from a Checkout
 
-`qdash init --from` creates an installation that keeps the checkout's settings, accounts, and
-data in place:
-
-```bash
-qdash init --from ~/src/qdash ~/qdash
-(cd ~/src/qdash && docker compose down)
-qdash doctor ~/qdash
-```
-
-The prebuilt stack does not mount the QuEL credentials that the checkout's `compose.yaml` mounts.
-For QuEL hardware, add the
-[credential mount](/user-guide/setup/qubex-backend/#prepare-a-qubex-installation) to
-`~/qdash/compose.override.yaml` before starting; it reads the checkout's `QUELWARE_CLIENT_PATH`,
-which `init --from` copies to `.env` as written. A relative path then resolves from `~/qdash`, so
-change it to an absolute path in `~/qdash/.env`. Then start the installation with
-`qdash up ~/qdash`.
-
-The [CLI README](https://github.com/oqtopus-team/qdash/blob/develop/cli/README.md#move-from-a-source-checkout)
-lists what it keeps and how to switch back.
+`task deploy-image` runs the checkout's `deploy/compose.yaml` with the checkout's `.env` and data,
+and `task deploy-local` switches back to the source stack. The
+[deployment README](https://github.com/oqtopus-team/qdash/blob/develop/deploy/README.md#switch-between-source-and-prebuilt-images-in-a-checkout)
+lists the settings both stacks must share. The prebuilt stack does not mount the QuEL
+credentials that the checkout's `compose.yaml` mounts, so keep the source stack for QuEL hardware.
 
 ## Optional Settings
 
@@ -254,12 +219,9 @@ is logged without altering the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 
-Give each deployment its own directory, which keeps its data. `qdash init` names the deployment
-after the directory and picks the first free `UI_PORT`, checking the Compose projects on the host
-for the name and listening ports for the port. It does not see an installation that has never
-started, so start each one before creating the next, or pass distinct `--name` and `--port`
-values. Checkouts need distinct `ENV` and `UI_PORT` values and separate database and artifact
-directories; different Compose names alone do not separate data.
+Give each deployment its own directory and distinct `ENV` and `UI_PORT` values in `.env`.
+`docker compose ls` lists the Compose projects on the host. Keep database and artifact
+directories separate as well; different Compose names alone do not separate data.
 
 ### Enable Remote Access
 
@@ -271,4 +233,4 @@ TUNNEL_TOKEN=<cloudflare-tunnel-token>
 COMPOSE_PROFILES=tunnel
 ```
 
-Apply with `qdash up ~/qdash`; in a checkout, use `docker compose up -d --build` or `task deploy`.
+Apply with `docker compose up -d`; in a checkout, use `docker compose up -d --build` or `task deploy`.

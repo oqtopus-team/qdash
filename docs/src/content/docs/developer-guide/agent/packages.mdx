@@ -37,7 +37,7 @@ and SDK versions to `publish-qdash-client.yml`.
 | --- | --- |
 | PR to `develop` affecting package workflow paths | Validate and pack; no publication |
 | Push to `develop` affecting those paths | Publish beta packages |
-| QDash `vX.Y.Z` tag | Publish all eight packages as `X.Y.Z` |
+| QDash `vX.Y.Z` tag | Publish all seven packages as `X.Y.Z` |
 | Manual branch run | Validate only |
 | Manual tag run | Retry the stable release |
 
@@ -60,7 +60,7 @@ Configure Trusted Publishing for organization `oqtopus-team`, repository `qdash`
 | Registry | Packages | Authorized workflow |
 | --- | --- | --- |
 | npm | Client, SDK, both pi packages | `publish-typescript-packages.yml` |
-| PyPI | `qdash-client`, `qdash-sdk`, `qdash-cli`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
+| PyPI | `qdash-client`, `qdash-sdk`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
 
 Authorize the calling npm workflow, not the reusable client workflow. Enable direct npm publishing.
 Create new packages/pending publishers before release; repository configuration alone does not

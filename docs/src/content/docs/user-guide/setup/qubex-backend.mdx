@@ -7,14 +7,13 @@ Prepare Qubex hardware configuration before starting a lab deployment.
 
 ## Prepare a Qubex Installation
 
-Create the installation with `qdash init --backend qubex ~/qdash` as in [Setup](/user-guide/setup/),
+Create the installation with `DEFAULT_BACKEND=qubex` in `.env` as in [Setup](/user-guide/setup/),
 then, before starting it:
 
 <Steps>
 
 1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/qubex-config/`, or set
-   `CONFIG_PATH` in `.env` to its directory. `qdash doctor` fails when the directory is missing
-   and warns when it is empty.
+   `CONFIG_PATH` in `.env` to its directory.
 2. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
 3. For QuEL hardware, mount the `quelware-client` credentials into the worker in
@@ -32,7 +31,7 @@ then, before starting it:
 4. Optional: put the QDash configuration files you change, such as `app/settings.yaml`, under
    `~/qdash/config/` at the path they have in QDash's `config/`; each file is merged over the
    bundled one.
-5. Run `qdash doctor ~/qdash`, then `qdash up ~/qdash`.
+5. Start QDash with `docker compose up -d` in `~/qdash`.
 
 </Steps>
 

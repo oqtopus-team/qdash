@@ -346,6 +346,24 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
         assert all("compose.dev-local.yaml" not in command for command in commands(name))
 
 
+def test_source_deploys_remove_orphaned_containers() -> None:
+    """Source deploys stop containers of renamed services, such as agent-exec.
+
+    deploy-image shares the checkout's .env and Compose project with deploy-local, so it
+    must not remove the other stack's containers.
+    """
+    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
+
+    def up_commands(name: str) -> list[str]:
+        return [c for c in tasks[name]["cmds"] if isinstance(c, str) and " up -d" in c]
+
+    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
+        [up] = up_commands(name)
+        assert "--remove-orphans" in up, name
+    [image_up] = up_commands("deploy-image")
+    assert "--remove-orphans" not in image_up
+
+
 def test_dev_processes_leave_the_ingress_port_to_caddy() -> None:
     """Vite listens on UI_DEV_PORT, and dev-local-down never stops UI_PORT's listener."""
     tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
@@ -774,12 +792,8 @@ def test_env_examples_pin_new_installations_to_mongodb_9(
 
 @pytest.mark.parametrize(
     ("example", "compose_file"),
-    [
-        (".env.example", "compose.yaml"),
-        ("deploy/.env.example", "deploy/compose.yaml"),
-        ("cli/src/qdash_cli/templates/env.example", "cli/src/qdash_cli/templates/compose.yaml"),
-    ],
-    ids=["repository", "deploy", "cli-template"],
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+    ids=["repository", "deploy"],
 )
 def test_containers_pin_their_data_and_config_paths(
     tmp_path: Path, example: str, compose_file: str

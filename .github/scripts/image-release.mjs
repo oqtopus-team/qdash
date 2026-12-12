@@ -32,8 +32,8 @@ export function imageTags(channel, version, shortSha) {
  * Decide what publish-images.yml pushes to GHCR. The version follows the rule the npm and
  * PyPI packages use (qdashRelease), computed in this run from the tags in its checkout:
  * - a push to develop publishes the QDash beta: `beta`, `X.Y.Z-beta.N`, and `sha-<short>`;
- * - a push of a QDash tag vX.Y.Z publishes the release: `X.Y.Z` (the tag `qdash upgrade`
- *   reads from the latest GitHub release), `vX.Y.Z`, `latest`, and `sha-<short>`;
+ * - a push of a QDash tag vX.Y.Z publishes the release: `X.Y.Z` (the QDASH_VERSION a
+ *   deploy/compose.yaml installation pins), `vX.Y.Z`, `latest`, and `sha-<short>`;
  * - anything else only builds: pull requests and manual runs on any ref, an older or
  *   non-stable tag included, never fail on the release-tag checks.
  *

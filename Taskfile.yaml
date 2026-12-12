@@ -690,7 +690,7 @@ tasks:
   check-lane-python-after-sync:
     internal: true
     # The lint and generator checks and the slow Fern checks run beside the tests and ty.
-    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated, ci-cli]
+    deps: [check-lint-python, ci-typecheck, check-test-python, check-sdks-generated]
 
   check-lint-python:
     internal: true
@@ -770,15 +770,6 @@ tasks:
     desc: Rewrite sdks/plugin-python/api_baseline.json from the installed plugin SDK (review the diff)
     cmds:
       - uv run python scripts/check_plugin_sdk_api.py --update-baseline
-
-  ci-cli:
-    desc: Type-check and test the qdash setup CLI (cli/) in its own locked environment
-    cmds:
-      # cli/ is a standalone uv project (Typer, Rich), outside the root workspace and the
-      # root ty run; --frozen keeps cli/uv.lock as committed. Ruff covers cli/ from the root.
-      - uv run --project cli --frozen ty check cli/src cli/tests
-      - uv run --project cli --frozen pytest cli/tests -q --tb=short
-      - sh -n cli/install.sh
 
   ci-typecheck:
     desc: Run ty type checking
@@ -898,7 +889,8 @@ tasks:
   deploy-local:
     cmds:
       - task: knowledge-pull
-      - docker compose up -d --build
+      # --remove-orphans stops the containers of services a release renamed or removed.
+      - docker compose up -d --build --remove-orphans
     desc: Deploy the application with Docker Compose in dev mode
 
   deploy-image:
@@ -915,7 +907,7 @@ tasks:
       ENV: dev-fake
     cmds:
       - task: knowledge-pull
-      - docker compose up -d --build
+      - docker compose up -d --build --remove-orphans
     desc: Deploy the application locally with the Qubex emulator backend
 
   deploy-local-emulator-down:
@@ -937,7 +929,7 @@ tasks:
       - task: knowledge-pull
       - |
         COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}tunnel" \
-          docker compose up -d --build
+          docker compose up -d --build --remove-orphans
       - sleep 3
       - docker compose restart api
     desc: Deploy the application with Docker Compose
