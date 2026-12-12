@@ -10,6 +10,7 @@ from typing_extensions import override
 
 from qdash.datamodel.task import TaskResultInputParameterModel
 from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
+from qdash.workflow.backends.adapters import to_execution_config_view
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.factory import (
     build_session_config,
@@ -60,7 +61,9 @@ def test_session_config_carries_execution_scope(monkeypatch: pytest.MonkeyPatch)
     assert session["classifier_dir"] == config.classifier_dir
     assert session["muxes"] == [3]
     assert session["configuration_mode"] == "ge-ef-cr"
-    backend.prepare_for_execution.assert_called_once_with(config, "manager-1")
+    backend.prepare_for_execution.assert_called_once_with(
+        to_execution_config_view(config), "manager-1"
+    )
 
 
 def test_optional_session_keys_are_omitted_when_unset(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -188,7 +191,9 @@ def test_backend_is_prepared_before_it_is_returned(monkeypatch: pytest.MonkeyPat
 
     assert create_backend_for_execution(config, "manager-1") is backend
 
-    backend.prepare_for_execution.assert_called_once_with(config, "manager-1")
+    backend.prepare_for_execution.assert_called_once_with(
+        to_execution_config_view(config), "manager-1"
+    )
 
 
 def test_qubex_prepare_checks_mux_layout_then_saves_note() -> None:

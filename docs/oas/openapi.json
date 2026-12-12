@@ -40949,9 +40949,9 @@
       },
       "ListPluginsResponse": {
         "properties": {
-          "sdk_api_version": {
+          "installed_sdk_api_version": {
             "type": "string",
-            "title": "Sdk Api Version",
+            "title": "Installed Sdk Api Version",
             "description": "Plugin SDK contract version this QDash provides"
           },
           "ok": {
@@ -40979,7 +40979,7 @@
         },
         "type": "object",
         "required": [
-          "sdk_api_version",
+          "installed_sdk_api_version",
           "ok",
           "config",
           "plugins",
@@ -45629,23 +45629,67 @@
             "title": "Name"
           },
           "version": {
-            "type": "string",
-            "title": "Version"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "description": "Version its PluginSpec declares; null when it did not load"
           },
-          "sdk_api_version": {
-            "type": "string",
-            "title": "Sdk Api Version",
-            "description": "Plugin SDK contract version it was built against"
+          "required_sdk_api_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Sdk Api Version",
+            "description": "Plugin SDK contract version it declares, as MAJOR.MINOR.PATCH; null when its spec did not load or the version is malformed"
+          },
+          "distribution_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution Version",
+            "description": "Version of the installed package that provides it, if known"
           },
           "origin": {
             "type": "string",
             "title": "Origin",
             "description": "The entry point or registration that provides it"
           },
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "description": "False when config/app/plugins.yaml disables it"
+          "status": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled",
+              "incompatible",
+              "unavailable",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise"
+          },
+          "compatibility_status": {
+            "type": "string",
+            "enum": [
+              "compatible",
+              "incompatible",
+              "unknown"
+            ],
+            "title": "Compatibility Status",
+            "description": "Whether QDash honors its SDK contract; unknown when its spec did not load"
           },
           "backends": {
             "items": {
@@ -45719,16 +45763,42 @@
             "type": "array",
             "title": "Topologies",
             "description": "Chip topology IDs its backend manifests ship; empty when disabled"
+          },
+          "capabilities": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Capabilities",
+            "description": "Capability names each backend manifest of a loaded plugin declares"
+          },
+          "missing_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Dependencies",
+            "description": "Modules it needs that cannot be found"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Warnings about it that do not stop QDash from using it"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "version",
-          "sdk_api_version",
           "origin",
-          "enabled",
+          "status",
+          "compatibility_status",
           "backends",
           "tasks",
           "schedulers",
@@ -45736,10 +45806,15 @@
           "before_hooks",
           "routes",
           "agent_tools",
-          "exporters"
+          "exporters",
+          "knowledge",
+          "topologies",
+          "capabilities",
+          "missing_dependencies",
+          "warnings"
         ],
         "title": "PluginInfo",
-        "description": "An installed ``qdash.plugins`` plugin and the names of what it contributes."
+        "description": "An installed ``qdash.plugins`` plugin and the names of what it contributes.\n\n``status`` is its single state. A plugin whose spec did not load has only its ID, origin,\nstatus, and distribution metadata, and empty contribution lists."
       },
       "PluginIssue": {
         "properties": {

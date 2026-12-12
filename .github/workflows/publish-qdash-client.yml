@@ -18,6 +18,7 @@ on:
       - "clients/python/**"
       - "sdks/python/**"
       - "sdks/plugin-python/**"
+      - "scripts/check_plugin_sdk_api.py"
       - "cli/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -196,6 +197,9 @@ jobs:
           sh -n cli/install.sh
           uv run --package qdash-plugin-sdk ruff check sdks/plugin-python
           uv run --package qdash-plugin-sdk ruff format --check sdks/plugin-python
+          uv run --package qdash-plugin-sdk ty check sdks/plugin-python/src/qdash/plugin_sdk sdks/plugin-python/tests
+          # The stable plugin SDK API must stay compatible with its committed baseline.
+          uv run --package qdash-plugin-sdk python scripts/check_plugin_sdk_api.py --check
 
       # One artifact per package, so each publish job uploads only its own files.
       - name: Upload qdash-client artifact

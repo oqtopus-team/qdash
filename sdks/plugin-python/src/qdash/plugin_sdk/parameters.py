@@ -7,6 +7,7 @@ statically, so keep them literal.
 """
 
 import math
+import numbers
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any, Final, Literal, Self
@@ -422,12 +423,20 @@ class ParameterModel(BaseModel):
     execution_id: str = ""
     task_id: str = ""
 
-    @field_validator("value", mode="before")
+    @field_validator("value", "error", mode="before")
     @classmethod
-    def replace_nan_with_zero(cls, v: float | int | None) -> float | int | None:
-        """Replace NaN values with zero."""
-        if isinstance(v, float) and math.isnan(v):
-            return 0
+    def reject_non_finite_measurement(cls, v: object) -> object:
+        """Reject NaN and infinities, so an invalid result is never stored as a measurement.
+
+        ``0`` and ``0.0`` are valid measurements and ``None`` means missing; NaN used to be
+        coerced to ``0``, which made a failed fit look like a measured zero.
+
+        Raises:
+            ValueError: ``v`` is a non-finite real number.
+        """
+        if isinstance(v, numbers.Real) and not isinstance(v, bool) and not math.isfinite(v):
+            msg = "Parameter measurement must be finite; use None for a missing measurement"
+            raise ValueError(msg)
         return v
 
 

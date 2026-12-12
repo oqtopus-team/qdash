@@ -12,6 +12,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import TaskWarning, Unit
+from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.task_result_history import (
     MetricAggregateResult,
     MongoTaskResultHistoryRepository,
@@ -461,7 +462,8 @@ def test_average_metric_rejects_array_values_before_counting() -> None:
         if "$match" in stage and "$expr" in stage["$match"]
     ]
     # `$type: "number"` would match arrays holding numbers and inflate `$sum: 1`.
-    assert numeric_filters == [{"$expr": {"$isNumber": "$metrics.v.value"}}]
+    assert numeric_filters == [FINITE_METRIC_VALUE_STAGE["$match"]]
+    assert {"$isNumber": "$metrics.v.value"} in numeric_filters[0]["$expr"]["$and"]
     assert not any("metrics.v.value" in stage.get("$match", {}) for stage in pipeline[:group_index])
 
 
@@ -546,7 +548,7 @@ def test_best_metric_filters_scalar_numbers_before_sorting_and_grouping() -> Non
         )
 
     stages = [next(iter(stage)) for stage in pipelines[0]]
-    numeric = pipelines[0].index({"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}})
+    numeric = pipelines[0].index(FINITE_METRIC_VALUE_STAGE)
     assert numeric < stages.index("$sort") < stages.index("$group")
 
 

@@ -98,7 +98,11 @@ emitting `task.failed`; one stopped qubit stops a whole batch. A before-hook tha
 returns anything else, is logged and treated as allowing the action. For a safety gate, set
 `BeforeHookSpec(..., fail_closed=True)`: then a target that cannot be imported or built, a config
 that does not validate, an exception, or a malformed return value stops the action, with a reason
-that describes the error by type.
+that describes the error by type. A gate registered in-process with
+`EventBus.register_before_hook(name, handler, fail_closed=True)` follows the same rule. Each
+`InterceptDecision` keeps a deep, read-only copy of its `overrides`, with `MappingProxyType`
+mappings and tuples at every level, so no hook can change them after returning. The rules for adding or changing an event are in
+[Add or change a lifecycle event](/developer-guide/workflow/plugins/compatibility/#add-or-change-a-lifecycle-event).
 
 QDash merges the `overrides` of the hooks that allowed the action, a later hook winning on a
 shared top-level key, and applies them before the action starts:

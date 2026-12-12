@@ -9,17 +9,22 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec
 from qdash_qubex.manifest import MANIFEST
 
-__all__ = ["PLUGIN"]
+__all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
 
 PLUGIN: Final = PluginSpec(
     id="qubex",
     name="QDash Qubex backend",
     version="0.1.0",
-    # Released with QDash from this workspace, so it always matches the installed SDK.
-    sdk_api_version=PLUGIN_SDK_API_VERSION,
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
     description="Runs the Qubex calibration tasks on hardware driven by the Qubex library.",
     backends=(
         BackendSpec(

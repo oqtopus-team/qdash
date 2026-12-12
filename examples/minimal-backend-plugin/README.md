@@ -9,7 +9,7 @@ without the QDash server, NumPy, or Plotly.
 
 | File | Holds |
 | --- | --- |
-| `src/qdash_minimal_backend/plugin.py` | The `PluginSpec` that the `qdash.plugins` entry point publishes, and the backend's `BackendManifest` |
+| `src/qdash_minimal_backend/plugin.py` | `REQUIRED_SDK_API_VERSION`, the plugin SDK contract version; the `PluginSpec` that the `qdash.plugins` entry point publishes; and the backend's `BackendManifest` |
 | `src/qdash_minimal_backend/backend.py` | `MinimalLabBackend` and the `MockController` it drives |
 | `src/qdash_minimal_backend/tasks.py` | `CheckResonator`, `CheckRabi`, and `TASK_CATALOG`, the declared task catalog |
 | `src/qdash_minimal_backend/topologies/minimal-2q.yaml` | A two-qubit chip topology on one MUX |
@@ -45,6 +45,38 @@ without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your ow
 6. Replace `knowledge/` with what the QDash agent should know about your tasks: one
    `<category>/<TaskName>/task.md` per task, with an `## Expected plot` section. Delete the
    directory and the `KnowledgeSpec` if you ship none.
+7. Keep `REQUIRED_SDK_API_VERSION` in `plugin.py` at the `qdash-plugin-sdk` contract you build
+   against, and raise it only when the plugin starts using a newer contract. The `PluginSpec`
+   declares it once; the backend and its manifest inherit it. QDash reads the version before it
+   imports your backend, refuses a plugin built for a newer contract or another major version,
+   and loads it on every later contract of the same major version.
+
+## Advertise an optional backend feature
+
+A feature that only some backends support, such as flux tuning, is a `BackendCapability`, not a
+new required method. Define a frozen dataclass for it and list it on the manifest, which QDash
+reads without connecting to the backend:
+
+```python
+from dataclasses import dataclass
+
+from qdash.plugin_sdk import BackendCapability, BackendManifest
+
+
+@dataclass(frozen=True)
+class FluxTuning(BackendCapability):
+    max_flux_quanta: float = 0.5
+
+
+MANIFEST = BackendManifest(
+    name="minimal_lab",
+    capabilities=(FluxTuning(),),
+)
+```
+
+When only a connected backend knows whether it supports the feature, set the `capabilities`
+class attribute on the backend or override `get_capabilities()`. Code that uses the feature asks
+`backend.get_capability(FluxTuning)` and handles `None`, instead of checking the backend name.
 
 ## Install and enable
 
@@ -80,7 +112,8 @@ uv run python -m qdash.common.plugins doctor --check-modules
 `PluginSpec`, that importing `plugin.py` loads no QDash server module, heavy library, or the
 plugin's own backend and task modules, that the manifest's topology files resolve inside their
 directory, that the knowledge and the declared task catalog resolve as QDash reads them, that
-`MinimalLabBackend` follows the connect and disconnect lifecycle, and that each task registers
+`MinimalLabBackend` follows the connect and disconnect lifecycle and reports its capabilities
+as a tuple, and that each task registers
 and runs `preprocess`, `run`, and `postprocess` on the backend with figures QDash can save:
 
 ```bash

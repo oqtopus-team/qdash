@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     ExecutionConfigProtocol,
     MuxMappingProtocol,
     PluginCompatibilityError,
+    is_sdk_api_compatible,
     parse_semver,
 )
 from qdash.workflow.backends import registry
@@ -29,12 +30,15 @@ from qdash.workflow.backends.registry import (
     register_backend,
 )
 from qdash.workflow.engine.config import CalibConfig
+from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex_emulator import plugin as emulator_plugin
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
+    from types import ModuleType
 
 
 def _bumped(*, major: int = 0, minor: int = 0, patch: int = 0) -> str:
@@ -118,11 +122,22 @@ def isolated_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     clear_plugins_config_cache()
 
 
-@pytest.mark.parametrize("backend_cls", [QubexBackend, QubexEmulatorBackend])
-def test_workspace_backends_declare_the_current_sdk_api_version(
-    backend_cls: type[BaseBackend],
+@pytest.mark.parametrize(
+    ("backend_cls", "plugin_module"),
+    [(QubexBackend, qubex_plugin), (QubexEmulatorBackend, emulator_plugin)],
+)
+def test_workspace_plugins_declare_a_compatible_sdk_api_version_once(
+    backend_cls: type[BaseBackend], plugin_module: ModuleType
 ) -> None:
-    assert backend_cls.sdk_api_version == PLUGIN_SDK_API_VERSION
+    # The spec pins the contract it was built against as a literal, so a later compatible
+    # SDK release keeps loading it unchanged; its backend and manifest inherit the version.
+    required = plugin_module.REQUIRED_SDK_API_VERSION
+    assert plugin_module.PLUGIN.sdk_api_version == required == "1.0.0"
+    assert is_sdk_api_compatible(required, current=PLUGIN_SDK_API_VERSION)
+    assert backend_cls.sdk_api_version is None
+    [backend] = plugin_module.PLUGIN.backends
+    assert backend.manifest is not None
+    assert backend.manifest.sdk_api_version is None
 
 
 @pytest.mark.parametrize("version", INCOMPATIBLE)

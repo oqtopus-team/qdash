@@ -138,6 +138,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
+        expected_units: Mapping[str, str] | None = None,
     ) -> MetricAggregates:
         """Aggregate latest metric values for each entity.
 
@@ -157,6 +158,9 @@ class TaskResultHistoryRepository(Protocol):
             Optional inclusive upper bound (start_at <= end_time)
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric that results are converted to
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
@@ -176,6 +180,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
+        expected_units: Mapping[str, str] | None = None,
     ) -> MetricAggregates:
         """Aggregate best metric values for each entity.
 
@@ -194,6 +199,7 @@ class TaskResultHistoryRepository(Protocol):
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
+        expected_units: Mapping[str, str] | None = None,
     ) -> MetricAggregates:
         """Aggregate average metric values for each entity.
 

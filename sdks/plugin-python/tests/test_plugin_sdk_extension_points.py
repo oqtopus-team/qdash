@@ -57,14 +57,14 @@ def test_intercept_decision_rejects_malformed_fields(fields: dict[str, Any], mes
         InterceptDecision(**fields)
 
 
-def test_intercept_decision_copies_its_overrides_into_a_dict() -> None:
+def test_intercept_decision_copies_its_overrides_into_a_read_only_mapping() -> None:
     source = {"shots": 1024}
 
     decision = InterceptDecision(overrides=MappingProxyType(source))
     source["shots"] = 1
 
     assert decision.overrides == {"shots": 1024}
-    assert type(decision.overrides) is dict
+    assert type(decision.overrides) is MappingProxyType
 
 
 def test_before_events_are_before_events() -> None:

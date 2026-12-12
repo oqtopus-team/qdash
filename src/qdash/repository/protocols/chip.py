@@ -187,8 +187,13 @@ class ChipRepository(Protocol):
         chip_id: str,
         metric_keys: list[str] | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
+        expected_units: Mapping[str, str] | None = None,
     ) -> ChipMetricsSummaryDict | None:
-        """Aggregate metrics summary, converting values to ``target_units`` per metric."""
+        """Aggregate finite metric values, converting them to ``target_units`` per metric.
+
+        Without a target unit, values recorded in a unit incompatible with the metric's
+        ``expected_units`` entry are left out.
+        """
         ...
 
     def aggregate_metric_heatmap(
@@ -198,8 +203,13 @@ class ChipRepository(Protocol):
         metric: str,
         is_coupling: bool = False,
         target_unit: Unit | None = None,
+        expected_unit: str | None = None,
     ) -> MetricHeatmapDict | None:
-        """Aggregate heatmap data for a single metric, converting values to ``target_unit``."""
+        """Aggregate heatmap data for a single metric, converting values to ``target_unit``.
+
+        Without a target unit, a value recorded in a unit incompatible with ``expected_unit``
+        is reported as ``None``.
+        """
         ...
 
     def get_qubit_ids(self, project_id: str, chip_id: str) -> list[str]:

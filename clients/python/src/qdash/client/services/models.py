@@ -5307,25 +5307,61 @@ class PluginAgentToolInfo(BaseModel):
     """
 
 
+class Status15(StrEnum):
+    """
+    enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
+    """
+
+    enabled = "enabled"
+    disabled = "disabled"
+    incompatible = "incompatible"
+    unavailable = "unavailable"
+    failed = "failed"
+
+
+class CompatibilityStatus(StrEnum):
+    """
+    Whether QDash honors its SDK contract; unknown when its spec did not load
+    """
+
+    compatible = "compatible"
+    incompatible = "incompatible"
+    unknown = "unknown"
+
+
 class PluginInfo(BaseModel):
     """
     An installed ``qdash.plugins`` plugin and the names of what it contributes.
+
+    ``status`` is its single state. A plugin whose spec did not load has only its ID, origin,
+    status, and distribution metadata, and empty contribution lists.
     """
 
     id: Annotated[str, Field(title="Id")]
     name: Annotated[str, Field(title="Name")]
-    version: Annotated[str, Field(title="Version")]
-    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    version: Annotated[str | None, Field(title="Version")] = None
     """
-    Plugin SDK contract version it was built against
+    Version its PluginSpec declares; null when it did not load
+    """
+    required_sdk_api_version: Annotated[str | None, Field(title="Required Sdk Api Version")] = None
+    """
+    Plugin SDK contract version it declares, as MAJOR.MINOR.PATCH; null when its spec did not load or the version is malformed
+    """
+    distribution_version: Annotated[str | None, Field(title="Distribution Version")] = None
+    """
+    Version of the installed package that provides it, if known
     """
     origin: Annotated[str, Field(title="Origin")]
     """
     The entry point or registration that provides it
     """
-    enabled: Annotated[bool, Field(title="Enabled")]
+    status: Annotated[Status15, Field(title="Status")]
     """
-    False when config/app/plugins.yaml disables it
+    enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
+    """
+    compatibility_status: Annotated[CompatibilityStatus, Field(title="Compatibility Status")]
+    """
+    Whether QDash honors its SDK contract; unknown when its spec did not load
     """
     backends: Annotated[list[str], Field(title="Backends")]
     tasks: Annotated[list[str], Field(title="Tasks")]
@@ -5338,13 +5374,25 @@ class PluginInfo(BaseModel):
     routes: Annotated[list[str], Field(title="Routes")]
     agent_tools: Annotated[list[str], Field(title="Agent Tools")]
     exporters: Annotated[list[str], Field(title="Exporters")]
-    knowledge: Annotated[list[str] | None, Field(title="Knowledge")] = None
+    knowledge: Annotated[list[str], Field(title="Knowledge")]
     """
     Task-knowledge sources it contributes
     """
-    topologies: Annotated[list[str] | None, Field(title="Topologies")] = None
+    topologies: Annotated[list[str], Field(title="Topologies")]
     """
     Chip topology IDs its backend manifests ship; empty when disabled
+    """
+    capabilities: Annotated[dict[str, list[str]], Field(title="Capabilities")]
+    """
+    Capability names each backend manifest of a loaded plugin declares
+    """
+    missing_dependencies: Annotated[list[str], Field(title="Missing Dependencies")]
+    """
+    Modules it needs that cannot be found
+    """
+    warnings: Annotated[list[str], Field(title="Warnings")]
+    """
+    Warnings about it that do not stop QDash from using it
     """
 
 
@@ -6506,7 +6554,7 @@ class SeedImportSource(StrEnum):
     manual = "manual"
 
 
-class Status15(StrEnum):
+class Status16(StrEnum):
     new = "new"
     same = "same"
     different = "different"
@@ -6520,7 +6568,7 @@ class SeedQubitComparison(BaseModel):
     yaml_qid: Annotated[str, Field(title="Yaml Qid")]
     yaml_value: Annotated[Any, Field(title="Yaml Value")]
     qdash_value: Annotated[Any, Field(title="Qdash Value")]
-    status: Annotated[Status15, Field(title="Status")]
+    status: Annotated[Status16, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -10623,7 +10671,7 @@ class ListPluginsResponse(BaseModel):
     The installed plugins and the problems QDash would hit loading them.
     """
 
-    sdk_api_version: Annotated[str, Field(title="Sdk Api Version")]
+    installed_sdk_api_version: Annotated[str, Field(title="Installed Sdk Api Version")]
     """
     Plugin SDK contract version this QDash provides
     """

@@ -4,19 +4,33 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .plugin_info_compatibility_status import PluginInfoCompatibilityStatus
+from .plugin_info_status import PluginInfoStatus
 
 
 class PluginInfo(UniversalBaseModel):
     """
     An installed ``qdash.plugins`` plugin and the names of what it contributes.
+
+    ``status`` is its single state. A plugin whose spec did not load has only its ID, origin,
+    status, and distribution metadata, and empty contribution lists.
     """
 
     id: str
     name: str
-    version: str
-    sdk_api_version: str = pydantic.Field()
+    version: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Plugin SDK contract version it was built against
+    Version its PluginSpec declares; null when it did not load
+    """
+
+    required_sdk_api_version: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Plugin SDK contract version it declares, as MAJOR.MINOR.PATCH; null when its spec did not load or the version is malformed
+    """
+
+    distribution_version: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Version of the installed package that provides it, if known
     """
 
     origin: str = pydantic.Field()
@@ -24,9 +38,14 @@ class PluginInfo(UniversalBaseModel):
     The entry point or registration that provides it
     """
 
-    enabled: bool = pydantic.Field()
+    status: PluginInfoStatus = pydantic.Field()
     """
-    False when config/app/plugins.yaml disables it
+    enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
+    """
+
+    compatibility_status: PluginInfoCompatibilityStatus = pydantic.Field()
+    """
+    Whether QDash honors its SDK contract; unknown when its spec did not load
     """
 
     backends: typing.List[str]
@@ -41,14 +60,29 @@ class PluginInfo(UniversalBaseModel):
     routes: typing.List[str]
     agent_tools: typing.List[str]
     exporters: typing.List[str]
-    knowledge: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    knowledge: typing.List[str] = pydantic.Field()
     """
     Task-knowledge sources it contributes
     """
 
-    topologies: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    topologies: typing.List[str] = pydantic.Field()
     """
     Chip topology IDs its backend manifests ship; empty when disabled
+    """
+
+    capabilities: typing.Dict[str, typing.List[str]] = pydantic.Field()
+    """
+    Capability names each backend manifest of a loaded plugin declares
+    """
+
+    missing_dependencies: typing.List[str] = pydantic.Field()
+    """
+    Modules it needs that cannot be found
+    """
+
+    warnings: typing.List[str] = pydantic.Field()
+    """
+    Warnings about it that do not stop QDash from using it
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

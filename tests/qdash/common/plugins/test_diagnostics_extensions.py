@@ -50,10 +50,12 @@ def test_a_report_lists_disabled_plugins_and_every_extension_point(
     assert summaries["on-lab"].to_dict() | {"origin": ""} == {
         "id": "on-lab",
         "name": "on-lab",
-        "version": "1.0.0",
-        "sdk_api_version": PLUGIN_SDK_API_VERSION,
         "origin": "",
-        "enabled": True,
+        "version": "1.0.0",
+        "required_sdk_api_version": PLUGIN_SDK_API_VERSION,
+        "distribution_version": None,
+        "status": "enabled",
+        "compatibility_status": "compatible",
         "backends": (),
         "tasks": (),
         "schedulers": (),
@@ -64,7 +66,12 @@ def test_a_report_lists_disabled_plugins_and_every_extension_point(
         "exporters": ("export",),
         "knowledge": (),
         "topologies": (),
+        "capabilities": {},
+        "missing_dependencies": (),
+        "warnings": (),
     }
+    off = summaries["off-lab"]
+    assert (off.status, off.compatibility_status) == ("disabled", "compatible")
     listing = format_plugin_list(report)
     assert "off-lab 1.0.0 (off-lab), SDK API" in listing
     assert "[disabled]" in listing

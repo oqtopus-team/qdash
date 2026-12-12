@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.plugin_sdk import (
-    PLUGIN_SDK_API_VERSION,
     BackendManifest,
     ConfigTreeSpec,
     MuxLayoutSpec,
@@ -85,7 +84,6 @@ MANIFEST: Final = BackendManifest(
         SessionReadoutSpec(),
         REANALYSIS,
     ),
-    sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
 

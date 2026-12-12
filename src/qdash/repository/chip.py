@@ -20,6 +20,7 @@ from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.plugin_sdk import Unit
+from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import (
     ChipMetricsSummaryDict,
     ChipSummaryDict,
@@ -475,12 +476,13 @@ class MongoChipRepository:
         chip_id: str,
         metric_keys: list[str] | None = None,
         target_units: Mapping[str, Unit | None] | None = None,
+        expected_units: Mapping[str, str] | None = None,
     ) -> ChipMetricsSummaryDict | None:
         """Aggregate metrics summary using MongoDB pipeline.
 
-        A metric with a target unit is averaged per stored unit in MongoDB, and the
-        per-unit means are converted to the target unit and pooled in Python, so qubits
-        recorded in different units average correctly.
+        Each metric is averaged per stored unit in MongoDB over finite values only, and the
+        per-unit means are converted to the metric's target unit, if any, and pooled in
+        Python, so qubits recorded in different units average correctly.
 
         Parameters
         ----------
@@ -493,6 +495,9 @@ class MongoChipRepository:
             If None, returns only counts.
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric to convert stored values to before averaging
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are left out of the average
 
         Returns
         -------
@@ -505,42 +510,22 @@ class MongoChipRepository:
         if chip is None:
             return None
 
-        # Build group stage dynamically from metric keys
-        group_stage: dict[str, Any] = {
-            "_id": None,
-            "qubit_count": {"$sum": 1},
-        }
-
-        units = target_units or {}
-        unit_keys = [key for key in metric_keys or [] if units.get(key) is not None]
-        # Add dynamic metric aggregations
-        if metric_keys is not None:
-            for key in metric_keys:
-                if key not in unit_keys:
-                    group_stage[f"avg_{key}"] = {"$avg": f"$data.{key}.value"}
-
         pipeline = [
             {"$match": {"project_id": project_id, "chip_id": chip_id}},
-            {"$group": group_stage},
+            {"$group": {"_id": None, "qubit_count": {"$sum": 1}}},
         ]
 
         results = list(QubitDocument.aggregate(pipeline).run())
         if not results:
             return {"qubit_count": 0, "averages": {}}
 
-        result = results[0]
         averages: dict[str, float | None] = {}
-        if metric_keys is not None:
-            for key in metric_keys:
-                avg_key = f"avg_{key}"
-                if avg_key in result:
-                    averages[key] = result[avg_key]
-        if unit_keys and target_units is not None:
-            averages.update(
-                self._average_metrics_in_units(project_id, chip_id, unit_keys, target_units)
+        if metric_keys is not None and len(metric_keys) > 0:
+            averages = self._average_metrics_in_units(
+                project_id, chip_id, metric_keys, target_units or {}, expected_units or {}
             )
 
-        return {"qubit_count": result["qubit_count"], "averages": averages}
+        return {"qubit_count": results[0]["qubit_count"], "averages": averages}
 
     @staticmethod
     def _average_metrics_in_units(
@@ -548,6 +533,7 @@ class MongoChipRepository:
         chip_id: str,
         metric_keys: list[str],
         target_units: Mapping[str, Unit | None],
+        expected_units: Mapping[str, str],
     ) -> dict[str, float | None]:
         """Average each metric over qubits after converting every stored unit to its target."""
         pipeline = [
@@ -555,8 +541,7 @@ class MongoChipRepository:
             {"$project": {"metrics": {"$objectToArray": "$data"}}},
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": metric_keys}}},
-            # Keep numeric values only, so each bucket's count matches its $avg sample.
-            {"$match": {"metrics.v.value": {"$type": "number"}}},
+            FINITE_METRIC_VALUE_STAGE,
             {
                 "$group": {
                     "_id": {"metric": "$metrics.k", "unit": "$metrics.v.unit"},
@@ -569,7 +554,10 @@ class MongoChipRepository:
         for doc in QubitDocument.aggregate(pipeline).run():
             metric = doc["_id"]["metric"]
             mean = metric_value_in_unit(
-                doc.get("value"), doc["_id"].get("unit"), target_units[metric]
+                doc.get("value"),
+                doc["_id"].get("unit"),
+                target_units.get(metric),
+                expected_unit=expected_units.get(metric),
             )
             if mean is not None:
                 buckets.setdefault(metric, []).append((int(doc["count"]), mean, None))
@@ -587,6 +575,7 @@ class MongoChipRepository:
         metric: str,
         is_coupling: bool = False,
         target_unit: Unit | None = None,
+        expected_unit: str | None = None,
     ) -> MetricHeatmapDict | None:
         """Aggregate heatmap data for a single metric.
 
@@ -602,6 +591,9 @@ class MongoChipRepository:
             Whether to query coupling or qubit collection
         target_unit : Unit | None
             Optional unit to convert every stored value to; it is then the returned unit
+        expected_unit : str | None
+            The metric's declared unit; without a target unit, a value recorded in an
+            incompatible unit is reported as ``None``
 
         Returns
         -------
@@ -635,7 +627,9 @@ class MongoChipRepository:
         for r in results:
             qid = r.get("qid")
             if qid:
-                values[qid] = metric_value_in_unit(r.get("value"), r.get("unit"), target_unit)
+                values[qid] = metric_value_in_unit(
+                    r.get("value"), r.get("unit"), target_unit, expected_unit=expected_unit
+                )
                 if unit is None and r.get("unit"):
                     unit = cast("str", r.get("unit"))
 

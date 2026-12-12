@@ -11,14 +11,19 @@ from typing import Final
 
 from qdash.plugin_sdk import BackendSpec, PluginSpec
 
-__all__ = ["PLUGIN"]
+__all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
 
 PLUGIN: Final = PluginSpec(
     id="qibocal_emulator",
     name="QDash Qibocal emulator backend",
     version="0.0.1",
-    # A standalone plugin pins the contract it was built against, as its backend does.
-    sdk_api_version="1.0.0",
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
     description="Runs Qibocal protocols on a Qibolab emulator (experimental).",
     backends=(
         BackendSpec(

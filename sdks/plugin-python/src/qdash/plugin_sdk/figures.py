@@ -18,8 +18,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import Any, TypeAlias
+
+from qdash.plugin_sdk._freeze import freeze
 
 FIGURE_ROLE_META_KEY = "qdash_figure_role"
 ALLOWED_FIGURE_ROLES = {"raw", "marked"}
@@ -27,29 +28,6 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 FigureLike: TypeAlias = Any
 """A figure QDash can save; see the module docstring for the accepted types."""
-
-
-def _freeze(value: object) -> object:
-    """Return a deep, read-only copy of JSON-like ``value``.
-
-    Mappings become ``MappingProxyType`` and lists and tuples become tuples, recursively.
-    Array-likes with ``tolist`` (such as NumPy arrays and scalars) are copied through
-    ``tolist()`` so the caller's buffer is not shared, and ``bytearray`` becomes ``bytes``.
-    """
-    if isinstance(value, Mapping):
-        return MappingProxyType({key: _freeze(item) for key, item in value.items()})
-    if isinstance(value, list | tuple):
-        return tuple(_freeze(item) for item in value)
-    if isinstance(value, str | bytes):
-        return value
-    if isinstance(value, bytearray):
-        return bytes(value)
-    tolist = getattr(value, "tolist", None)
-    if callable(tolist):
-        converted = tolist()
-        if converted is not value:
-            return _freeze(converted)
-    return value
 
 
 def normalize_figure_role(role: object) -> str:
@@ -99,7 +77,7 @@ class FigureArtifact:
             if not isinstance(self.plotly_json, Mapping):
                 msg = "FigureArtifact.plotly_json must be a mapping"
                 raise TypeError(msg)
-            object.__setattr__(self, "plotly_json", _freeze(self.plotly_json))
+            object.__setattr__(self, "plotly_json", freeze(self.plotly_json))
         if self.role is not None:
             normalized = normalize_figure_role(self.role)
             if not normalized:

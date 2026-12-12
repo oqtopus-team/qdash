@@ -212,11 +212,26 @@ Run the plugin diagnostics in the environment of the API or the worker, from the
 or the container's working directory, so they read the same `config/app/plugins.yaml` and
 installed packages. `list` prints the plugin contract version, the default backend, the
 configured backends and their work pools, and each `qdash.plugins` plugin with its specs,
-knowledge sets, and topology IDs, marking the disabled ones and those that cannot be loaded:
+knowledge sets, topology IDs, backend capabilities, missing dependencies, and warnings. A plugin
+QDash does not use is marked with its status:
 
 ```bash
 uv run python -m qdash.common.plugins list
 ```
+
+| Status | Meaning |
+| --- | --- |
+| `enabled` | QDash uses the plugin |
+| `disabled` | `plugins.yaml` disables it; its entry point is not loaded, so its contract compatibility is `unknown` |
+| `incompatible` | It requires an SDK contract this QDash cannot honor, or one of its manifests does |
+| `unavailable` | A module it needs is missing: its entry point raised `ModuleNotFoundError`, or `--check-modules` found a module it names missing. `missing_dependencies` lists them |
+| `failed` | Its entry point cannot be loaded for another reason; the matching `plugin_load_error` describes it |
+
+`status` is each plugin's single state. A plugin QDash refused or could not load, and a disabled
+entry point, has only its id, origin, and distribution version, so its `version` is `null`.
+`required_sdk_api_version` is set for a plugin refused for its contract version and `null` for
+one whose spec never loaded; a malformed contract version is always reported as `null`. Each plugin also carries a `compatibility_status` of `compatible`, `incompatible`,
+or `unknown`, and its `warnings` repeat the warning issues whose source is the plugin.
 
 `doctor` reports what would fail when QDash loads the plugins and exits with status 1 when any
 problem is an error. Disabled plugins are left out of the checks. `--check-modules` also checks,
@@ -231,7 +246,8 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | Code | Severity | Meaning |
 | --- | --- | --- |
 | `plugins_config_error` | error | `config/app/plugins.yaml` is not a mapping or has an invalid setting; the message names the setting, never its value |
-| `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, is not a `PluginSpec`, or pins an incompatible `sdk_api_version` |
+| `plugin_load_error` | error | A `qdash.plugins` entry point cannot be imported, its factory raises, it is not a `PluginSpec`, or its id differs from the entry point name |
+| `incompatible_plugin` | error | A plugin requires an SDK contract version this QDash cannot honor, or declares a malformed one; the message names both versions, or says the version is malformed without quoting it |
 | `incompatible_manifest` | error | A `BackendManifest` pins an `sdk_api_version` this QDash cannot honor |
 | `invalid_backend_name` | error | A `plugins.yaml` backend with an `adapter` is not a lowercase identifier such as `my_backend` |
 | `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
@@ -250,11 +266,15 @@ uv run python -m qdash.common.plugins doctor --check-modules
 ### Inspect plugins in the API and the Admin page
 
 `GET /api/plugins` (`listPlugins`) returns the same report as `list --json` to any signed-in
-user: `sdk_api_version`, `ok`, `issues`, `plugins` with each plugin's contributions, including
-`knowledge` and `topologies`, and `config` with `default_backend`, `configured_backends`,
+user: `installed_sdk_api_version`, the contract this QDash provides, `ok`, `issues`, `plugins`
+with each plugin's `status`, `compatibility_status`, nullable `version`,
+`required_sdk_api_version`, and `distribution_version`, its contributions, including `knowledge`
+and `topologies`, and its `capabilities`, `missing_dependencies`, and `warnings`, and `config` with `default_backend`, `configured_backends`,
 `backend_work_pools`, `default_work_pool`, and a `load_error` when `plugins.yaml` cannot be read.
 
 The **Plugins** tab of the **Admin** page shows the same report: the diagnostics, the default
-backend and the work pool that runs each configured backend, each installed plugin with its
-contributions, and the plugin agent tools. `PluginsDiagnosticsCard` in
-`ui/src/features/admin/PluginsDiagnosticsCard.tsx` renders it.
+backend and the work pool that runs each configured backend, each installed plugin with a status
+badge, its contributions, capabilities, missing dependencies, and warnings, and the plugin agent
+tools. `PluginsDiagnosticsCard` in `ui/src/features/admin/PluginsDiagnosticsCard.tsx` renders it,
+and `PluginList.tsx` renders the plugins. The API never runs `--check-modules`, so it reports a
+missing module only when the entry point itself fails to import.

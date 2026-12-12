@@ -32,7 +32,8 @@ Everything is fail-open: an exception from loading a plugin, importing or buildi
 or calling it is logged, :meth:`EventBus.emit` records it in the returned
 :class:`EventDispatchReport`, and the remaining hooks still run. A before-hook that fails, or
 returns anything but a well-formed ``InterceptDecision`` or ``None``, counts as allowing the
-action, unless its ``BeforeHookSpec`` sets ``fail_closed``: then the failure stops the action
+action, unless its ``BeforeHookSpec`` sets ``fail_closed`` (or it was registered in process
+with ``fail_closed=True``): then the failure stops the action
 with a reason that describes the error without quoting it. A target whose ``close`` returns
 ``False`` (it did not finish within its timeout) is logged as a warning. Logs describe a failure with :func:`~qdash.common.plugins.errors.describe_error`, never
 with its message or traceback, which may quote a secret from the plugin's config. A plugin whose entry point fails to load is recorded as a hook
@@ -83,6 +84,7 @@ __all__ = [
     "require_allowed",
     "run_before_hooks",
     "shutdown_event_bus",
+    "thaw_override",
 ]
 
 logger = logging.getLogger(__name__)
@@ -163,6 +165,7 @@ class _InProcessHook:
     name: str
     handler: object
     events: tuple[str, ...]
+    fail_closed: bool = False
 
 
 def _subscribes(events: tuple[str, ...], event_type: str) -> bool:
@@ -284,22 +287,33 @@ class EventBus:
             self._registered.pop(name, None)
 
     def register_before_hook(
-        self, name: str, handler: BeforeHookHandler, *, events: tuple[str, ...] = ()
+        self,
+        name: str,
+        handler: BeforeHookHandler,
+        *,
+        events: tuple[str, ...] = (),
+        fail_closed: bool = False,
     ) -> None:
         """Register before-hook ``handler`` under ``name`` for the before-events in ``events``.
 
+        With ``fail_closed``, a handler that raises or returns a malformed decision stops the
+        action, as a ``BeforeHookSpec`` with ``fail_closed`` does; otherwise it is skipped.
+
         Raises:
-            TypeError: ``handler`` is neither callable nor has an ``on_before`` method, or
-                ``events`` is not a tuple of strings.
+            TypeError: ``handler`` is neither callable nor has an ``on_before`` method,
+                ``events`` is not a tuple of strings, or ``fail_closed`` is not a bool.
             ValueError: ``name`` is empty or already registered.
         """
         _check_registration(name, handler, events, _BEFORE_METHOD)
+        if not isinstance(fail_closed, bool):
+            msg = f"fail_closed must be a bool, not {type(fail_closed).__name__}"
+            raise TypeError(msg)
         with self._lock:
             if name in self._registered_before:
                 msg = f"Before-hook {name!r} is already registered; unregister it first"
                 raise ValueError(msg)
             self._registered_before[name] = _InProcessHook(
-                name=name, handler=handler, events=events
+                name=name, handler=handler, events=events, fail_closed=fail_closed
             )
 
     def unregister_before_hook(self, name: str) -> None:
@@ -404,7 +418,7 @@ class EventBus:
             except Exception as error:
                 self._record(errors, target.name, target.origin, error, event_type)
                 if target.fail_closed:
-                    return _fail_closed_denial(target, error, event_type, overrides)
+                    return _fail_closed_denial(target.origin, error, event_type, overrides)
                 continue
             if denial is not None:
                 return denial
@@ -418,6 +432,9 @@ class EventBus:
                 denial = _ask(registered.handler, origin, event, overrides)
             except Exception as error:
                 self._record(errors, registered.name, origin, error, event_type)
+                if registered.fail_closed:
+                    origin = f"{origin} {registered.name!r}"
+                    return _fail_closed_denial(origin, error, event_type, overrides)
                 continue
             if denial is not None:
                 return denial
@@ -537,17 +554,15 @@ def _ask(
 
 
 def _fail_closed_denial(
-    target: _PluginTarget, error: Exception, event_type: str, overrides: dict[str, object]
+    origin: str, error: Exception, event_type: str, overrides: dict[str, object]
 ) -> InterceptDecision:
     """The denial of a fail-closed before-hook that could not decide.
 
     The reason describes the error with :func:`describe_error`, so it never quotes the
     hook's message, which may carry a secret from its config.
     """
-    reason = (
-        f"{target.origin} could not decide {event_type} and is fail-closed: {describe_error(error)}"
-    )
-    logger.warning("%s stopped %s: %s", target.origin, event_type, reason)
+    reason = f"{origin} could not decide {event_type} and is fail-closed: {describe_error(error)}"
+    logger.warning("%s stopped %s: %s", origin, event_type, reason)
     return InterceptDecision(allow=False, reason=reason, overrides=dict(overrides))
 
 
@@ -578,6 +593,20 @@ def emit_event(event: PluginEvent) -> EventDispatchReport:
 def run_before_hooks(event: BeforeEvent) -> InterceptDecision:
     """Ask the process-wide bus's before-hooks about ``event``. Never raises ``Exception``."""
     return _bus.run_before_hooks(event)
+
+
+def thaw_override(value: object) -> object:
+    """Return a plain copy of a before-hook override value, ready to store or mutate.
+
+    ``InterceptDecision`` keeps its ``overrides`` deeply read-only, as ``MappingProxyType``
+    mappings and tuples; this turns them back into ``dict`` and ``list``, recursively, so a
+    value written to MongoDB or a task's overrides never shares or exposes the decision.
+    """
+    if isinstance(value, Mapping):
+        return {key: thaw_override(item) for key, item in value.items()}
+    if isinstance(value, tuple | list):
+        return [thaw_override(item) for item in value]
+    return value
 
 
 def require_allowed(event: BeforeEvent) -> InterceptDecision:

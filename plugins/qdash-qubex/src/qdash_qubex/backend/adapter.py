@@ -9,7 +9,6 @@ import yaml
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    PLUGIN_SDK_API_VERSION,
     BaseBackend,
     CalibrationNoteStore,
     ConfigRepositoryLayout,
@@ -73,7 +72,6 @@ class QubexBackend(BaseBackend):
     # Qubex emulator tasks run on Qubex-compatible sessions and persist their outputs the same way.
     supported_task_backends: ClassVar[tuple[str, ...]] = ("qubex", "qubex_emulator")
     requires_mux_mapping: ClassVar[bool] = True
-    sdk_api_version: ClassVar[str | None] = PLUGIN_SDK_API_VERSION
 
     @override
     @classmethod

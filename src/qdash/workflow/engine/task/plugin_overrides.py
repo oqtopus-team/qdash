@@ -26,6 +26,7 @@ import math
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
+from qdash.common.plugins import thaw_override
 from qdash.plugin_sdk import (
     SWEEP_OVERRIDE_VALUE_TYPES,
     BaseTask,
@@ -55,7 +56,7 @@ def apply_task_overrides(
         if key in RUN_OVERRIDE_KEYS:
             values = _parameter_mapping(task_name, key, value)
             for name, data in values.items():
-                _apply_run_override(task, name, data)
+                _apply_run_override(task, name, thaw_override(data))
         elif key in INPUT_OVERRIDE_KEYS:
             if batch:
                 logger.warning(
@@ -67,7 +68,7 @@ def apply_task_overrides(
                 continue
             values = _parameter_mapping(task_name, key, value)
             for name, data in values.items():
-                _apply_input_override(task, name, data)
+                _apply_input_override(task, name, thaw_override(data))
         else:
             logger.warning(
                 "Ignoring unsupported plugin before-hook override %r for task %s; supported "

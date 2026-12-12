@@ -16,10 +16,11 @@ from qdash.plugin_sdk import (
     PluginEvent,
     TaskCompletedEvent,
     TaskFailedEvent,
+    is_sdk_api_compatible,
 )
 from qdash_slack.formatter import format_event_payload
 from qdash_slack.hook import SlackDeliveryError, SlackEventHook
-from qdash_slack.plugin import PLUGIN
+from qdash_slack.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
 
 WEBHOOK = "https://hooks.slack.com/services/T000/B000/secret"
 FAILED = TaskFailedEvent(task_name="CheckT1", qid="3", error="boom")
@@ -155,10 +156,12 @@ def test_doctor_reports_the_plugin_healthy() -> None:
         {
             "id": "slack",
             "name": "QDash Slack Event Notifications",
-            "version": "0.1.0",
-            "sdk_api_version": PLUGIN_SDK_API_VERSION,
             "origin": slack[0]["origin"],
-            "enabled": True,
+            "version": "0.1.0",
+            "required_sdk_api_version": REQUIRED_SDK_API_VERSION,
+            "distribution_version": "0.1.0",
+            "status": "enabled",
+            "compatibility_status": "compatible",
             "backends": [],
             "tasks": [],
             "schedulers": [],
@@ -169,7 +172,11 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "exporters": [],
             "knowledge": [],
             "topologies": [],
+            "capabilities": {},
+            "missing_dependencies": [],
+            "warnings": [],
         }
     ]
     assert "qdash-slack" in slack[0]["origin"]
+    assert is_sdk_api_compatible(REQUIRED_SDK_API_VERSION, current=PLUGIN_SDK_API_VERSION)
     assert [issue for issue in report["issues"] if "slack" in json.dumps(issue)] == []

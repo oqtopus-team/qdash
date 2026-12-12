@@ -1,0 +1,174 @@
+{
+  "_comment": "FROZEN FIXTURE: JSON payloads that qdash-plugin-sdk API 1.0.0 produced. Never edit them to fit a change; a payload that no longer loads breaks data stored by 1.0.x plugins.",
+  "input_parameter_model": {
+    "calibrated_at": "2026-01-15T09:30:00Z",
+    "description": "Qubit freq",
+    "error": null,
+    "execution_id": "20260115-001",
+    "parameter_name": "qubit_frequency",
+    "qid_role": "self",
+    "required": false,
+    "source": "database",
+    "task_id": "task-1",
+    "ui_group": "",
+    "ui_group_collapsed": false,
+    "unit": "GHz",
+    "value": 5.012,
+    "value_type": "float"
+  },
+  "output_parameter_model": {
+    "calibrated_at": "2026-01-15T09:30:00Z",
+    "description": "T1 time",
+    "error": 0.8,
+    "execution_id": "20260115-001",
+    "parameter_name": "t1",
+    "qid_role": "",
+    "required": false,
+    "source": null,
+    "task_id": "task-2",
+    "unit": "μs",
+    "value": 41.5,
+    "value_type": "float"
+  },
+  "post_process_result": {
+    "output_parameters": {
+      "t1": {
+        "calibrated_at": "2026-01-15T09:30:00Z",
+        "description": "T1 time",
+        "error": 0.8,
+        "execution_id": "20260115-001",
+        "parameter_name": "t1",
+        "qid_role": "",
+        "required": false,
+        "source": null,
+        "task_id": "task-2",
+        "unit": "μs",
+        "value": 41.5,
+        "value_type": "float"
+      }
+    },
+    "validation_error": null,
+    "warnings": [
+      {
+        "code": "short_t1",
+        "message": "T1 41.5 us is short"
+      }
+    ]
+  },
+  "run_parameter_model": {
+    "description": "",
+    "unit": "μs",
+    "value": [
+      0,
+      100,
+      20
+    ],
+    "value_type": "range"
+  },
+  "sdk_api_version": "1.0.0",
+  "task_catalog": {
+    "backends": {
+      "frozen_lab": [
+        {
+          "class_name": "check_frozen_add_on",
+          "description": "An add-on task from a task-only plugin.",
+          "documentation": {
+            "description": "An add-on task from a task-only plugin.",
+            "evaluation_guidance": "",
+            "prerequisites": [],
+            "when_to_use": ""
+          },
+          "file_path": "",
+          "input_parameters": {},
+          "name": "CheckFrozenAddOn",
+          "output_parameters": [
+            "frozen_score"
+          ],
+          "run_parameters": {},
+          "task_type": "qubit"
+        },
+        {
+          "class_name": "check_frozen_resonator",
+          "description": "Finds the frozen readout resonator.",
+          "documentation": {
+            "description": "Finds the frozen readout resonator.",
+            "evaluation_guidance": "",
+            "prerequisites": [],
+            "when_to_use": ""
+          },
+          "file_path": "",
+          "input_parameters": {},
+          "name": "CheckFrozenResonator",
+          "output_parameters": [
+            "readout_frequency"
+          ],
+          "run_parameters": {
+            "points": {
+              "description": "Points",
+              "value": 11,
+              "value_type": "int"
+            }
+          },
+          "task_type": "qubit"
+        },
+        {
+          "class_name": "CheckFrozenT1",
+          "description": "Measures T1 at the stored qubit frequency.",
+          "documentation": {
+            "description": "Measures T1 at the stored qubit frequency.",
+            "evaluation_guidance": "",
+            "prerequisites": [],
+            "when_to_use": "After the qubit frequency is known."
+          },
+          "file_path": "",
+          "input_parameters": {
+            "qubit_frequency": {
+              "default_value": null,
+              "description": "Qubit freq",
+              "parameter_aliases": [
+                "legacy_qubit_frequency"
+              ],
+              "resolution": "database_required",
+              "unit": "GHz",
+              "user_override": "allowed"
+            },
+            "readout_frequency": {
+              "default_value": 7.0,
+              "description": "Readout frequency",
+              "resolution": "database_or_default",
+              "unit": "GHz",
+              "user_override": "allowed"
+            }
+          },
+          "name": "CheckFrozenT1",
+          "output_parameters": [
+            "t1",
+            "t1_ns"
+          ],
+          "run_parameters": {
+            "delays": {
+              "unit": "μs",
+              "value": [
+                0,
+                100,
+                20
+              ],
+              "value_type": "range"
+            },
+            "shots": {
+              "description": "Shots",
+              "value": 128,
+              "value_type": "int"
+            }
+          },
+          "task_type": "qubit"
+        }
+      ]
+    },
+    "version": 1
+  },
+  "task_warning": {
+    "code": "short_t1",
+    "message": "T1 41.5 us is short"
+  }
+}

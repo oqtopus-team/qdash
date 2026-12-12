@@ -15,14 +15,37 @@ class PluginIssue(BaseModel):
 
 
 class PluginInfo(BaseModel):
-    """An installed ``qdash.plugins`` plugin and the names of what it contributes."""
+    """An installed ``qdash.plugins`` plugin and the names of what it contributes.
+
+    ``status`` is its single state. A plugin whose spec did not load has only its ID, origin,
+    status, and distribution metadata, and empty contribution lists.
+    """
 
     id: str
     name: str
-    version: str
-    sdk_api_version: str = Field(description="Plugin SDK contract version it was built against")
+    version: str | None = Field(
+        default=None, description="Version its PluginSpec declares; null when it did not load"
+    )
+    required_sdk_api_version: str | None = Field(
+        default=None,
+        description=(
+            "Plugin SDK contract version it declares, as MAJOR.MINOR.PATCH; null when its "
+            "spec did not load or the version is malformed"
+        ),
+    )
+    distribution_version: str | None = Field(
+        default=None, description="Version of the installed package that provides it, if known"
+    )
     origin: str = Field(description="The entry point or registration that provides it")
-    enabled: bool = Field(description="False when config/app/plugins.yaml disables it")
+    status: Literal["enabled", "disabled", "incompatible", "unavailable", "failed"] = Field(
+        description=(
+            "enabled; disabled in config/app/plugins.yaml; built for an SDK contract this "
+            "QDash cannot honor; missing a module it needs; or failing to load otherwise"
+        ),
+    )
+    compatibility_status: Literal["compatible", "incompatible", "unknown"] = Field(
+        description="Whether QDash honors its SDK contract; unknown when its spec did not load",
+    )
     backends: list[str]
     tasks: list[str] = Field(description="Backends it adds calibration tasks to")
     schedulers: list[str]
@@ -31,12 +54,16 @@ class PluginInfo(BaseModel):
     routes: list[str]
     agent_tools: list[str]
     exporters: list[str]
-    knowledge: list[str] = Field(
-        default_factory=list, description="Task-knowledge sources it contributes"
-    )
+    knowledge: list[str] = Field(description="Task-knowledge sources it contributes")
     topologies: list[str] = Field(
-        default_factory=list,
         description="Chip topology IDs its backend manifests ship; empty when disabled",
+    )
+    capabilities: dict[str, list[str]] = Field(
+        description="Capability names each backend manifest of a loaded plugin declares",
+    )
+    missing_dependencies: list[str] = Field(description="Modules it needs that cannot be found")
+    warnings: list[str] = Field(
+        description="Warnings about it that do not stop QDash from using it"
     )
 
 
@@ -59,7 +86,9 @@ class PluginsConfigInfo(BaseModel):
 class ListPluginsResponse(BaseModel):
     """The installed plugins and the problems QDash would hit loading them."""
 
-    sdk_api_version: str = Field(description="Plugin SDK contract version this QDash provides")
+    installed_sdk_api_version: str = Field(
+        description="Plugin SDK contract version this QDash provides"
+    )
     ok: bool = Field(description="Whether no issue is an error")
     config: PluginsConfigInfo
     plugins: list[PluginInfo]

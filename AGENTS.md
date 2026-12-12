@@ -36,6 +36,7 @@ add rules to this file; they do not replace it.
 | New or changed routes, schemas, operation IDs | `docs/src/content/docs/developer-guide/api/design.mdx` |
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
 | Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
+| `sdks/plugin-python/`, `src/qdash/common/plugins/`, or a core-to-plugin boundary | `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx` |
 | Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
@@ -102,6 +103,29 @@ the hook or edit leak allowlists to silence findings from another release.
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
+
+## Plugin Compatibility Guardrails
+
+Plugins built against `qdash-plugin-sdk` must keep loading across QDash releases. The reasons and
+procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx`.
+
+- Core internals may change freely; the contract is only what `qdash.plugin_sdk` exports.
+  Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
+- Never add a required method, parameter, or field to a stable SDK interface. Add a backend
+  feature as an optional `BackendCapability`, and give new event and model fields defaults.
+- When core changes an object a plugin sees, adapt it on the core side
+  (`src/qdash/workflow/backends/adapters.py`) instead of changing the contract.
+- Preserve scientific semantics and units: a measured `0` stays a value, `None` means missing,
+  and NaN or infinity is never coerced to `0`. `ParameterModel` and validated outputs reject it;
+  only a rejected `PostProcessResult` (non-empty `validation_error`) and legacy historical reads
+  normalize it to `None`. Never mix values recorded in incompatible units.
+- `PLUGIN_SDK_API_VERSION` changes only with the contract, independently of QDash releases. Keep
+  `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`.
+- Never rewrite the frozen fixtures under `tests/compatibility/plugins/` or
+  `tests/compatibility/contracts/`, and never run `task update-plugin-sdk-api-baseline` to hide
+  a regression; regenerate the baseline only for a reviewed, intended contract change.
+- Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
+  registry, the event bus, the backend adapters, or a model plugins return.
 
 ## Python Conventions
 

@@ -708,10 +708,12 @@ class TestRestoreCalibrationContext:
         }
         with patch.object(ConcreteQubexTask, "input_spec", optional_drag_spec):
             task = ConcreteQubexTask()
+            # model_construct: the model now rejects inf, but restore must still skip a
+            # non-finite value that reaches it without validation.
             task.input_parameters = {
-                "drag_pi_amplitude": ParameterModel(value=amplitude),
-                "drag_pi_duration": ParameterModel(value=duration),
-                "drag_pi_beta": ParameterModel(value=beta),
+                "drag_pi_amplitude": ParameterModel.model_construct(value=amplitude),
+                "drag_pi_duration": ParameterModel.model_construct(value=duration),
+                "drag_pi_beta": ParameterModel.model_construct(value=beta),
             }
             exp = MagicMock()
             backend = MagicMock()

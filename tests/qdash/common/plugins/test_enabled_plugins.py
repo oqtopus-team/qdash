@@ -170,7 +170,10 @@ def test_diagnostics_report_a_disabled_entry_point_without_importing_it(
     plugins = {plugin.id: plugin for plugin in report.plugins}
     assert [plugin.id for plugin in report.plugins] == ["off-lab", "off-registered", "on-lab"]
     assert plugins["off-lab"].enabled is False
-    assert plugins["off-lab"].sdk_api_version == ""
+    assert (plugins["off-lab"].version, plugins["off-lab"].required_sdk_api_version) == (
+        None,
+        None,
+    )
     assert "disabled_spec:PLUGIN" in plugins["off-lab"].origin
     assert plugins["off-registered"].enabled is False
     assert plugins["off-registered"].hooks == ("hook",)

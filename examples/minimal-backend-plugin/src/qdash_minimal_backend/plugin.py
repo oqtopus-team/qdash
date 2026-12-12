@@ -13,7 +13,13 @@ from typing import Final
 
 from qdash.plugin_sdk import BackendManifest, BackendSpec, KnowledgeSpec, PluginSpec
 
-__all__ = ["MANIFEST", "PLUGIN"]
+__all__ = ["MANIFEST", "PLUGIN", "REQUIRED_SDK_API_VERSION"]
+
+REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
 
 _PACKAGE_DIR: Final = Path(__file__).resolve().parent
 
@@ -26,7 +32,6 @@ def topologies_dir() -> Path:
 MANIFEST: Final = BackendManifest(
     name="minimal_lab",
     label="Minimal lab",
-    sdk_api_version="1.0.0",
     topologies_dir_resolver=topologies_dir,
 )
 """What the QDash API may assume about the backend; no capability, so chips are database-only."""
@@ -35,8 +40,7 @@ PLUGIN: Final = PluginSpec(
     id="minimal-lab",
     name="Minimal lab backend",
     version="0.1.0",
-    # A standalone plugin pins the contract it was built against as a literal.
-    sdk_api_version="1.0.0",
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
     description="In-memory mock controller that shows the smallest complete QDash plugin.",
     backends=(
         BackendSpec(

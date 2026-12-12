@@ -17,9 +17,9 @@ import pytest
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.common.plugins import (
+    _module_resolver,
     clear_plugin_registry_cache,
     collect_plugin_diagnostics,
-    diagnostics,
     register_plugin,
 )
 from qdash.common.plugins import registry as plugin_registry
@@ -58,7 +58,7 @@ HEALTHY = PluginSpec(
         BackendSpec(
             name="lab_one",
             adapter="qdash_test_diagnostics_plugin.backend:LabBackend",
-            manifest=BackendManifest(name="lab_one"),
+            manifest=BackendManifest(name="lab_one", sdk_api_version=PLUGIN_SDK_API_VERSION),
             task_modules=("qdash_test_diagnostics_plugin.tasks",),
         ),
     ),
@@ -165,7 +165,7 @@ def test_list_json_reports_the_plugins_and_their_task_specs(
     report = json.loads(out)
 
     assert code == 0
-    assert report["sdk_api_version"] == PLUGIN_SDK_API_VERSION
+    assert report["installed_sdk_api_version"] == PLUGIN_SDK_API_VERSION
     assert report["config"] == {
         "default_backend": "lab_one",
         "configured_backends": ["lab_one"],
@@ -208,7 +208,12 @@ def test_doctor_reports_a_broken_plugin_and_lists_the_healthy_one(
     assert report["ok"] is False
     assert _codes(report) == [("error", "plugin_load_error")]
     assert "missing_package.plugin:P" in report["issues"][0]["source"]
-    assert [plugin["id"] for plugin in report["plugins"]] == ["lab-one"]
+    broken, healthy = report["plugins"]
+    assert (healthy["id"], healthy["status"], healthy["version"]) == ("lab-one", "enabled", "0.1.0")
+    assert (broken["id"], broken["status"], broken["version"]) == ("broken", "unavailable", None)
+    assert "enabled" not in healthy
+    assert broken["compatibility_status"] == "unknown"
+    assert broken["missing_dependencies"] == ["missing_package"]
     code, out = _run(capsys, "doctor")
     assert code == 1
     assert "ERROR [plugin_load_error] Plugin 'broken' cannot be loaded" in out
@@ -335,7 +340,9 @@ def test_check_modules_reports_paths_that_cannot_be_found(
                 BackendSpec(
                     name="sloppy_lab",
                     adapter="no_such_package.backend:B",
-                    manifest=BackendManifest(name="sloppy_lab"),
+                    manifest=BackendManifest(
+                        name="sloppy_lab", sdk_api_version=PLUGIN_SDK_API_VERSION
+                    ),
                 ),
             ),
         )
@@ -599,7 +606,7 @@ def test_check_modules_reports_a_finder_error_and_checks_the_rest(
             raise RuntimeError("finder blew up")
         return real_find_spec(name, package)
 
-    monkeypatch.setattr(diagnostics.importlib.util, "find_spec", find_spec)
+    monkeypatch.setattr(_module_resolver.importlib.util, "find_spec", find_spec)
     setup.write_plugins_yaml(
         f"""
         default_backend: lab_one
@@ -634,13 +641,13 @@ def test_check_modules_reads_each_zip_archive_once(
     monkeypatch.syspath_prepend(str(archive))
     importlib.invalidate_caches()
     reads: list[Path] = []
-    real_read = diagnostics._read_zip_index
+    real_read = _module_resolver._read_zip_index
 
     def counting_read(path: Path) -> Any:
         reads.append(path)
         return real_read(path)
 
-    monkeypatch.setattr(diagnostics, "_read_zip_index", counting_read)
+    monkeypatch.setattr(_module_resolver, "_read_zip_index", counting_read)
     setup.write_plugins_yaml(
         """
         default_backend: lab_one
@@ -739,7 +746,7 @@ def test_check_modules_treats_a_vanished_location_by_its_loader(
     def find_spec(name: str, package: str | None = None) -> Any:
         return ghost if name == "qdash_test_ghost" else real_find_spec(name, package)
 
-    monkeypatch.setattr(diagnostics.importlib.util, "find_spec", find_spec)
+    monkeypatch.setattr(_module_resolver.importlib.util, "find_spec", find_spec)
     setup.write_plugins_yaml(
         """
         default_backend: lab_one

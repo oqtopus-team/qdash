@@ -18,7 +18,9 @@ def _backend(name: str, resolver: Callable[[], Path | None] | None) -> BackendSp
     return BackendSpec(
         name=name,
         adapter=f"lab_{name}.adapter:Backend",
-        manifest=BackendManifest(name=name, topologies_dir_resolver=resolver),
+        manifest=BackendManifest(
+            name=name, sdk_api_version=PLUGIN_SDK_API_VERSION, topologies_dir_resolver=resolver
+        ),
     )
 
 

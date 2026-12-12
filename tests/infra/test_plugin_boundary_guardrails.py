@@ -11,7 +11,11 @@ from QDash except `qdash.plugin_sdk`, which proves the SDK is enough to write a 
 tasks, its API-side manifest, and an event hook. The flow templates a plugin publishes are the one exception: they are user flows written
 against the flow API.
 
-Both checks parse sources with `ast`, so imports inside functions and `if TYPE_CHECKING:`
+Every plugin also pins the SDK contract it requires as a literal `REQUIRED_SDK_API_VERSION`,
+never as the installed SDK's own `PLUGIN_SDK_API_VERSION`, so the version handshake can still
+reject it after an incompatible SDK release.
+
+The checks parse sources with `ast`, so imports inside functions and `if TYPE_CHECKING:`
 blocks count like top-level ones. Imports by string (`importlib`, entry point values) are not
 seen; those are the intended way for core to load a plugin.
 """
@@ -362,4 +366,84 @@ def test_sdk_isolation_allows_only_plugin_sdk() -> None:
         "5: qdash",
         "6: qdash.plugin_sdk_extra",
         "7: qdash.plugin_sdk_extra",
+    ]
+
+
+_LIVE_SDK_VERSION = "PLUGIN_SDK_API_VERSION"
+
+
+def _references_live_sdk_version(node: ast.AST) -> bool:
+    return any(
+        (isinstance(child, ast.Name) and child.id == _LIVE_SDK_VERSION)
+        or (isinstance(child, ast.Attribute) and child.attr == _LIVE_SDK_VERSION)
+        for child in ast.walk(node)
+    )
+
+
+def _is_sdk_api_version_target(target: ast.expr) -> bool:
+    return (isinstance(target, ast.Name) and target.id == "sdk_api_version") or (
+        isinstance(target, ast.Attribute) and target.attr == "sdk_api_version"
+    )
+
+
+def _live_sdk_version_pins(source: str) -> list[str]:
+    """Lines where a plugin pins ``sdk_api_version`` to, or imports, the SDK's own version.
+
+    A plugin that copies :data:`qdash.plugin_sdk.PLUGIN_SDK_API_VERSION` claims every contract
+    the installed SDK offers, so the handshake can never reject it; it must pin the contract it
+    was built against as a literal instead.
+    """
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and any(
+            alias.name == _LIVE_SDK_VERSION for alias in node.names
+        ):
+            found.append(f"{node.lineno}: imports {_LIVE_SDK_VERSION}")
+        elif isinstance(node, ast.keyword) and node.arg == "sdk_api_version":
+            if _references_live_sdk_version(node.value):
+                found.append(f"{node.value.lineno}: sdk_api_version={_LIVE_SDK_VERSION}")
+        elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(_is_sdk_api_version_target(t) for t in targets) and (
+                _references_live_sdk_version(node.value)
+            ):
+                found.append(f"{node.lineno}: sdk_api_version = {_LIVE_SDK_VERSION}")
+    return sorted(set(found), key=lambda entry: int(entry.split(":", 1)[0]))
+
+
+def test_plugins_pin_a_literal_sdk_api_version() -> None:
+    """No plugin declares the installed SDK's version as the contract it requires."""
+    violations = [
+        f"{_relative(path)}:{violation}"
+        for src_root in _plugin_source_roots()
+        for path in sorted(src_root.rglob("*.py"))
+        for violation in _live_sdk_version_pins(path.read_text(encoding="utf-8"))
+    ]
+
+    assert not violations, (
+        "Plugins pass their PluginSpec a literal `REQUIRED_SDK_API_VERSION` declared in their "
+        "plugin module, never `qdash.plugin_sdk.PLUGIN_SDK_API_VERSION`, which always matches "
+        "the installed SDK and so disables the compatibility check:\n" + "\n".join(violations)
+    )
+
+
+def test_live_sdk_version_scanner_finds_every_pin() -> None:
+    source = (
+        "from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION\n"
+        "import qdash.plugin_sdk as sdk\n"
+        "SPEC = PluginSpec(id='x', sdk_api_version=PLUGIN_SDK_API_VERSION)\n"
+        "class Backend:\n"
+        "    sdk_api_version: ClassVar[str | None] = sdk.PLUGIN_SDK_API_VERSION\n"
+        "    other = PLUGIN_SDK_API_VERSION\n"
+        "Backend.sdk_api_version = PLUGIN_SDK_API_VERSION\n"
+        "OK = PluginSpec(id='y', sdk_api_version=REQUIRED_SDK_API_VERSION)\n"
+        "class Fine:\n"
+        "    sdk_api_version = '1.0.0'\n"
+    )
+
+    assert _live_sdk_version_pins(source) == [
+        "1: imports PLUGIN_SDK_API_VERSION",
+        "3: sdk_api_version=PLUGIN_SDK_API_VERSION",
+        "5: sdk_api_version = PLUGIN_SDK_API_VERSION",
+        "7: sdk_api_version = PLUGIN_SDK_API_VERSION",
     ]

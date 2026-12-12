@@ -6,6 +6,8 @@ import pytest
 
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    BackendManifest,
+    BaseBackend,
     PluginCompatibilityError,
     check_sdk_api_compatibility,
     is_sdk_api_compatible,
@@ -109,3 +111,63 @@ def test_check_names_the_plugin_and_both_versions(required: str) -> None:
 def test_check_rejects_a_malformed_version() -> None:
     with pytest.raises(PluginCompatibilityError, match=r"expected 'MAJOR\.MINOR\.PATCH'"):
         check_sdk_api_compatibility("1.0", plugin_name="my_lab")
+
+
+@pytest.mark.parametrize(
+    ("required", "current"),
+    [
+        pytest.param("1.0.0", "1.2.0", id="previous-minor"),
+        pytest.param("1.1.5", "1.2.0", id="previous-minor-later-patch"),
+        pytest.param("1.0.0", "1.0.3", id="previous-patch"),
+        pytest.param("1.2.1", "1.2.4", id="previous-patch-same-minor"),
+        pytest.param("1.2.4", "1.2.4", id="identical"),
+    ],
+)
+def test_plugin_built_for_an_older_contract_of_the_same_major_is_accepted(
+    required: str, current: str
+) -> None:
+    assert is_sdk_api_compatible(required, current=current)
+    check_sdk_api_compatibility(required, plugin_name="older_lab", current=current)
+
+
+@pytest.mark.parametrize(
+    ("required", "current"),
+    [
+        pytest.param("1.2.0", "1.1.0", id="newer-minor"),
+        pytest.param("1.1.1", "1.1.0", id="newer-patch"),
+        pytest.param("2.0.0", "1.0.0", id="newer-major"),
+        pytest.param("0.9.0", "1.0.0", id="older-major"),
+        pytest.param("1.0.0", "2.0.0", id="older-major-on-new-sdk"),
+    ],
+)
+def test_plugin_needing_a_newer_or_other_major_contract_is_rejected(
+    required: str, current: str
+) -> None:
+    assert not is_sdk_api_compatible(required, current=current)
+    with pytest.raises(PluginCompatibilityError, match="install a plugin release built for"):
+        check_sdk_api_compatibility(required, plugin_name="mismatched_lab", current=current)
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.0.0-beta", "latest", "", "1.0.0.0"])
+def test_malformed_required_versions_raise_instead_of_answering(version: str) -> None:
+    with pytest.raises(PluginCompatibilityError, match=r"expected 'MAJOR\.MINOR\.PATCH'"):
+        is_sdk_api_compatible(version, current="1.0.0")
+
+
+@pytest.mark.parametrize("version", ["1.0", "1.0.0-beta", "v1.0.0"])
+def test_manifest_rejects_a_malformed_contract_version(version: str) -> None:
+    with pytest.raises(PluginCompatibilityError):
+        BackendManifest(name="malformed_lab", sdk_api_version=version)
+
+
+def test_manifest_without_a_contract_version_is_accepted() -> None:
+    # Manifests written before the handshake existed declare no version and keep loading.
+    manifest = BackendManifest(name="legacy_lab")
+
+    assert manifest.sdk_api_version is None
+    check_sdk_api_compatibility(manifest.sdk_api_version, plugin_name="legacy_lab")
+
+
+def test_backend_without_a_contract_version_is_accepted() -> None:
+    assert BaseBackend.sdk_api_version is None
+    check_sdk_api_compatibility(BaseBackend.sdk_api_version, plugin_name="legacy_lab")

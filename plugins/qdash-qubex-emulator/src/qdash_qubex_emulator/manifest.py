@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Final
 
 from qdash.plugin_sdk import (
-    PLUGIN_SDK_API_VERSION,
     BackendManifest,
     ConfigPreset,
     ConfigTreeSpec,
@@ -92,7 +91,6 @@ MANIFEST: Final = BackendManifest(
         # The emulator runs the Qubex spectroscopy tasks, so their results re-analyze alike.
         REANALYSIS,
     ),
-    sdk_api_version=PLUGIN_SDK_API_VERSION,
 )
 """Manifest of the ``qubex_emulator`` backend.
 

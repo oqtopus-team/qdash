@@ -1,7 +1,8 @@
 """The contract version handshake between QDash and its plugins.
 
-A plugin that pins ``sdk_api_version`` on its ``PluginSpec``, ``BackendManifest`` or
-``BaseBackend`` states the ``qdash-plugin-sdk`` contract it was built against. QDash loads
+A plugin states the ``qdash-plugin-sdk`` contract it was built against once, as the required
+``sdk_api_version`` of its ``PluginSpec``; a ``BackendManifest`` or ``BaseBackend`` registered
+without a spec may pin its own. QDash loads
 the plugin only when its own :data:`PLUGIN_SDK_API_VERSION` has the same major version and is at
 least as new. The contract version changes only when the plugin contract does, so it is
 independent of the package version that release tags set: a QDash update that leaves the
@@ -45,7 +46,7 @@ def parse_semver(version: str) -> tuple[int, int, int]:
     except TypeError:
         match = None
     if match is None:
-        msg = f"Invalid SDK API version {version!r}: expected 'MAJOR.MINOR.PATCH', such as '1.0.0'"
+        msg = "Invalid SDK API version: expected 'MAJOR.MINOR.PATCH', such as '1.0.0'"
         raise PluginCompatibilityError(msg)
     major, minor, patch = (int(part) for part in match.groups())
     return major, minor, patch

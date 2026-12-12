@@ -40,8 +40,10 @@ from qdash.common.plugins.errors import (
     PluginImportError,
     PluginTargetError,
     describe_error,
+    missing_module_name,
 )
 from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
     AgentToolSpec,
     ApiRouteSpec,
     BackendSpec,
@@ -49,10 +51,12 @@ from qdash.plugin_sdk import (
     ExporterSpec,
     HookSpec,
     KnowledgeSpec,
+    PluginCompatibilityError,
     PluginSpec,
     SchedulerSpec,
     TaskSpec,
     check_sdk_api_compatibility,
+    parse_semver,
 )
 
 __all__ = [
@@ -72,6 +76,7 @@ __all__ = [
     "iter_route_specs",
     "iter_scheduler_specs",
     "iter_task_specs",
+    "plugin_distribution_version",
     "plugin_origin",
     "plugin_source",
     "register_plugin",
@@ -111,35 +116,50 @@ def plugin_origin(spec: PluginSpec) -> str:
     return f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r} ({spec.name} {spec.version})"
 
 
+def _rejected_contract(plugin_id: str, origin: str) -> PluginCompatibilityError:
+    msg = (
+        f"Plugin {plugin_id!r} from the {origin} declares a qdash-plugin-sdk API version that "
+        f"is malformed or incompatible with API {PLUGIN_SDK_API_VERSION}"
+    )
+    return PluginCompatibilityError(msg)
+
+
 def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
-    """Load, check, and return the spec ``entry_point`` publishes.
+    """Load and return the spec ``entry_point`` publishes, without the contract version check.
 
     Raises:
         PluginImportError: The module cannot be imported, or the factory raised. The message
             describes the cause with :func:`describe_error` and the cause is not chained, so
-            neither quotes a value the cause carried.
+            neither quotes a value the cause carried. ``missing_module`` names the module a
+            ``ModuleNotFoundError`` reported.
+        PluginCompatibilityError: Importing the module or calling the factory rejected a
+            contract version, usually a malformed ``sdk_api_version``. The message names the
+            plugin but never the version, which the plugin controls.
         PluginTargetError: The entry point names neither a spec nor a callable returning one.
         PluginRegistrationError: The spec's ``id`` differs from the entry point name.
-        PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
     """
     origin = _entry_point_origin(entry_point)
     try:
         target = entry_point.load()
+    except PluginCompatibilityError:
+        raise _rejected_contract(entry_point.name, origin) from None
     except (ImportError, AttributeError) as e:
         msg = (
             f"Plugin {entry_point.name!r} could not be loaded from the {origin}: "
             f"{describe_error(e)}"
         )
-        raise PluginImportError(msg) from None
+        raise PluginImportError(msg, missing_module=missing_module_name(e)) from None
     spec = target
     if not isinstance(spec, PluginSpec) and callable(spec):
         try:
             spec = spec()
+        except PluginCompatibilityError:
+            raise _rejected_contract(entry_point.name, origin) from None
         except Exception as e:
             msg = (
                 f"Plugin {entry_point.name!r} factory from the {origin} raised {describe_error(e)}"
             )
-            raise PluginImportError(msg) from None
+            raise PluginImportError(msg, missing_module=missing_module_name(e)) from None
     if not isinstance(spec, PluginSpec):
         msg = (
             f"Plugin {entry_point.name!r} from the {origin} is {type(spec).__name__}, not a "
@@ -152,7 +172,6 @@ def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
             f"{entry_point.name!r}"
         )
         raise PluginRegistrationError(msg)
-    check_sdk_api_compatibility(spec.sdk_api_version, plugin_name=f"{spec.id} ({origin})")
     return spec
 
 
@@ -166,8 +185,8 @@ def _entry_point_claims() -> dict[str, tuple[EntryPoint, ...]]:
 
 
 @cache
-def _entry_point_plugin(plugin_id: str) -> PluginSpec:
-    """Load the spec of the one ``qdash.plugins`` entry point claiming ``plugin_id``.
+def _entry_point_spec(plugin_id: str) -> PluginSpec:
+    """Load the spec of the one ``qdash.plugins`` entry point claiming ``plugin_id``, unchecked.
 
     Raises:
         PluginRegistrationError: Several entry points claim ``plugin_id``.
@@ -178,6 +197,18 @@ def _entry_point_plugin(plugin_id: str) -> PluginSpec:
         msg = f"Plugin {plugin_id!r} is claimed by several entry points: {listed}"
         raise PluginRegistrationError(msg)
     return _load_entry_point(claimants[0])
+
+
+def _entry_point_plugin(plugin_id: str) -> PluginSpec:
+    """Load the spec of ``plugin_id``'s entry point and check its contract version.
+
+    Raises:
+        PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
+    """
+    spec = _entry_point_spec(plugin_id)
+    origin = _claims_origin(plugin_id)
+    check_sdk_api_compatibility(spec.sdk_api_version, plugin_name=f"{spec.id} ({origin})")
+    return spec
 
 
 def register_plugin(spec: PluginSpec, *, overwrite: bool = False) -> None:
@@ -215,7 +246,7 @@ def clear_plugin_registry_cache() -> None:
         _registered.clear()
         _reported_load_errors.clear()
     _entry_point_claims.cache_clear()
-    _entry_point_plugin.cache_clear()
+    _entry_point_spec.cache_clear()
 
 
 def _wanted(plugin_id: str, *, include_disabled: bool) -> bool:
@@ -252,11 +283,17 @@ class PluginLoadError:
     """A plugin that :func:`discover_plugins_with_errors` could not load.
 
     ``plugin_id`` is ``"*"`` when listing the ``qdash.plugins`` entry points failed.
+    ``distribution_version`` is the version of the one distribution that declares the entry
+    point, or ``None`` when unknown. ``required_sdk_api_version`` is the well-formed contract
+    version the spec declares when the failure is a ``PluginCompatibilityError``, and ``None``
+    otherwise.
     """
 
     plugin_id: str
     origin: str
     error: Exception
+    distribution_version: str | None = None
+    required_sdk_api_version: str | None = None
 
 
 def _claims_origin(plugin_id: str) -> str:
@@ -292,23 +329,71 @@ def discover_plugins_with_errors(
         try:
             plugins[plugin_id] = _entry_point_plugin(plugin_id)
         except Exception as error:
-            errors.append(PluginLoadError(plugin_id, _claims_origin(plugin_id), error))
+            errors.append(_load_error(plugin_id, error))
     specs = tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
     return specs, tuple(errors)
+
+
+def _load_error(plugin_id: str, error: Exception) -> PluginLoadError:
+    required = (
+        _declared_sdk_api_version(plugin_id)
+        if isinstance(error, PluginCompatibilityError)
+        else None
+    )
+    return PluginLoadError(
+        plugin_id,
+        _claims_origin(plugin_id),
+        error,
+        distribution_version=_distribution_version(plugin_id),
+        required_sdk_api_version=required,
+    )
+
+
+def _declared_sdk_api_version(plugin_id: str) -> str | None:
+    """The well-formed contract version ``plugin_id``'s spec declares, or ``None``.
+
+    A malformed version is dropped, since it is an arbitrary string the plugin controls.
+    """
+    try:
+        # The spec loaded before the version check refused it, so this reads the cache.
+        declared = _entry_point_spec(plugin_id).sdk_api_version
+        parse_semver(declared)
+    except (PluginError, PluginCompatibilityError):
+        # Either the spec itself failed to load or its version is malformed.
+        return None
+    return declared
+
+
+def _distribution_version(plugin_id: str) -> str | None:
+    claimants = _entry_point_claims().get(plugin_id, ())
+    dist = claimants[0].dist if len(claimants) == 1 else None
+    return dist.version if dist is not None else None
+
+
+def plugin_distribution_version(plugin_id: str) -> str | None:
+    """Return the version of the distribution that declares ``plugin_id``, without loading it.
+
+    Returns ``None`` for an in-process :func:`register_plugin` registration, an unknown id,
+    an entry point without distribution metadata, or several claimants.
+    """
+    with _registry_lock:
+        if plugin_id in _registered:
+            return None
+    return _distribution_version(plugin_id)
 
 
 @dataclass(frozen=True)
 class DisabledPluginClaim:
     """An installed plugin ``plugins.yaml`` disables, described without loading its spec.
 
-    ``name`` and ``version`` are those of the distribution that declares the entry point,
-    or the plugin id and an empty string when the distribution is unknown.
+    ``name`` and ``distribution_version`` are those of the distribution that declares the
+    entry point, or the plugin id and ``None`` when the distribution is unknown.
     """
 
     plugin_id: str
     origin: str
     name: str
-    version: str
+    distribution_version: str | None
 
 
 def _claim_description(plugin_id: str) -> DisabledPluginClaim:
@@ -318,7 +403,7 @@ def _claim_description(plugin_id: str) -> DisabledPluginClaim:
         plugin_id=plugin_id,
         origin=_claims_origin(plugin_id),
         name=dist.name if dist is not None else plugin_id,
-        version=dist.version if dist is not None else "",
+        distribution_version=dist.version if dist is not None else None,
     )
 
 

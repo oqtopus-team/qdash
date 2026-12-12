@@ -17,9 +17,11 @@ from typing import (
     NotRequired,
     Protocol,
     TypedDict,
+    TypeVar,
     runtime_checkable,
 )
 
+from qdash.plugin_sdk.manifest import BackendCapability
 from qdash.plugin_sdk.params_updater import ParamsUpdater
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import (
@@ -33,6 +35,8 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
     from qdash.plugin_sdk.wiring import WiringIR
+
+_CapabilityT = TypeVar("_CapabilityT", bound=BackendCapability)
 
 
 class BackendSessionConfig(TypedDict):
@@ -153,11 +157,15 @@ class BaseBackend(ABC):
     # ``validate_mux_mapping`` before it reserves hardware. Without it, an
     # unusable topology only disables MUX-level scheduling.
     requires_mux_mapping: ClassVar[bool] = False
-    # The ``qdash-plugin-sdk`` contract version the backend was built against, as a
-    # literal such as ``"1.0.0"``; QDash refuses to load an incompatible one. ``None``
-    # skips the check. A plugin distributed on its own must not assign the imported
-    # ``PLUGIN_SDK_API_VERSION``, which follows the installed SDK.
+    # An optional override of the ``qdash-plugin-sdk`` contract version, as a literal such
+    # as ``"1.0.0"``, for an adapter registered without a ``PluginSpec``; QDash refuses to
+    # load an incompatible one. A backend a ``PluginSpec`` publishes inherits the spec's
+    # version and leaves this ``None``. Never assign the imported ``PLUGIN_SDK_API_VERSION``,
+    # which follows the installed SDK.
     sdk_api_version: ClassVar[str | None] = None
+    # Optional behavior the backend offers at run time, as ``BackendCapability`` values the
+    # workflow looks up by type. Override ``get_capabilities`` to compute them per instance.
+    capabilities: ClassVar[tuple[BackendCapability, ...]] = ()
     # Bound by QDash before an execution; a class-level default keeps subclasses that do
     # not call ``super().__init__()`` working.
     _calibration_data_provider: CalibrationDataProvider | None = None
@@ -282,6 +290,25 @@ class BaseBackend(ABC):
         ``config`` is QDash's ``CalibConfig``. Backends that need files or validation in
         place before ``connect()`` override this; the default does nothing.
         """
+
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        """Return the optional capabilities this backend instance offers.
+
+        The default returns the class-level ``capabilities``; a backend whose capabilities
+        depend on its session config overrides this method.
+        """
+        return self.capabilities
+
+    def get_capability(self, capability_type: type[_CapabilityT]) -> _CapabilityT | None:
+        """Return the first capability of type ``capability_type``, or ``None`` without one."""
+        for capability in self.get_capabilities():
+            if isinstance(capability, capability_type):
+                return capability
+        return None
+
+    def has_capability(self, capability_type: type[BackendCapability]) -> bool:
+        """Whether the backend offers a capability of type ``capability_type``."""
+        return self.get_capability(capability_type) is not None
 
     def accepts_task(self, task: TaskDescriptorProtocol) -> bool:
         """Return whether this backend persists the results of ``task``."""

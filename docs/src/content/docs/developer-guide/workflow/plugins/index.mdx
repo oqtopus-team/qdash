@@ -26,18 +26,18 @@ to drop a single task file into a deployment, see
 
 `examples/minimal-backend-plugin/` adds the `minimal_lab` backend, which drives an in-memory mock
 controller, two tasks, a chip topology, and task knowledge. Its `README.md` lists what to
-rename. Copy it out of the repository, then follow its four files.
+rename. Copy it out of the repository, then follow its files.
 
 <Steps>
 
 1. **Implement the backend.** `MinimalLabBackend` in `backend.py` subclasses `BaseBackend` and
    reads its settings from the session config, a `BackendSessionConfig` in which only
-   `chip_id` is required:
+   `chip_id` is required. The backend inherits the plugin's
+   [contract version](#pin-the-sdk-contract-version) from the spec in step 3:
 
    ```python title="src/qdash_minimal_backend/backend.py"
    class MinimalLabBackend(BaseBackend):
        name = "minimal_lab"
-       sdk_api_version = "1.0.0"
 
        def __init__(self, config: BackendSessionConfig) -> None:
            self.chip_id = config["chip_id"]
@@ -71,14 +71,17 @@ rename. Copy it out of the repository, then follow its four files.
    ```
 
 3. **Declare the plugin.** `plugin.py` holds the `PluginSpec` and imports nothing but
-   `qdash.plugin_sdk`, because the API and the worker import it to discover the plugin:
+   `qdash.plugin_sdk`, because the API and the worker import it to discover the plugin. It
+   declares the contract version once, as the literal `REQUIRED_SDK_API_VERSION`:
 
    ```python title="src/qdash_minimal_backend/plugin.py"
+   REQUIRED_SDK_API_VERSION: Final[str] = "1.0.0"
+
    PLUGIN: Final = PluginSpec(
        id="minimal-lab",
        name="Minimal lab backend",
        version="0.1.0",
-       sdk_api_version="1.0.0",
+       sdk_api_version=REQUIRED_SDK_API_VERSION,
        backends=(
            BackendSpec(
                name="minimal_lab",
@@ -182,7 +185,7 @@ When a plugin raises, QDash logs and reports the error through `describe_error`:
 exception type and the line that raised it and withholds the message, which may quote a secret
 from the plugin's config. QDash's own `PluginError`, `PluginCompatibilityError`, and
 `PluginsConfigError` keep their messages, and a `ModuleNotFoundError` keeps the name of the
-missing module. This redaction prevents accidental leaks; it does not sandbox the plugin.
+missing module when that name is a dotted module path. This redaction prevents accidental leaks; it does not sandbox the plugin.
 
 ## Depend on the plugin SDK
 
@@ -206,25 +209,30 @@ From a QDash checkout, install a plugin under development with
 
 `PLUGIN_SDK_API_VERSION` is the version of the plugin contract the installed SDK defines,
 currently `1.0.0`. It changes only when the contract does, independently of the package version,
-which follows the QDash release tags. Set `sdk_api_version` on the `PluginSpec`, the backend
-class, and the `BackendManifest` to that value as a literal, as the quickstart does. Do not
-assign the imported constant in a plugin distributed on its own: it would take the value of
-whichever SDK is installed, and the check would never fail. Only the workspace plugins, released
-together with the SDK, import it.
+which follows the QDash release tags. Declare the version your plugin requires once, as the
+literal `REQUIRED_SDK_API_VERSION` in the module that holds the `PluginSpec`, and pass it as the
+spec's required `sdk_api_version`, as the quickstart does; its backends and manifests inherit it.
+Do not assign the imported constant: it would take the value of whichever SDK is installed, and the
+check would never fail. A guardrail test fails when a workspace plugin does.
 
 QDash loads the plugin when the major versions match and its own contract version is at least
-the pinned one: a plugin pinned to `1.0.0` loads on contract `1.2.0` but not on `2.0.0`. The
-backend registry raises `BackendRegistrationError`, and the API's manifest loader raises
-`PluginCompatibilityError`, naming the plugin and both versions. `sdk_api_version` is required on
-a `PluginSpec`; a backend or manifest that leaves it `None` skips the check.
+the required one: a plugin requiring `1.0.0` loads on contract `1.2.0` but not on `2.0.0`. The
+diagnostics report a refused plugin as `incompatible_plugin`, the backend registry raises
+`BackendRegistrationError`, and the API's manifest loader raises `PluginCompatibilityError`, each
+naming the plugin and both versions. A backend or manifest sets its own `sdk_api_version` only
+when it is registered outside a `PluginSpec`.
 
 ### Contract stability and deprecation
 
 `PLUGIN_SDK_API_VERSION` follows [Semantic Versioning](https://semver.org/). The public contract
-is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior; a name outside
-`__all__`, or a submodule imported directly, can change in any release. A `1.x` release only adds
-to the contract. A name to be removed first emits a `DeprecationWarning` for at least one minor
-contract release, and removals happen only in contract `2.0.0`.
+is the set of names in `qdash.plugin_sdk.__all__` and their documented behavior; each has a
+stability level (`stable`, `experimental`, or `deprecated`), and a name outside `__all__`, or a
+submodule imported directly, is internal and can change in any release. A `1.x` release only
+adds to the contract, and removals happen only in contract `2.0.0`, after at least one minor
+release of `DeprecationWarning`. `task check-plugin-sdk-api` compares the stable names against
+`sdks/plugin-python/api_baseline.json`. [Compatibility and Stability](/developer-guide/workflow/plugins/compatibility/)
+explains the levels, when to raise the version, how to add a feature as an optional capability,
+and how to make an intended breaking change.
 
 ## Topics
 
@@ -243,5 +251,8 @@ contract release, and removals happen only in contract `2.0.0`.
   </Card>
   <Card title="Testing and Conformance" icon="ph:check-circle" href="/developer-guide/workflow/plugins/testing/">
     Unit test without MongoDB or Prefect and run the SDK conformance kit.
+  </Card>
+  <Card title="Compatibility and Stability" icon="ph:shield-check" href="/developer-guide/workflow/plugins/compatibility/">
+    Keep plugins loading across releases: contract versions, stability levels, capabilities, and data semantics.
   </Card>
 </CardGrid>

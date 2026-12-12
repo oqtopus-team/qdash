@@ -327,6 +327,11 @@ tasks:
     cmds:
       - uv run pytest tests/ clients/python/tests/ sdks/python/tests/ sdks/plugin-python/tests/ plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/ {{.PYTEST_XDIST}} -v -x --tb=short
 
+  test-compatibility:
+    desc: Run the frozen historical plugin compatibility suite
+    cmds:
+      - uv run pytest tests/compatibility/ -v
+
   test-api:
     desc: Run API router tests
     cmds:
@@ -693,6 +698,7 @@ tasks:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
+      - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
 
@@ -744,8 +750,19 @@ tasks:
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-python-sdk-generated
+      - task: check-plugin-sdk-api
       - uv run ruff check .
       - uv run ruff format --check .
+
+  check-plugin-sdk-api:
+    desc: Fail if the stable qdash.plugin_sdk API breaks its committed baseline
+    cmds:
+      - uv run python scripts/check_plugin_sdk_api.py --check
+
+  update-plugin-sdk-api-baseline:
+    desc: Rewrite sdks/plugin-python/api_baseline.json from the installed plugin SDK (review the diff)
+    cmds:
+      - uv run python scripts/check_plugin_sdk_api.py --update-baseline
 
   ci-cli:
     desc: Type-check and test the qdash setup CLI (cli/) in its own locked environment

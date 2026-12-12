@@ -64,9 +64,11 @@ function plugin(overrides: Partial<PluginInfo>): PluginInfo {
     id: "qdash-qubex",
     name: "Qubex",
     version: "1.2.0",
-    sdk_api_version: "1",
+    required_sdk_api_version: "1.0.0",
+    distribution_version: "1.2.0",
     origin: "qdash_qubex:plugin",
-    enabled: true,
+    status: "enabled",
+    compatibility_status: "compatible",
     backends: [],
     tasks: [],
     schedulers: [],
@@ -75,6 +77,11 @@ function plugin(overrides: Partial<PluginInfo>): PluginInfo {
     routes: [],
     agent_tools: [],
     exporters: [],
+    knowledge: [],
+    topologies: [],
+    capabilities: {},
+    missing_dependencies: [],
+    warnings: [],
     ...overrides,
   };
 }
@@ -89,7 +96,7 @@ const getStatusTool: PluginAgentToolInfo = {
 
 function report(overrides: Partial<ListPluginsResponse> = {}): ListPluginsResponse {
   return {
-    sdk_api_version: "1",
+    installed_sdk_api_version: "1.0.0",
     ok: true,
     config: {
       default_backend: "qubex",
@@ -198,11 +205,11 @@ describe("PluginsDiagnosticsCard", () => {
   });
 
   it("shows a healthy empty setup", async () => {
-    mocks.report = report({ sdk_api_version: "2" });
+    mocks.report = report({ installed_sdk_api_version: "2.0.0" });
     render(<PluginsDiagnosticsCard />);
 
     expect(screen.getByText("Healthy")).toBeTruthy();
-    expect(screen.getByText("SDK API").textContent).toBe("SDK API 2");
+    expect(screen.getByText("SDK API").textContent).toBe("SDK API 2.0.0");
     expect(screen.getByText("No plugins installed")).toBeTruthy();
     expect(screen.getByText("No plugin agent tools")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Diagnostics" })).toBeNull();
@@ -218,7 +225,12 @@ describe("PluginsDiagnosticsCard", () => {
           before_hooks: ["check_chip"],
           agent_tools: ["get_status"],
         }),
-        plugin({ id: "qdash-slack", name: "Slack", enabled: false, origin: "qdash_slack:plugin" }),
+        plugin({
+          id: "qdash-slack",
+          name: "Slack",
+          status: "disabled",
+          origin: "qdash_slack:plugin",
+        }),
       ],
     });
     render(<PluginsDiagnosticsCard />);
@@ -263,16 +275,6 @@ describe("PluginsDiagnosticsCard", () => {
     expect(within(qubex).getByText("heavy-hex-64")).toBeTruthy();
     expect(within(qubex).getByText("square-lattice-16")).toBeTruthy();
     await expectNoA11yViolations();
-  });
-
-  it("omits knowledge and topologies an older response leaves out", () => {
-    const { knowledge: _knowledge, topologies: _topologies, ...legacy } = plugin({});
-    mocks.report = report({ plugins: [legacy] });
-    render(<PluginsDiagnosticsCard />);
-
-    expect(screen.getByText("Contributes nothing")).toBeTruthy();
-    expect(screen.queryByText("Knowledge")).toBeNull();
-    expect(screen.queryByText("Topologies")).toBeNull();
   });
 
   it("shows the default backend and the work pool of each configured backend", async () => {
@@ -463,5 +465,134 @@ describe("AdminPageContent plugins tab", () => {
     render(<AdminPageContent />);
 
     expect(screen.getByRole("tab", { name: "Plugins (0)" })).toBeTruthy();
+  });
+});
+
+function pluginItem(name: string): HTMLElement {
+  const item = screen.getByRole("heading", { name }).closest("li");
+  if (!item) throw new Error(`no plugin item for ${name}`);
+  return item;
+}
+
+describe("PluginsDiagnosticsCard plugin status", () => {
+  afterEach(() => {
+    cleanup();
+    mocks.report = undefined;
+  });
+
+  it("shows why each plugin is not used", async () => {
+    mocks.report = report({
+      ok: false,
+      plugins: [
+        plugin({
+          id: "future-lab",
+          name: "future-lab",
+          version: null,
+          required_sdk_api_version: "2.0.0",
+          distribution_version: null,
+          status: "incompatible",
+          compatibility_status: "incompatible",
+        }),
+        plugin({
+          id: "vendor-lab",
+          name: "vendor-lab",
+          version: null,
+          required_sdk_api_version: null,
+          distribution_version: "3.1.0",
+          status: "unavailable",
+          compatibility_status: "unknown",
+          missing_dependencies: ["lab_vendor_driver"],
+        }),
+        plugin({
+          id: "broken-lab",
+          name: "broken-lab",
+          version: null,
+          required_sdk_api_version: null,
+          distribution_version: null,
+          status: "failed",
+          compatibility_status: "unknown",
+        }),
+      ],
+      issues: [
+        {
+          severity: "error",
+          code: "incompatible_plugin",
+          message: "Plugin 'future-lab' requires qdash-plugin-sdk API 2.0.0",
+        },
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const future = within(pluginItem("future-lab"));
+    expect(future.getByText("Incompatible").className).toContain("badge-error");
+    expect(future.getByText("2.0.0")).toBeTruthy();
+    expect(future.getByText("Not loaded; the diagnostics above say why")).toBeTruthy();
+    expect(future.queryByText("Contributes nothing")).toBeNull();
+
+    const vendor = within(pluginItem("vendor-lab"));
+    expect(vendor.getByText("Unavailable").className).toContain("badge-warning");
+    expect(vendor.getByText("Missing dependencies")).toBeTruthy();
+    expect(vendor.getByText("lab_vendor_driver")).toBeTruthy();
+    expect(vendor.queryByText(/SDK API/)).toBeNull();
+    expect(vendor.getByText(/package v3\.1\.0/)).toBeTruthy();
+
+    const broken = within(pluginItem("broken-lab"));
+    expect(broken.getByText("Failed").className).toContain("badge-error");
+    expect(broken.queryByText(/ · v/)).toBeNull();
+    await expectNoA11yViolations();
+  });
+
+  it("lists backend capabilities and warnings of an enabled plugin", async () => {
+    mocks.report = report({
+      plugins: [
+        plugin({
+          backends: ["qubex", "bare"],
+          distribution_version: "1.2.1",
+          capabilities: { qubex: ["FluxTuning", "FastReset"], bare: [] },
+          warnings: ["Plugin 'qdash-qubex' adds tasks to backend 'fake', which nothing provides"],
+        }),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const item = within(pluginItem("Qubex"));
+    expect(item.getByText("Enabled").className).toContain("badge-success");
+    expect(item.getByText("Capabilities")).toBeTruthy();
+    expect(item.getByText("qubex: FluxTuning")).toBeTruthy();
+    expect(item.getByText("qubex: FastReset")).toBeTruthy();
+    expect(item.queryByText(/^bare:/)).toBeNull();
+    expect(item.getByText(/package v1\.2\.1/)).toBeTruthy();
+    expect(item.getByText("Warnings")).toBeTruthy();
+    expect(
+      item.getByText("Plugin 'qdash-qubex' adds tasks to backend 'fake', which nothing provides"),
+    ).toBeTruthy();
+    expect(item.queryByText("Missing dependencies")).toBeNull();
+    await expectNoA11yViolations();
+  });
+
+  it("lists what a loaded plugin with an incompatible manifest contributes", async () => {
+    mocks.report = report({
+      ok: false,
+      plugins: [
+        plugin({
+          id: "future-manifest",
+          name: "future-manifest",
+          backends: ["future_lab"],
+          status: "incompatible",
+          compatibility_status: "incompatible",
+        }),
+        plugin({ id: "off-lab", name: "off-lab", status: "disabled", version: null }),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const future = within(pluginItem("future-manifest"));
+    expect(future.getByText("Incompatible").className).toContain("badge-error");
+    expect(future.getByText("future_lab")).toBeTruthy();
+    expect(future.queryByText("Not loaded; the diagnostics above say why")).toBeNull();
+    const off = within(pluginItem("off-lab"));
+    expect(off.getByText("Disabled").className).toContain("badge-neutral");
+    expect(off.queryByText("Not loaded; the diagnostics above say why")).toBeNull();
+    await expectNoA11yViolations();
   });
 });

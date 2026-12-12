@@ -5,6 +5,7 @@ history persistence operations.
 """
 
 import logging
+import math
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
+    is_compatible_metric_unit,
     merge_unit_average_buckets,
 )
 from qdash.datamodel.execution import ExecutionModel
@@ -26,6 +28,7 @@ from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import TaskWarning
+from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
@@ -181,8 +184,8 @@ def _latest_per_qid_and_name(
 
 
 def _number(value: Any) -> float | None:
-    """Return ``value`` as a float, or ``None`` for nulls and non-numeric legacy values."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Return ``value`` as a float, or ``None`` for nulls, NaN, infinities, and non-numbers."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value)
 
@@ -192,18 +195,26 @@ def _to_target(
     unit: str | None,
     metric: str,
     target_units: "Mapping[str, Unit | None] | None",
+    expected_units: "Mapping[str, str] | None" = None,
 ) -> float | None:
     """Convert a value recorded in ``unit`` to the metric's target unit, if one is given.
 
-    Returns ``None`` for a value labeled with a unit that cannot convert to the target, so
-    callers never select or pool it as if it were in the target unit. Unlabeled values are
+    Returns ``None`` for a value labeled with a unit that cannot convert to the target, or,
+    without a target, one incompatible with the metric's declared ``expected_units`` entry, so
+    callers never select or pool it as if it were in the metric's unit. Unlabeled values are
     assumed to already be in the target unit.
     """
-    if value is None or target_units is None:
-        return value
-    target = target_units.get(metric)
+    if value is None:
+        return None
+    target = target_units.get(metric) if target_units is not None else None
     labeled = isinstance(unit, str) and unit.strip() != ""
-    if target is not None and labeled and not can_convert_metric_unit(unit, target):
+    if target is None:
+        expected = expected_units.get(metric) if expected_units is not None else None
+        if labeled and not is_compatible_metric_unit(unit, expected):
+            return None
+        if target_units is None:
+            return value
+    elif labeled and not can_convert_metric_unit(unit, target):
         return None
     return convert_metric_value(value, unit if labeled else None, target)
 
@@ -601,6 +612,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
     ) -> MetricAggregates:
         """Aggregate latest metric values for each entity using MongoDB aggregation.
 
@@ -625,6 +637,9 @@ class MongoTaskResultHistoryRepository:
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric; values and errors are converted from the unit each
             record stored to this unit
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
@@ -685,14 +700,18 @@ class MongoTaskResultHistoryRepository:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
             unit = doc.get("unit")
-            value = _to_target(_number(doc.get("value")), unit, metric_name, target_units)
+            value = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
 
             if value is not None:
                 metrics_data[metric_name][qid] = MetricAggregateResult(
                     value=value,
                     task_id=doc.get("task_id"),
                     execution_id=doc.get("execution_id", ""),
-                    stddev=_to_target(_number(doc.get("error")), unit, metric_name, target_units),
+                    stddev=_to_target(
+                        _number(doc.get("error")), unit, metric_name, target_units, expected_units
+                    ),
                 )
 
         return metrics_data
@@ -707,6 +726,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
     ) -> MetricAggregates:
         """Aggregate best metric values for each entity using MongoDB aggregation.
 
@@ -731,6 +751,9 @@ class MongoTaskResultHistoryRepository:
             Optional inclusive upper bound on ``start_at``
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric to convert and compare values in
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
@@ -763,13 +786,13 @@ class MongoTaskResultHistoryRepository:
         # Run aggregation for maximize metrics
         if maximize_metrics:
             self._aggregate_best_by_mode(
-                match_stage, maximize_metrics, "max", metrics_data, target_units
+                match_stage, maximize_metrics, "max", metrics_data, target_units, expected_units
             )
 
         # Run aggregation for minimize metrics
         if minimize_metrics:
             self._aggregate_best_by_mode(
-                match_stage, minimize_metrics, "min", metrics_data, target_units
+                match_stage, minimize_metrics, "min", metrics_data, target_units, expected_units
             )
 
         return metrics_data
@@ -784,6 +807,7 @@ class MongoTaskResultHistoryRepository:
         cutoff_time: datetime | None = None,
         end_time: datetime | None = None,
         target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
     ) -> MetricAggregates:
         """Aggregate average metric values for each entity using MongoDB aggregation.
 
@@ -808,6 +832,9 @@ class MongoTaskResultHistoryRepository:
             Optional inclusive upper bound on ``start_at``
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric to convert values to before pooling
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         Returns
         -------
@@ -838,9 +865,7 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Keep scalar numeric values only, so each bucket's count matches its $avg sample.
-            # A `$type` match would also accept arrays holding numbers, which `$avg` ignores.
-            {"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}},
+            FINITE_METRIC_VALUE_STAGE,
             {
                 "$group": {
                     "_id": {"qid": "$qid", "metric": "$metrics.k", "unit": "$metrics.v.unit"},
@@ -858,11 +883,15 @@ class MongoTaskResultHistoryRepository:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
             unit = doc["_id"].get("unit")
-            mean = _to_target(_number(doc.get("value")), unit, metric_name, target_units)
+            mean = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
             count = doc.get("count")
             if mean is None or not isinstance(count, int) or count <= 0:
                 continue
-            stddev = _to_target(_number(doc.get("stddev")), unit, metric_name, target_units)
+            stddev = _to_target(
+                _number(doc.get("stddev")), unit, metric_name, target_units, expected_units
+            )
             buckets.setdefault((metric_name, qid), []).append((count, mean, stddev))
 
         metrics_data: MetricAggregates = {key: {} for key in metric_keys}
@@ -881,6 +910,7 @@ class MongoTaskResultHistoryRepository:
         mode: Literal["max", "min"],
         metrics_data: MetricAggregates,
         target_units: "Mapping[str, Unit | None] | None" = None,
+        expected_units: "Mapping[str, str] | None" = None,
     ) -> None:
         """Run aggregation for metrics with same optimization mode.
 
@@ -896,6 +926,9 @@ class MongoTaskResultHistoryRepository:
             Output dict to populate (mutated in place)
         target_units : Mapping[str, Unit | None] | None
             Optional unit per metric to convert and compare values in
+        expected_units : Mapping[str, str] | None
+            Declared unit per metric; without a target unit, values recorded in an
+            incompatible unit are skipped
 
         """
         # Pipeline to get best value per (qid, metric):
@@ -918,9 +951,7 @@ class MongoTaskResultHistoryRepository:
             },
             {"$unwind": "$metrics"},
             {"$match": {"metrics.k": {"$in": list(metric_keys)}}},
-            # Keep scalar numbers only. MongoDB sorts an array by its extreme element, so an
-            # array could win a unit group and push out every valid candidate in `$first`.
-            {"$match": {"$expr": {"$isNumber": "$metrics.v.value"}}},
+            FINITE_METRIC_VALUE_STAGE,
             {"$sort": {"metrics.v.value": sort_direction}},
             {
                 "$group": {
@@ -938,7 +969,9 @@ class MongoTaskResultHistoryRepository:
             metric_name = doc["_id"]["metric"]
             qid = doc["_id"]["qid"]
             unit = doc["_id"].get("unit")
-            value = _to_target(_number(doc.get("value")), unit, metric_name, target_units)
+            value = _to_target(
+                _number(doc.get("value")), unit, metric_name, target_units, expected_units
+            )
             if value is None:
                 continue
             current = metrics_data[metric_name].get(qid)

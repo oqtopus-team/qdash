@@ -1,34 +1,8 @@
 import { CircleX, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { useListPluginAgentTools, useListPlugins } from "@/client/plugins/plugins";
-import type { PluginAgentToolInfo, PluginInfo, PluginIssue, PluginsConfigInfo } from "@/schemas";
-
-type ContributionKey = keyof Pick<
-  PluginInfo,
-  | "backends"
-  | "tasks"
-  | "schedulers"
-  | "hooks"
-  | "before_hooks"
-  | "routes"
-  | "agent_tools"
-  | "exporters"
-  | "knowledge"
-  | "topologies"
->;
-
-const CONTRIBUTIONS: { key: ContributionKey; label: string }[] = [
-  { key: "backends", label: "Backends" },
-  { key: "tasks", label: "Adds tasks to" },
-  { key: "schedulers", label: "Schedulers" },
-  { key: "hooks", label: "Hooks" },
-  { key: "before_hooks", label: "Before-hooks" },
-  { key: "routes", label: "Routes" },
-  { key: "agent_tools", label: "Agent tools" },
-  { key: "exporters", label: "Exporters" },
-  { key: "knowledge", label: "Knowledge" },
-  { key: "topologies", label: "Topologies" },
-];
+import { PluginList } from "@/features/admin/PluginList";
+import type { PluginAgentToolInfo, PluginIssue, PluginsConfigInfo } from "@/schemas";
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -73,7 +47,7 @@ export function PluginsDiagnosticsCard() {
             {report ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="badge badge-ghost badge-sm">
-                  SDK API <span className="font-mono">{report.sdk_api_version}</span>
+                  SDK API <span className="font-mono">{report.installed_sdk_api_version}</span>
                 </span>
                 <HealthBadge ok={report.ok} issues={report.issues} />
               </div>
@@ -229,76 +203,6 @@ function BackendPoolItem({ backend, config }: { backend: string; config: Plugins
       <span className="text-xs text-base-content/60">
         {isCustom ? "Custom work pool" : "Default work pool"}
       </span>
-    </li>
-  );
-}
-
-function PluginList({ plugins }: { plugins: PluginInfo[] }) {
-  return (
-    <div>
-      <h3 className="text-sm font-medium">Installed plugins ({plugins.length})</h3>
-      {plugins.length === 0 ? (
-        <p className="mt-2 rounded-box border border-base-300 p-4 text-sm text-base-content/60">
-          No plugins installed
-        </p>
-      ) : (
-        <ul className="mt-2 space-y-3">
-          {plugins.map((plugin) => (
-            <PluginItem key={plugin.id} plugin={plugin} />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function PluginItem({ plugin }: { plugin: PluginInfo }) {
-  // knowledge and topologies have server defaults, so the generated schema marks them optional.
-  const contributions = CONTRIBUTIONS.map(({ key, label }) => ({
-    key,
-    label,
-    names: plugin[key] ?? [],
-  })).filter(({ names }) => names.length > 0);
-  return (
-    <li className="rounded-box border border-base-300 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h4 className="text-sm font-medium">{plugin.name}</h4>
-          <p className="text-xs text-base-content/60">
-            <span className="font-mono break-all">{plugin.id}</span>
-            {" · v"}
-            {plugin.version}
-            {" · SDK API "}
-            <span className="font-mono">{plugin.sdk_api_version}</span>
-          </p>
-          <p className="text-xs break-all text-base-content/60">
-            Origin <span className="font-mono">{plugin.origin}</span>
-          </p>
-        </div>
-        <span
-          className={`badge badge-soft badge-sm ${plugin.enabled ? "badge-success" : "badge-neutral"}`}
-        >
-          {plugin.enabled ? "Enabled" : "Disabled"}
-        </span>
-      </div>
-      {contributions.length === 0 ? (
-        <p className="mt-3 text-xs text-base-content/60">Contributes nothing</p>
-      ) : (
-        <dl className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
-          {contributions.map(({ key, label, names }) => (
-            <div key={key} className="contents">
-              <dt className="text-xs text-base-content/60 sm:pt-0.5">{label}</dt>
-              <dd className="flex flex-wrap gap-1">
-                {names.map((name) => (
-                  <span key={name} className="badge badge-ghost badge-sm font-mono">
-                    {name}
-                  </span>
-                ))}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </li>
   );
 }

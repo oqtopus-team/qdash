@@ -12,6 +12,7 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     InputParameterSpec,
+    InterceptDecision,
     ParameterDef,
     PostProcessResult,
     PreProcessResult,
@@ -160,6 +161,20 @@ def test_well_formed_sweep_overrides_are_applied() -> None:
 
     assert task.run_parameters["window"].value == (0.0, 200, 101.0)
     assert task.run_overrides == {"window": (0.0, 200, 101.0)}
+
+
+def test_read_only_decision_overrides_apply_like_plain_ones() -> None:
+    plain, frozen = OverriddenTask(), OverriddenTask()
+    overrides = {
+        "run": {"shots": "256", "window": {"value": [0, 200, 101], "value_type": "np.linspace"}},
+        "input": {"drive_amplitude": {"value": "0.5"}},
+    }
+
+    apply_task_overrides(plain, overrides)
+    apply_task_overrides(frozen, InterceptDecision(overrides=overrides).overrides)
+
+    assert frozen.run_overrides == plain.run_overrides
+    assert frozen.input_overrides == plain.input_overrides == {"drive_amplitude": 0.5}
 
 
 @pytest.mark.parametrize("value", [-1, 0, "-0.5"])
