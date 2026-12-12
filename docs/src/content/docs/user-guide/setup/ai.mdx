@@ -17,7 +17,8 @@ Set the credentials needed by your models in `.env`. Endpoint base URLs end with
 | `GEMINI_API_KEY` | Google Gemini chat and figure evaluation |
 | `OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK`, `OPENAI_COMPATIBLE_API_KEY_DEEPSEEK` | DeepSeek chat |
 | `OPENAI_COMPATIBLE_BASE_URL_CHAT`, `OPENAI_COMPATIBLE_API_KEY_CHAT` | OpenAI-compatible chat |
-| `OPENAI_COMPATIBLE_BASE_URL_EVALUATION`, `OPENAI_COMPATIBLE_API_KEY_EVALUATION` | Figure evaluation |
+| `OPENAI_COMPATIBLE_BASE_URL_EVALUATION`, `OPENAI_COMPATIBLE_API_KEY_EVALUATION` | OpenAI-compatible figure evaluation |
+| `OPENAI_COMPATIBLE_BASE_URL_EVALUATION_VLLM`, `OPENAI_COMPATIBLE_API_KEY_EVALUATION_VLLM` | Dedicated vLLM figure evaluation (`qwen3.8-flash-next`) |
 
 Models are configured in `config/agent/chat.yaml` and `config/agent/evaluation.yaml`.
 Chat and evaluation model menus hide models whose credentials are missing. The first available model
@@ -50,9 +51,7 @@ docker compose up -d --no-deps --force-recreate api agent-runtime
 ```
 
 Check `docker compose logs agent-runtime` for the selected profile. Invalid profiles stop AI
-startup rather than falling back. For host-side development, restart `task dev-api-local` and
-recreate the runtime with the development Compose files. See
-[model configuration](/developer-guide/agent/model-configuration/).
+startup rather than falling back.
 
 ## Add a Classifier
 

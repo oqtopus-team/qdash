@@ -24,7 +24,7 @@ task deploy-local        # full Docker Compose stack
 
 ```bash
 task check-fast          # changed files only; does not replace task check
-task lint                # auto-fix Python and UI lint/format
+task lint                # auto-fix Python, UI, and TypeScript package lint/format
 task ci-lint             # check Python lint/format
 task ci-typecheck        # ty type check
 task test                # all Python tests
@@ -49,7 +49,7 @@ task generate            # task catalog, triage report contract, OpenAPI, client
 task generate-task-catalog # workflow task metadata catalog
 task generate-triage-report-contract # pi-qdash's triage report contract from the Python datamodel
 task build               # UI production build
-task build-client-ts     # build the local TypeScript client for pi CLI development
+task build-client-ts     # build the local TypeScript client and SDK for pi packages and runtime
 task build-docs          # documentation build
 task check-docs          # documentation build, Nimbus checks, lint, and type check
 task check-docs-links    # documentation build, links, and anchors
@@ -60,7 +60,9 @@ task check-docs-mermaid  # documentation build, every Mermaid diagram rendered i
 
 ```bash
 task check-betterleaks-version
-task scan-leaks
 task scan-leaks-staged
+task scan-leaks-local
+task scan-leaks
 task scan-secrets
+task scan-secrets-all
 ```

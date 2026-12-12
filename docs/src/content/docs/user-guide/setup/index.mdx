@@ -92,22 +92,20 @@ Follow [AI Setup](/user-guide/setup/ai/) for chat, evaluations, classifiers, and
 
 ### Set the Default Color Theme
 
-Set `DEFAULT_THEME` in `.env` to a supported theme, such as `light` or `dark`, then restart Caddy,
-which serves the UI:
+Set `DEFAULT_THEME` in `.env` to a supported theme (such as `light` or `dark`), then restart
+Caddy:
 
 ```bash
 docker compose up -d caddy
 ```
 
-Caddy reads it when it starts, so no rebuild is needed. An existing
-`NEXT_PUBLIC_DEFAULT_THEME` setting still applies when `DEFAULT_THEME` is unset.
-
-A browser's saved theme takes priority; an invalid value falls back to `light`.
+Caddy reads `DEFAULT_THEME` at startup with no rebuild required. A browser's saved theme takes
+priority, and an invalid value falls back to `light`.
 
 ### Limit Metric Script Runs
 
-Set limits in `.env`, then run `docker compose up -d api metric-runner`. Deploy both services
-from the same revision. Leave `METRIC_RUNNER_MODE` unset for container isolation.
+Set limits in `.env` and apply them with `docker compose up -d api metric-runner` (deploy both
+services from the same revision; leave `METRIC_RUNNER_MODE` unset for container isolation):
 
 | Variable | Default |
 | --- | --- |
@@ -123,26 +121,25 @@ from the same revision. Leave `METRIC_RUNNER_MODE` unset for container isolation
 | `METRIC_RUNNER_PIDS_LIMIT` | `256` |
 | `METRIC_RUNNER_TMPFS_SIZE` | `256m` |
 
-Keep the container memory above `concurrency × (max script MiB + 128) + 128 + tmpfs MiB`.
-The defaults need 2688 MiB of 3 GiB. Check `docker compose logs metric-runner` after changes.
-A stopped runner blocks validation, saves, and previews. These limits protect trusted editors'
-runs; see the [isolation model](/developer-guide/architecture/metric-scripts/) before granting
-script access to untrusted users.
+Keep `METRIC_RUNNER_MEMORY_LIMIT` above `concurrency × (max script MiB + 128) + 128 + tmpfs MiB`
+(the defaults need 2688 MiB of 3 GiB). Check `docker compose logs metric-runner` after changes; a
+stopped runner blocks metric validation, saves, and previews. See the
+[isolation model](/developer-guide/architecture/metric-scripts/) before granting script access to
+untrusted users.
 
 ### Notify Experts of Agent Interventions in Slack
 
-The `qdash-slack` plugin, installed in the default API and worker images, posts agent session
-starts and ends and expert requests to Slack. Set `QDASH_SLACK_BOT_TOKEN`,
-`QDASH_SLACK_CHANNEL_ID`, and `QDASH_SLACK_AGENT_CHANNEL_ID` in `.env`; the bot must belong to
-both channels. Set `CLIENT_URL` so the links open QDash, then apply with
-`docker compose up -d api workflow`. An incoming webhook (`QDASH_SLACK_WEBHOOK_URL`) works
-instead of a bot, with every event in the webhook's channel. The
+The `qdash-slack` plugin (installed in the default API and worker images) posts agent session
+events and expert requests to Slack. Set `QDASH_SLACK_BOT_TOKEN`, `QDASH_SLACK_CHANNEL_ID`,
+`QDASH_SLACK_AGENT_CHANNEL_ID` (the bot must belong to both channels), and `CLIENT_URL` in `.env`,
+then apply with `docker compose up -d api user-flow-worker`. Alternatively, set
+`QDASH_SLACK_WEBHOOK_URL` to post all events to one webhook channel. See the
 [plugin README](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-slack/README.md)
-lists the other settings, such as which events to post.
+for event filters and additional options.
 
-The agent channel receives agent-session starts, ends, and expert requests for every project.
-Limit its membership accordingly. Links still require QDash project access. A failed send is
-logged and not retried; it never changes the recorded session or intervention.
+The agent channel receives agent-session events and expert requests across all projects, so limit
+channel membership accordingly. Links still require QDash project access, and a failed Slack post
+is logged without altering the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 

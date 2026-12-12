@@ -24,11 +24,9 @@ Administrators still need membership to read a project's data; they can add them
 
 ## When Account Changes Take Effect
 
-The API keeps each signed-in user, project, and project role for
-`QDASH_AUTH_CACHE_TTL_SECONDS` seconds (default `15`; `0` turns the cache off). A change made in
-QDash, such as disabling a user or removing a member, applies at once on the API worker that
-handled it. The default Docker Compose stack runs four API workers, so the other workers apply the
-change within that time.
+Account and role changes made in QDash—such as disabling a user or removing a project member—take
+effect within a few seconds across all sessions. Deployment operators can tune the cache window in
+[Operations](/user-guide/operations/#auth-cache-ttl).
 
 ## Create Users
 

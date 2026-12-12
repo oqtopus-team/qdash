@@ -16,7 +16,7 @@ console.log((await client.getChipMetrics(chip.chip_id)).qubit_metrics);
 
 Set `QDASH_BASE_URL` (including `/api`), `QDASH_API_TOKEN`, and `QDASH_PROJECT_ID`.
 Alternatively, `await QDashClient.fromProfile("local")` loads a shared Python/TypeScript profile.
-See the [client reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript)
+See the [client reference](https://oqtopus-team.github.io/qdash/reference/clients/typescript/)
 for configuration, generated endpoints, and the calibration SDK.
 
 ## Development
@@ -31,4 +31,4 @@ task build-client-ts
 
 After API changes, run `task generate`; never edit `src/generated/` manually.
 Client, SDK, and pi packages share QDash's release version. See
-[package releases](../../docs/src/content/docs/developer-guide/agent/packages.mdx).
+[package releases](https://oqtopus-team.github.io/qdash/developer-guide/agent/packages/).

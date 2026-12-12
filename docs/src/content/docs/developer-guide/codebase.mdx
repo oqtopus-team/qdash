@@ -1,54 +1,9 @@
 ---
 title: "Codebase Map"
-description: "Where the application code, generated clients, SDKs, and tooling live in the repository."
+description: "Where the application code, plugins, generated clients, SDKs, and tooling live in the repository."
 ---
 
-QDash keeps application code and generated clients in the following areas.
-
-## Repository Layout
-
-Generated folders and files are in bold; never edit them by hand.
-
-<FileTree>
-
-- agent-runtime/
-  - ...
-- clients/
-  - python/
-    - ...
-  - typescript/src/
-    - **generated/**
-      - ...
-- config/
-  - ...
-- docs/
-  - oas/
-    - **openapi.json**
-  - src/content/
-    - ...
-- packages/
-  - ...
-- sdks/
-  - python/src/qdash/sdk/
-    - **_generated/**
-      - ...
-  - typescript/src/
-    - **_generated/**
-      - ...
-- src/qdash/
-  - api/
-    - ...
-  - workflow/
-    - ...
-  - ...
-- ui/src/
-  - **client/**
-    - ...
-  - **schemas/**
-    - ...
-  - ...
-
-</FileTree>
+QDash organizes application code, plugins, SDKs, and generated artifacts into the areas below.
 
 ## Areas
 
@@ -56,29 +11,41 @@ Generated folders and files are in bold; never edit them by hand.
 | --- | --- | --- |
 | UI | `ui/` | Vite, React, TypeScript, TanStack Router, DaisyUI, TanStack Query |
 | API | `src/qdash/api/` | FastAPI routers, services, schemas, middleware |
-| Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and its MongoDB pull step, system flow registration, scheduler, task execution (`engine/`), calibration tasks (`calibtasks/`), and backends (`backends/`) |
-| Shared model/repository code | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, document models, repositories |
-| Qubex plugin | `plugins/qdash-qubex/` | `qdash-qubex`, the default workspace plugin: the `qubex` backend manifest, configuration tree rules, params YAML persistence, MUX layout, and units (`qdash_qubex.manifest`, `config`, `units`, which the API imports and which never import Qubex, the API, or the workflow), plus `QubexBackend`, the Qubex tasks, and the Qubex flow templates (`backend`, `tasks`, `templates/`). `qdash.common` never imports it |
-| Qubex emulator plugin | `plugins/qdash-qubex-emulator/` | `qdash-qubex-emulator`, a workspace plugin: the `qubex_emulator` backend manifest and virtual device (`qdash_qubex_emulator.manifest`, `device`, which the API imports), plus `QubexEmulatorBackend` with its simulator and `QubexEmulatorBringUp` (`backend`, `tasks`), and the emulator flow template (`templates/`). `qdash.common` never imports it |
-| Slack plugin | `plugins/qdash-slack/` | `qdash-slack`, the optional workspace plugin of the root `slack` extra: event hooks that post execution, task, parameter, Forum, and agent session and intervention events to Slack, the only Slack integration QDash has. It imports only the plugin SDK |
-| Python client | `clients/python/` | `qdash-client`: typed client package and service wrappers |
-| Python SDK | `sdks/python/` | `qdash-sdk`: self-contained Fern API client with calibration, workflow, and dashboard helpers |
-| TypeScript client | `clients/typescript/` | Independently published client for existing applications |
-| TypeScript SDK | `sdks/typescript/` | `@oqtopus-team/qdash-sdk`: self-contained Fern API client with calibration, workflow, dashboard, and result helpers; used by pi-qdash |
-| Agent runtime | `agent-runtime/` | Agent sessions and host integration for pi tools |
-| Pi extensions | `packages/pi-qdash/`, `packages/pi-qcaleval/` | Independently published tools and skills |
-| Agent UI spec | `packages/agent-ui-spec/` | Private `render_ui` catalog and validation shared by the runtime and the chat UI |
+| Agent context | `src/qdash/agent/` | Task-context loaders, prompts, configuration, and shared API contracts |
+| Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and MongoDB pull step, scheduler, engine (`engine/`), built-in tasks (`calibtasks/`), and backend adapters (`backends/`) |
+| Shared data layer | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, domain models, MongoDB documents, repositories |
+| Plugin SDK | `sdks/plugin-python/` | `qdash-plugin-sdk`: versioned backend, task, and event-hook contract |
+| Qubex plugin | `plugins/qdash-qubex/` | Default workspace plugin providing the `qubex` backend, tasks, config rules, and flow templates; see [Plugins](/developer-guide/workflow/plugins/) |
+| Qubex emulator plugin | `plugins/qdash-qubex-emulator/` | Workspace plugin providing the `qubex_emulator` backend, simulator, and flow template; see [Plugins](/developer-guide/workflow/plugins/) |
+| Slack plugin | `plugins/qdash-slack/` | Optional workspace plugin (`slack` extra) posting lifecycle events to Slack via the plugin SDK; see [Plugins](/developer-guide/workflow/plugins/) |
+| Python SDK | `sdks/python/` | `qdash-sdk`: Fern API client with calibration, workflow, and dashboard helpers |
+| Python client (legacy) | `clients/python/` | Deprecated `qdash-client` package retained for existing applications and `qdash-agent` |
+| TypeScript SDK | `sdks/typescript/` | `@oqtopus-team/qdash-sdk`: Fern API client with calibration, workflow, dashboard, and result helpers |
+| TypeScript client | `clients/typescript/` | Independently published `@oqtopus-team/qdash-client` for existing applications |
+| Agent runtime | `agent-runtime/` | Agent sessions, Pi host integration, and isolated `metric-runner/` container |
+| Pi extensions | `packages/pi-qdash/`, `packages/pi-qcaleval/` | Independently published Pi tools and skills |
+| Agent UI spec | `packages/agent-ui-spec/` | Private `render_ui` catalog and validation shared by the runtime and UI |
+| CLI | `cli/` | `qdash-cli` deployment and operations command |
+| Examples | `examples/` | Standalone reference projects such as `minimal-backend-plugin/` |
+| Configuration | `config/` | Application (`app/`), domain (`domain/`), and agent (`agent/`) YAML defaults |
+| Documentation | `docs/` | Nimbus documentation site (`docs/src/content/docs/`) and OpenAPI spec (`docs/oas/`) |
 
-The UI, runtime, TypeScript client and SDK, pi extensions, and agent UI spec share the root Bun
-workspace and `bun.lock`, and import each other by package name. The docs site keeps a separate
-install. See [Pi Packages](/developer-guide/agent/packages/)
-for setup and [Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
+The UI, agent runtime, TypeScript client and SDK, Pi extensions, and agent UI spec share the root
+Bun workspace and `bun.lock`, importing each other by package name. The docs site keeps a separate
+install. See [Pi Packages](/developer-guide/agent/packages/) for package setup and
+[Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
 
 ## Generated Files
 
-The bold entries above, `ui/src/client/`, `ui/src/schemas/`, `clients/typescript/src/generated/`,
-`sdks/python/src/qdash/sdk/_generated/`, `sdks/typescript/src/_generated/`, and
-`docs/oas/openapi.json`, are generated. When API schemas or routes change, run:
+Never edit generated directories or files by hand:
+
+- `docs/oas/openapi.json`
+- `ui/src/client/` and `ui/src/schemas/`
+- `clients/typescript/src/generated/`
+- `sdks/python/src/qdash/sdk/_generated/`
+- `sdks/typescript/src/_generated/`
+
+When API schemas or routes change, regenerate all of them from the repository root:
 
 ```bash
 task generate
@@ -86,36 +53,20 @@ task generate
 
 ## Runtime Paths
 
-Host-side development and Docker containers see different absolute paths. Use the shared runtime
-path helpers in `src/qdash/common/config/path_resolver.py` instead of adding local path fallbacks
-inside individual services. The Qubex configuration tree resolves through
-`resolve_qubex_config_dir()` in `plugins/qdash-qubex/src/qdash_qubex/config/paths.py`.
+Host development and Docker containers see different absolute paths. Use the shared path helpers in
+`src/qdash/common/config/path_resolver.py` and `src/qdash/common/config/paths.py`
+(`resolve_calib_data_base()`, `resolve_config_dir()`), and `resolve_qubex_config_dir()` in
+`plugins/qdash-qubex/src/qdash_qubex/config/paths.py`, rather than adding local fallbacks.
 
-Important mounted paths:
+`compose.yaml` is the source of truth for container bind mounts (mapping `src/qdash`, shared
+`qdash.calibration`, and workspace plugins onto container `PYTHONPATH`). Key runtime data and
+configuration settings:
 
-- `src/qdash` ↔ `/app/qdash` in the Python services. Their Dockerfiles set `PYTHONPATH` and the
-  working directory
-- `sdks/python/src/qdash/calibration` ↔ `/app/sdk/qdash/calibration` in the API, deployment
-  service, and worker. `/app/sdk` is on `PYTHONPATH`, so `qdash.calibration` resolves through the
-  `qdash` namespace package without a mount point inside `src/qdash`
-- `plugins/qdash-qubex/src/qdash_qubex` ↔ `/app/plugins/qdash-qubex/src/qdash_qubex` in the API
-  and worker, the path the editable install of `qdash-qubex` in the image points to
-- `plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` ↔
-  `/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator` in the API and worker, likewise for
-  `qdash-qubex-emulator`
-- `CALIB_DATA_PATH` ↔ `/app/calib_data`. Inside the API and worker containers, Compose sets
-  `CALIB_DATA_PATH` to `/app/calib_data` and `QDASH_CONFIG_DIR` to `/app/config`; a process on
-  the host reads both variables instead, through `resolve_calib_data_base()` and
-  `resolve_config_dir()` in `src/qdash/common/config/paths.py`
-- `CONFIG_PATH` ↔ `/app/config/qubex-config` for the Qubex backend configuration repository/data
-- `CALIB_TASKS_EXTRA_PATHS` lists container directories of custom tasks, such as
-  `/app/plugins/calibtasks`, that the worker and the API add to the built-in tasks; see
-  [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package)
-- `CALIB_TASKS_PATH` ↔ `/app/qdash/workflow/calibtasks` in the worker and
-  `/app/source/qdash/workflow/calibtasks` in the API is the legacy mode that replaces the built-in
-  tasks; Compose still accepts the earlier `CALIBTASKS_PATH`. The API serves built-in task metadata
-  from the task catalogs the backend plugins ship, such as `qdash_qubex/task_catalog.json`, and
-  parses task sources only from the directories these two settings name
-
-QDash application configuration is separate from `CONFIG_PATH` and lives under `config/app`,
-`config/domain`, and `config/agent`.
+- `CALIB_DATA_PATH` (`/app/calib_data` in containers): calibration artifacts and output files.
+- `QDASH_CONFIG_DIR` (`/app/config` in containers): QDash application config (`config/app`,
+  `config/domain`, `config/agent`), separate from `CONFIG_PATH`.
+- `CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration tree.
+- `CALIB_TASKS_EXTRA_PATHS`: container directories of custom tasks added alongside built-in plugin
+  tasks; see [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
+- `CALIB_TASKS_PATH` (legacy; Compose also accepts `CALIBTASKS_PATH`): overrides built-in tasks
+  rather than extending plugin task catalogs.

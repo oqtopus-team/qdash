@@ -1,6 +1,6 @@
 ---
 title: "Qubex Emulator"
-description: "What the Qubex emulator backend simulates, how to create a chip for it, and how to upgrade from the fake backend."
+description: "What the Qubex emulator backend simulates and how to create a chip for it."
 ---
 
 The Qubex emulator backend (`qubex_emulator`) simulates calibration without hardware. It still
@@ -45,20 +45,3 @@ copying or modifying its files. For the steps, see
 [Register an Existing Configuration](/user-guide/setup/qubex-backend/#register-an-existing-configuration).
 
 For the guided path from chip creation to a result, use [Run Your First Calibration](/user-guide/first-calibration/).
-
-## Upgrade From the Fake Backend
-
-Earlier QDash releases shipped this backend under the name `fake`. QDash no longer accepts that
-name, so rename it wherever the deployment configures it before you update:
-
-| Setting | Before | After |
-| --- | --- | --- |
-| `DEFAULT_BACKEND` in `.env` | `fake` | `qubex_emulator` |
-| Backend configuration file | `config/app/backend.yaml` | `config/app/plugins.yaml` |
-| Backend section in that file | `fake:` | `qubex_emulator:` |
-| Bring-up task in that section and in saved flows | `FakeBringUp` | `QubexEmulatorBringUp` |
-| Template function called by a saved flow | `fake_calibration` | `qubex_emulator_calibration` |
-| `backend_name` passed by a saved flow or client | `"fake"` | `"qubex_emulator"` |
-
-Results recorded before the upgrade keep the backend name `fake`. The agent validation fault
-switch is also renamed; see [Agent Loop Validation](/developer-guide/agent/agent-validation/).

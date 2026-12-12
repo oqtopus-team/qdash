@@ -51,32 +51,9 @@ without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your ow
    imports your backend, refuses a plugin built for a newer contract or another major version,
    and loads it on every later contract of the same major version.
 
-## Advertise an optional backend feature
-
-A feature that only some backends support, such as flux tuning, is a `BackendCapability`, not a
-new required method. Define a frozen dataclass for it and list it on the manifest, which QDash
-reads without connecting to the backend:
-
-```python
-from dataclasses import dataclass
-
-from qdash.plugin_sdk import BackendCapability, BackendManifest
-
-
-@dataclass(frozen=True)
-class FluxTuning(BackendCapability):
-    max_flux_quanta: float = 0.5
-
-
-MANIFEST = BackendManifest(
-    name="minimal_lab",
-    capabilities=(FluxTuning(),),
-)
-```
-
-When only a connected backend knows whether it supports the feature, set the `capabilities`
-class attribute on the backend or override `get_capabilities()`. Code that uses the feature asks
-`backend.get_capability(FluxTuning)` and handles `None`, instead of checking the backend name.
+To advertise an optional backend feature through `BackendCapability` without adding required
+methods, see
+[Add an optional backend feature](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
 
 ## Install and enable
 

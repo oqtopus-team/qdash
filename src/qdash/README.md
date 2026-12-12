@@ -3,6 +3,7 @@
 | Directory | Responsibility |
 | --- | --- |
 | `api/` | HTTP API and application services |
+| `agent/` | Agent task-context loaders, prompts, configuration, and shared API contracts |
 | `workflow/` | Calibration execution and scheduling |
 | `repository/` | Data access |
 | `datamodel/` | Shared domain models |

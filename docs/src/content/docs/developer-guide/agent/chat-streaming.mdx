@@ -99,18 +99,10 @@ its current status. Notifications describe chat events; they do not authorize ca
 
 ## Change and Test Streaming
 
-Start with these files:
+Runtime streaming routes and presentation mapping live in `agent-runtime/src/server.ts` and
+`agent-runtime/src/presentation/presentation.ts`; API relay and server-side turn recording live
+in `src/qdash/api/services/runtime_presentation.py` and `src/qdash/api/services/chat_turn_runs.py`;
+browser reload recovery lives in `ui/src/lib/agentChat/agentTurnStore.ts`.
 
-| File | Responsibility |
-| --- | --- |
-| `agent-runtime/src/server.ts` | Runtime route table and startup |
-| `agent-runtime/src/server/chat-routes.ts` | Runtime stream and reattach routes |
-| `agent-runtime/src/server/store-routes.ts` | Abort, branch, and session-delete routes |
-| `agent-runtime/src/presentation/view-events.ts` | Durable-view translation |
-| `agent-runtime/src/presentation/presentation.ts` | Runtime-owned presentation mapping |
-| `src/qdash/api/services/runtime_presentation.py` | Validated runtime-to-SSE relay |
-| `src/qdash/api/services/chat_turn_runs.py` | Server recording |
-| `ui/src/lib/agentChat/agentTurnStore.ts` | Reload recovery pointers |
-
-Run `task ci-agent-runtime` and the affected API/UI chat tests. Cover disconnect, reattach,
+Run `task ci-agent-runtime` and the affected API and UI chat tests. Cover disconnect, reattach,
 late cancellation, reload, branch sharing, tool arguments, and final-response parity.

@@ -24,13 +24,24 @@ Existing data follows the procedure below.
 
 ### Check the Running Release
 
-Run this **status command** to record the server release and feature compatibility version (FCV):
+Define these helper functions in your shell to reuse the status/FCV and collection-count checks
+at each upgrade step, then run `check_mongo_status` to record the server release and feature
+compatibility version (FCV):
 
 ```bash
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "print(db.version()); printjson(db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion)"'
+check_mongo_status() {
+  docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "print(db.version()); printjson(db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion)"'
+}
+
+check_mongo_counts() {
+  docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "const d = db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\"); d.getCollectionNames().sort().forEach(c => print(c, d.getCollection(c).estimatedDocumentCount()))"'
+}
+
+check_mongo_status
 ```
 
-For an unauthenticated deployment, omit the authentication options throughout this page.
+For an unauthenticated deployment, omit the authentication options in both functions and throughout
+this page.
 
 <a id="check-the-release-with-docker-directly"></a>
 
@@ -144,8 +155,8 @@ Save status, counts, and configuration in the protected backup directory:
 
 ```bash
 sudo mkdir "$BACKUP" && sudo chown "$(id -u):$(id -g)" "$BACKUP" && chmod 700 "$BACKUP"
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "print(db.version()); printjson(db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion)"' > "$BACKUP/status.txt"
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "const d = db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\"); d.getCollectionNames().sort().forEach(c => print(c, d.getCollection(c).estimatedDocumentCount()))"' > "$BACKUP/counts.txt"
+check_mongo_status > "$BACKUP/status.txt"
+check_mongo_counts > "$BACKUP/counts.txt"
 printf 'image_id=%s\ndata_source=%s\n' "$MONGO_IMAGE_ID" "$MONGO_SOURCE" > "$BACKUP/deployment.txt"
 docker image inspect "$MONGO_IMAGE_ID" --format '{{json .Config.Env}}' >> "$BACKUP/deployment.txt"
 cp .env "$BACKUP/env"
@@ -237,11 +248,12 @@ docker compose stop --timeout 120 mongo
 docker compose up -d --no-deps --wait mongo
 ```
 
-3. Run the status command, then check logs and collection counts:
+3. Check status, logs, and collection counts:
 
 ```bash
+check_mongo_status
 docker compose logs --tail 100 mongo
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "const d = db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\"); d.getCollectionNames().sort().forEach(c => print(c, d.getCollection(c).estimatedDocumentCount()))"' | diff "$BACKUP/counts.txt" - && echo "counts match"
+check_mongo_counts | diff "$BACKUP/counts.txt" - && echo "counts match"
 ```
 
 Require the new release, unchanged FCV, matching counts, and no startup errors. On failure,
@@ -253,13 +265,13 @@ Require the new release, unchanged FCV, matching counts, and no startup errors. 
 docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "printjson(db.adminCommand({setFeatureCompatibilityVersion: \"8.0\", confirm: true}))"'
 ```
 
-Require `ok: 1`, then verify FCV with the status command. It must have no `targetVersion`.
+Require `ok: 1`, then run `check_mongo_status` to confirm the new FCV has no `targetVersion`.
 If the transition is interrupted, finish it before the next image change.
 
 ## Verify the Upgrade and Set the Final FCV
 
 1. Start QDash with its normal Compose files and profiles.
-2. Confirm the pinned 9.0 release with the status command.
+2. Run `check_mongo_status` to confirm the pinned 9.0 release.
 3. Before raising FCV, sign in, inspect pre-upgrade results, run a normal calibration, test
    external writers, and check MongoDB logs. Investigate any failure before proceeding.
 4. If FCV is not already `9.0`, set it:
@@ -268,11 +280,7 @@ If the transition is interrupted, finish it before the next image change.
 docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "printjson(db.adminCommand({setFeatureCompatibilityVersion: \"9.0\", confirm: true}))"'
 ```
 
-5. Require `ok: 1`, then confirm the final state:
-
-```bash
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "print(db.version()); printjson(db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion)"'
-```
+5. Require `ok: 1`, then confirm the final state with `check_mongo_status`.
 
 The release must be the pinned 9.0 patch, at least `9.0.8`, and FCV must be `9.0` without
 `targetVersion`. Keep the pin and backup. Restoring this backup loses every later write.
@@ -319,15 +327,15 @@ docker compose config --images | grep '^mongo:'
 docker compose config | grep -F "$MONGO_RESTORED"
 ```
 
-4. Start MongoDB alone and compare status:
+4. Start MongoDB alone and compare status and collection counts:
 
 ```bash
 docker compose up -d --no-deps --force-recreate --wait mongo
-docker compose exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "print(db.version()); printjson(db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion)"' | diff "$BACKUP/status.txt" - && echo "status match"
+check_mongo_status | diff "$BACKUP/status.txt" - && echo "status match"
+check_mongo_counts | diff "$BACKUP/counts.txt" - && echo "counts match"
 ```
 
-Require `status match`, then rerun the count comparison from the upgrade step and require
-`counts match`.
+Require both `status match` and `counts match`.
 
 5. Start QDash normally and [verify the deployment](/user-guide/system-updates/#verify-the-deployment).
 

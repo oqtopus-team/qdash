@@ -2,7 +2,9 @@
 
 `qdash-client` is the Python package for QDash API access. User installation, configuration, API
 groups, error handling, and agent examples live in the
-[Python client guide](../../docs/src/content/docs/reference/clients/python.mdx).
+[Python client guide](https://oqtopus-team.github.io/qdash/reference/clients/python-client/).
+For new code, use `qdash-sdk`
+([Python SDK guide](https://oqtopus-team.github.io/qdash/reference/clients/python/)).
 
 ## Develop the Package
 
@@ -33,4 +35,4 @@ details inside the REST layer. Export public classes and response models from
 
 The client and SDK share QDash's release version. PyPI Trusted Publishing publishes the client
 first, then the SDK. Do not edit a package version manually; see
-[package releases](../../docs/src/content/docs/developer-guide/agent/packages.mdx).
+[package releases](https://oqtopus-team.github.io/qdash/developer-guide/agent/packages/).
